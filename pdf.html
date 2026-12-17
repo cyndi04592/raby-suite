@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>芮比 PDF｜網頁版 PDF 整理</title>
+<link rel="stylesheet" href="pdf.css">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁">芮比 <b>PDF</b></a>
+    <button id="bAdd" class="pri">加入 PDF／圖片</button>
+    <button id="bExport">匯出 PDF</button>
+    <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <input id="aiCmd" placeholder="叫 AI 幫你整理，例如：刪掉第 2 頁，全部加上「機密」浮水印和頁碼">
+    <button id="aiCmdGo" class="pri">叫 AI 整理</button>
+    <button id="bAI">AI 設定</button>
+  </div>
+  <div id="main">
+    <div id="bar2">
+      <span id="count"></span>
+      <span class="grow"></span>
+      <label>頁碼 <input id="range" placeholder="例如 1-3,5"></label>
+      <button id="bKeep" title="只留下這些頁，其他刪掉">只保留</button>
+      <button id="bDel" title="刪掉這些頁">刪除</button>
+      <span class="sep"></span>
+      <button id="bRotAll" title="有選取就轉選取的頁，沒選就全部轉">旋轉 90°</button>
+      <button id="bRev">順序反轉</button>
+      <button id="bClear">全部清空</button>
+    </div>
+    <div id="gridWrap"><div id="grid"></div>
+      <div id="welcome"><div class="wbox">
+        <h2>想對 PDF 做什麼？</h2>
+        <div class="steps">
+          <div><b>合併</b>把好幾個 PDF 或圖片一起拖進來，就會接成一份。</div>
+          <div><b>刪頁、排順序、旋轉</b>拖曳頁面換順序，按 ✕ 刪掉，按 ↻ 轉方向。</div>
+          <div><b>拆分</b>按「拆成單頁」，或填頁碼後按「只保留」。</div>
+          <div><b>浮水印、頁碼</b>在右邊打字就會加到每一頁。</div>
+          <div><b>圖片轉 PDF</b>直接把 JPG、PNG 拖進來。</div>
+          <div><b>叫 AI 整理</b>在上方打一句話，例如「把奇數頁刪掉」。</div>
+        </div>
+        <div class="wrow"><button class="pri" id="wOpen">選擇檔案</button></div>
+        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。目前不能壓縮、轉成 Word、辨識掃描文字，也不能開有密碼的 PDF。</div>
+      </div></div>
+    </div>
+  </div>
+  <div id="side">
+    <div id="prevWrap" class="empty"><iframe id="preview" title="預覽"></iframe><div class="ph">加入檔案後，這裡會顯示成品預覽</div></div>
+    <div id="opts">
+      <h4>匯出</h4>
+      <div class="row"><label>檔名</label><input id="outName" value="raby-pdf" style="flex:1"><span id="size" class="hint"></span></div>
+      <h4>浮水印</h4>
+      <div class="row"><label>文字</label><input id="wmText" placeholder="打字就會出現在每一頁" style="flex:1"></div>
+      <div class="row"><label>常用</label><span id="wmQuick" class="btns"></span></div>
+      <div class="row"><label>大小</label><input type="range" id="wmSize" min="10" max="100"><label style="width:auto">角度</label><input type="range" id="wmAngle" min="-90" max="90" style="width:80px"></div>
+      <div class="row"><label>濃淡</label><input type="range" id="wmOp" min="3" max="100"><input type="color" id="wmColor"><label class="chk"><input type="checkbox" id="wmTile"> 鋪滿</label></div>
+      <h4>頁碼</h4>
+      <div class="row"><label class="chk"><input type="checkbox" id="pnOn"> 加上頁碼</label><select id="pnFmt"><option value="nt">1 / 5</option><option value="n">1</option><option value="p">- 1 -</option></select><select id="pnPos"><option value="c">置中</option><option value="l">靠左</option><option value="r">靠右</option></select></div>
+      <h4>圖片變成頁面時</h4>
+      <div class="row"><select id="imgSize" style="flex:1"><option value="a4m">A4，四周留白</option><option value="a4">A4，貼滿</option><option value="orig">跟圖片一樣大</option></select></div>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<input type="file" id="fIn" accept=".pdf,application/pdf,image/*" multiple hidden>
+<dialog id="dAI">
+  <h3>AI 設定</h3>
+  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
+  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
+  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
+  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
+  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
+</dialog>
+<script src="shared/ai-connect.js"></script>
+<script src="pdf.js"></script>
+</body>
+</html>
