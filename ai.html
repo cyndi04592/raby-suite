@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>芮比 AI｜網頁版向量繪圖</title>
+<link rel="stylesheet" href="ai.css">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁" style="text-decoration:none;color:inherit">芮比 <b>AI</b></a>
+    <button id="bTpl" class="pri">圖形庫／AI 畫圖</button>
+    <button id="bNew">新增</button>
+    <button id="bImport">匯入 SVG／圖片</button>
+    <button id="bLoad">開啟專案</button>
+    <button id="bSave">儲存專案</button>
+    <button id="bSvg">匯出 SVG</button>
+    <button id="bPng">匯出 PNG</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <span class="sep"></span>
+    <button id="bFit" title="Ctrl+0">符合視窗</button>
+    <span class="grow"></span>
+    <button id="bAI">AI 設定</button>
+    <button id="bHelp">快捷鍵</button>
+  </div>
+  <div id="opt">
+    <label>預設填色 <input type="color" id="oFill" value="#ff9a3d"></label>
+    <label>預設外框 <input type="color" id="oStroke" value="#1b1c20"></label>
+    <label>外框粗細 <input type="number" id="oSw" value="2" min="0" max="200" step="0.5"></label>
+    <span class="sep"></span>
+    <label>多邊形邊數 <input type="number" id="oSides" value="5" min="3" max="40"></label>
+    <label><input type="checkbox" id="oStar"> 星形</label>
+    <span class="sep"></span>
+    <label><input type="checkbox" id="oGrid"> 格線</label>
+    <label><input type="checkbox" id="oSnap"> 貼齊格線</label>
+    <label>格距 <input type="number" id="oGs" value="20" min="2" max="500"></label>
+  </div>
+  <div id="tools"></div>
+  <div id="stage">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <defs id="uiDefs"><pattern id="gridPat" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#4da3ff" stroke-opacity=".35" stroke-width=".5"/></pattern></defs>
+      <g id="world">
+        <rect id="board" fill="#fff"/>
+        <defs id="defs"></defs>
+        <g id="content"></g>
+        <rect id="gridRect" fill="url(#gridPat)" pointer-events="none" display="none"/>
+        <rect id="boardEdge" fill="none" stroke="#000" pointer-events="none"/>
+        <g id="overlay"></g>
+      </g>
+    </svg>
+    <div id="welcome"><div class="wbox">
+      <button class="wx" id="wClose" title="關閉">✕</button>
+      <h2>想畫什麼？</h2>
+      <div style="color:var(--mut)">描述你要的圖示或 Logo，AI 會畫成可以編輯的向量圖。</div>
+      <div class="wai"><input id="wPrompt" placeholder="例如：簡約的咖啡杯圖示，暖色系，圓角風格"><button class="pri" id="wGo">AI 幫我畫</button></div>
+      <div class="wsub">或從圖形庫點一個放到畫板上（可以改顏色、大小、形狀）</div>
+      <div id="wTpl" class="wgrid shapes"></div>
+      <div class="wrow"><button id="wOpen">匯入現有的 SVG 或圖片</button><button id="wBlank">自己從空白開始畫</button></div>
+    </div></div>
+  </div>
+  <div id="side">
+    <div id="props"></div>
+    <div id="layersWrap">
+      <div class="ptitle"><span>物件</span><span id="lcount"></span></div>
+      <div id="layers"></div>
+      <div id="lbtns">
+        <button id="lTop" title="Ctrl+Shift+]">置頂</button>
+        <button id="lUp" title="Ctrl+]">上移</button>
+        <button id="lDown" title="Ctrl+[">下移</button>
+        <button id="lBot" title="Ctrl+Shift+[">置底</button>
+        <button id="lDup" title="Ctrl+D">複製</button>
+        <button id="lDel" title="Delete">刪除</button>
+      </div>
+    </div>
+  </div>
+  <div id="status"><span id="sZoom"></span><span id="sDoc"></span><span id="sPos"></span><span class="grow"></span><span id="sHint"></span></div>
+</div>
+<div id="toast"></div>
+<input type="file" id="fImp" accept=".svg,image/*" multiple hidden>
+<input type="file" id="fPrj" accept=".json,application/json" hidden>
+<dialog id="dNew">
+  <h3>新增畫板</h3>
+  <div class="row"><label>常用尺寸</label><select id="nPreset"></select></div>
+  <div class="row"><label>寬 × 高</label><input type="number" id="nW" value="1080" min="1" max="20000"> × <input type="number" id="nH" value="1080" min="1" max="20000"> px</div>
+  <div class="row"><label>背景</label><input type="color" id="nBg" value="#ffffff"> <label style="width:auto"><input type="checkbox" id="nTrans"> 透明</label></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="nOk">建立</button></div>
+</dialog>
+<dialog id="dAI">
+  <h3>AI 設定</h3>
+  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
+  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
+  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
+  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
+  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
+</dialog>
+<dialog id="dHelp">
+  <h3>快捷鍵</h3>
+  <div style="columns:2;gap:24px;color:var(--mut);line-height:1.9">
+  V 選取<br>A 直接選取（編輯錨點）<br>P 鋼筆<br>N 鉛筆<br>M 矩形<br>L 橢圓<br>\ 線段<br>G 多邊形／星形<br>T 文字<br>I 滴管<br>H 手形<br>空白鍵＋拖曳 平移<br>滾輪 縮放<br>Enter／Esc 結束鋼筆<br>Ctrl+Z／Ctrl+Shift+Z 復原／重做<br>Ctrl+C／V／D 複製／貼上／再製<br>Ctrl+A 全選<br>Ctrl+G／Ctrl+Shift+G 群組／解散<br>Ctrl+] ／ Ctrl+[ 上下移<br>Delete 刪除物件或錨點<br>方向鍵 微調<br>Shift 等比例、正方形、15° 旋轉<br>直接選取：雙擊錨點＝尖角／平滑切換<br>直接選取：雙擊線段＝加錨點<br>Alt＋拖曳把手＝拆開把手
+  </div>
+  <div class="foot"><button class="pri" data-close>知道了</button></div>
+</dialog>
+
+<script src="shared/ai-connect.js"></script>
+<script src="ai.js"></script>
+</body>
+</html>

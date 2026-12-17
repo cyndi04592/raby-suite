@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>芮比 PR｜網頁版影片剪輯</title>
+<link rel="stylesheet" href="pr.css">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁" style="text-decoration:none;color:inherit">芮比 <b>PR</b></a>
+    <button id="bImport">匯入素材</button>
+    <button id="bAuto" class="pri" title="把素材庫裡還沒用到的素材自動排上時間軸，加上轉場和動態">一鍵成片</button>
+    <button id="bLoad">開啟專案</button>
+    <button id="bSave">儲存專案</button>
+    <button id="bExport">匯出影片</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <span class="sep"></span>
+    <label style="color:var(--mut)">畫面 <select id="sSize"></select></label>
+    <span class="grow"></span>
+    <button id="bCap" class="pri">AI 字幕</button>
+    <button id="bAI">AI 設定</button>
+    <button id="bSrtIn">匯入 SRT 字幕</button>
+    <button id="bSrtOut">匯出 SRT</button>
+    <button id="bHelp">快捷鍵</button>
+  </div>
+  <div id="bin">
+    <div class="ptitle"><span>素材庫</span><span id="binCount"></span></div>
+    <div id="binList"></div>
+    <div class="hint" style="padding:8px 10px;border-top:1px solid var(--line)">把影片、圖片、音樂拖進來。<br>雙擊素材＝接到時間軸最後面，<br>也可以直接拖到軌道上。</div>
+  </div>
+  <div id="pv"><canvas id="cv" width="1080" height="1920"></canvas>
+    <div id="welcome"><div class="wbox">
+      <h2>三個步驟做好一支影片</h2>
+      <div class="steps"><div><b>1　放素材</b>把影片、照片、音樂拖進這個視窗，或按下面的「選擇素材」。</div><div><b>2　一鍵成片</b>按「一鍵成片」，會自動排好順序、加轉場和動態。</div><div><b>3　匯出</b>按播放檢查，沒問題就按「匯出影片」。</div></div>
+      <div class="wrow"><button class="pri" id="wOpen">選擇素材</button><button id="wAuto">一鍵成片</button><button id="wBlank">我自己慢慢排</button></div>
+      <div class="wsub" style="margin-bottom:0">想加字幕：按上方「AI 字幕」，可以讓 AI 依主題寫字幕，或自動聽打影片裡的聲音。</div>
+    </div></div>
+  </div>
+  <div id="props"></div>
+  <div id="bar">
+    <button id="bStart" title="Home">⏮</button>
+    <button id="bPlay" class="pri" title="空白鍵" style="min-width:72px">播放</button>
+    <button id="bEnd" title="End">⏭</button>
+    <span id="tc">00:00.00 / 00:00.00</span>
+    <span class="sep"></span>
+    <button id="bSplit" title="S">分割</button>
+    <button id="bDel" title="Delete">刪除</button>
+    <button id="bRipple" title="Shift+Delete">刪除並補位</button>
+    <button id="bDup" title="Ctrl+D">複製片段</button>
+    <span class="sep"></span>
+    <button id="bText" title="T">＋字幕</button>
+    <button id="bShot" title="把目前畫面存成 PNG">截圖</button>
+    <span class="grow"></span>
+    <label style="color:var(--mut);display:flex;align-items:center;gap:6px">時間軸縮放 <input type="range" id="zoom" min="5" max="400" value="60"></label>
+    <button id="bFitTL">看全部</button>
+  </div>
+  <div id="tl">
+    <div id="tlHead"></div>
+    <div id="tlScroll"><div id="tlInner"><canvas id="ruler" height="26"></canvas><div id="rows"></div><div id="playhead"></div></div></div>
+  </div>
+</div>
+<div id="toast"></div>
+<div id="expMask"><div id="expBox"><h3 style="margin:0">匯出中…</h3><div id="expBar"><i></i></div><div id="expTxt" class="hint"></div><div class="hint">匯出是照實際速度錄製，影片多長就要多久。<br>請把這個分頁留在最前面，不要切換或縮小視窗。</div><div style="margin-top:14px"><button id="expCancel">取消匯出</button></div></div></div>
+<input type="file" id="fMedia" accept="video/*,audio/*,image/*" multiple hidden>
+<input type="file" id="fPrj" accept=".json,application/json" hidden>
+<input type="file" id="fSrt" accept=".srt,.txt" hidden>
+<dialog id="dExp">
+  <h3>匯出影片</h3>
+  <div class="row"><label>格式</label><select id="eFmt"></select></div>
+  <div class="row"><label>畫質</label><select id="eBit"><option value="4000000">一般（4 Mbps）</option><option value="8000000" selected>高（8 Mbps）</option><option value="14000000">很高（14 Mbps）</option><option value="24000000">最高（24 Mbps）</option></select></div>
+  <div class="row"><label>影格率</label><select id="eFps"><option>24</option><option selected>30</option><option>60</option></select></div>
+  <div class="row"><label>檔名</label><input id="eName" value="raby-pr" style="flex:1;user-select:text"></div>
+  <p class="hint">匯出會從頭播放一次並即時錄下來，所以需要的時間等於影片長度。匯出期間請把分頁留在最前面。</p>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="eOk">開始匯出</button></div>
+</dialog>
+<dialog id="dAI">
+  <h3>AI 設定</h3>
+  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
+  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
+  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
+  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
+  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
+  <h4 style="margin:14px 0 6px;font-size:12px;color:var(--mut)">自動聽打字幕（語音辨識，要 OpenAI 相容的服務）</h4>
+  <div class="row"><label>服務網址</label><input id="aiSttBase" style="flex:1;user-select:text" placeholder="留空用 https://api.openai.com/v1"></div>
+  <div class="row"><label>金鑰</label><input id="aiSttKey" type="password" style="flex:1;user-select:text" placeholder="留空就用上面的金鑰"></div>
+  <div class="row"><label>模型名稱</label><input id="aiSttModel" style="flex:1;user-select:text" placeholder="留空用 whisper-1"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
+</dialog>
+<dialog id="dCap">
+  <h3>AI 字幕</h3>
+  <div style="color:var(--mut);margin-bottom:6px">方法一：告訴 AI 影片主題，它會寫好字幕並平均排到時間軸上。</div>
+  <textarea id="capTopic" placeholder="例如：介紹新款無痕內衣，重點是舒適、不勒、限時 8 折"></textarea>
+  <div class="row"><label>句數</label><select id="capN"><option>4</option><option selected>6</option><option>8</option><option>10</option><option>14</option></select><label style="width:auto;color:var(--tx);display:flex;gap:4px;align-items:center"><input type="checkbox" id="capRep" checked> 取代現有字幕</label><span class="grow"></span><button class="pri" id="capGo">AI 寫字幕</button></div>
+  <div style="color:var(--mut);margin:14px 0 6px;border-top:1px solid var(--line);padding-top:12px">方法二：自動聽打。先點選時間軸上有聲音的片段（沒選就用第一段），AI 會把講話內容變成字幕並對好時間。</div>
+  <div class="row"><span class="grow"></span><button id="capStt">自動聽打這段聲音</button></div>
+  <div class="foot"><button data-close>關閉</button></div>
+</dialog>
+<dialog id="dHelp">
+  <h3>快捷鍵</h3>
+  <div style="columns:2;gap:24px;color:var(--mut);line-height:1.9">
+  空白鍵 播放／暫停<br>S 在播放頭分割<br>Delete 刪除片段<br>Shift+Delete 刪除並補位<br>Ctrl+D 複製片段<br>T 新增字幕<br>← → 前後一格<br>Shift+← → 前後一秒<br>Home／End 開頭／結尾<br>＋／－ 時間軸縮放<br>Ctrl+Z／Ctrl+Shift+Z 復原／重做<br>Ctrl+S 儲存專案<br>拖曳片段邊緣＝修剪<br>在預覽畫面拖曳＝移動畫面或字幕<br>在預覽畫面滾輪＝縮放畫面
+  </div>
+  <div class="foot"><button class="pri" data-close>知道了</button></div>
+</dialog>
+
+<script src="shared/ai-connect.js"></script>
+<script src="pr.js"></script>
+</body>
+</html>
