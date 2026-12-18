@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>芮比 AE｜網頁版動態圖像</title>
+<link rel="stylesheet" href="ae.css">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁">芮比 <b>AE</b></a>
+    <button id="bTpl" class="pri">範本／AI 做動畫</button>
+    <button id="bText">＋文字</button>
+    <button id="bRect">＋矩形</button>
+    <button id="bEll">＋圓形</button>
+    <button id="bImg">＋圖片</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <select id="sSize" title="畫面比例"></select>
+    <input id="aiCmd" placeholder="叫 AI 改動畫，例如：標題改成彈出，全部慢一點，最後加一行「立即購買」">
+    <button id="aiCmdGo" class="pri">叫 AI 改</button>
+    <button id="bExport">匯出影片</button>
+    <button id="bShot" title="把目前畫面存成 PNG">截圖</button>
+    <button id="bAI">AI 設定</button>
+  </div>
+  <div id="stage"><canvas id="cv" width="1080" height="1920"></canvas>
+    <div id="welcome"><div class="wbox">
+      <button class="wx" id="wClose" title="關閉">✕</button>
+      <h2>想做什麼動畫？</h2>
+      <div class="hint">用一句話告訴 AI，它會排好文字、形狀和進出場動畫，之後都可以再改。</div>
+      <div class="wai"><input id="wPrompt" placeholder="例如：5 秒的新品上市開場，粉色系，標題彈出，最後出現「立即選購」按鈕"><button class="pri" id="wGo">AI 幫我做</button></div>
+      <div class="wsub">或選一個範本開始（文字、顏色、動畫都可以再改）</div>
+      <div id="wTpl" class="wgrid"></div>
+      <div class="wrow"><button id="wBlank">從空白開始</button></div>
+      <div class="hint" style="margin-top:12px">做好的動畫可以匯出成影片，再拿到「PR 影片剪輯」疊在影片上。匯出是照實際速度錄製，動畫多長就要等多久。</div>
+    </div></div>
+  </div>
+  <div id="props"></div>
+  <div id="tlWrap">
+    <div id="tlBar"><button id="bStart" title="Home">⏮</button><button id="bPlay" class="pri" title="空白鍵" style="min-width:64px">播放</button><span id="tc"></span><span class="grow"></span><span class="hint">拖曳色條改出現時間；黃色菱形是關鍵影格</span></div>
+    <div id="tracks"><div id="playhead"></div></div>
+  </div>
+</div>
+<div id="toast"></div>
+<div id="expMask"><div id="expBox"><h3 style="margin:0">匯出中…</h3><div id="expBar"><i></i></div><div class="hint">請把這個分頁留在最前面，不要切換或縮小視窗。</div><div style="margin-top:14px"><button id="expCancel">取消匯出</button></div></div></div>
+<input type="file" id="fImg" accept="image/*" multiple hidden>
+<dialog id="dExp">
+  <h3>匯出影片</h3>
+  <div class="row"><label>格式</label><select id="eFmt" style="flex:1"></select></div>
+  <div class="row"><label>畫質</label><select id="eBit"><option value="6000000">一般</option><option value="12000000" selected>高</option><option value="20000000">最高</option></select></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="eOk">開始匯出</button></div>
+</dialog>
+<dialog id="dAI">
+  <h3>AI 設定</h3>
+  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
+  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
+  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
+  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
+  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
+</dialog>
+<script src="shared/ai-connect.js"></script>
+<script src="shared/nav.js"></script>
+<script src="ae.js"></script>
+</body>
+</html>

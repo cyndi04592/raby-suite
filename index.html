@@ -8,10 +8,10 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:#1b1c20;color:#e6e7ea;font:15px/1.6 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif}
 main{min-height:100%;display:grid;place-items:center;padding:32px}
-.wrap{width:min(960px,100%)}
+.wrap{width:min(1000px,100%)}
 h1{margin:0 0 4px;font-size:28px}
 p.sub{margin:0 0 28px;color:#9a9ca6}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
 a.card{display:block;text-decoration:none;color:inherit;background:#26272d;border:1px solid #3b3d47;border-radius:16px;padding:24px;transition:transform .15s,border-color .15s}
 a.card:hover{transform:translateY(-3px);border-color:var(--c)}
 .tag{display:inline-block;font-weight:800;font-size:22px;color:var(--c);margin-bottom:6px}
@@ -23,11 +23,13 @@ a.card:hover{transform:translateY(-3px);border-color:var(--c)}
 <body>
 <main><div class="wrap">
   <h1>芮比創作套件</h1>
-  <p class="sub">修圖、畫圖示、剪影片、整理 PDF，都能用一句話請 AI 幫你。</p>
+  <p class="sub">修圖、調色、畫圖示、剪影片、做動畫、整理 PDF，都能用一句話請 AI 幫你。</p>
   <div class="grid">
     <a class="card" href="ps.html" style="--c:#ff4d8d"><span class="tag">PS</span><h2>修圖與廣告圖</h2><p>做貼文、限動、橫幅，修照片、去背。</p><ul><li>一句話讓 AI 排好廣告圖</li><li>範本一鍵套用</li><li>一次匯出多種尺寸</li></ul></a>
+    <a class="card" href="lr.html" style="--c:#31a8ff"><span class="tag">LR</span><h2>照片調色</h2><p>一批照片調成同一個風格。</p><ul><li>12 種一鍵風格</li><li>說出想要的感覺，AI 幫你調</li><li>套用到全部、整批匯出</li></ul></a>
     <a class="card" href="ai.html" style="--c:#ff9a3d"><span class="tag">AI</span><h2>向量圖示與 Logo</h2><p>畫圖示、Logo、插圖，匯出 SVG。</p><ul><li>一句話讓 AI 畫成向量圖</li><li>圖形庫點一下就能用</li><li>形狀聯集、減去、交集</li></ul></a>
     <a class="card" href="pr.html" style="--c:#9b6bff"><span class="tag">PR</span><h2>影片剪輯</h2><p>把素材丟進來，剪成短影音。</p><ul><li>一鍵成片</li><li>AI 寫字幕、自動聽打</li><li>轉場、模糊背景、動態</li></ul></a>
+    <a class="card" href="ae.html" style="--c:#d291ff"><span class="tag">AE</span><h2>動態圖像</h2><p>做片頭、人名條、促銷動畫。</p><ul><li>一句話讓 AI 做動畫</li><li>進場、出場、循環動畫用選的</li><li>關鍵影格、匯出影片</li></ul></a>
     <a class="card" href="pdf.html" style="--c:#2fbf8f"><span class="tag">PDF</span><h2>PDF 整理</h2><p>合併、拆分、刪頁、排順序。</p><ul><li>加浮水印和頁碼</li><li>圖片轉 PDF</li><li>一句話叫 AI 整理</li></ul></a>
   </div>
 </div></main>

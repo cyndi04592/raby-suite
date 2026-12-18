@@ -1,0 +1,75 @@
+:root{--bg:#1b1c20;--panel:#26272d;--panel2:#2f3038;--line:#3b3d47;--tx:#e6e7ea;--mut:#9a9ca6;--acc:#d291ff;--acc2:#4da3ff}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.4 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif;overflow:hidden;user-select:none}
+#top{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap}
+.brand{font-weight:700;letter-spacing:.5px;text-decoration:none;color:inherit}
+.brand b{color:var(--acc)}
+#aiCmd{flex:1;min-width:100px;margin:0 8px;padding:6px 10px;user-select:text}
+button,select,input,textarea{font:inherit;color:var(--tx);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;outline:none}
+button{cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--acc2)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#10131a;font-weight:700}
+button:disabled{opacity:.6;cursor:wait}
+input[type=color]{width:30px;height:24px;padding:0;border-radius:4px}
+input[type=range]{padding:0;accent-color:var(--acc)}
+textarea{width:100%;min-height:60px;resize:vertical;user-select:text}
+h4{margin:14px 0 6px;font-size:12px;color:var(--mut);font-weight:600;letter-spacing:1px;border-bottom:1px solid var(--line);padding-bottom:4px}
+h4:first-child{margin-top:0}
+.hint{color:var(--mut);font-size:12px;line-height:1.7}
+.sep{width:1px;height:22px;background:var(--line);margin:0 4px;flex:none}
+.grow{flex:1}
+.chk{width:auto!important;color:var(--tx)!important;display:flex;gap:4px;align-items:center}
+#welcome{position:absolute;inset:0;display:none;place-items:center;background:#131417ee;z-index:5;overflow:auto}
+.wbox{width:min(760px,94%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;margin:16px 0}
+.wbox h2{margin:0 0 4px;font-size:20px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.steps div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;line-height:1.6}
+.steps b{display:block;color:var(--acc);font-size:15px;margin-bottom:2px}
+.wrow{display:flex;gap:8px;margin-top:16px}
+.wrow button{flex:1;padding:10px;font-size:14px}
+dialog{background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:340px}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h3{margin:0 0 12px}
+dialog .row{display:flex;align-items:center;gap:6px;margin:6px 0}
+dialog .row>label{width:90px;color:var(--mut);flex:none}
+dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+#toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#000d;color:#fff;padding:8px 16px;border-radius:20px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:99;max-width:80%}
+#toast.on{opacity:1}
+#app{display:grid;grid-template-columns:1fr 330px;grid-template-rows:44px 1fr 230px;height:100%}
+#top{grid-column:1/3}
+#stage{grid-column:1;grid-row:2;position:relative;background:#0d0e10;min-width:0;min-height:0;overflow:hidden}
+#cv{position:absolute;inset:14px;margin:auto;max-width:calc(100% - 28px);max-height:calc(100% - 28px);box-shadow:0 8px 30px #000a;touch-action:none;cursor:pointer}
+#props{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:10px;grid-column:2;grid-row:2/4}
+#tlWrap{grid-column:1;grid-row:3;background:#17181b;border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+#tlBar{display:flex;align-items:center;gap:8px;padding:5px 10px;background:var(--panel2);border-bottom:1px solid var(--line)}
+#tc{font:600 13px/1 ui-monospace,Consolas,monospace;min-width:120px}
+#tracks{position:relative;flex:1;overflow:auto}
+.rul{position:relative;height:22px;background:var(--panel);cursor:pointer;border-bottom:1px solid var(--line)}
+.rul span{position:absolute;top:4px;font-size:11px;color:var(--mut);border-left:1px solid #555862;padding-left:3px;height:18px}
+.trow{position:relative;height:30px;border-bottom:1px solid #2c2d34}
+.trow.on{background:#d291ff14}
+.trow .lbl{position:absolute;left:0;top:0;width:150px;height:100%;padding:0 10px;line-height:30px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--panel);border-right:1px solid var(--line);cursor:pointer;z-index:2}
+.trow.on .lbl{color:var(--acc);font-weight:700}
+.bar{position:absolute;top:5px;height:20px;border-radius:4px;cursor:grab;border:1px solid #0006}
+.bar.text{background:#b05fc4}.bar.shape{background:#4766b9}.bar.image{background:#2f8970}
+.bar .hl,.bar .hr{position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize;background:#fff4}
+.bar .hl{left:0}.bar .hr{right:0}
+.kf{position:absolute;top:9px;width:11px;height:11px;margin-left:-5.5px;background:#ffd23f;transform:rotate(45deg);border:1px solid #0008;cursor:ew-resize;z-index:1}
+#playhead{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #ff4d6d;z-index:3;pointer-events:none}
+.srow{display:flex;align-items:center;gap:6px;margin:5px 0;flex-wrap:wrap}
+.srow>label{width:56px;color:var(--mut);flex:none}
+.srow input[type=range]{flex:1;min-width:60px}
+.srow input[type=number]{width:62px}
+.sw{padding:2px 6px}.sw.on{background:#ffd23f;border-color:#ffd23f;color:#111}
+.wai{display:flex;gap:8px;margin-top:12px}
+.wai input{flex:1;padding:10px 12px;font-size:14px;user-select:text}
+.wai button{padding:0 18px;font-size:14px}
+.wsub{color:var(--mut);margin:16px 0 8px}
+.wgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.wgrid button{height:54px;font-weight:700;font-size:14px;border-radius:10px}
+.wbox{position:relative}
+.wx{position:absolute;right:12px;top:10px;border:none;background:none;font-size:18px;color:var(--mut)}
+#expMask{position:fixed;inset:0;background:#000b;display:none;place-items:center;z-index:60}
+#expBox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px;width:380px;text-align:center}
+#expBar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:14px 0}
+#expBar i{display:block;height:100%;width:0;background:var(--acc)}

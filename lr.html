@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>芮比 LR｜網頁版照片調色</title>
+<link rel="stylesheet" href="lr.css">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁">芮比 <b>LR</b></a>
+    <button id="bAdd" class="pri">加入照片</button>
+    <button id="bExport">匯出這張</button>
+    <button id="bExportAll">匯出全部</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <button id="bBefore" title="按住不放，或按住鍵盤的 \ 鍵">按住看原圖</button>
+    <button id="bReset">還原這張</button>
+    <span class="sep"></span>
+    <button id="bCopy">複製調色</button>
+    <button id="bPaste">貼上調色</button>
+    <button id="bSync" title="把這張的調色套用到所有照片">套用到全部</button>
+    <input id="aiCmd" placeholder="告訴 AI 你要的感覺，例如：日系清新、皮膚亮一點、天空藍一點">
+    <button id="aiCmdGo" class="pri">叫 AI 調</button>
+    <button id="bAI">AI 設定</button>
+  </div>
+  <div id="stripWrap"><div id="count"></div><div id="strip"></div></div>
+  <div id="stage"><canvas id="view"></canvas><div id="badge">原圖</div><div id="info"></div>
+    <div id="welcome"><div class="wbox">
+      <h2>三個步驟調好一批照片</h2>
+      <div class="steps">
+        <div><b>1　放照片</b>把照片拖進來，一次可以放很多張。</div>
+        <div><b>2　選風格</b>右邊點一個「一鍵風格」，或直接叫 AI 調，再用滑桿微調。</div>
+        <div><b>3　套用並匯出</b>按「套用到全部」讓整批一致，再按「匯出全部」。</div>
+      </div>
+      <div class="wrow"><button class="pri" id="wOpen">選擇照片</button></div>
+      <div class="hint" style="margin-top:12px">照片只在你的電腦裡處理，不會上傳。目前不支援相機 RAW 檔和 HEIC，照片長邊超過 4096 會先縮小。滑桿點兩下可以歸零。</div>
+    </div></div>
+  </div>
+  <div id="side"><canvas id="hist" width="320" height="64"></canvas><div id="panel"></div></div>
+</div>
+<div id="toast"></div>
+<input type="file" id="fIn" accept="image/*" multiple hidden>
+<dialog id="dAI">
+  <h3>AI 設定</h3>
+  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
+  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
+  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
+  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
+  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
+</dialog>
+<script src="shared/ai-connect.js"></script>
+<script src="shared/nav.js"></script>
+<script src="lr.js"></script>
+</body>
+</html>
