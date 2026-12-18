@@ -15,3 +15,5 @@
 - LR 的調色在 `lr.js` 的 WebGL 著色器裡；AE 的現成動畫在 `ae.js` 的 `state()`。
 - 工具之間互傳檔案在 `shared/nav.js`：來源工具定義 `window.RABY_EXPORT`（回傳 {blob,name}），目的工具定義 `window.RABY_IMPORT(file)`。
 - PS 的圖層遮罩存在 `layer.mask`（跟 `layer.bmp` 同尺寸的畫布，不透明＝顯示），改像素時用新畫布取代舊的，不要直接改舊畫布，復原才不會壞。
+- PR 的「自動靠攏」在 `pr.js` 的 `packMain()`（包在 commit 外面，影片 1 不留空隙）；節拍分析在 `beatsOf()`，用 `m.peaks`（每秒 40 點）。
+- 向其他軟體（Adobe、Apple 等）學的是「做法」，不是外觀：名稱、圖示、介面圖片一律自己取、自己畫。
