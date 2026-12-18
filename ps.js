@@ -187,7 +187,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
     P.append(uiRow('外框',uiColor(l,()=>l.stroke,v=>l.stroke=v),uiRange(l,()=>l.strokeW,v=>l.strokeW=v,0,80,1)));
     if(l.kind==='rect')P.append(uiRow('圓角',uiRange(l,()=>l.radius,v=>l.radius=v,0,400,1)));}
   if(l.type==='image'){P.append(el('h4','','去背'));const b=el('div','btns');
-    b.append(uiBtn('純色背景一鍵去背',()=>autoRemoveBg(l),'從四個角落往內去掉相近顏色'),uiBtn('AI 去背（API）',()=>apiRemoveBg(l)));P.append(b);maskSection(P,l);}
+    b.append(uiBtn('純色背景一鍵去背',()=>autoRemoveBg(l),'從四個角落往內去掉相近顏色'),uiBtn('AI 去背（API）',()=>apiRemoveBg(l)));P.append(b);enhanceSection(P,l);maskSection(P,l);}
   P.append(el('h4','','位置與大小'));
   P.append(uiRow('X / Y',uiNum(l,()=>l.x-l.w/2,v=>l.x=v+l.w/2),uiNum(l,()=>l.y-l.h/2,v=>l.y=v+l.h/2)));
   if(l.type!=='text')P.append(uiRow('寬 / 高',uiNum(l,()=>l.w,v=>l.w=Math.max(1,v),{min:1}),uiNum(l,()=>l.h,v=>l.h=Math.max(1,v),{min:1})));
@@ -264,7 +264,7 @@ function applyGradient(p0,p1){const l=pixelTarget(true);editPixels(l,c=>{docT(c,
 function scaleDoc(k){if(!(k>0)||k===1)return;S.layers.forEach(l=>{l.x*=k;l.y*=k;l.w*=k;l.h*=k;l.sh.blur*=k;l.sh.x*=k;l.sh.y*=k;l.ol.w*=k;l.f.blur*=k;if(l.type==='text'){l.size*=k;l.strokeW*=k;l.ls*=k;measureText(l);}if(l.type==='shape'){l.strokeW*=k;l.radius*=k;}});S.doc.w=Math.max(1,Math.round(S.doc.w*k));S.doc.h=Math.max(1,Math.round(S.doc.h*k));S.selA=null;}
 function rotateDoc(){const H=S.doc.h;S.layers.forEach(l=>{const x=l.x;l.x=H-l.y;l.y=x;l.rot+=Math.PI/2;});S.doc.h=S.doc.w;S.doc.w=H;S.selA=null;commit();buildProps();fit();}
 function selSection(P){if(!S.selA)return;P.append(el('h4','','選取範圍'));const b=el('div','btns');
-  b.append(uiBtn('清除內容',selErase,'Delete'),uiBtn('填入顏色',selFill,'Alt+Delete'),uiBtn('複製成新圖層',()=>selToLayer(false),'Ctrl+J'),uiBtn('剪下成新圖層',()=>selToLayer(true)),uiBtn('反轉選取',()=>{S.selA.inv=!S.selA.inv;dirtyView=true;},'Ctrl+Shift+I'),uiBtn('裁切到選取',selCrop),uiBtn('只顯示選取範圍（遮罩）',maskFromSel,'不會真的刪掉像素，之後還能改'),uiBtn('取消選取',selNone,'Ctrl+D'));P.append(b);}
+  b.append(uiBtn('清除內容',selErase,'Delete'),uiBtn('填入顏色',selFill,'Alt+Delete'),uiBtn('複製成新圖層',()=>selToLayer(false),'Ctrl+J'),uiBtn('剪下成新圖層',()=>selToLayer(true)),uiBtn('反轉選取',()=>{S.selA.inv=!S.selA.inv;dirtyView=true;},'Ctrl+Shift+I'),uiBtn('裁切到選取',selCrop),uiBtn('移除圈起來的東西',()=>quickDo('image.repair',{},'已用周圍的顏色補上。背景單純的效果最好，花紋複雜的地方會糊'),'把選取範圍裡的雜物抹掉，用周圍補上'),uiBtn('只顯示選取範圍（遮罩）',maskFromSel,'不會真的刪掉像素，之後還能改'),uiBtn('取消選取',selNone,'Ctrl+D'));P.append(b);}
 
 /* ---------- 工具與指標 ---------- */
 function setTool(t){S.tool=t;if(t!=='crop')S.crop=null;$('#cropBar').style.display=S.crop?'':'none';document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
@@ -407,6 +407,29 @@ async function aiGenerate(prompt,size){const c=aiCfg(),base=(c.imgBase||'https:/
   const h={'content-type':'application/json'};if(key)h.authorization='Bearer '+key;const res=await fetch(base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify({model:c.imgModel||'gpt-image-1',prompt,size,n:1})}),j=await res.json().catch(()=>({}));if(!res.ok)throw new Error((j.error&&(j.error.message||String(j.error)))||('連線失敗 '+res.status));
   const d=j.data&&j.data[0];if(!d)throw new Error('服務沒有回傳圖片');let blob;if(d.b64_json)blob=await(await fetch('data:image/png;base64,'+d.b64_json)).blob();else if(d.url)blob=await(await fetch(d.url)).blob();else throw new Error('看不懂服務回傳的格式');
   S.noWelcome=true;await importFiles([new File([blob],'AI 生圖.png',{type:blob.type||'image/png'})]);toast('圖生好了，已放到畫布上');}
+/* ---------- 快速修圖：一鍵變好看、配色、移除雜物 ---------- */
+function layerStats(cv){const k=Math.min(1,160/Math.max(cv.width,cv.height)),t=mk(cv.width*k,cv.height*k),c=t.getContext('2d',{willReadFrequently:true});c.drawImage(cv,0,0,t.width,t.height);const d=c.getImageData(0,0,t.width,t.height).data,h=new Uint32Array(256),m=[0,0,0],q=[0,0,0];let n=0;
+  for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;n++;h[Math.round(d[i]*.2126+d[i+1]*.7152+d[i+2]*.0722)]++;for(let j=0;j<3;j++){m[j]+=d[i+j];q[j]+=d[i+j]*d[i+j];}}
+  if(!n)throw new Error('這個圖層是空的');const mean=m.map(v=>v/n),sd=q.map((v,j)=>Math.sqrt(Math.max(1,v/n-mean[j]*mean[j]))),pct=p=>{let a=0;for(let i=0;i<256;i++){a+=h[i];if(a>=n*p)return i/255;}return 1;};return{mean,sd,lo:pct(.02),mid:pct(.5),hi:pct(.98)};}
+function autoFix(l){if(l.type!=='image')throw new Error('這層不是圖片');const st=layerStats(l.bmp);l.f.br=Math.round(clamp(100*Math.pow(.47/Math.max(.05,st.mid),.55),75,160));l.f.ct=Math.round(clamp(100+(.8-(st.hi-st.lo))*70,100,135));l.f.sa=112;}
+function matchColors(l,ref){if(l.type!=='image')throw new Error('這層不是圖片');if(!ref||ref===l)throw new Error('要有另一個圖層當作參考');const w=l.bmp.width,h=l.bmp.height;if(w*h>20e6)throw new Error('這張圖太大了，請先縮小再試');const a=layerStats(l.bmp),b=layerStats(source(ref).cv),cv=cloneCv(l.bmp),c=cv.getContext('2d'),id=c.getImageData(0,0,w,h),d=id.data,K=.85;
+  const g=[0,1,2].map(j=>clamp(b.sd[j]/a.sd[j],.5,2));for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++){const v=d[i+j];d[i+j]=v+((v-a.mean[j])*g[j]+b.mean[j]-v)*K;}c.putImageData(id,0,0);l.bmp=cv;}
+function repairSel(l){if(l.type!=='image')throw new Error('這層不是圖片，請先按「點陣化」');if(!S.selA)throw new Error('請先用框選或套索，把要移除的東西圈起來');const w=l.bmp.width,h=l.bmp.height;if(w*h>20e6)throw new Error('這張圖太大了，請先縮小再試');
+  const mc=mk(w,h),mx=mc.getContext('2d');mx.save();clipSel(mx,l);mx.fillStyle='#fff';mx.fillRect(0,0,w,h);mx.restore();const md=mx.getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(md[(y*w+x)*4+3]>127){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<0)throw new Error('選取範圍不在這個圖層上');const pad=3;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);const rw=x1-x0+1,rh=y1-y0+1,N=rw*rh,cv=cloneCv(l.bmp),c=cv.getContext('2d'),id=c.getImageData(x0,y0,rw,rh),d=id.data,st=new Uint8Array(N);let unk=0;
+  for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){if(md[((y+y0)*w+x+x0)*4+3]>127){st[y*rw+x]=0;unk++;}else st[y*rw+x]=1;}
+  if(unk===N)throw new Error('圈的範圍把整張圖都包住了，旁邊要留一點才能補');
+  const fill=new Int32Array(unk);let fn=0,cur=[];for(let i=0;i<N;i++)if(!st[i]){const x=i%rw,y=(i/rw)|0;if((x>0&&st[i-1]===1)||(x<rw-1&&st[i+1]===1)||(y>0&&st[i-rw]===1)||(y<rh-1&&st[i+rw]===1)){st[i]=2;cur.push(i);}}
+  while(cur.length){const vals=new Float32Array(cur.length*4);cur.forEach((i,k)=>{const x=i%rw,y=(i/rw)|0;let r=0,g=0,b=0,a=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=rw||Y>=rh)continue;const j=Y*rw+X;if(st[j]!==1)continue;const wt=dx&&dy?.7:1;r+=d[j*4]*wt;g+=d[j*4+1]*wt;b+=d[j*4+2]*wt;a+=d[j*4+3]*wt;n+=wt;}vals[k*4]=r/n;vals[k*4+1]=g/n;vals[k*4+2]=b/n;vals[k*4+3]=a/n;});
+    const nx=[];cur.forEach((i,k)=>{d[i*4]=vals[k*4];d[i*4+1]=vals[k*4+1];d[i*4+2]=vals[k*4+2];d[i*4+3]=vals[k*4+3];st[i]=1;fill[fn++]=i;});cur.forEach(i=>{const x=i%rw,y=(i/rw)|0;for(const j of[x>0?i-1:-1,x<rw-1?i+1:-1,y>0?i-rw:-1,y<rh-1?i+rw:-1])if(j>=0&&st[j]===0){st[j]=2;nx.push(j);}});cur=nx;}
+  const f=new Float32Array(N*4);for(let i=0;i<N*4;i++)f[i]=d[i];const passes=Math.round(clamp(Math.sqrt(fn)/1.5,10,70));for(let p=0;p<passes;p++)for(let k=p%2?fn-1:0;k>=0&&k<fn;k+=p%2?-1:1){const i=fill[k],x=i%rw,y=(i/rw)|0,L=x>0?i-1:i,Rr=x<rw-1?i+1:i,U=y>0?i-rw:i,D=y<rh-1?i+rw:i;for(let ch=0;ch<4;ch++)f[i*4+ch]=(f[L*4+ch]+f[Rr*4+ch]+f[U*4+ch]+f[D*4+ch])/4;}
+  for(let k=0;k<fn;k++){const i=fill[k],nz=(prandPS(i)-.5)*5;for(let ch=0;ch<3;ch++)d[i*4+ch]=clamp(f[i*4+ch]+nz,0,255);d[i*4+3]=f[i*4+3];}c.putImageData(id,x0,y0);l.bmp=cv;return fn;}
+const prandPS=i=>{const v=Math.sin(i*12.9898)*43758.5453;return v-Math.floor(v);};
+function quickDo(id,args,msg){try{runCmd(id,args);commit();buildProps();if(msg)toast(msg);}catch(e){toast(e.message);}}
+function enhanceSection(P,l){P.append(el('h4','','快速修圖'));const b=el('div','btns');b.append(uiBtn('一鍵變好看',()=>quickDo('adjust.auto',{},'已自動調整亮度和對比，下面的滑桿還能再微調'),'自動調亮度、對比、鮮豔度，不會改到原圖，可以再調回來'),
+  uiBtn('色調配成下面那層',()=>quickDo('image.matchColors',{},'已把色調配成跟下面那層接近。不滿意按復原'),'合成時用：讓這張圖的顏色跟下面那張看起來像同一個場景'),
+  uiBtn('移除圈起來的東西',()=>quickDo('image.repair',{},'已用周圍的顏色補上。背景單純的效果最好，花紋複雜的地方會糊'),'先用框選或套索把雜物圈起來，再按這裡'));P.append(b);}
 /* ---------- 指令系統：畫面按鈕、AI、外部程式都走同一套指令 ---------- */
 const CMDS={};
 function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
@@ -432,6 +455,9 @@ reg('adjust.preset','套用一鍵風格','layer, name（鮮豔、柔和、復古
 reg('image.removeBackground','把圖片的純色背景去掉','layer',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('這層不是圖片');const w=l.bmp.width,h=l.bmp.height;if(!floodErase(l,[{x:0,y:0},{x:w-1,y:0},{x:0,y:h-1},{x:w-1,y:h-1},{x:w/2,y:0},{x:w/2,y:h-1},{x:0,y:h/2},{x:w-1,y:h/2}],S.tol,true))throw new Error('找不到可以去掉的背景');});
 reg('canvas.background','改畫布背景','color, transparent（true、false）',a=>{if(a.color)S.doc.bg=hexOk(a.color,S.doc.bg);if(a.transparent!=null)S.doc.bgOn=!a.transparent;});
 reg('canvas.resize','改畫布尺寸','w, h（像素）, scale（true 表示圖層一起縮放）',a=>{const w=num(a.w,16,8000,S.doc.w),h=num(a.h,16,8000,S.doc.h);if(a.scale)scaleDoc(w/S.doc.w);else{const dx=(w-S.doc.w)/2,dy=(h-S.doc.h)/2;S.layers.forEach(l=>{l.x+=dx;l.y+=dy;});S.doc.w=Math.round(w);S.doc.h=Math.round(h);}});
+reg('adjust.auto','一鍵自動調整圖片的亮度、對比、鮮豔度（不改原圖，可再調）','layer',a=>autoFix(cmdLayer(a)));
+reg('image.matchColors','把圖片的色調配成跟另一個圖層接近（合成用）','layer, to（參考圖層 id，不填就用下面那一層）',a=>{const l=cmdLayer(a),i=S.layers.indexOf(l),ref=a.to!=null?(S.layers.find(x=>x.id===+a.to)||S.layers.find(x=>x.name===a.to)):S.layers[i-1];if(!ref)throw new Error('下面沒有別的圖層可以參考');matchColors(l,ref);});
+reg('image.repair','把目前選取範圍裡的東西抹掉，用周圍的顏色補上（背景單純才自然）','layer',a=>{repairSel(cmdLayer(a));});
 reg('mask.fromSelection','用目前的選取範圍替選取的圖層做遮罩（沒有選取範圍就加一個全顯示的遮罩）','無',()=>maskFromSel());
 reg('mask.invert','反轉選取圖層的遮罩','無',()=>maskInvert());
 reg('mask.remove','刪除選取圖層的遮罩','無',()=>maskRemove());
