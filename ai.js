@@ -518,7 +518,7 @@ addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)importFiles([...e.dataTransfer.files]);});
 addEventListener('paste',e=>{if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;const fs=[...e.clipboardData.files];if(fs.length){e.preventDefault();importFiles(fs);return;}const t=e.clipboardData.getData('text/plain');if(t&&/^\s*<(\?xml|svg)/.test(t)){e.preventDefault();importSVG(t);return;}if(clip.length){const ids=[];clip.forEach(src=>{const n=clone(src);n.id=uid++;translate(n,clone(n),20,20);S.objs.push(n);ids.push(n.id);});regroup(S.objs.filter(o=>ids.includes(o.id)));clip=clip.map(c=>{const n=clone(c);translate(n,c,20,20);return n;});S.sel=ids;commit();}});
 addEventListener('keydown',e=>{
-  const ae=document.activeElement,typing=/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox',k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  const ae=document.activeElement,typing=/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox',k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
   if(mod&&k==='s'){e.preventDefault();$('#bSave').click();return;}
   if(typing){if(e.key==='Escape')ae.blur();return;}
   if(document.querySelector('dialog[open]'))return;
@@ -540,6 +540,7 @@ addEventListener('keydown',e=>{
   if(e.key.startsWith('Arrow')){const list=selObjs().filter(o=>!o.locked);if(!list.length)return;e.preventDefault();const s=e.shiftKey?10:1,dx=e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0,dy=e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0;list.forEach(o=>translate(o,clone(o),dx,dy));render();refreshProps();clearTimeout(addEventListener.t);addEventListener.t=setTimeout(commit,400);}
 });
 addEventListener('keyup',e=>{if(e.code==='Space')spaceDown=false;});
+window.RABY_KEYS=[['V A','選取、直接選取（調整節點）'],['P N','鋼筆、鉛筆'],['M L G T','方形、圓形、多邊形、文字'],['\\','直線'],['I H','吸管、手形'],['空白鍵＋拖曳','移動畫面'],['Delete','刪除選取的東西'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+D／Ctrl+G','複製／群組（Shift 取消群組）'],['Ctrl+A／Ctrl+C','全選／複製'],['Ctrl+] ／Ctrl+[','往上、往下一層（加 Shift 到最上、最下）'],['Ctrl+0','符合視窗'],['方向鍵','微調位置（Shift 一次 10 格）'],['Ctrl+S','儲存專案']];
 new ResizeObserver(()=>render()).observe($('#stage'));
 const _commit=commit;commit=function(){_commit();autosave();showWelcome();};const _restore=restore;restore=function(i){_restore(i);showWelcome();};
 (function start(){setTool('select');let ok=false;try{const a=localStorage.getItem('raby_ai_auto');if(a){deserialize(a);ok=true;if(S.objs.length)toast('已還原上次的工作（按「新增」可重新開始）');}}catch(e){}

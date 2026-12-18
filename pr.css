@@ -101,3 +101,4 @@ html,body{overflow:auto;height:auto}
 button,select{min-height:34px}
 .wbox{width:auto;margin:10px;padding:16px}.steps,.wgrid{grid-template-columns:1fr}
 }
+.clip .trm{position:absolute;left:9px;top:1px;font-size:11px;line-height:12px;color:#ffe66d;text-shadow:0 0 3px #000;pointer-events:none;z-index:3}

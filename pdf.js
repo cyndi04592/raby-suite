@@ -239,9 +239,10 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   $('#pnOn').onchange=later(()=>A.pn.on=$('#pnOn').checked);$('#pnFmt').onchange=later(()=>A.pn.fmt=$('#pnFmt').value);$('#pnPos').onchange=later(()=>A.pn.pos=$('#pnPos').value);$('#imgSize').onchange=later(()=>A.img=$('#imgSize').value);
   const go=()=>{const v=$('#aiCmd').value.trim();if(!v)return toast('先打你想怎麼整理');if(!A.items.length)return toast('請先加入 PDF');aiRun($('#aiCmdGo'),async()=>{await aiCommand(v);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();addFiles([...e.dataTransfer.files]);}});
-  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='checkbox'&&ae.type!=='range')return;if(document.querySelector('dialog[open]'))return;const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='checkbox'&&ae.type!=='range')return;if(document.querySelector('dialog[open]'))return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
     if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(mod&&k==='a'){e.preventDefault();A.items.forEach(i=>A.sel.add(i.id));refresh();}
     else if((e.key==='Delete'||e.key==='Backspace')&&A.sel.size){e.preventDefault();act('pages.delete',{pages:'selected'});}else if(k==='r'&&A.sel.size)act('pages.rotate',{pages:'selected',deg:90});});
+  window.RABY_KEYS=[['Ctrl+A','全選頁面'],['Delete','刪掉選取的頁面'],['R','把選取的頁面轉 90 度'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做']];
   syncForm();commit();
 })();
 window.RABY_IMPORT=f=>addFiles([f]);

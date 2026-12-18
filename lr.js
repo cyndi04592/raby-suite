@@ -127,10 +127,11 @@ function buildStrip(){const s=$('#strip');s.textContent='';L.photos.forEach(p=>{
   $('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;const go=()=>{const v=$('#aiCmd').value.trim();if(!v)return toast('先打你想要的感覺');if(!cur())return toast('請先加入照片');aiRun($('#aiCmdGo'),async()=>{await aiCommand(v);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();addFiles([...e.dataTransfer.files]);}});
   addEventListener('paste',e=>{const fs=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(fs.length){e.preventDefault();addFiles(fs);}});
-  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
-    if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(k==='\\'&&!e.repeat){L.before=true;render();}
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
+    if(!mod&&k==='a'&&!e.repeat){const b=$('#bAutoFix');if(b&&cur())b.click();}else if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(k==='\\'&&!e.repeat){L.before=true;render();}
     else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(ae.type==='range')return;const i=L.photos.findIndex(p=>p.id===L.cur),j=clamp(i+(e.key==='ArrowRight'?1:-1),0,L.photos.length-1);if(L.photos[j]){L.cur=L.photos[j].id;buildStrip();syncUI();render();}}});
-  addEventListener('keyup',e=>{if(e.key==='\\'){L.before=false;render();}});
+  addEventListener('keyup',e=>{if(rabyKey(e)==='\\'){L.before=false;render();}});
+  window.RABY_KEYS=[['A','一鍵變好看'],['按住 \\','看修改前（放開回來）'],['← →','上一張／下一張'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做']];
   commit();buildStrip();syncUI();render();
 })();
 window.RABY_EXPORT=async()=>{const p=cur();if(!p){toast('還沒有加入照片');return null;}return renderBlob(p);};

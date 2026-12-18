@@ -508,7 +508,7 @@ addEventListener('paste',e=>{if(/INPUT|TEXTAREA/.test(document.activeElement.tag
 /* 鍵盤 */
 addEventListener('keydown',e=>{
   const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&document.activeElement.type!=='range'&&document.activeElement.type!=='checkbox';
-  const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+  const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
   if(mod&&k==='s'){e.preventDefault();saveProject();return;}
   if(typing){if(e.key==='Escape')document.activeElement.blur();return;}
   if(document.querySelector('dialog[open]'))return;
@@ -528,6 +528,7 @@ addEventListener('keydown',e=>{
   const l=sel();if(l&&!l.locked&&e.key.startsWith('Arrow')){e.preventDefault();const s=e.shiftKey?10:1;if(e.key==='ArrowLeft')l.x-=s;if(e.key==='ArrowRight')l.x+=s;if(e.key==='ArrowUp')l.y-=s;if(e.key==='ArrowDown')l.y+=s;dirty();refreshProps();clearTimeout(addEventListener.t);addEventListener.t=setTimeout(commit,400);}
 });
 addEventListener('keyup',e=>{if(e.code==='Space')spaceDown=false;});
+window.RABY_KEYS=[['V B E T U O','移動、筆刷、橡皮擦、文字、方形、圓形'],['C I W H','裁切、吸管、魔術棒、手形'],['M L G D','選取框、套索、油漆桶、漸層'],['[ ]','筆刷變小、變大'],['空白鍵＋拖曳','移動畫面'],['Delete','刪除圖層或選取範圍的內容'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A','取消選取／全選'],['Ctrl+E','向下合併圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S','儲存專案']];
 addEventListener('beforeunload',e=>{if(S.layers.length&&!db){e.preventDefault();e.returnValue='';}});
 new ResizeObserver(resizeView).observe($('#stage'));
 /* 啟動 */

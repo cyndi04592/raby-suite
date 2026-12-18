@@ -34,3 +34,16 @@
     try{const it=await take();if(it&&typeof window.RABY_IMPORT==='function'){await window.RABY_IMPORT(new File([it.blob],it.name||'檔案',{type:it.blob.type}));say('已收到從其他工具送來的檔案');}}catch(e){}
   });
 })();
+
+/* ---- 快捷鍵共用：開著中文輸入法時 e.key 會變成 Process，字母鍵就失效；改用實體按鍵代碼補回來 ---- */
+window.rabyKey=function(e){const k=e.key;if(k&&k.length===1&&/[\x21-\x7e]/.test(k))return k.toLowerCase();const c=e.code||'';let m=/^Key([A-Z])$/.exec(c);if(m)return m[1].toLowerCase();m=/^Digit(\d)$/.exec(c);if(m)return m[1];return({BracketLeft:'[',BracketRight:']',Backslash:'\\',Minus:'-',Equal:'=',Comma:',',Period:'.',Slash:'/',NumpadAdd:'+',NumpadSubtract:'-'})[c]||(k||'').toLowerCase();};
+/* 用滑鼠點完按鈕後把焦點放掉，不然接著按空白鍵會變成又按一次那顆按鈕 */
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');if(b&&e.detail>0)setTimeout(()=>{try{b.blur();}catch(x){}},0);},true);
+/* 每個工具可以定義 window.RABY_KEYS=[[按鍵,說明],...]，按 ? 或 F1 或右上角「快捷鍵」就會顯示 */
+(function(){function show(){const L=window.RABY_KEYS;if(!L||!L.length)return;let d=document.getElementById('rabyKeysDlg');if(!d){d=document.createElement('dialog');d.id='rabyKeysDlg';d.style.cssText='background:#26272d;color:#e8e9ee;border:1px solid #3b3d47;border-radius:12px;padding:18px 22px;max-width:560px;width:92vw';d.addEventListener('click',ev=>{if(ev.target===d)d.close();});document.body.append(d);}
+  d.textContent='';const h=document.createElement('h3');h.textContent='快捷鍵';h.style.margin='0 0 10px';const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:auto 1fr;gap:6px 14px;line-height:1.5';L.forEach(([k,t])=>{const a=document.createElement('b');a.textContent=k;a.style.cssText='color:#ffd36b;white-space:nowrap';const b=document.createElement('span');b.textContent=t;g.append(a,b);});
+  const n=document.createElement('p');n.textContent='開著中文輸入法也可以用。在輸入框裡打字時，快捷鍵不會動作。';n.style.cssText='color:#9a9ca8;font-size:12px;margin:10px 0 0';const f=document.createElement('button');f.textContent='知道了';f.style.cssText='margin-top:12px;padding:6px 16px';f.onclick=()=>d.close();d.append(h,g,n,f);if(!d.open)d.showModal();}
+  window.rabyShowKeys=show;
+  document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))return;if(e.key==='F1'||(e.key==='?')||(e.code==='Slash'&&e.shiftKey)){if(window.RABY_KEYS){e.preventDefault();show();}}});
+  addEventListener('load',()=>{if(!window.RABY_KEYS||document.getElementById('rabyKeysBtn')||document.getElementById('bHelp'))return;const nb=document.getElementById('navBtn');if(!nb)return;const b=document.createElement('button');b.id='rabyKeysBtn';b.textContent='快捷鍵';b.title='看這個工具有哪些快捷鍵（也可以按 ?）';b.style.cssText='margin-left:6px;padding:3px 8px;white-space:nowrap';b.onclick=show;nb.after(b);});
+})();
