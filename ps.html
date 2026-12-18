@@ -11,6 +11,7 @@
   <div id="top">
     <a class="brand" href="index.html" title="回到首頁" style="text-decoration:none;color:inherit">芮比 <b>PS</b></a>
     <button id="bTpl" class="pri">範本／AI 設計</button>
+    <button id="bGen" title="用文字生成一張圖，放到畫布上">AI 生圖</button>
     <button id="bNew">新增</button>
     <button id="bOpen">匯入圖片</button>
     <button id="bLoad">開啟專案</button>
@@ -105,7 +106,18 @@
   <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
   <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
+  <h4 style="margin:14px 0 6px;font-size:12px;color:var(--mut)">AI 生圖（要 OpenAI 相容的生圖服務，每張圖會另外計費）</h4>
+  <div class="row"><label>服務網址</label><input id="aiImgBase" style="flex:1;user-select:text" placeholder="留空用 https://api.openai.com/v1"></div>
+  <div class="row"><label>金鑰</label><input id="aiImgKey" type="password" style="flex:1;user-select:text" placeholder="留空就用上面的金鑰（限 OpenAI 相容）"></div>
+  <div class="row"><label>模型名稱</label><input id="aiImgModel" style="flex:1;user-select:text" placeholder="留空用 gpt-image-1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
+</dialog>
+<dialog id="dGen">
+  <h3>AI 生圖</h3>
+  <textarea id="genPrompt" placeholder="描述你要的圖，例如：白色背景上的粉色蕾絲內衣商品照，柔和自然光，俯拍"></textarea>
+  <div class="row"><label>比例</label><select id="genSize"><option value="1024x1024">正方</option><option value="1024x1536">直式</option><option value="1536x1024">橫式</option></select></div>
+  <p style="color:var(--mut);margin:8px 0 0;max-width:420px">會用「AI 設定」裡的生圖服務，每生一張都會向你的帳號計費。</p>
+  <div class="foot"><button data-close>關閉</button><button class="pri" id="genGo">生成</button></div>
 </dialog>
 <dialog id="dHelp">
   <h3>快捷鍵</h3>

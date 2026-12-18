@@ -37,8 +37,9 @@ const mctx=mk(4,4).getContext('2d'),cache=new Map();
 const fontStr=l=>`${l.italic?'italic ':''}${l.weight} ${l.size}px ${l.font}`;
 function setLS(c,l){try{c.letterSpacing=(l.ls||0)+'px';}catch(e){}}
 function measureText(l){mctx.font=fontStr(l);setLS(mctx,l);let w=1;const lines=l.text.split('\n');for(const s of lines)w=Math.max(w,mctx.measureText(s||' ').width);l.w=Math.ceil(w);l.h=Math.ceil(lines.length*l.size*l.lh);}
+const maskCache=new Map();
 function source(l){
-  if(l.type==='image')return{cv:l.bmp,dw:l.w,dh:l.h};
+  if(l.type==='image'){if(!l.mask||l.mask.width!==l.bmp.width||l.mask.height!==l.bmp.height)return{cv:l.bmp,dw:l.w,dh:l.h};let m=maskCache.get(l.id);if(!m||m.bmp!==l.bmp||m.mask!==l.mask||(drag&&drag.mode==='paint')){const mc=cloneCv(l.bmp),mx=mc.getContext('2d');mx.globalCompositeOperation='destination-in';mx.drawImage(l.mask,0,0);m={bmp:l.bmp,mask:l.mask,cv:mc};maskCache.set(l.id,m);}return{cv:m.cv,dw:l.w,dh:l.h};}
   let key,pad;
   if(l.type==='text'){pad=Math.ceil(l.strokeW+l.size*.25);key=JSON.stringify([l.text,l.font,l.size,l.weight,l.italic,l.color,l.stroke,l.strokeW,l.align,l.lh,l.ls,l.w,l.h]);}
   else{pad=Math.ceil(l.strokeW/2+2);key=JSON.stringify([l.kind,l.fill,l.fillOn,l.stroke,l.strokeW,l.radius,Math.round(l.w),Math.round(l.h)]);}
@@ -186,7 +187,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
     P.append(uiRow('外框',uiColor(l,()=>l.stroke,v=>l.stroke=v),uiRange(l,()=>l.strokeW,v=>l.strokeW=v,0,80,1)));
     if(l.kind==='rect')P.append(uiRow('圓角',uiRange(l,()=>l.radius,v=>l.radius=v,0,400,1)));}
   if(l.type==='image'){P.append(el('h4','','去背'));const b=el('div','btns');
-    b.append(uiBtn('純色背景一鍵去背',()=>autoRemoveBg(l),'從四個角落往內去掉相近顏色'),uiBtn('AI 去背（API）',()=>apiRemoveBg(l)));P.append(b);}
+    b.append(uiBtn('純色背景一鍵去背',()=>autoRemoveBg(l),'從四個角落往內去掉相近顏色'),uiBtn('AI 去背（API）',()=>apiRemoveBg(l)));P.append(b);maskSection(P,l);}
   P.append(el('h4','','位置與大小'));
   P.append(uiRow('X / Y',uiNum(l,()=>l.x-l.w/2,v=>l.x=v+l.w/2),uiNum(l,()=>l.y-l.h/2,v=>l.y=v+l.h/2)));
   if(l.type!=='text')P.append(uiRow('寬 / 高',uiNum(l,()=>l.w,v=>l.w=Math.max(1,v),{min:1}),uiNum(l,()=>l.h,v=>l.h=Math.max(1,v),{min:1})));
@@ -214,8 +215,8 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
 
 /* ---------- 像素工具 ---------- */
 function docToBmp(l,p){let q=rot({x:p.x-l.x,y:p.y-l.y},-l.rot);if(l.flipX)q.x=-q.x;if(l.flipY)q.y=-q.y;return{x:(q.x/l.w+.5)*l.bmp.width,y:(q.y/l.h+.5)*l.bmp.height};}
-function paintStroke(st){const l=st.l,c=l.bmp.getContext('2d'),k=l.bmp.width/l.w,b=S.brush;c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);clipSel(c,l);
-  c.globalCompositeOperation=st.erase?'destination-out':'source-over';c.globalAlpha=b.op;c.strokeStyle=st.erase?'#000':b.color;c.lineWidth=Math.max(.5,b.size*k);c.lineCap=c.lineJoin='round';
+function paintStroke(st){const l=st.l,c=l[st.key||'bmp'].getContext('2d'),k=l.bmp.width/l.w,b=S.brush;c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);clipSel(c,l);
+  c.globalCompositeOperation=st.erase?'destination-out':'source-over';c.globalAlpha=b.op;c.strokeStyle=st.erase?'#000':st.key==='mask'?'#ffffff':b.color;c.lineWidth=Math.max(.5,b.size*k);c.lineCap=c.lineJoin='round';
   const soft=(1-b.hard)*b.size*k/4;if(soft>.3){c.filter=`blur(${soft}px)`;c.lineWidth=Math.max(.5,b.size*k-soft*2);}
   c.beginPath();c.moveTo(st.pts[0].x,st.pts[0].y);if(st.pts.length===1)c.lineTo(st.pts[0].x+.01,st.pts[0].y);
   for(let i=1;i<st.pts.length;i++)c.lineTo(st.pts[i].x,st.pts[i].y);c.stroke();c.restore();dirty();}
@@ -263,7 +264,7 @@ function applyGradient(p0,p1){const l=pixelTarget(true);editPixels(l,c=>{docT(c,
 function scaleDoc(k){if(!(k>0)||k===1)return;S.layers.forEach(l=>{l.x*=k;l.y*=k;l.w*=k;l.h*=k;l.sh.blur*=k;l.sh.x*=k;l.sh.y*=k;l.ol.w*=k;l.f.blur*=k;if(l.type==='text'){l.size*=k;l.strokeW*=k;l.ls*=k;measureText(l);}if(l.type==='shape'){l.strokeW*=k;l.radius*=k;}});S.doc.w=Math.max(1,Math.round(S.doc.w*k));S.doc.h=Math.max(1,Math.round(S.doc.h*k));S.selA=null;}
 function rotateDoc(){const H=S.doc.h;S.layers.forEach(l=>{const x=l.x;l.x=H-l.y;l.y=x;l.rot+=Math.PI/2;});S.doc.h=S.doc.w;S.doc.w=H;S.selA=null;commit();buildProps();fit();}
 function selSection(P){if(!S.selA)return;P.append(el('h4','','選取範圍'));const b=el('div','btns');
-  b.append(uiBtn('清除內容',selErase,'Delete'),uiBtn('填入顏色',selFill,'Alt+Delete'),uiBtn('複製成新圖層',()=>selToLayer(false),'Ctrl+J'),uiBtn('剪下成新圖層',()=>selToLayer(true)),uiBtn('反轉選取',()=>{S.selA.inv=!S.selA.inv;dirtyView=true;},'Ctrl+Shift+I'),uiBtn('裁切到選取',selCrop),uiBtn('取消選取',selNone,'Ctrl+D'));P.append(b);}
+  b.append(uiBtn('清除內容',selErase,'Delete'),uiBtn('填入顏色',selFill,'Alt+Delete'),uiBtn('複製成新圖層',()=>selToLayer(false),'Ctrl+J'),uiBtn('剪下成新圖層',()=>selToLayer(true)),uiBtn('反轉選取',()=>{S.selA.inv=!S.selA.inv;dirtyView=true;},'Ctrl+Shift+I'),uiBtn('裁切到選取',selCrop),uiBtn('只顯示選取範圍（遮罩）',maskFromSel,'不會真的刪掉像素，之後還能改'),uiBtn('取消選取',selNone,'Ctrl+D'));P.append(b);}
 
 /* ---------- 工具與指標 ---------- */
 function setTool(t){S.tool=t;if(t!=='crop')S.crop=null;$('#cropBar').style.display=S.crop?'':'none';document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
@@ -280,8 +281,8 @@ view.addEventListener('pointerdown',e=>{
     if(l&&!l.locked){const h=handlePts(l).find(h=>Math.hypot(h.x-mx,h.y-my)<10);if(h){drag={mode:h.rot?'rotate':'resize',h,l0:cp(l),a0:Math.atan2(p.y-l.y,p.x-l.x),moved:false};return;}}
     const hit=hitLayer(p);if(hit){select(hit.id);if(!hit.locked)drag={mode:'move',p0:p,l0:{x:hit.x,y:hit.y},moved:false};}else select(null);return;}
   if(t==='brush'||t==='eraser'){let l=pixelTarget(t==='brush');if(!l)return;
-    if(t==='brush'){const q=docToBmp(l,p);if(q.x<0||q.y<0||q.x>l.bmp.width||q.y>l.bmp.height){l=newLayer('image',{bmp:mk(S.doc.w,S.doc.h),w:S.doc.w,h:S.doc.h,name:'筆刷'});addLayer(l,idxOf(sel())+1);buildLayers();buildProps();}}
-    const base=l.bmp;l.bmp=cloneCv(base);drag={mode:'paint',st:{l,base,erase:t==='eraser',pts:[docToBmp(l,p)]}};paintStroke(drag.st);return;}
+    if(t==='brush'&&!(S.maskEdit&&l.mask)){const q=docToBmp(l,p);if(q.x<0||q.y<0||q.x>l.bmp.width||q.y>l.bmp.height){l=newLayer('image',{bmp:mk(S.doc.w,S.doc.h),w:S.doc.w,h:S.doc.h,name:'筆刷'});addLayer(l,idxOf(sel())+1);buildLayers();buildProps();}}
+    const key=(S.maskEdit&&l.mask)?'mask':'bmp',base=l[key];l[key]=cloneCv(base);drag={mode:'paint',st:{l,key,base,erase:t==='eraser',pts:[docToBmp(l,p)]}};paintStroke(drag.st);return;}
   if(t==='text'){const l=newLayer('text',{text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/12),weight:'700',italic:false,color:S.brush.color,stroke:'#ffffff',strokeW:0,align:'center',lh:1.25,ls:0,x:p.x,y:p.y});
     measureText(l);addLayer(l);setTool('move');commit();buildProps();const ta=$('#pText');if(ta){ta.focus();ta.select();}return;}
   if(t==='rect'||t==='ellipse'){const l=newLayer('shape',{kind:t,fill:S.brush.color,fillOn:true,stroke:'#000000',strokeW:0,radius:0,x:p.x,y:p.y,w:1,h:1});addLayer(l);drag={mode:'shape',p0:p,l};buildLayers();return;}
@@ -334,9 +335,9 @@ function applyCrop(){const c=S.crop;if(!c)return;S.layers.forEach(l=>{l.x-=c.x;l
 /* ---------- 檔案 ---------- */
 const urlCache=new WeakMap();
 function bmpURL(cv){let u=urlCache.get(cv);if(!u){u=cv.toDataURL('image/png');urlCache.set(cv,u);}return u;}
-function serialize(){return JSON.stringify({app:'raby-ps',v:1,doc:S.doc,layers:S.layers.map(l=>{const o=cp(l);if(o.bmp){o.src=bmpURL(o.bmp);delete o.bmp;}return o;})});}
+function serialize(){return JSON.stringify({app:'raby-ps',v:1,doc:S.doc,layers:S.layers.map(l=>{const o=cp(l);if(o.bmp){o.src=bmpURL(o.bmp);delete o.bmp;}if(o.mask){o.msrc=bmpURL(o.mask);}delete o.mask;return o;})});}
 async function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-ps')throw new Error('不是芮比 PS 的專案檔');const layers=[];
-  for(const o of d.layers){if(o.src){const im=new Image();im.src=o.src;await im.decode();const cv=mk(im.naturalWidth,im.naturalHeight);cv.getContext('2d').drawImage(im,0,0);o.bmp=cv;urlCache.set(cv,o.src);delete o.src;}o.f=Object.assign({sep:0,inv:0},o.f);layers.push(cp(o));}
+  for(const o of d.layers){if(o.msrc){const mi=new Image();mi.src=o.msrc;await mi.decode();const mc=mk(mi.naturalWidth,mi.naturalHeight);mc.getContext('2d').drawImage(mi,0,0);o.mask=mc;delete o.msrc;}if(o.src){const im=new Image();im.src=o.src;await im.decode();const cv=mk(im.naturalWidth,im.naturalHeight);cv.getContext('2d').drawImage(im,0,0);o.bmp=cv;urlCache.set(cv,o.src);delete o.src;}o.f=Object.assign({sep:0,inv:0},o.f);layers.push(cp(o));}
   S.doc=d.doc;S.layers=layers;S.sel=null;S.selA=null;uid=Math.max(0,...layers.map(l=>l.id))+1;cache.clear();hist=[];hi=-1;commit();buildProps();fit();}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
@@ -391,6 +392,21 @@ async function exportMulti(){const list=[[1080,1080,'正方'],[1080,1350,'直式
 })();
 function confirmReplace(){try{return confirm('這會取代目前畫布上的內容（可以按復原救回來）。要繼續嗎？');}catch(e){return true;}}
 
+/* ---------- 圖層遮罩：藏起來但不刪掉 ---------- */
+function maskFromSel(){let l=sel();if(!l)return toast('請先選一個圖層');if(l.locked)return toast('這個圖層鎖住了');if(l.type!=='image'){rasterize();l=sel();if(!l||l.type!=='image')return;}
+  const m=mk(l.bmp.width,l.bmp.height),c=m.getContext('2d');c.save();clipSel(c,l);c.fillStyle='#fff';c.fillRect(0,0,m.width,m.height);c.restore();l.mask=m;const had=!!S.selA;S.selA=null;commit();buildProps();toast(had?'已用選取範圍做成遮罩，範圍外的部分藏起來了':'已加上遮罩。打開「編輯遮罩」後，用橡皮擦把不要的地方擦掉');}
+function maskInvert(){const l=sel();if(!l||!l.mask)return toast('這個圖層沒有遮罩');const m=mk(l.mask.width,l.mask.height),c=m.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,m.width,m.height);c.globalCompositeOperation='destination-out';c.drawImage(l.mask,0,0);l.mask=m;commit();}
+function maskRemove(){const l=sel();if(!l||!l.mask)return toast('這個圖層沒有遮罩');l.mask=null;S.maskEdit=false;commit();buildProps();}
+function maskApply(){const l=sel();if(!l||!l.mask)return toast('這個圖層沒有遮罩');l.bmp=cloneCv(source(l).cv);l.mask=null;S.maskEdit=false;commit();buildProps();}
+function maskSection(P,l){P.append(el('h4','','遮罩（藏起來但不刪掉）'));const b=el('div','btns');
+  if(!l.mask){b.append(uiBtn(S.selA?'用選取範圍做遮罩':'加上遮罩',maskFromSel,'先用框選或套索圈出要留下的範圍，再按這裡'));P.append(b);return;}
+  const w=el('label');w.style.cssText='width:auto;color:var(--tx);display:flex;gap:4px;align-items:center;margin:4px 0';const i=el('input');i.type='checkbox';i.checked=!!S.maskEdit;i.onchange=()=>{S.maskEdit=i.checked;if(i.checked){setTool('eraser');toast('編輯遮罩中：橡皮擦＝藏起來，筆刷＝顯示回來');}};w.append(i,'編輯遮罩（橡皮擦藏起來、筆刷顯示回來）');P.append(w);
+  b.append(uiBtn('反轉',maskInvert),uiBtn('套用到圖片',maskApply,'把遮罩合併進圖片，之後不能再改'),uiBtn('刪除遮罩',maskRemove,'圖片恢復完整'));P.append(b);}
+/* ---------- AI 生圖（接你自己的生圖服務） ---------- */
+async function aiGenerate(prompt,size){const c=aiCfg(),base=(c.imgBase||'https://api.openai.com/v1').replace(/\/+$/,''),key=c.imgKey||(c.provider==='openai'?c.key:'');if(!key&&!c.imgBase){openAI();throw new Error('請先在 AI 設定填「AI 生圖」的金鑰或服務網址');}
+  const h={'content-type':'application/json'};if(key)h.authorization='Bearer '+key;const res=await fetch(base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify({model:c.imgModel||'gpt-image-1',prompt,size,n:1})}),j=await res.json().catch(()=>({}));if(!res.ok)throw new Error((j.error&&(j.error.message||String(j.error)))||('連線失敗 '+res.status));
+  const d=j.data&&j.data[0];if(!d)throw new Error('服務沒有回傳圖片');let blob;if(d.b64_json)blob=await(await fetch('data:image/png;base64,'+d.b64_json)).blob();else if(d.url)blob=await(await fetch(d.url)).blob();else throw new Error('看不懂服務回傳的格式');
+  S.noWelcome=true;await importFiles([new File([blob],'AI 生圖.png',{type:blob.type||'image/png'})]);toast('圖生好了，已放到畫布上');}
 /* ---------- 指令系統：畫面按鈕、AI、外部程式都走同一套指令 ---------- */
 const CMDS={};
 function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
@@ -416,6 +432,9 @@ reg('adjust.preset','套用一鍵風格','layer, name（鮮豔、柔和、復古
 reg('image.removeBackground','把圖片的純色背景去掉','layer',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('這層不是圖片');const w=l.bmp.width,h=l.bmp.height;if(!floodErase(l,[{x:0,y:0},{x:w-1,y:0},{x:0,y:h-1},{x:w-1,y:h-1},{x:w/2,y:0},{x:w/2,y:h-1},{x:0,y:h/2},{x:w-1,y:h/2}],S.tol,true))throw new Error('找不到可以去掉的背景');});
 reg('canvas.background','改畫布背景','color, transparent（true、false）',a=>{if(a.color)S.doc.bg=hexOk(a.color,S.doc.bg);if(a.transparent!=null)S.doc.bgOn=!a.transparent;});
 reg('canvas.resize','改畫布尺寸','w, h（像素）, scale（true 表示圖層一起縮放）',a=>{const w=num(a.w,16,8000,S.doc.w),h=num(a.h,16,8000,S.doc.h);if(a.scale)scaleDoc(w/S.doc.w);else{const dx=(w-S.doc.w)/2,dy=(h-S.doc.h)/2;S.layers.forEach(l=>{l.x+=dx;l.y+=dy;});S.doc.w=Math.round(w);S.doc.h=Math.round(h);}});
+reg('mask.fromSelection','用目前的選取範圍替選取的圖層做遮罩（沒有選取範圍就加一個全顯示的遮罩）','無',()=>maskFromSel());
+reg('mask.invert','反轉選取圖層的遮罩','無',()=>maskInvert());
+reg('mask.remove','刪除選取圖層的遮罩','無',()=>maskRemove());
 function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,40)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){S.noWelcome=true;commit();buildProps();}return{ok,fail};}
 function docSummary(){const W=S.doc.w,H=S.doc.h,r=v=>Math.round(v*10)/10;return{canvas:{w:W,h:H,bg:S.doc.bg},selected:S.sel,layers:S.layers.map((l,i)=>Object.assign({id:l.id,order:i,name:l.name,type:l.type,x:r(l.x/W*100),y:r(l.y/H*100),w:r(l.w/W*100),h:r(l.h/H*100)},l.type==='text'?{text:l.text,size:r(l.size/W*100),color:l.color}:l.type==='shape'?{fill:l.fill,photoSlot:!!l.ph}:{}))};}
@@ -424,6 +443,9 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
   const a=out.indexOf('['),b=out.lastIndexOf(']');if(a<0||b<=a)throw new Error('AI 沒有給出可以執行的動作');let list;try{list=JSON.parse(out.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}
   const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('AI 判斷這件事目前做不到');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
 (function(){const go=()=>{const t=$('#aiCmd').value.trim();if(!t)return toast('先打你想怎麼改');aiRun($('#aiCmdGo'),async()=>{await aiCommand(t);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});})();
+(function(){$('#bGen').onclick=()=>$('#dGen').showModal();$('#genGo').onclick=()=>{const p=$('#genPrompt').value.trim();if(!p)return toast('請先描述你要的圖');aiRun($('#genGo'),async()=>{await aiGenerate(p,$('#genSize').value);$('#dGen').close();});};})();
+window.RABY_EXPORT=async()=>{if(!S.layers.length){toast('畫布上還沒有東西');return null;}const cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1,false);const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return blob?{blob,name:'raby-ps.png'}:null;};
+window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
 window.raby={run:(id,args)=>{runCmd(id,args);commit();buildProps();},batch:runBatch,commands:CMDS,summary:docSummary};
 
 /* ---------- 對話框與按鈕 ---------- */

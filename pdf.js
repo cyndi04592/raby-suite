@@ -244,5 +244,6 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
     else if((e.key==='Delete'||e.key==='Backspace')&&A.sel.size){e.preventDefault();act('pages.delete',{pages:'selected'});}else if(k==='r'&&A.sel.size)act('pages.rotate',{pages:'selected',deg:90});});
   syncForm();commit();
 })();
+window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={A,PDFDoc,buildPDF,addFiles};

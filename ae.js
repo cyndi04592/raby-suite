@@ -134,7 +134,7 @@ const MIMES=[['video/mp4;codecs=avc1.640028','MP4（H.264，最通用）','mp4']
 async function startExport(){if(!C.layers.length)return toast('畫面上還沒有東西');const mime=$('#eFmt').value,ext=(MIMES.find(m=>m[0]===mime)||[])[2]||'webm';$('#dExp').close();pause();C.sel=null;refresh();
   const stream=cv.captureStream(30);let rec;try{rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:+$('#eBit').value});}catch(e){return toast('這個瀏覽器不支援這個格式，請換一個');}
   const chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};exporting={rec,cancel:false};$('#expMask').style.display='grid';
-  rec.onstop=()=>{const ex=exporting;exporting=null;$('#expMask').style.display='none';stream.getTracks().forEach(t=>t.stop());C.t=0;if(ex.cancel)return toast('已取消匯出');download(new Blob(chunks,{type:mime.split(';')[0]}),'raby-ae-'+stamp()+'.'+ext);toast('匯出完成，檔案已下載');};
+  rec.onstop=()=>{const ex=exporting;exporting=null;$('#expMask').style.display='none';stream.getTracks().forEach(t=>t.stop());C.t=0;if(ex.cancel)return toast('已取消匯出');const vb=new Blob(chunks,{type:mime.split(';')[0]});window.__aeLast={blob:vb,name:'raby-ae-動畫.'+ext};download(vb,'raby-ae-'+stamp()+'.'+ext);toast('匯出完成，檔案已下載。要疊到影片上，按左上角「送到」→ PR');};
   C.t=0;draw();await new Promise(r=>setTimeout(r,300));rec.start(500);play();}
 function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;$('#bPlay').textContent='播放';setTimeout(()=>{try{ex.rec.stop();}catch(e){}},250);}
 
@@ -167,5 +167,7 @@ function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;$
 })();
 async function addImages(files){let n=0;for(const f of files){if(!f.type.startsWith('image/'))continue;try{const url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);}),im=new Image();await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=url;});
       const l=newLayer('image',{img:im,w:50,name:f.name.replace(/\.[^.]+$/,'').slice(0,20),in:R(Math.min(C.t,C.dur-1))});C.layers.push(l);C.sel=l.id;n++;}catch(e){toast('無法讀取：'+f.name);}}if(n){C.noWelcome=true;commit();}}
+window.RABY_EXPORT=async()=>{if(window.__aeLast){toast('送出的是剛剛匯出的動畫影片');return window.__aeLast;}if(!C.layers.length){toast('畫面上還沒有東西');return null;}toast('還沒匯出過影片，所以送出的是目前畫面的截圖');return{blob:await new Promise(r=>cv.toBlob(r,'image/png')),name:'raby-ae-畫面.png'};};
+window.RABY_IMPORT=f=>addImages([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__ae={C,play,pause,val,state,TPL,commit};

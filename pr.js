@@ -194,7 +194,7 @@ function buildProps(){const B=$('#props');B.textContent='';upd=[];const c=sel();
   if(kind==='v'){const TR=[['fade','淡入淡出'],['slideL','左右滑動'],['slideU','上下滑動'],['zoom','縮放'],['wipe','擦除']];
     B.append(uiRow('進場',uiSelect(()=>c.inT||'fade',v=>c.inT=v,TR),uiRange(()=>c.fadeIn,v=>c.fadeIn=v,0,3,.1)));B.append(uiRow('出場',uiSelect(()=>c.outT||'fade',v=>c.outT=v,TR),uiRange(()=>c.fadeOut,v=>c.fadeOut=v,0,3,.1)));}
   else{B.append(uiRow('淡入',uiRange(()=>c.fadeIn,v=>c.fadeIn=v,0,3,.1)));B.append(uiRow('淡出',uiRange(()=>c.fadeOut,v=>c.fadeOut=v,0,3,.1)));}
-  if(hasSrc(c)){B.append(el('h4','','聲音'));B.append(uiRow('音量',uiRange(()=>Math.round(c.vol*100),v=>c.vol=v/100,0,200,1),uiCheck(()=>c.mute,v=>c.mute=v,'靜音')));}
+  if(hasSrc(c)){B.append(el('h4','','聲音'));B.append(uiRow('',uiBtn('自動剪掉停頓',()=>{try{const r=removeSilence(c,{});if(!r)return toast('這段沒有明顯的停頓');commit();toast('已剪掉 '+r.toFixed(1)+' 秒的停頓，不滿意按復原');}catch(e){toast(e.message);}})));B.append(uiRow('音量',uiRange(()=>Math.round(c.vol*100),v=>c.vol=v/100,0,200,1),uiCheck(()=>c.mute,v=>c.mute=v,'靜音')));}
   if(kind==='v'){B.append(el('h4','','畫面'));
     B.append(uiRow('填滿方式',uiSelect(()=>c.fit,v=>c.fit=v,[['cover','填滿（會裁切）'],['contain','完整顯示（留黑邊）'],['blur','完整顯示＋模糊背景']])));
     B.append(uiRow('縮放',uiRange(()=>Math.round(c.scale*100),v=>c.scale=v/100,10,400,1)));
@@ -275,6 +275,47 @@ async function aiTranscribe(){const cfg=aiCfg();let c=sel();if(!c||!hasSrc(c))c=
   $('#capGo').onclick=()=>aiRun($('#capGo'),aiCaptions);$('#capStt').onclick=()=>aiRun($('#capStt'),aiTranscribe);
   $('#wOpen').onclick=()=>$('#fMedia').click();$('#wBlank').onclick=()=>{P.noWelcome=true;showWelcome();};
 })();
+
+/* ---------- 指令系統：畫面按鈕、AI、外部程式共用 ---------- */
+const CMDS={};function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
+const numv=(v,lo,hi,d)=>{v=+v;return isFinite(v)?clamp(v,lo,hi):d;},hexOk=(v,d)=>/^#[0-9a-fA-F]{6}$/.test(v||'')?v:d;
+function cmdClip(a){const v=a&&a.clip;if(v==null||v==='selected'){const c=sel();if(!c)throw new Error('沒有選取片段');return c;}const c=P.clips.find(x=>x.id===+v);if(!c)throw new Error('找不到片段 '+v);return c;}
+function removeSilence(c,o){o=o||{};const m=c.kind==='text'?null:mediaOf(c);if(!m||!hasSrc(c))throw new Error('這個片段沒有聲音可以分析');if(!m.peaks)throw new Error('這個素材的聲音還沒分析好（檔案超過 150MB、太長，或沒有聲音）');
+  const RT=40,a0=Math.floor(c.in*RT),a1=Math.min(m.peaks.length,Math.ceil((c.in+c.dur*c.speed)*RT));let mx=0;for(let i=a0;i<a1;i++)mx=Math.max(mx,m.peaks[i]);if(mx<.01)throw new Error('這段幾乎沒有聲音');
+  const thr=mx*clamp(+o.level||.08,.01,.5),minGap=clamp(+o.minGap||.45,.15,5),pad=clamp(o.pad==null?.08:+o.pad,0,.5),loud=[];let st=-1;
+  for(let i=a0;i<a1;i++){const on=m.peaks[i]>=thr;if(on&&st<0)st=i;if(st>=0&&(!on||i===a1-1)){loud.push([st/RT,(on?i+1:i)/RT]);st=-1;}}
+  if(!loud.length)throw new Error('找不到有聲音的部分');const segs=[loud[0].slice()];for(let i=1;i<loud.length;i++){const L=segs[segs.length-1];if(loud[i][0]-L[1]<minGap)L[1]=loud[i][1];else segs.push(loud[i].slice());}
+  const s0=c.in,s1=c.in+c.dur*c.speed;segs.forEach(g=>{g[0]=Math.max(s0,g[0]-pad);g[1]=Math.min(s1,g[1]+pad);});
+  const kept=segs.reduce((t,g)=>t+(g[1]-g[0]),0),removed=(s1-s0-kept)/c.speed;if(removed<.2)return 0;
+  const end0=c.start+c.dur,idx=P.clips.indexOf(c);let t=c.start;const parts=segs.map((g,i)=>{const n=cpClip(c);n.id=i?uid++:c.id;n.in=g[0];n.dur=(g[1]-g[0])/c.speed;n.start=t;t+=n.dur;if(i)n.fadeIn=0;if(i<segs.length-1)n.fadeOut=0;return n;});
+  P.clips.splice(idx,1,...parts);P.clips.forEach(k=>{if(k.track===c.track&&!parts.includes(k)&&k.start>=end0-1e-4)k.start=Math.max(0,k.start-removed);});P.sel=parts[0].id;return removed;}
+const TRS=['fade','slideL','slideU','zoom','wipe'],KBS=['none','in','out','left','right','up','down'];
+reg('clip.set','修改片段','clip（片段 id）, start（開始秒數）, dur（長度秒數）, speed（0.25-4）, vol（音量 0-2）, mute, fit（cover、contain、blur＝模糊背景）, scale（0.1-4）, x, y（位移百分比 -100 到 100）, rot（-180 到 180）, flipH, opacity（0-1）, fadeIn, fadeOut（秒 0-3）, inT, outT（fade、slideL、slideU、zoom、wipe）, kb（none、in、out、left、right、up、down）, br, ct, sa（亮度對比飽和，100 是原樣）',a=>{const c=cmdClip(a),txt=c.kind==='text',m=txt?null:mediaOf(c);
+  if(a.start!=null)c.start=numv(a.start,0,7200,c.start);if(a.speed!=null&&hasSrc(c)){const span=c.dur*c.speed,e0=c.start+c.dur;c.speed=numv(a.speed,.25,4,1);c.dur=span/c.speed;const d=c.start+c.dur-e0;P.clips.forEach(k=>{if(k!==c&&k.track===c.track&&k.start>=e0-1e-4)k.start=Math.max(0,k.start+d);});}
+  if(a.dur!=null)c.dur=clamp(+a.dur||c.dur,.1,hasSrc(c)?(m.dur-c.in)/c.speed:3600);if(a.fadeIn!=null)c.fadeIn=numv(a.fadeIn,0,3,0);if(a.fadeOut!=null)c.fadeOut=numv(a.fadeOut,0,3,0);
+  if(!txt){for(const[k,lo,hi]of[['vol',0,2],['scale',.1,4],['x',-100,100],['y',-100,100],['rot',-180,180]])if(a[k]!=null)c[k]=numv(a[k],lo,hi,c[k]||0);if(a.opacity!=null)c.op=numv(a.opacity,0,1,1);if(a.mute!=null)c.mute=!!a.mute;if(a.flipH!=null)c.flipH=!!a.flipH;
+    if(['cover','contain','blur'].includes(a.fit))c.fit=a.fit;if(TRS.includes(a.inT))c.inT=a.inT;if(TRS.includes(a.outT))c.outT=a.outT;if(KBS.includes(a.kb))c.kb=a.kb;for(const k of['br','ct','sa'])if(a[k]!=null)c.f[k]=numv(a[k],0,300,100);}
+  place(c,null);});
+reg('clip.split','把片段在指定秒數切開','clip, at（時間軸上的秒數）',a=>{const c=cmdClip(a),t=numv(a.at,0,7200,P.t);if(!(t>c.start+.03&&t<c.start+c.dur-.03))throw new Error('切點不在這個片段裡');const n=cpClip(c);n.id=uid++;n.start=t;n.dur=c.start+c.dur-t;if(hasSrc(c))n.in=c.in+(t-c.start)*c.speed;n.fadeIn=0;c.dur=t-c.start;c.fadeOut=0;P.clips.push(n);});
+reg('clip.delete','刪除片段','clip, ripple（true 表示後面的片段往前補上）',a=>{const c=cmdClip(a);P.clips=P.clips.filter(k=>k!==c);if(a.ripple)P.clips.forEach(k=>{if(k.track===c.track&&k.start>=c.start+c.dur-1e-4)k.start=Math.max(0,k.start-c.dur);});if(P.sel===c.id)P.sel=null;});
+reg('clip.removeSilence','自動把片段裡沒聲音的停頓剪掉，後面自動往前補','clip, level（靈敏度 0.03-0.3，越大剪越多，預設 0.08）, minGap（停頓超過幾秒才剪，預設 0.45）',a=>{const r=removeSilence(cmdClip(a),a);if(!r)throw new Error('這段沒有明顯的停頓');});
+reg('text.add','新增字幕','text, start, dur（秒）, size（像素）, color, y（上下位置百分比）',a=>{let s=numv(a.start,0,7200,P.t),d=numv(a.dur,.2,600,3);if(overlaps({start:s,dur:d},P.clips.filter(c=>c.track==='T1')))s=trackEnd('T1');const c=addText(String(a.text||'').slice(0,200),s,d);if(a.size!=null)c.size=numv(a.size,16,300,c.size);if(a.color)c.color=hexOk(a.color,c.color);if(a.y!=null)c.y=numv(a.y,0,100,c.y);});
+const txSet=(c,a)=>{if(a.text!=null)c.text=String(a.text).slice(0,200);if(a.size!=null)c.size=numv(a.size,16,300,c.size);if(a.color)c.color=hexOk(a.color,c.color);if(a.stroke)c.stroke=hexOk(a.stroke,c.stroke);if(a.strokeW!=null)c.strokeW=numv(a.strokeW,0,30,c.strokeW);if(a.bgOn!=null)c.bgOn=!!a.bgOn;if(a.bg)c.bg=hexOk(a.bg,c.bg);if(a.x!=null)c.x=numv(a.x,0,100,c.x);if(a.y!=null)c.y=numv(a.y,0,100,c.y);};
+reg('text.set','修改一句字幕','clip, text, size, color, stroke（描邊色）, strokeW, bgOn（底色開關）, bg, x, y（位置百分比）',a=>{const c=cmdClip(a);if(c.kind!=='text')throw new Error('這個片段不是字幕');txSet(c,a);});
+reg('text.styleAll','一次修改全部字幕的樣式','size, color, stroke, strokeW, bgOn, bg, x, y',a=>{const b=Object.assign({},a);delete b.text;const list=P.clips.filter(c=>c.kind==='text');if(!list.length)throw new Error('時間軸上沒有字幕');list.forEach(c=>txSet(c,b));});
+reg('media.append','把素材庫裡的素材接到時間軸最後面','media（素材 id）',a=>{const m=P.media.find(x=>x.id===+a.media);if(!m||m.missing)throw new Error('找不到素材');const tr=m.kind==='audio'?'A1':'V1';P.clips.push(mkClip(m,tr,trackEnd(tr)));});
+reg('project.size','改畫面比例','size（"9:16"、"16:9"、"1:1"、"4:5"）',a=>{const m={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'4:5':[1080,1350]}[a.size];if(!m)throw new Error('size 不正確');P.sizeTouched=true;setSize(m[0],m[1],true);});
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
+function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,60)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){P.noWelcome=true;commit();}return{ok,fail};}
+function projSummary(){const r=v=>Math.round(v*100)/100;return{size:P.w+'x'+P.h,totalSeconds:r(total()),playhead:r(P.t),selected:P.sel,media:P.media.filter(m=>!m.missing).map(m=>({id:m.id,name:m.name,kind:m.kind,seconds:r(m.dur),onTimeline:P.clips.some(c=>c.mid===m.id)})),
+  clips:P.clips.slice().sort((a,b)=>a.start-b.start).map(c=>c.kind==='text'?{id:c.id,track:'字幕',text:c.text,start:r(c.start),dur:r(c.dur)}:{id:c.id,track:c.track,kind:(mediaOf(c)||{}).kind,name:(mediaOf(c)||{}).name,start:r(c.start),dur:r(c.dur),speed:c.speed,vol:c.vol,fit:c.fit})};}
+async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
+  const out=await callLLM('你是影片剪輯師，在操作一個剪輯軟體。依使用者的要求，輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。clip 參數填片段的 id。你看不到影片畫面，只能依片段清單判斷。V1、V2 是影片軌，A1、A2 是音訊軌。做不到的事（例如看畫面挑精彩片段、去背、調整講話內容）就不要輸出指令。\n可用指令：\n'+cat,'目前專案：\n'+JSON.stringify(projSummary())+'\n\n使用者要求：'+text,4000);
+  const a=out.indexOf('['),b=out.lastIndexOf(']');if(a<0||b<=a)throw new Error('AI 沒有給出可以執行的動作');let list;try{list=JSON.parse(out.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}
+  const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('AI 判斷這件事目前做不到');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
+(function(){const go=()=>{const t=$('#aiCmd').value.trim();if(!t)return toast('先打你想怎麼剪');if(!P.media.length)return toast('請先放素材進來');aiRun($('#aiCmdGo'),async()=>{await aiCommand(t);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});})();
+window.raby={run:(id,args)=>{try{runCmd(id,args);P.noWelcome=true;commit();}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
+window.RABY_IMPORT=f=>{P.noWelcome=true;showWelcome();return importMedia([f]);};
 
 /* ---------- 介面 ---------- */
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());

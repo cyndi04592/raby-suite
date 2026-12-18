@@ -1,8 +1,8 @@
 :root{--bg:#1b1c20;--panel:#26272d;--panel2:#2f3038;--line:#3b3d47;--tx:#e6e7ea;--mut:#9a9ca6;--acc:#9b6bff;--acc2:#4da3ff}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.4 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif;overflow:hidden;user-select:none}
-#app{display:grid;grid-template-columns:240px 1fr 300px;grid-template-rows:44px 1fr 40px 270px;height:100%}
-#top{grid-column:1/4;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+#app{display:grid;grid-template-columns:240px 1fr 300px;grid-template-rows:auto 1fr 40px 270px;height:100%}
+#top{grid-column:1/4;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;min-height:44px;background:var(--panel);border-bottom:1px solid var(--line)}
 #top .brand{font-weight:700;margin-right:10px;letter-spacing:.5px}
 #top .brand b{color:var(--acc)}
 #bin{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -84,3 +84,5 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .wx{position:absolute;right:12px;top:10px;border:none;background:none;font-size:18px;color:var(--mut)}
 button:disabled{opacity:.6;cursor:wait}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}.steps div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;line-height:1.6}.steps b{display:block;color:var(--acc);font-size:15px;margin-bottom:2px}
+
+#top button,#top label{white-space:nowrap;flex:none}

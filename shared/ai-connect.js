@@ -13,8 +13,10 @@ async function callLLM(system,user,max=4096){const c=aiCfg();if(!aiReady()){open
   res=await fetch((c.base||'https://api.openai.com/v1').replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify({model:c.model||'gpt-4o-mini',messages:[{role:'system',content:system},{role:'user',content:user}]})});
   j=await res.json().catch(()=>({}));if(!res.ok)throw new Error((j.error&&(j.error.message||String(j.error)))||('連線失敗 '+res.status));return(j.choices&&j.choices[0]&&j.choices[0].message.content)||'';}
 function openAI(){const c=aiCfg();$('#aiProv').value=c.provider||'anthropic';$('#aiKey').value=c.key||'';$('#aiModel').value=c.model||'';$('#aiBase').value=c.base||'';
-  if($('#aiSttBase')){$('#aiSttBase').value=c.sttBase||'';$('#aiSttKey').value=c.sttKey||'';$('#aiSttModel').value=c.sttModel||'';}$('#dAI').showModal();}
+  if($('#aiSttBase')){$('#aiSttBase').value=c.sttBase||'';$('#aiSttKey').value=c.sttKey||'';$('#aiSttModel').value=c.sttModel||'';}
+  if($('#aiImgBase')){$('#aiImgBase').value=c.imgBase||'';$('#aiImgKey').value=c.imgKey||'';$('#aiImgModel').value=c.imgModel||'';}else{window.__aiKeep={imgBase:c.imgBase,imgKey:c.imgKey,imgModel:c.imgModel};}$('#dAI').showModal();}
 function saveAI(){const c={provider:$('#aiProv').value,key:$('#aiKey').value.trim(),model:$('#aiModel').value.trim(),base:$('#aiBase').value.trim()};
-  if($('#aiSttBase')){c.sttBase=$('#aiSttBase').value.trim();c.sttKey=$('#aiSttKey').value.trim();c.sttModel=$('#aiSttModel').value.trim();}
+  if($('#aiSttBase')){c.sttBase=$('#aiSttBase').value.trim();c.sttKey=$('#aiSttKey').value.trim();c.sttModel=$('#aiSttModel').value.trim();}else{const o=aiCfg();c.sttBase=o.sttBase;c.sttKey=o.sttKey;c.sttModel=o.sttModel;}
+  if($('#aiImgBase')){c.imgBase=$('#aiImgBase').value.trim();c.imgKey=$('#aiImgKey').value.trim();c.imgModel=$('#aiImgModel').value.trim();}else{const o=aiCfg();c.imgBase=o.imgBase;c.imgKey=o.imgKey;c.imgModel=o.imgModel;}
   try{localStorage.setItem(AIK,JSON.stringify(c));}catch(e){}$('#dAI').close();toast('AI 設定已儲存');}
 async function aiRun(btn,fn){const t=btn.textContent;btn.disabled=true;btn.textContent='AI 處理中…';try{await fn();}catch(e){toast('AI 沒有成功：'+e.message);}finally{btn.disabled=false;btn.textContent=t;}}

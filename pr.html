@@ -20,8 +20,9 @@
     <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
     <span class="sep"></span>
     <label style="color:var(--mut)">畫面 <select id="sSize"></select></label>
-    <span class="grow"></span>
-    <button id="bCap" class="pri">AI 字幕</button>
+    <input id="aiCmd" style="flex:1 1 320px;min-width:240px;margin:0 8px;user-select:text;padding:6px 10px" placeholder="叫 AI 幫你剪，例如：把停頓剪掉，第一段加速 1.5 倍，字幕全部改黃色">
+    <button id="aiCmdGo" class="pri">叫 AI 剪</button>
+    <button id="bCap">AI 字幕</button>
     <button id="bAI">AI 設定</button>
     <button id="bSrtIn">匯入 SRT 字幕</button>
     <button id="bSrtOut">匯出 SRT</button>

@@ -68,9 +68,10 @@ async function addFiles(files){let n=0;for(const f of files){if(!(f.type.startsW
       const p={id:uid++,name:f.name.replace(/\.[^.]+$/,''),bm,w:bm.width,h:bm.height,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)};L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
   if(n){L.noWelcome=true;commit();buildStrip();syncUI();render();toast(`已加入 ${n} 張照片`);}}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
-async function exportOne(p){if(!GX)GX=makeGL(document.createElement('canvas'));const side=+$('#expSide').value||99999,src=geom(p,p.s,Math.min(side,GX.max));GX.upload(src);GX.draw(p.s,false);
+async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));const side=+$('#expSide').value||99999,src=geom(p,p.s,Math.min(side,GX.max));GX.upload(src);GX.draw(p.s,false);
   const out=document.createElement('canvas');out.width=src.width;out.height=src.height;const b=GX.pixels(),x=out.getContext('2d'),id=x.createImageData(src.width,src.height),rw=src.width*4;for(let y=0;y<src.height;y++)id.data.set(b.subarray((src.height-1-y)*rw,(src.height-y)*rw),y*rw);x.putImageData(id,0,0);
-  const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,.93));download(blob,p.name+'-調色.'+(fmt==='image/png'?'png':'jpg'));}
+  const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,.93));return{blob,name:p.name+'-調色.'+(fmt==='image/png'?'png':'jpg')};}
+async function exportOne(p){const r=await renderBlob(p);download(r.blob,r.name);}
 async function exportAll(all){const list=all?L.photos:[cur()].filter(Boolean);if(!list.length)return toast('還沒有加入照片');try{for(const p of list){await exportOne(p);if(list.length>1)await new Promise(r=>setTimeout(r,350));}toast(list.length>1?`已匯出 ${list.length} 張（瀏覽器若詢問，請允許下載多個檔案）`:'已匯出');}catch(e){toast('匯出失敗：'+e.message);}}
 
 /* ---------- 預設集與指令 ---------- */
@@ -126,5 +127,7 @@ function buildStrip(){const s=$('#strip');s.textContent='';L.photos.forEach(p=>{
   addEventListener('keyup',e=>{if(e.key==='\\'){L.before=false;render();}});
   commit();buildStrip();syncUI();render();
 })();
+window.RABY_EXPORT=async()=>{const p=cur();if(!p){toast('還沒有加入照片');return null;}return renderBlob(p);};
+window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__lr={L,addFiles,render,geom,exportOne};

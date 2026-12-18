@@ -457,6 +457,47 @@ function showWelcome(force){const w=$('#welcome');if(!w)return;w.style.display=(
   $('#bTpl').onclick=()=>showWelcome(true);$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
 })();
 
+/* ---------- 指令系統：畫面按鈕、AI、外部程式共用 ---------- */
+const CMDS={};function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
+const numv=(v,lo,hi,d)=>{v=+v;return isFinite(v)?clamp(v,lo,hi):d;},hexOk=(v,d)=>/^#[0-9a-fA-F]{6}$/.test(v||'')?v:d;
+function cmdObj(a){const v=a&&a.object;if(v==null||v==='selected'){const o=selObjs()[0];if(!o)throw new Error('沒有選取物件');return o;}const o=byId(+v)||S.objs.find(x=>x.name===v);if(!o)throw new Error('找不到物件 '+v);return o;}
+function styleOf(o,a){if(o.type==='image')return;
+  if(a.fill==='none')o.fill.t='none';else if(a.fill){o.fill.c=hexOk(a.fill,o.fill.c);if(o.fill.t==='none')o.fill.t='solid';}
+  if(a.fill2){o.fill.c2=hexOk(a.fill2,o.fill.c2);o.fill.t=a.gradient==='rad'?'rad':'lin';}else if(a.gradient==='solid')o.fill.t='solid';if(a.angle!=null)o.fill.a=numv(a.angle,0,360,0);
+  if(a.stroke==='none')o.stroke.on=false;else if(a.stroke){o.stroke.c=hexOk(a.stroke,o.stroke.c);o.stroke.on=true;}
+  if(a.strokeW!=null){const w=numv(a.strokeW,0,20,0);if(w>0){o.stroke.w=w/100*S.doc.w;o.stroke.on=true;}else o.stroke.on=false;}
+  if(a.opacity!=null)o.opacity=numv(a.opacity,0,1,1);}
+function placeObj(o,a){render();const W=S.doc.w,H=S.doc.h;let b=aabb([o]);
+  if(a.w!=null||a.h!=null){const k=a.w!=null?numv(a.w,.2,400,20)/100*W/(b.w||1):numv(a.h,.2,400,20)/100*H/(b.h||1);if(isFinite(k)&&k>0){scaleAbout(o,clone(o),boxOf(o),b.x+b.w/2,b.y+b.h/2,k);render();b=aabb([o]);}}
+  if(a.x!=null||a.y!=null){const tx=a.x!=null?numv(a.x,-50,150,50)/100*W:b.x+b.w/2,ty=a.y!=null?numv(a.y,-50,150,50)/100*H:b.y+b.h/2;translate(o,clone(o),tx-(b.x+b.w/2),ty-(b.y+b.h/2));}
+  if(a.rot!=null){render();const bb=boxOf(o);rotateAbout(o,clone(o),bb,bb.cx,bb.cy,numv(a.rot,-360,360,0)-(o.type==='path'?0:o.rot));}
+  if(a.name)o.name=String(a.name).slice(0,30);}
+reg('shape.add','新增形狀','kind（rect、ellipse、line、polygon、star，或圖形庫：'+SHAPES.map(x=>x[0]).join('、')+'）, x, y（中心點，畫板百分比）, w（寬度佔畫板百分比）, h（只有 rect 和 ellipse 會用到，高度佔畫板百分比）, fill, stroke, strokeW（線寬佔畫板寬度百分比）, radius（矩形圓角 0-50）, sides（多邊形或星形的角數）, rot, opacity',a=>{let o;const k=a.kind||'rect',lib=SHAPES.find(x=>x[0]===k),hr=(a.h&&a.w)?(a.h*S.doc.h)/(a.w*S.doc.w):1;
+  if(lib)o=newObj('path',{subs:parseD(lib[1])});else if(k==='ellipse')o=newObj('ellipse',{cx:50,cy:50,rx:50,ry:50*hr});else if(k==='line'){o=newObj('path',{subs:[{closed:false,nodes:[N(0,50),N(100,50)]}]});o.fill.t='none';o.stroke.on=true;}
+  else if(k==='polygon'||k==='star'){const s0=S.sides,st=S.star;S.sides=clamp(Math.round(+a.sides||5),3,40);S.star=k==='star';o=newObj('path',{subs:[{closed:true,nodes:polyNodes(50,50,50,-Math.PI/2)}]});S.sides=s0;S.star=st;}
+  else o=newObj('rect',{x:0,y:0,w:100,h:100*hr,r:clamp(+a.radius||0,0,50)*Math.min(1,hr)});
+  o.name=(lib?k:({rect:'矩形',ellipse:'橢圓',line:'線段',polygon:'多邊形',star:'星形'})[k]||'形狀')+' '+o.id;S.objs.push(o);styleOf(o,a);placeObj(o,Object.assign({w:20,x:50,y:50},a,{h:undefined}));S.sel=[o.id];});
+reg('text.add','新增文字','text, x, y（中心點百分比）, size（字高佔畫板寬度百分比）, fill, weight（400、700、900）',a=>{const o=newObj('text',{x:0,y:0,text:String(a.text||'文字').slice(0,200),font:FONTS[0][1],size:numv(a.size,1,60,8)/100*S.doc.w,weight:+a.weight>=800?'900':+a.weight===400?'400':'700',anchor:'middle'});o.stroke.on=false;S.objs.push(o);styleOf(o,a);placeObj(o,{x:a.x==null?50:a.x,y:a.y==null?50:a.y,rot:a.rot});S.sel=[o.id];});
+reg('path.add','用 SVG 路徑資料新增自訂形狀','d（SVG path 的 d 字串，座標範圍 0 到 100，代表畫板的百分比）, fill, stroke, strokeW, opacity',a=>{const subs=parseD(String(a.d||''));if(!subs.length)throw new Error('路徑資料讀不懂');const o=newObj('path',{subs});mapSubs(o,o,(x,y)=>[x/100*S.doc.w,y/100*S.doc.h]);S.objs.push(o);styleOf(o,a);if(a.name)o.name=String(a.name).slice(0,30);S.sel=[o.id];});
+reg('object.set','修改物件的位置、大小、顏色、文字','object（物件 id）, x, y, w（寬度百分比，會等比例縮放）, rot, fill（#RRGGBB 或 none）, fill2（漸層第二色）, gradient（lin、rad、solid）, stroke（#RRGGBB 或 none）, strokeW, opacity, name；文字另有 text, size；矩形另有 radius',a=>{const o=cmdObj(a);styleOf(o,a);if(o.type==='text'){if(a.text!=null)o.text=String(a.text).slice(0,200);if(a.size!=null)o.size=numv(a.size,1,60,8)/100*S.doc.w;if(a.weight!=null)o.weight=+a.weight>=800?'900':+a.weight===400?'400':'700';}if(o.type==='rect'&&a.radius!=null)o.r=numv(a.radius,0,50,0)/100*Math.min(o.w,o.h)*2;placeObj(o,a);});
+reg('object.delete','刪除物件','object',a=>{const o=cmdObj(a);S.objs=S.objs.filter(x=>x!==o);S.sel=S.sel.filter(i=>i!==o.id);if(S.edit===o.id)S.edit=null;});
+reg('object.duplicate','複製物件','object',a=>{const o=cmdObj(a),n=clone(o);n.id=uid++;n.name=o.name+' 複本';delete n.g;translate(n,clone(n),S.doc.w*.03,S.doc.w*.03);S.objs.push(n);S.sel=[n.id];});
+reg('object.order','調整物件上下順序','object, to（top、bottom、up、down）',a=>{const o=cmdObj(a),i=S.objs.indexOf(o);S.objs.splice(i,1);const j=a.to==='top'?S.objs.length:a.to==='bottom'?0:a.to==='up'?Math.min(S.objs.length,i+1):Math.max(0,i-1);S.objs.splice(j,0,o);});
+reg('object.align','把物件對齊畫板','object, how（left、center、right、top、middle、bottom）',a=>{const o=cmdObj(a);render();const b=aabb([o]),W=S.doc.w,H=S.doc.h,h=a.how;let dx=0,dy=0;if(h==='left')dx=-b.x;else if(h==='center')dx=W/2-(b.x+b.w/2);else if(h==='right')dx=W-(b.x+b.w);else if(h==='top')dy=-b.y;else if(h==='middle')dy=H/2-(b.y+b.h/2);else if(h==='bottom')dy=H-(b.y+b.h);else throw new Error('how 不正確');translate(o,clone(o),dx,dy);});
+reg('objects.boolean','兩個形狀做聯集、相減、交集','a（下層主體的 id）, b（上層的 id）, op（or＝聯集、sub＝a 減去 b、and＝交集）',a=>{const A=byId(+a.a),B=byId(+a.b);if(!A||!B)throw new Error('找不到物件');if(!['or','sub','and'].includes(a.op))throw new Error('op 不正確');const fa=flat(A),fb=flat(B);if(!fa||!fb)throw new Error('只有單一封閉形狀可以運算');const res=polyBool(fa,fb,a.op);if(!res.length)throw new Error('運算後沒有剩下形狀');const base=toPath(clone(A));base.rot=0;delete base.g;base.subs=res.map(p=>({closed:true,nodes:simplifyClosed(p,.02).map(q=>N(q.x,q.y))})).filter(x=>x.nodes.length>2);S.objs=S.objs.filter(o=>o!==B).map(o=>o===A?base:o);S.sel=[base.id];});
+reg('artboard.set','設定畫板','w, h（像素）, bg（背景色）, transparent（true、false）',a=>{if(a.w!=null)S.doc.w=Math.round(numv(a.w,16,20000,S.doc.w));if(a.h!=null)S.doc.h=Math.round(numv(a.h,16,20000,S.doc.h));if(a.bg)S.doc.bg=hexOk(a.bg,S.doc.bg);if(a.transparent!=null)S.doc.bgOn=!a.transparent;});
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});render();}
+function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,60)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){S.noWelcome=true;if(S.tool!=='select')setTool('select');commit();}return{ok,fail};}
+function docSummary(){render();const W=S.doc.w,H=S.doc.h,r=v=>Math.round(v*10)/10;return{artboard:{w:W,h:H,bg:S.doc.bg},selected:S.sel,objects:S.objs.map((o,i)=>{const b=aabb([o]);return Object.assign({id:o.id,order:i,name:o.name,type:o.type,x:r((b.x+b.w/2)/W*100),y:r((b.y+b.h/2)/H*100),w:r(b.w/W*100),h:r(b.h/H*100)},o.type!=='image'?{fill:o.fill.t==='none'?'none':o.fill.c,stroke:o.stroke.on?o.stroke.c:'none'}:{},o.type==='text'?{text:o.text}:{});})};}
+async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
+  const out=await callLLM('你在操作一個向量繪圖軟體。依使用者的要求，輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。object 參數填物件的 id；物件清單裡 order 越大越上層。座標和大小都是畫板的百分比，顏色用 #RRGGBB。要畫圖形庫沒有的形狀時用 path.add。做不到的事就不要輸出指令。\n可用指令：\n'+cat,'目前的畫板與物件：\n'+JSON.stringify(docSummary())+'\n\n使用者要求：'+text,4000);
+  const a=out.indexOf('['),b=out.lastIndexOf(']');if(a<0||b<=a)throw new Error('AI 沒有給出可以執行的動作');let list;try{list=JSON.parse(out.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}
+  const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('AI 判斷這件事目前做不到');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
+(function(){const go=()=>{const t=$('#aiCmd').value.trim();if(!t)return toast('先打你想怎麼改');aiRun($('#aiCmdGo'),async()=>{await aiCommand(t);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});})();
+window.raby={run:(id,args)=>{try{runCmd(id,args);S.noWelcome=true;commit();}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:docSummary};
+window.RABY_EXPORT=()=>new Promise(res=>{if(!S.objs.length){toast('畫板上還沒有東西');return res(null);}const u=URL.createObjectURL(new Blob([toSVG()],{type:'image/svg+xml'})),im=new Image();im.onload=()=>{const k=Math.min(2,4096/Math.max(S.doc.w,S.doc.h)),c=document.createElement('canvas');c.width=Math.round(S.doc.w*k);c.height=Math.round(S.doc.h*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res(b?{blob:b,name:'raby-ai.png'}:null),'image/png');};im.onerror=()=>{URL.revokeObjectURL(u);res(null);};im.src=u;});
+window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
+
 /* ---------- 介面 ---------- */
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 (function initUI(){
