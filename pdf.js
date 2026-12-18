@@ -169,9 +169,9 @@ async function toJpeg(file){let bm;try{bm=await createImageBitmap(file,{imageOri
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9)),t=document.createElement('canvas'),s=Math.min(1,220/Math.max(c.width,c.height));t.width=c.width*s;t.height=c.height*s;t.getContext('2d').drawImage(c,0,0,t.width,t.height);
   return{type:'img',jpeg:new Uint8Array(await blob.arrayBuffer()),w:c.width,h:c.height,name:file.name,thumb:t.toDataURL('image/jpeg',.7)};}
 async function addFiles(files){let pages=0;const bad=[];
-  for(const f of files){try{
-      if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const doc=await PDFDoc.load(await f.arrayBuffer(),f.name);doc.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'pdf',page:pg,name:f.name,idx:i},rot:0});pages++;});}
-      else if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)){A.items.push({id:uid++,src:await toJpeg(f),rot:0});pages++;}
+  for(const f of files){const fi=(A.files=A.files||[]).push(f)-1;try{
+      if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const doc=await PDFDoc.load(await f.arrayBuffer(),f.name);doc.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'pdf',page:pg,name:f.name,idx:i},rot:0,fi,pi:i});pages++;});}
+      else if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)){A.items.push({id:uid++,src:await toJpeg(f),rot:0,fi,pi:0});pages++;}
       else bad.push(f.name+'（不支援這種檔案）');
     }catch(e){bad.push(f.name+'：'+e.message);}}
   if(pages){A.noWelcome=true;commit();toast(`已加入 ${pages} 頁`+(bad.length?`；${bad.length} 個檔案沒成功`:''));}
@@ -247,3 +247,12 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
 window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={A,PDFDoc,buildPDF,addFiles};
+
+/* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot})),wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));A.items=s.data.items.map(x=>{const b=map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot}:null;}).filter(Boolean);
+    Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
+{const _c=commit;commit=function(){_c();auto.touch();};}
+window.__pdf.auto=auto;
+/* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
+if('launchQueue' in window)launchQueue.setConsumer(async p=>{if(!p.files||!p.files.length)return;const fs=[];for(const h of p.files){try{fs.push(await h.getFile());}catch(e){}}if(fs.length){A.noWelcome=true;addFiles(fs);}});

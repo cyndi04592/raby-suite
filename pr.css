@@ -87,3 +87,17 @@ button:disabled{opacity:.6;cursor:wait}
 
 #top button,#top label{white-space:nowrap;flex:none}
 #bMagnet.on{border-color:var(--acc);color:var(--acc)}
+
+/* ---------- 手機直拿 ---------- */
+@media (max-width:820px){
+html,body{overflow:auto;height:auto}
+#app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 44vh auto 230px auto auto;height:auto;min-height:100dvh}
+#top,#bar,#tl{grid-column:1}
+#top{grid-row:1;padding:6px 8px;gap:5px}#top .sep{display:none}#top #aiCmd{flex:1 1 100%;min-width:0;margin:0;order:9}#top #aiCmdGo{order:10}
+#pv{grid-row:2;grid-column:1}#bar{grid-row:3;flex-wrap:wrap;padding:6px 8px;min-height:40px}#tl{grid-row:4;grid-template-columns:52px 1fr}
+#props{grid-row:5;grid-column:1;border-left:0;border-top:1px solid var(--line);overflow:visible}
+#bin{grid-row:6;grid-column:1;border-right:0;border-top:1px solid var(--line);max-height:280px}
+#tc{min-width:0}#toast{bottom:16px;max-width:90%}
+button,select{min-height:34px}
+.wbox{width:auto;margin:10px;padding:16px}.steps,.wgrid{grid-template-columns:1fr}
+}

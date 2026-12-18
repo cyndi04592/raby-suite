@@ -188,3 +188,10 @@ window.RABY_EXPORT=async()=>{if(window.__aeLast){toast('送出的是剛剛匯出
 window.RABY_IMPORT=f=>addImages([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__ae={C,play,pause,val,state,TPL,commit};
+
+/* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
+const auto=rabyAuto('ae',{save:()=>!C.layers.length?null:{data:{w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,layers:C.layers.map(l=>{const o=cpL(l);delete o._bb;o.src=l.img?l.img.src:null;delete o.img;return o;})},files:[]},
+  load:async s=>{const d=s.data,ls=[];for(const o of d.layers){const l={...o,img:null};if(o.src){const im=new Image();await new Promise(r=>{im.onload=r;im.onerror=r;im.src=o.src;});if(!im.naturalWidth)continue;l.img=im;}delete l.src;ls.push(l);}
+    pause();Object.assign(C,{w:d.w,h:d.h,dur:d.dur,bg:d.bg,bg2:d.bg2,sel:null,t:0,noWelcome:true});C.layers=ls;cv.width=C.w;cv.height=C.h;uid=Math.max(0,...ls.map(l=>l.id))+1;hist=[];hi=-1;commit();}});
+{const _c=commit;commit=function(){_c();auto.touch();};}
+window.__ae.auto=auto;

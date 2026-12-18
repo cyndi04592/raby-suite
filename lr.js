@@ -65,7 +65,7 @@ function histogram(){if(!G||!cur())return;const b=G.pixels(),h=new Uint32Array(2
 async function addFiles(files){let n=0;for(const f of files){if(!(f.type.startsWith('image/')||/\.(jpe?g|png|webp|avif|bmp)$/i.test(f.name)))continue;try{let bm;try{bm=await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){bm=await createImageBitmap(f);}
       const cap=Math.min(4096,(G&&G.max)||4096);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height);bm=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});}
       const t=document.createElement('canvas'),k=160/Math.max(bm.width,bm.height);t.width=bm.width*k;t.height=bm.height*k;t.getContext('2d').drawImage(bm,0,0,t.width,t.height);
-      const p={id:uid++,name:f.name.replace(/\.[^.]+$/,''),bm,w:bm.width,h:bm.height,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)};L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
+      const p={id:uid++,file:f,name:f.name.replace(/\.[^.]+$/,''),bm,w:bm.width,h:bm.height,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)};L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
   if(n){L.noWelcome=true;commit();buildStrip();syncUI();render();toast(`已加入 ${n} 張照片`);}}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
 async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));const side=+$('#expSide').value||99999,src=geom(p,p.s,Math.min(side,GX.max));GX.upload(src);GX.draw(p.s,false);
@@ -137,3 +137,9 @@ window.RABY_EXPORT=async()=>{const p=cur();if(!p){toast('還沒有加入照片')
 window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__lr={L,addFiles,render,geom,exportOne};
+
+/* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
+const auto=rabyAuto('lr',{save:()=>!L.photos.length?null:{data:{cur:L.photos.findIndex(p=>p.id===L.cur),s:L.photos.map(p=>cps(p.s))},files:L.photos.map(p=>p.file)},
+  load:async s=>{const n0=L.photos.length;await addFiles(s.files);const added=L.photos.slice(n0);if(added.length===s.data.s.length)added.forEach((p,i)=>{p.s=Object.assign(cps(D),s.data.s[i]);});if(added[s.data.cur])L.cur=added[s.data.cur].id;geoKey='';commit();render();syncUI();buildStrip();}});
+{const _c=commit;commit=function(){_c();auto.touch();};}
+window.__lr.auto=auto;

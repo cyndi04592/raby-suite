@@ -387,3 +387,9 @@ addEventListener('beforeunload',e=>{if(P.clips.length){e.preventDefault();e.retu
 new ResizeObserver(()=>{buildTL();}).observe($('#tlScroll'));
 commit();buildBin();requestAnimationFrame(loop);
 window.__pr={autoCut,aiCaptions,P,elMap,commit,importMedia,split,del,play,pause,seek,total,parseSRT,importSRT,addText,serialize};
+
+/* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
+const auto=rabyAuto('pr',{save:()=>(!P.media.length&&!P.clips.length)?null:{data:serialize(),files:P.media.filter(m=>m.file&&!m.missing).map(m=>m.file)},
+  load:async s=>{deserialize(s.data);P.noWelcome=true;if(s.files.length)await importMedia(s.files);showWelcome();}});
+{const _c=commit;commit=function(){_c();auto.touch();};}
+window.__pr.auto=auto;

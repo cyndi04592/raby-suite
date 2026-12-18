@@ -19,3 +19,6 @@
 - 向其他軟體（Adobe、Apple 等）學的是「做法」，不是外觀：名稱、圖示、介面圖片一律自己取、自己畫。
 - AE 的粒子在 `drawParticles()`（用圖層開始後的秒數算位置，不用亂數，匯出才會每次一樣）；「重複排列」是圖層上的 rn／rdx／rdy／rrot／rsc／rdl，在 `draw()` 裡重畫多次。
 - PS「移除圈起來的東西」在 `repairSel()`：只是用周圍顏色往內補，不是 AI，花紋複雜的地方會糊，介面文字要照實寫。
+- 自動存檔在 `shared/autosave.js` 的 `rabyAuto(key,{save,load})`，存在使用者那台電腦的瀏覽器（IndexedDB `raby-auto`）。PR、LR、AE、PDF 用它；PS、AI 向量是早期各自寫的。新工具一律用它，並在 commit 後呼叫 `auto.touch()`。
+- 手機直拿的版面寫在各工具 css 最下面的 `@media (max-width:820px)`；目前只有 PR、LR、PDF 有做。上方工具列在手機上不可以用 overflow 捲動（會把下拉選單切掉），用換行。
+- `manifest.webmanifest` 讓套件可以裝成電腦上的程式；裝了以後 PDF 檔點兩下會開 `pdf.html`（`launchQueue`）。圖示在 `shared/icon-*.png`，自己畫的。
