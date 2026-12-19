@@ -341,7 +341,31 @@ function exportSRT(){const ts=P.clips.filter(c=>c.kind==='text').sort((a,b)=>a.s
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
 const MIMES=[['video/mp4;codecs=avc1.640028,mp4a.40.2','MP4（H.264，最通用）','mp4'],['video/mp4;codecs=avc1.42E01E,mp4a.40.2','MP4（H.264 基本，最通用）','mp4'],['video/mp4;codecs=avc1,mp4a.40.2','MP4（H.264）','mp4'],['video/mp4','MP4（編碼由瀏覽器決定，相容性較差）','mp4'],['video/webm;codecs=vp9,opus','WebM（VP9）','webm'],['video/webm;codecs=vp8,opus','WebM（VP8）','webm'],['video/webm','WebM','webm']];
+/* 快速匯出：一格一格算，不用等影片播完（WebCodecs，見 shared/fastexport.js） */
+const _abufCache=new Map();
+async function decodeAudioOf(m){if(_abufCache.has(m.id))return _abufCache.get(m.id);let b=null;try{if(m.file){const oc=new OfflineAudioContext(2,1,48000);b=await oc.decodeAudioData(await m.file.arrayBuffer());}}catch(e){b=null;}_abufCache.set(m.id,b);return b;}
+async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&c.vol>0&&c.dur>0.01&&(mediaOf(c)||{}).kind!=='image');if(!cl.length)return null;
+  const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){bufs.set(m.id,await decodeAudioOf(m));}if(bufs.get(m.id))any=true;}if(!any)return null;
+  const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
+  for(const c of cl){const b=bufs.get(c.mid&&mediaOf(c)?mediaOf(c).id:-1);if(!b)continue;const s=c.start,e=c.start+c.dur,vol=c.vol,g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
+    g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
+    src.connect(g);g.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
+  return await oc.startRendering();}
+async function waitSeeks(){const dl=performance.now()+3000;for(;;){const pend=[...elMap.values()].map(r=>r.el).filter(e=>e.seeking||(e.readyState<2&&e.src&&e.tagName==='VIDEO'));if(!pend.length||performance.now()>dl)return;
+    await Promise.race([...pend.map(e=>new Promise(r=>{const f=()=>{e.removeEventListener('seeked',f);e.removeEventListener('loadeddata',f);r();};e.addEventListener('seeked',f);e.addEventListener('loadeddata',f);})),sleep(300)]);}}
+async function fastExport(){const fps=+$('#eFps').value,bit=+$('#eBit').value,T=total();$('#dExp').close();pause();P.sel=null;markSel();buildProps();
+  const ex={cancel:false,fast:true,fps0:P.fps};exporting=ex;$('#expMask').style.display='grid';const hint=$('#expBox').querySelectorAll('.hint')[1]||document.createElement('div'),oldHint=hint.innerHTML;hint.innerHTML='快速匯出：一格一格算，通常比影片本身還快。<br>請把這個分頁留在最前面。';
+  const bar=f=>{$('#expBar').firstElementChild.style.width=(f*100)+'%';$('#expTxt').textContent=Math.round(f*100)+'%';};const t0=performance.now();
+  let audio=null;
+  try{bar(0);$('#expTxt').textContent='正在處理聲音…';audio=await mixAudio(T);
+    const why=await rabyFast.check(P.w,P.h,fps,bit,!!audio);
+    if(why){exporting=null;$('#expMask').style.display='none';hint.innerHTML=oldHint;const o=[...$('#eFmt').options].find(x=>x.value!=='fast');if(!o)return toast('快速匯出用不了：'+why);$('#eFmt').value=o.value;toast('快速匯出用不了（'+why+'），改用一般錄影方式，影片多長就要等多久');return startExport();}
+    const blob=await rabyFast.encode({canvas:cv,w:P.w,h:P.h,fps,bitrate:bit,duration:T,audio,renderFrame:async(i,t)=>{P.t=t;sync();await waitSeeks();draw();},cancelled:()=>ex.cancel,onProgress:bar});
+    download(blob,($('#eName').value||'raby-pr')+'-'+stamp()+'.mp4');toast('匯出完成（用了 '+((performance.now()-t0)/1000).toFixed(1)+' 秒），檔案已下載。');}
+  catch(e){if(e.message==='cancel')toast('已取消匯出');else toast('快速匯出失敗：'+e.message+'。可以改選其他格式再試');}
+  finally{if(exporting===ex){exporting=null;$('#expMask').style.display='none';hint.innerHTML=oldHint;}P.t=0;sync();}}
 async function startExport(){if(!total())return toast('時間軸上還沒有片段');if(P.clips.some(c=>c.kind!=='text'&&(mediaOf(c)||{missing:true}).missing))return toast('有片段缺少素材檔，請先把檔案重新匯入');
+  if($('#eFmt').value==='fast')return fastExport();
   const mime=$('#eFmt').value,ext=(MIMES.find(m=>m[0]===mime)||[])[2]||'webm',fps=+$('#eFps').value;$('#dExp').close();pause();P.sel=null;markSel();buildProps();
   if(actx&&actx.state!=='running')await actx.resume();
   const stream=cv.captureStream(fps);let dest=null;if(actx){dest=actx.createMediaStreamDestination();master.connect(dest);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}
@@ -468,7 +492,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
 (function initUI(){
   const hd=$('#tlHead');hd.append(el('div','',''));TRACKS.forEach(t=>hd.append(el('div','',t.name)));
   const ss=$('#sSize');SIZES.forEach(([n],i)=>ss.append(new Option(n,String(i))));ss.value='0';ss.onchange=()=>{const s=SIZES[+ss.value];if(s){P.sizeTouched=true;setSize(s[1],s[2]);}};
-  const ef=$('#eFmt');MIMES.forEach(([m,n])=>{if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))ef.append(new Option(n,m));});
+  const ef=$('#eFmt');if(window.rabyFast&&typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined')ef.append(new Option('MP4（快速，H.264，建議）','fast'));MIMES.forEach(([m,n])=>{if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))ef.append(new Option(n,m));});
   $('#bImport').onclick=()=>$('#fMedia').click();$('#fMedia').onchange=e=>{importMedia([...e.target.files]);e.target.value='';};
   $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());}catch(err){toast('開啟失敗：'+err.message);}};
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),'raby-pr-'+stamp()+'.json');toast('專案已下載（不含素材檔，請把素材留在原資料夾）');};
