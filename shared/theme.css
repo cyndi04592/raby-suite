@@ -1,0 +1,128 @@
+/* 芮比創作套件：共用設計規範（v34）
+   每個工具自己的 css 先載入，這支最後載入，統一顏色、圓角、間距、陰影、按鈕和輸入框。
+   各工具只保留自己的主色 --acc（PS 粉、LR 藍、AI 橘、PR 紫、AE 淡紫、PDF 綠）。
+   圓角：瀏覽器支援 corner-shape（新版 Chrome）時用「連續曲率」的超圓角，不支援就是一般圓角。 */
+:root{
+  color-scheme:dark;
+  /* 中性色：偏冷的深灰，層次靠明度而不是靠線 */
+  --bg:#141416;--panel:#1c1c1f;--panel2:#26262a;--panel3:#303035;
+  --line:#ffffff14;--line2:#ffffff22;
+  --tx:#ececf0;--mut:#9696a0;--dim:#6c6c76;
+  --acc2:#5aa9ff;
+  --field:#0f0f12;
+  /* 圓角 */
+  --r1:7px;--r2:10px;--r3:14px;--r4:18px;--r5:24px;
+  /* 陰影 */
+  --sh1:0 1px 2px #0006,inset 0 1px 0 #ffffff0d;
+  --sh2:0 8px 24px #0008,0 2px 6px #0005;
+  --sh3:0 30px 80px #000a,0 8px 24px #0007;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --font:"SF Pro Text","PingFang TC","Microsoft JhengHei UI","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;
+}
+html,body{font-family:var(--font);-webkit-font-smoothing:antialiased;letter-spacing:.01em}
+body{background:var(--bg)}
+::selection{background:color-mix(in srgb,var(--acc) 45%,transparent)}
+
+/* 捲軸：細、圓、不搶眼 */
+*{scrollbar-width:thin;scrollbar-color:#ffffff26 transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#ffffff24;border-radius:10px;border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background-color:#ffffff40}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+
+/* 按鈕 */
+button{
+  background:linear-gradient(180deg,#ffffff0d,#ffffff03) ,var(--panel2);
+  border:1px solid var(--line);border-radius:var(--r2);padding:5px 11px;color:var(--tx);
+  box-shadow:var(--sh1);
+  transition:background-color .15s var(--ease),border-color .15s var(--ease),box-shadow .2s var(--ease),transform .12s var(--ease),color .15s;
+}
+button:hover{background-color:var(--panel3);border-color:var(--line2)}
+button:active{transform:scale(.97);box-shadow:0 0 0 #0000,inset 0 1px 2px #0006}
+button:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 45%,transparent)}
+button.pri,button.on.pri{
+  background:linear-gradient(180deg,#ffffff2e,#ffffff00 60%),var(--acc);border-color:color-mix(in srgb,var(--acc) 70%,#fff 10%);
+  color:#fff;font-weight:600;text-shadow:0 1px 1px #0003;
+  box-shadow:0 4px 14px color-mix(in srgb,var(--acc) 35%,transparent),inset 0 1px 0 #ffffff40;
+}
+button.pri:hover{filter:brightness(1.08);background-color:var(--acc)}
+button:disabled{opacity:.45;box-shadow:none}
+
+/* 輸入框、下拉選單 */
+input,select,textarea{
+  background:var(--field);border:1px solid var(--line);border-radius:var(--r2);color:var(--tx);
+  transition:border-color .15s,box-shadow .15s;
+}
+input:hover,select:hover,textarea:hover{border-color:var(--line2)}
+input:focus,select:focus,textarea:focus{border-color:color-mix(in srgb,var(--acc) 80%,#fff 0%);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent);outline:none}
+select{appearance:none;-webkit-appearance:none;padding-right:26px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a0a0aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center}
+select option{background:#1c1c1f;color:var(--tx)}
+input[type=checkbox],input[type=radio]{accent-color:var(--acc);box-shadow:none;width:15px;height:15px}
+input[type=color]{border-radius:var(--r1);border:1px solid var(--line2);background:var(--field);padding:2px;cursor:pointer}
+input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
+
+/* 滑桿：細軌道＋白色圓鈕 */
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;border:0;box-shadow:none;padding:0;height:18px;cursor:pointer;accent-color:var(--acc)}
+input[type=range]:focus{box-shadow:none}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,#ffffff38,#ffffff1c)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#f4f4f6;border:0;box-shadow:0 1px 3px #0009,0 0 0 .5px #0004;transition:transform .12s var(--ease)}
+input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.25);box-shadow:0 0 0 5px color-mix(in srgb,var(--acc) 30%,transparent),0 1px 3px #0009}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:#ffffff30}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#f4f4f6;border:0;box-shadow:0 1px 3px #0009}
+
+/* 按鈕上的快捷鍵小標：預設收起來（滑過按鈕會在提示裡看到），在「快捷鍵」視窗可以打開 */
+.kk{display:none}
+body.showKeys .kk{display:inline-block;border-radius:5px;opacity:.6;border-color:#ffffff40}
+
+/* 上方列、工具列、側邊面板 */
+#top{background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:saturate(1.6) blur(20px);border-bottom:1px solid var(--line);gap:6px}
+#top .brand{font-weight:700;letter-spacing:.02em}
+#opt{background:var(--bg);border-bottom:1px solid var(--line)}
+#tools{background:var(--panel);border-right:1px solid var(--line);gap:4px;padding:8px 0}
+#tools button{background:transparent;border:1px solid transparent;box-shadow:none;border-radius:var(--r2);color:var(--mut)}
+#tools button:hover{background:#ffffff0f;color:var(--tx)}
+#tools button.on{background:linear-gradient(180deg,#ffffff26,#ffffff00),var(--acc);border-color:transparent;color:#fff;box-shadow:0 4px 12px color-mix(in srgb,var(--acc) 40%,transparent),inset 0 1px 0 #ffffff33}
+#side,#props,#right,#left,#panel,#layersWrap{background:var(--panel)}
+#stage{background:#0e0e10}
+h4{letter-spacing:.03em}
+
+/* 分段切換（例如 PR 的工作區） */
+.seg,.segs,#ws,#wsTabs{background:var(--field);border:1px solid var(--line);border-radius:var(--r3);padding:3px;gap:2px;box-shadow:inset 0 1px 2px #0006}
+.seg button,.segs button,#ws button,#wsTabs button{background:transparent;border:0;box-shadow:none;border-radius:calc(var(--r3) - 4px)}
+.seg button.on,.segs button.on,#ws button.on,#wsTabs button.on{background:linear-gradient(180deg,#ffffff1f,#ffffff05),var(--panel3);box-shadow:0 1px 3px #0008,inset 0 1px 0 #ffffff14;color:var(--tx)}
+
+/* 對話框：毛玻璃、大圓角 */
+dialog{background:color-mix(in srgb,#232327 90%,transparent);backdrop-filter:saturate(1.8) blur(30px);border:1px solid var(--line2);border-radius:var(--r5);box-shadow:var(--sh3);padding:22px 24px;color:var(--tx)}
+dialog::backdrop{background:#0008;backdrop-filter:blur(3px)}
+dialog h3{margin-top:0;font-size:17px;font-weight:700;letter-spacing:.02em}
+
+/* 提示訊息：膠囊、毛玻璃 */
+#toast{background:color-mix(in srgb,#2a2a2f 82%,transparent);backdrop-filter:saturate(1.8) blur(20px);border:1px solid var(--line2);border-radius:999px;padding:9px 18px;box-shadow:var(--sh2);font-weight:500}
+
+/* 歡迎畫面 */
+#welcome{background:color-mix(in srgb,#0e0e10 88%,transparent);backdrop-filter:blur(14px)}
+#welcome>div,#welcome .box,#welcome .card{border-radius:var(--r5)}
+
+/* 下拉選單（各工具上方的「物件」「文字」等選單、全部工具、送到） */
+#navMenu,#sendMenu,.menu,.mpop,.pop{background:color-mix(in srgb,#26262a 92%,transparent)!important;backdrop-filter:saturate(1.8) blur(24px);border:1px solid var(--line2)!important;border-radius:var(--r3)!important;box-shadow:var(--sh2)!important}
+#navMenu a,#sendMenu a,#sendMenu button{border-radius:var(--r1)!important}
+
+/* 超圓角（連續曲率），新版 Chrome 才有；圓角數值放大一點，看起來才像 Apple 的圓 */
+@supports (corner-shape:squircle){
+  :root{--r1:10px;--r2:14px;--r3:19px;--r4:24px;--r5:32px}
+  button,input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea,dialog,#toast,#navMenu,#sendMenu,.menu,.mpop,.pop,.seg,.segs,#ws,.card,.tile .ic,.panel,#strip{corner-shape:squircle}
+  #toast{corner-shape:round}
+}
+#wsTabs{overflow:visible;display:flex}
+#wsTabs button{border-right:0!important;padding:4px 12px}
+#wsTabs button.on{background:linear-gradient(180deg,#ffffff26,#ffffff00),var(--acc);color:#fff;box-shadow:0 2px 8px color-mix(in srgb,var(--acc) 40%,transparent)}
+/* 工具列上的按鍵小字：滑過才出現 */
+#tools .kb{color:var(--mut);opacity:0;font-size:8.5px;transition:opacity .15s}
+#tools button:hover .kb,body.showKeys #tools .kb{opacity:.85}
+#tools button.on .kb{color:#fff}
+#tools button span{opacity:.85;letter-spacing:.02em}
+#top button{padding:4px 10px}
