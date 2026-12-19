@@ -6,15 +6,21 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clea
 
 /* ---------- 調色引擎（WebGL，瀏覽器內建） ---------- */
 const BANDS=[['紅','#e5484d',0],['橙','#f08c2e',30],['黃','#e6c84a',58],['綠','#46a758',120],['青','#3fc1c9',180],['藍','#3e7bfa',225],['紫','#8e5cf7',275],['洋紅','#e24fb6',320]];
-const D={exp:0,con:0,hi:0,sh:0,wh:0,bl:0,temp:0,tint:0,vib:0,sat:0,clar:0,sharp:0,vig:0,grain:0,fade:0,bw:false,hs:[0,0,0,0,0,0,0,0],hl:[0,0,0,0,0,0,0,0],hh:[0,0,0,0,0,0,0,0],cg:{sh:[0,0,0],mid:[0,0,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50},pc:null,asp:'orig',rot:0,flip:false,str:0,zoom:1,cx:0,cy:0};
+const D={exp:0,con:0,hi:0,sh:0,wh:0,bl:0,temp:0,tint:0,vib:0,sat:0,clar:0,sharp:0,vig:0,grain:0,fade:0,bw:false,hs:[0,0,0,0,0,0,0,0],hl:[0,0,0,0,0,0,0,0],hh:[0,0,0,0,0,0,0,0],cg:{sh:[0,0,0],mid:[0,0,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50},pc:null,cv:null,asp:'orig',rot:0,flip:false,str:0,zoom:1,cx:0,cy:0};
 const cpCg=g=>{g=g||D.cg;return{sh:[...(g.sh||[0,0,0])],mid:[...(g.mid||[0,0,0])],hi:[...(g.hi||[0,0,0])],gl:[...(g.gl||[0,0,0])],bal:g.bal||0,blend:g.blend==null?50:g.blend};};
-const cps=s=>({...s,hs:[...(s.hs||D.hs)],hl:[...(s.hl||D.hl)],hh:[...(s.hh||D.hh)],cg:cpCg(s.cg),pc:s.pc?{...s.pc}:null});
+const CVCH=['rgb','r','g','b'],cpCv=c=>{if(!c)return null;const o={};CVCH.forEach(k=>{if(c[k])o[k]=c[k].map(p=>[p[0],p[1]]);});return o;};
+/* 曲線：單調三次內插（點跟點之間不會亂彎），回傳 256 格 */
+function curveLut(pts){const P=(pts&&pts.length>=2?pts:[[0,0],[255,255]]).slice().sort((a,b)=>a[0]-b[0]),n=P.length,o=new Float32Array(256);
+  const dx=[],dy=[],m=[];for(let i=0;i<n-1;i++){dx[i]=Math.max(1e-6,P[i+1][0]-P[i][0]);dy[i]=(P[i+1][1]-P[i][1])/dx[i];}
+  m[0]=dy[0];m[n-1]=dy[n-2];for(let i=1;i<n-1;i++)m[i]=dy[i-1]*dy[i]<=0?0:3*(dx[i-1]+dx[i])/((2*dx[i]+dx[i-1])/dy[i-1]+(dx[i]+2*dx[i-1])/dy[i]);
+  for(let x=0;x<256;x++){let y;if(x<=P[0][0])y=P[0][1];else if(x>=P[n-1][0])y=P[n-1][1];else{let i=0;while(x>P[i+1][0])i++;const h=dx[i],t=(x-P[i][0])/h,t2=t*t,t3=t2*t;y=(2*t3-3*t2+1)*P[i][1]+(t3-2*t2+t)*h*m[i]+(-2*t3+3*t2)*P[i+1][1]+(t3-t2)*h*m[i+1];}o[x]=clamp(y,0,255);}return o;}
+const cps=s=>({...s,hs:[...(s.hs||D.hs)],hl:[...(s.hl||D.hl)],hh:[...(s.hh||D.hh)],cg:cpCg(s.cg),pc:s.pc?{...s.pc}:null,cv:cpCv(s.cv)});
 /* 每個顏色的影響範圍：跟左右兩個顏色之間線性分配，加起來剛好 1（灰色不受影響） */
 const GAPL=BANDS.map((b,i)=>((b[2]-BANDS[(i+7)%8][2])+360)%360),GAPR=BANDS.map((b,i)=>((BANDS[(i+1)%8][2]-b[2])+360)%360);
 function bandW(h){return BANDS.map((b,i)=>{let d=((h-b[2])%360+540)%360-180;return d<0?Math.max(0,1+d/GAPL[i]):Math.max(0,1-d/GAPR[i]);});}
 function rgbHue(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(d<1e-4)return{h:0,s:0};let h=mx===r?((g-b)/d+6)%6:mx===g?(b-r)/d+2:(r-g)/d+4;return{h:h*60,s:d};}
 const VS='attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;uv.y=1.-uv.y;gl_Position=vec4(p,0.,1.);}';
-const FS=`precision highp float;varying vec2 uv;uniform sampler2D t;uniform vec2 px;uniform float exp_,con,hi,sh,wh,bl,temp,tint,vib,sat,clar,sharp,vig,grain,fade,bw,bypass;uniform float hs[8];uniform float hl[8];uniform float hh[8];uniform float hc[8];uniform float gpl[8];uniform float gr[8];uniform vec4 cgh,cgs,cgl;uniform vec2 cgb;uniform float pcOn,pcH,pcS,pcR,pcVis;uniform vec3 pcD;
+const FS=`precision highp float;varying vec2 uv;uniform sampler2D t;uniform vec2 px;uniform float exp_,con,hi,sh,wh,bl,temp,tint,vib,sat,clar,sharp,vig,grain,fade,bw,bypass;uniform float hs[8];uniform float hl[8];uniform float hh[8];uniform float hc[8];uniform float gpl[8];uniform float gr[8];uniform vec4 cgh,cgs,cgl;uniform vec2 cgb;uniform float pcOn,pcH,pcS,pcR,pcVis,cvOn;uniform sampler2D lut;uniform vec3 pcD;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 vec3 hrot(vec3 c,float a){float co=cos(a),si=sin(a);vec3 k=vec3(.57735);return c*co+cross(k,c)*si+k*dot(k,c)*(1.-co);}
 vec3 chroma(float h){vec3 k=clamp(abs(mod(h/60.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);return k-dot(k,vec3(.2126,.7152,.0722));}
@@ -30,6 +36,7 @@ void main(){vec3 raw=texture2D(t,uv).rgb;if(bypass>.5){gl_FragColor=vec4(raw,1.)
  c*=max(l2,0.)/max(l,1e-4);
  c=(c-.5)*(1.+con*.8)+.5;
  c=c*(1.-fade*.22)+fade*.11;
+ if(cvOn>.5){vec3 q=clamp(c,0.,1.)*(255./256.)+.5/256.;c=vec3(texture2D(lut,vec2(q.r,.5)).r,texture2D(lut,vec2(q.g,.5)).g,texture2D(lut,vec2(q.b,.5)).b);}
  l=lum(c);float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),s=mx-mn;
  float h=hue(max(c,0.)),ks=0.,kl=0.,kh=0.;for(int i=0;i<8;i++){float d=mod(h-hc[i]+540.,360.)-180.;float w=d<0.?max(0.,1.+d/gpl[i]):max(0.,1.-d/gr[i]);ks+=w*hs[i];kl+=w*hl[i];kh+=w*hh[i];}
  float ws=smoothstep(.015,.12,s);
@@ -50,11 +57,14 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
   const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(pr));gl.useProgram(pr);
   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
   const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);for(const[k,v]of[[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);
-  const U=n=>gl.getUniformLocation(pr,n);gl.uniform1fv(U('hc'),BANDS.map(b=>b[2]));gl.uniform1fv(U('gpl'),GAPL);gl.uniform1fv(U('gr'),GAPR);
+  const lt=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,lt);for(const[k,v]of[[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(1024));gl.activeTexture(gl.TEXTURE0);let lutKey='';
+  const U=n=>gl.getUniformLocation(pr,n);gl.uniform1i(U('t'),0);gl.uniform1i(U('lut'),1);gl.uniform1fv(U('hc'),BANDS.map(b=>b[2]));gl.uniform1fv(U('gpl'),GAPL);gl.uniform1fv(U('gr'),GAPR);
   return{max:gl.getParameter(gl.MAX_TEXTURE_SIZE),
     upload(src){canvas.width=src.width;canvas.height=src.height;gl.viewport(0,0,src.width,src.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.uniform2f(U('px'),1/src.width,1/src.height);},
     draw(s,bypass){const f=(n,v)=>gl.uniform1f(U(n),v);f('exp_',s.exp/100);for(const k of['con','hi','sh','wh','bl','temp','tint','vib','sat','clar','sharp','vig','grain','fade'])f(k,s[k]/100);f('bw',s.bw?1:0);f('bypass',bypass?1:0);gl.uniform1fv(U('hs'),s.hs.map(v=>v/100));gl.uniform1fv(U('hl'),s.hl.map(v=>v/100));gl.uniform1fv(U('hh'),(s.hh||D.hh).map(v=>v/100));
       const g=s.cg||D.cg,Z=['sh','mid','hi','gl'];gl.uniform4fv(U('cgh'),Z.map(z=>g[z][0]));gl.uniform4fv(U('cgs'),Z.map(z=>g[z][1]/100));gl.uniform4fv(U('cgl'),Z.map(z=>g[z][2]/100));gl.uniform2f(U('cgb'),g.bal/100,g.blend/100);
+      const cvk=s.cv?JSON.stringify(s.cv):'';f('cvOn',cvk?1:0);if(cvk&&cvk!==lutKey){lutKey=cvk;const A=curveLut(s.cv.rgb),C=['r','g','b'].map(k=>curveLut(s.cv[k])),b=new Uint8Array(1024);for(let x=0;x<256;x++){const v=A[x];for(let j=0;j<3;j++){const i=Math.min(255,Math.round(v)),fr=v-Math.floor(v);const lo=C[j][Math.floor(v)],hi=C[j][Math.min(255,Math.floor(v)+1)];b[x*4+j]=Math.round(lo+(hi-lo)*fr);}b[x*4+3]=255;}
+        gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,b);gl.activeTexture(gl.TEXTURE0);}
       const pc=s.pc;f('pcOn',pc?1:0);f('pcVis',pc&&L.pcVis?1:0);if(pc){f('pcH',pc.h);f('pcS',pc.s);f('pcR',pc.r||30);gl.uniform3f(U('pcD'),(pc.dh||0)/100,(pc.ds||0)/100,(pc.dl||0)/100);}gl.drawArrays(gl.TRIANGLE_STRIP,0,4);},
     pixel(x,y){const b=new Uint8Array(4);gl.readPixels(x,canvas.height-1-y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;},
     pixels(){const w=canvas.width,h=canvas.height,b=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;}};}
@@ -104,11 +114,16 @@ reg('develop.pointColor','自選顏色：只改照片裡某一個特定顏色（
   if(a.x!=null&&a.y!=null){const c=pickAt(+a.x,+a.y,true),r=rgbHue(c[0]/255,c[1]/255,c[2]/255);if(r.s<.04)throw new Error('這個位置幾乎是灰色，挑一個有顏色的地方');s.pc={...(s.pc||{dh:0,ds:0,dl:0,r:30}),h:r.h,s:r.s,rgb:[c[0],c[1],c[2]]};}
   else if(a.hue!=null){const h=((+a.hue%360)+360)%360;s.pc={...(s.pc||{dh:0,ds:0,dl:0,r:30}),h,s:a.sat!=null?clamp(+a.sat,0,1):.5};}
   if(!s.pc)throw new Error('先告訴我要改哪個顏色（hue 或 x、y）');if(a.shiftHue!=null)s.pc.dh=clamp(Math.round(+a.shiftHue),-100,100);if(a.shiftSat!=null)s.pc.ds=clamp(Math.round(+a.shiftSat),-100,100);if(a.shiftLum!=null)s.pc.dl=clamp(Math.round(+a.shiftLum),-100,100);if(a.range!=null)s.pc.r=clamp(Math.round(+a.range),10,90);});
+const CVN={rgb:'rgb',all:'rgb','全部':'rgb',r:'r','紅':'r',g:'g','綠':'g',b:'b','藍':'b'};
+const CURVES={'加對比':[[0,0],[64,52],[192,206],[255,255]],'柔和':[[0,0],[64,74],[192,184],[255,255]],'底片褪色':[[0,34],[70,72],[190,196],[255,236]],'提亮暗部':[[0,0],[48,72],[160,178],[255,255]],'壓暗亮部':[[0,0],[96,92],[200,180],[255,232]]};
+reg('develop.curve','曲線：調整從暗到亮每一段的亮度（也能分紅綠藍調顏色）','channel（rgb 全部、r 紅、g 綠、b 藍）, points（點的清單，每點 [原本亮度, 改成亮度]，0-255，例如 [[0,0],[64,52],[192,206],[255,255]] 是加對比）或 preset（'+Object.keys(CURVES).join('、')+'）, reset（true 這條還原、all 全部還原）',a=>{const s=need().s;if(a.reset==='all'){s.cv=null;return;}const ch=CVN[a.channel||'rgb'];if(!ch)throw new Error('channel 只能是 rgb、r、g、b');
+  let pts=a.preset?CURVES[a.preset]:a.points;if(a.reset)pts=null;else{if(!Array.isArray(pts)||pts.length<2)throw new Error('至少要兩個點，或用 preset');pts=pts.map(p=>[clamp(Math.round(+p[0]),0,255),clamp(Math.round(+p[1]),0,255)]).sort((x,y)=>x[0]-y[0]);}
+  const cv=cpCv(s.cv)||{};if(pts)cv[ch]=pts;else delete cv[ch];s.cv=Object.keys(cv).length?cv:null;});
 /* 從照片取色：raw=true 取沒調色前的顏色（自選顏色要用調色前的，才會跟著畫面算） */
 function pickAt(fx,fy,raw){if(!G)throw new Error('這個瀏覽器不支援調色');const cv=$('#view'),x=clamp(Math.round(fx*(cv.width-1)),0,cv.width-1),y=clamp(Math.round(fy*(cv.height-1)),0,cv.height-1);const p=cur();
   if(raw){const s=p.s,tmp={...cps(D),exp:s.exp,con:s.con,hi:s.hi,sh:s.sh,wh:s.wh,bl:s.bl,temp:s.temp,tint:s.tint,fade:s.fade};G.draw(tmp,false);const c=G.pixel(x,y);G.draw(s,L.before);return c;}
   return G.pixel(x,y);}
-reg('develop.preset','套用預設集','name（'+PRESETS.map(p=>p[0]).join('、')+'）',a=>{const pr=PRESETS.find(p=>p[0]===a.name);if(!pr)throw new Error('沒有這個預設集');const p=need(),g={asp:p.s.asp,rot:p.s.rot,flip:p.s.flip,str:p.s.str,zoom:p.s.zoom,cx:p.s.cx,cy:p.s.cy};p.s=Object.assign(cps(D),g,pr[1]);p.s.hs=[...(pr[1].hs||D.hs)];p.s.hl=[...(pr[1].hl||D.hl)];p.s.hh=[...(pr[1].hh||D.hh)];p.s.cg=cpCg(pr[1].cg);p.s.pc=null;});
+reg('develop.preset','套用預設集','name（'+PRESETS.map(p=>p[0]).join('、')+'）',a=>{const pr=PRESETS.find(p=>p[0]===a.name);if(!pr)throw new Error('沒有這個預設集');const p=need(),g={asp:p.s.asp,rot:p.s.rot,flip:p.s.flip,str:p.s.str,zoom:p.s.zoom,cx:p.s.cx,cy:p.s.cy};p.s=Object.assign(cps(D),g,pr[1]);p.s.hs=[...(pr[1].hs||D.hs)];p.s.hl=[...(pr[1].hl||D.hl)];p.s.hh=[...(pr[1].hh||D.hh)];p.s.cg=cpCg(pr[1].cg);p.s.pc=null;p.s.cv=cpCv(pr[1].cv);});
 function autoEnhance(p){if(!G)throw new Error('這個瀏覽器不支援調色');const keep=p.s;p.s=Object.assign(cps(D),{asp:keep.asp,rot:keep.rot,flip:keep.flip,str:keep.str,zoom:keep.zoom,cx:keep.cx,cy:keep.cy});geoKey='';render();G.draw(p.s,false);
   const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/80000)*4);let n=0,sr=0,sg=0,sb=0;for(let i=0;i<b.length;i+=step){const l=Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722);h[l]++;n++;if(l>40&&l<215){sr+=b[i];sg+=b[i+1];sb+=b[i+2];}}
   const pct=q=>{let a=0;for(let i=0;i<256;i++){a+=h[i];if(a>=n*q)return i/255;}return 1;},lo=pct(.02),mid=pct(.5),hi=pct(.98),s=p.s,r=v=>Math.round(v);
@@ -185,12 +200,35 @@ function buildColorUI(P){
   P.append(el('h4','','分區上色'));const wg=el('div','wheels');wg.append(wheel('sh','暗部'),wheel('mid','中間調'),wheel('hi','亮部'),wheel('gl','整體'));P.append(wg);
   ctl._cbl=slider('混合',0,100,()=>cur().s.cg.blend,v=>cur().s.cg.blend=v);ctl._cbal=slider('平衡',-100,100,()=>cur().s.cg.bal,v=>cur().s.cg.bal=v);P.append(ctl._cbl.r,ctl._cbal.r);
   bindPick();setTimeout(()=>{buildMix();buildPC();});}
+let cvCh='rgb';
+function curveUI(){const w=el('div','curve');const top=el('div','cvTop');const tabs=el('div','cvTabs');[['rgb','全部','#ddd'],['r','紅','#ff6b6b'],['g','綠','#5fd068'],['b','藍','#5b9bff']].forEach(([k,t,c])=>{const b=el('button','',t);b.dataset.ch=k;b.style.setProperty('--c',c);b.onclick=()=>{cvCh=k;drawCurve();};tabs.append(b);});
+  const ps=el('select');ps.append(new Option('快速曲線…',''));Object.keys(CURVES).forEach(k=>ps.append(new Option(k,k)));ps.onchange=()=>{if(ps.value)act('develop.curve',{channel:cvCh,preset:ps.value});ps.value='';};
+  const rs=el('button','','還原');rs.title='這條曲線還原成直線';rs.onclick=()=>act('develop.curve',{channel:cvCh,reset:true});top.append(tabs,ps,rs);
+  const cv=el('canvas');cv.id='cvCanvas';cv.width=cv.height=480;w.append(el('div','cvLab','曲線'),top,cv,el('p','hint','點線上加一個點，拖動它；把點拖出框外或點兩下就刪掉。往上拖變亮、往下變暗。'));
+  let drag=-1,down=false;const pos=e=>{const r=cv.getBoundingClientRect();return[clamp(Math.round((e.clientX-r.left)/r.width*255),0,255),clamp(Math.round((1-(e.clientY-r.top)/r.height)*255),0,255),(e.clientX<r.left-12||e.clientX>r.right+12||e.clientY<r.top-12||e.clientY>r.bottom+12)];};
+  const pts=()=>{const p=cur();return(p&&p.s.cv&&p.s.cv[cvCh])?p.s.cv[cvCh].map(q=>[...q]):[[0,0],[255,255]];};
+  const put=a=>{const p=cur();const c=cpCv(p.s.cv)||{};const straight=a.length===2&&a[0][0]===0&&a[0][1]===0&&a[1][0]===255&&a[1][1]===255;if(straight)delete c[cvCh];else c[cvCh]=a;p.s.cv=Object.keys(c).length?c:null;render();drawCurve();};
+  cv.onpointerdown=e=>{if(!cur())return;const [x,y]=pos(e),a=pts(),r=cv.getBoundingClientRect(),k=255/r.width;let i=a.findIndex(q=>Math.hypot(q[0]-x,q[1]-y)<14*k);
+    if(i<0){a.push([x,y]);a.sort((p,q)=>p[0]-q[0]);i=a.findIndex(q=>q[0]===x&&q[1]===y);put(a);}drag=i;down=true;cv.setPointerCapture(e.pointerId);};
+  cv.onpointermove=e=>{if(drag<0)return;const [x,y,out]=pos(e),a=pts();if(!a[drag])return;const lo=drag>0?a[drag-1][0]+1:0,hi=drag<a.length-1?a[drag+1][0]-1:255;
+    if(out&&a.length>2&&drag>0&&drag<a.length-1){a.splice(drag,1);drag=-1;put(a);return;}a[drag]=[drag===0?Math.min(x,hi):drag===a.length-1?Math.max(x,lo):clamp(x,lo,hi),y];put(a);};
+  cv.onpointerup=()=>{if(down){down=false;drag=-1;commit();}};
+  cv.ondblclick=e=>{if(!cur())return;const [x,y]=pos(e),a=pts(),r=cv.getBoundingClientRect(),k=255/r.width;const i=a.findIndex(q=>Math.hypot(q[0]-x,q[1]-y)<14*k);if(i>0&&i<a.length-1){a.splice(i,1);put(a);commit();}};
+  ctl._curve={sync:drawCurve};return w;}
+function drawCurve(){const cv=$('#cvCanvas');if(!cv)return;document.querySelectorAll('.cvTabs button').forEach(b=>b.classList.toggle('on',b.dataset.ch===cvCh));const x=cv.getContext('2d'),W=cv.width,p=cur();x.clearRect(0,0,W,W);x.fillStyle='#17181c';x.fillRect(0,0,W,W);
+  x.strokeStyle='#2c2e36';x.lineWidth=2;for(let i=1;i<4;i++){x.beginPath();x.moveTo(i*W/4,0);x.lineTo(i*W/4,W);x.moveTo(0,i*W/4);x.lineTo(W,i*W/4);x.stroke();}
+  x.strokeStyle='#3a3c46';x.beginPath();x.moveTo(0,W);x.lineTo(W,0);x.stroke();
+  const col={rgb:'#e6e7ea',r:'#ff6b6b',g:'#5fd068',b:'#5b9bff'};const cvs=p&&p.s.cv||{};
+  for(const k of CVCH){if(k===cvCh||!cvs[k])continue;const l=curveLut(cvs[k]);x.strokeStyle=col[k]+'66';x.lineWidth=2;x.beginPath();for(let i=0;i<256;i++){const px=i/255*W,py=W-l[i]/255*W;i?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();}
+  const a=(cvs[cvCh])||[[0,0],[255,255]],l=curveLut(a);x.strokeStyle=col[cvCh];x.lineWidth=4;x.beginPath();for(let i=0;i<256;i++){const px=i/255*W,py=W-l[i]/255*W;i?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();
+  x.fillStyle='#fff';a.forEach(q=>{x.beginPath();x.arc(q[0]/255*W,W-q[1]/255*W,9,0,7);x.fill();x.strokeStyle='#000';x.lineWidth=2;x.stroke();});}
 let _pcFor=null;
 function syncColorUI(){document.querySelectorAll('.mixTabs button[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===L.mixMode));const p=cur(),key=p?p.id+':'+!!p.s.pc+':'+(p.s.pc&&p.s.pc.h):'';if(key!==_pcFor&&$('#pcBox')){_pcFor=key;buildPC();}}
 (function init(){
   try{G=makeGL($('#view'));}catch(e){G=null;}if(!G)toast('這個瀏覽器沒有開啟 WebGL，無法調色。請用 Chrome 或 Edge');
   const P=$('#panel');const pg=el('div','pgrid');PRESETS.forEach(([n])=>{const b=el('button','',n);b.onclick=()=>act('develop.preset',{name:n});pg.append(b);});P.append(el('h4','','一鍵風格'),pg);
   SL.forEach(([title,list])=>{P.append(el('h4','',title));list.forEach(([k,label,mn,mx])=>{ctl[k]=slider(label,mn,mx,()=>cur().s[k],v=>cur().s[k]=v);P.append(ctl[k].r);});
+    if(title==='光線')P.append(curveUI());
     if(title==='色彩'){const r=el('div','srow');const lb=el('label','chk');const c=el('input');c.type='checkbox';c.id='bw';c.onchange=()=>{if(cur()){cur().s.bw=c.checked;commit();render();}};lb.append(c,' 黑白');r.append(el('label','',''),lb);P.append(r);}});
   buildColorUI(P);
   P.append(el('h4','','裁切與轉正'));const cr=el('div','srow');const as=el('select');as.id='asp';[['orig','原始比例'],['1:1','1:1 正方'],['4:5','4:5 IG 直式'],['9:16','9:16 限動'],['16:9','16:9 橫式'],['3:2','3:2'],['2:3','2:3'],['5:4','5:4']].forEach(([v,t])=>as.append(new Option(t,v)));as.onchange=()=>act('crop.set',{aspect:as.value});

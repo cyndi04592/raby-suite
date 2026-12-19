@@ -93,3 +93,11 @@ button,select{min-height:34px}input[type=range]{min-height:28px}
 .wbg canvas{width:100%;height:100%;display:block;border-radius:50%}
 .wdot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 3px #000;pointer-events:none;left:50%;top:50%}
 .srow.wlum{align-self:stretch;gap:4px}.srow.wlum>label{width:26px;font-size:12px}.srow.wlum .val{width:26px}
+.curve{margin:8px 0 4px}
+.cvLab{font-size:12px;color:var(--mut);margin-bottom:4px}
+.cvTop{display:flex;gap:4px;align-items:center;margin-bottom:6px}
+.cvTabs{display:flex;gap:3px}
+.cvTabs button{padding:2px 7px;font-size:12px;color:var(--c)}
+.cvTabs button.on{background:var(--c);color:#111;border-color:var(--c)}
+.cvTop select{flex:1;min-width:0;font-size:12px}
+#cvCanvas{width:100%;aspect-ratio:1;display:block;border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair}
