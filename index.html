@@ -37,7 +37,7 @@ a{color:inherit;text-decoration:none}
 .tile .ic svg{width:28px;height:28px}
 .tile:hover .ic{transform:translateY(-2px)}
 .tile.on{border-bottom-color:var(--c);color:var(--txt)}
-.tile.soon .ic{filter:saturate(.55) brightness(.8)}
+.tile .ic{position:relative}.tile .soonDot{position:absolute;right:-3px;top:-3px;width:11px;height:11px;border-radius:50%;background:#ffd36b;border:2px solid var(--pane);box-shadow:0 1px 3px #0008}
 .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px}
 #chips{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 18px}
 #chips button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 14px;cursor:pointer}
@@ -74,7 +74,7 @@ a{color:inherit;text-decoration:none}
 .empty{color:var(--mut);font-size:13px;margin:0 0 24px}
 .prod{display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;cursor:pointer;margin-bottom:4px}
 .prod:hover{background:#ffffff0a}
-.prod i{flex:none;font-size:12px!important;width:34px;height:34px;border-radius:9px;background:var(--c);display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff;font-size:14px}
+.prod i svg{width:20px;height:20px}.prod i{flex:none;font-size:12px!important;width:34px;height:34px;border-radius:10px;background:linear-gradient(180deg,#ffffff38,#ffffff00 55%),var(--c);box-shadow:0 3px 10px #0006,inset 0 1px 0 #ffffff40;corner-shape:squircle;display:grid;place-items:center;font-style:normal;font-weight:800;color:#fff;font-size:14px}
 .prod b{display:block;font-size:13px}
 .prod small{color:var(--mut);font-size:12px}
 .prod em{margin-left:auto;font-style:normal;font-size:11px;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:0 6px;white-space:nowrap}
@@ -130,8 +130,8 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
   <div class="row"><button class="ghost" id="lkCancel">取消</button><button class="pri" id="lkOk">加入</button></div>
 </dialog>
 <div id="toast"></div>
-<script src="shared/products.js?v=34"></script>
-<script src="shared/backup.js?v=34"></script>
-<script src="home.js?v=34"></script>
+<script src="shared/products.js?v=35"></script>
+<script src="shared/backup.js?v=35"></script>
+<script src="home.js?v=35"></script>
 </body>
 </html>

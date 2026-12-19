@@ -15,6 +15,14 @@ const ICON={
   ae:svg('<path d="M5 19L12 5l7 14"/><path d="M8 13h8"/><circle cx="19" cy="6" r="1.5" fill="#fff"/>'),
   pdf:svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>')
 };
+/* 自家產品的圖示（自己畫的，跟上面工具同一種線條風格） */
+const PICON={
+  kol:svg('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/><path d="M18.5 4.5c1 .9 1.5 2 1.5 3.2s-.5 2.3-1.5 3.2" opacity=".7"/>'),
+  brandos:svg('<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="3.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="3.5"/><path d="M17 13.5l3.5 3.5-3.5 3.5-3.5-3.5z"/>'),
+  voice:svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/>'),
+  font:svg('<path d="M5 20L11 4h2l6 16"/><path d="M7.6 14h8.8"/><path d="M3 20h4M17 20h4" opacity=".7"/>'),
+  site:svg('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18"/><circle cx="6" cy="6.3" r=".6" fill="#fff"/><circle cx="8.2" cy="6.3" r=".6" fill="#fff"/><path d="M7 12.5h6M7 16h10" opacity=".7"/>')
+};
 const RAIL=[['home','首頁','<path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/>'],['tools','全部工具','<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>'],['works','我的作品','<path d="M4 6h6l2 2h8v11H4z"/>'],['prods','品牌產品','<path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>'],['move','搬家','<path d="M4 8h12l-3-3M20 16H8l3 3"/>']];
 /* 每個工具的介紹：新功能（最新的放前面）、怎麼開始、快捷鍵 */
 const T={
@@ -60,7 +68,7 @@ function railOn(){const m={feat:'home',all:'tools',works:'works',prods:'prods'};
 /* ---- 上方一排工具 ---- */
 function buildStrip(){const s=$('#strip');s.innerHTML='';
   for(const a of APPS){const b=h('button','tile');b.style.setProperty('--c',a.c);b.dataset.id=a.id;b.title=a.name+'：點一下看介紹，點兩下直接開';const ic=h('span','ic');ic.innerHTML=ICON[a.id]||'';b.append(ic,h('span','',a.tag));b.onclick=()=>select(a.id);b.ondblclick=()=>location.href=a.href;s.append(b);}
-  if(PRODS.length){s.append(h('span','sep'));for(const p of PRODS){const b=h('button','tile'+(p.url?'':' soon'));b.style.setProperty('--c',p.color||'#666');b.title=p.name+(p.url?'':'（即將串接）');const ic=h('span','ic');const mk=h('b','',mark(p));mk.style.fontSize=mark(p).length>2?'14px':'18px';ic.append(mk);ic.style.color='#fff';b.append(ic,h('span','',p.name));b.onclick=()=>openProd(p);s.append(b);}}}
+  if(PRODS.length){s.append(h('span','sep'));for(const p of PRODS){const b=h('button','tile'+(p.url?'':' soon'));b.style.setProperty('--c',p.color||'#666');b.title=p.name+(p.url?'':'（即將串接）');const ic=h('span','ic');if(PICON[p.id]||p.icon){ic.innerHTML=p.icon||PICON[p.id];}else{const mk=h('b','',mark(p));mk.style.fontSize=mark(p).length>2?'14px':'18px';ic.append(mk);}ic.style.color='#fff';if(!p.url)ic.append(h('i','soonDot',''));b.append(ic,h('span','',p.name));b.onclick=()=>openProd(p);s.append(b);}}}
 function stripOn(){document.querySelectorAll('#strip .tile').forEach(b=>b.classList.toggle('on',b.dataset.id===H.sel));}
 
 /* ---- 分類標籤 ---- */
@@ -126,7 +134,7 @@ async function fillRecent(box,big){const items=await recentItems();box.innerHTML
 /* ---- 右邊品牌產品 ---- */
 function openProd(p){if(p.url)window.open(p.url,'_blank','noopener');else toast(p.name+' 即將串接');}
 function buildProds(){const box=$('#prods');box.innerHTML='';
-  for(const p of PRODS){const r=h('div','prod');r.style.setProperty('--c',p.color||'#666');r.append(h('i','',mark(p)));const t=h('div','');t.append(h('b','',p.name),h('small','',p.desc||''));r.append(t);if(!p.url)r.append(h('em','','即將串接'));r.onclick=()=>openProd(p);box.append(r);}
+  for(const p of PRODS){const r=h('div','prod');r.style.setProperty('--c',p.color||'#666');{const ii=h('i','');if(PICON[p.id]||p.icon)ii.innerHTML=p.icon||PICON[p.id];else ii.textContent=mark(p);r.append(ii);}const t=h('div','');t.append(h('b','',p.name),h('small','',p.desc||''));r.append(t);if(!p.url)r.append(h('em','','即將串接'));r.onclick=()=>openProd(p);box.append(r);}
   links().forEach((l,i)=>{const r=h('div','prod');r.style.setProperty('--c','#3a3d4a');r.append(h('i','',l.name.slice(0,1)));const t=h('div','');t.append(h('b','',l.name),h('small','',l.url.replace(/^https?:\/\//,'').slice(0,28)));const x=h('button','x','✕');x.title='從清單拿掉';x.onclick=e=>{e.stopPropagation();const a=links();a.splice(i,1);setLinks(a);buildProds();if(H.sel==='prods'||H.sel==='all')render();toast('已拿掉');};r.append(t,x);r.onclick=()=>window.open(l.url,'_blank','noopener');box.append(r);});}
 function addLink(){const d=$('#dLink');$('#lkName').value='';$('#lkUrl').value='';d.showModal();$('#lkName').focus();}
 function bindLink(){$('#bAddLink').onclick=addLink;$('#lkCancel').onclick=()=>$('#dLink').close();
