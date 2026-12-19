@@ -681,22 +681,124 @@ function loadAuto(){return new Promise(res=>{if(!db)return res(null);try{const r
 /* ---------- 範本、AI 設計、起始畫面 ---------- */
 const hexOk=(v,d)=>/^#[0-9a-fA-F]{6}$/.test(v||'')?v:d;
 const pct=(v,b)=>(+v||0)/100*b;
-function applySpec(sp,keep){const W=keep?S.doc.w:clamp(Math.round(+sp.w||1080),100,8000),H=keep?S.doc.h:clamp(Math.round(+sp.h||1080),100,8000);
-  S.doc={w:W,h:H,bg:hexOk(sp.bg,'#ffffff'),bgOn:true};S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();
-  if(sp.bg2){const cv=mk(W,H),c=cv.getContext('2d'),g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,S.doc.bg);g.addColorStop(1,hexOk(sp.bg2,'#ffffff'));c.fillStyle=g;c.fillRect(0,0,W,H);addLayer(newLayer('image',{bmp:cv,w:W,h:H,name:'漸層背景'}));}
+const SPEC_FONT={serif:1,kai:2,georgia:6,impact:5,black:4};
+/* 把範本／AI 的描述變成圖層（不動目前文件），縮圖和套用共用 */
+function specBuild(sp,W,H){const doc={w:W,h:H,bg:hexOk(sp.bg,'#ffffff'),bgOn:true},out=[];
+  if(sp.bg2){const cv=mk(W,H),c=cv.getContext('2d'),g=c.createLinearGradient(0,0,sp.bgDir==='x'?W:0,sp.bgDir==='x'?0:H);g.addColorStop(0,doc.bg);g.addColorStop(1,hexOk(sp.bg2,'#ffffff'));c.fillStyle=g;c.fillRect(0,0,W,H);out.push(newLayer('image',{bmp:cv,w:W,h:H,x:W/2,y:H/2,name:'漸層背景'}));}
   for(const o of(Array.isArray(sp.layers)?sp.layers:[]).slice(0,40)){if(!o||typeof o!=='object')continue;const x=pct(o.x==null?50:o.x,W),y=pct(o.y==null?50:o.y,H);let l;
-    if(o.type==='text'){l=newLayer('text',{text:String(o.text||'文字').slice(0,300),font:o.font==='serif'?FONTS[1][1]:FONTS[0][1],size:Math.max(8,pct(o.size||6,W)),weight:+o.weight>=800?'900':(+o.weight>=600||o.weight==null)?'700':'400',italic:false,color:hexOk(o.color,'#111111'),stroke:hexOk(o.stroke,'#ffffff'),strokeW:Math.max(0,pct(o.strokeW||0,W)),align:['left','center','right'].includes(o.align)?o.align:'center',lh:1.25,ls:0,x,y});measureText(l);}
-    else if(o.type==='rect'||o.type==='ellipse'||o.type==='photo'){l=newLayer('shape',{kind:o.type==='ellipse'?'ellipse':'rect',fill:hexOk(o.fill,o.type==='photo'?'#d5d6dc':'#ff4d8d'),fillOn:true,stroke:hexOk(o.stroke,'#000000'),strokeW:Math.max(0,pct(o.strokeW||0,W)),radius:pct(o.radius||0,W),x,y,w:Math.max(2,pct(o.w||20,W)),h:Math.max(2,pct(o.h||20,H))});if(o.type==='photo'){l.ph=true;l.name='照片位置（點這層再匯入照片）';}}
+    if(o.type==='text'){const al=['left','center','right'].includes(o.align)?o.align:(o.ax==='l'?'left':o.ax==='r'?'right':'center');
+      l=newLayer('text',{text:String(o.text||'文字').slice(0,300),font:FONTS[SPEC_FONT[o.font]||0][1],size:Math.max(6,pct(o.size||6,W)),weight:+o.weight>=800?'900':+o.weight===300?'300':(+o.weight>=600||o.weight==null)?'700':'400',italic:!!o.italic,color:hexOk(o.color,'#111111'),stroke:hexOk(o.stroke,'#ffffff'),strokeW:Math.max(0,pct(o.strokeW||0,W)),align:al,lh:clamp(+o.lh||1.25,.8,3),ls:pct(o.ls||0,W),x,y});
+      measureText(l);if(o.ax==='l')l.x=x+l.w/2;else if(o.ax==='r')l.x=x-l.w/2;if(o.name)l.name=o.name;}
+    else if(o.type==='rect'||o.type==='ellipse'||o.type==='photo'){const hollow=!!o.hollow;l=newLayer('shape',{kind:o.type==='ellipse'||o.round?'ellipse':'rect',fill:hexOk(o.fill,o.type==='photo'?'#d5d6dc':'#ff4d8d'),fillOn:!hollow,stroke:hexOk(o.stroke,'#000000'),strokeW:Math.max(hollow?1:0,pct(o.strokeW||0,W)),radius:pct(o.radius||0,W),x,y,w:Math.max(1,pct(o.w||20,W)),h:Math.max(1,pct(o.h||20,H))});if(o.type==='photo'){l.ph=true;l.name='照片位置（點這層再匯入照片）';}else if(o.name)l.name=o.name;}
     else continue;
-    l.rot=(+o.rot||0)*Math.PI/180;l.opacity=clamp(o.opacity==null?1:+o.opacity,0,1);if(o.shadow)l.sh.on=true;addLayer(l);}
+    l.rot=(+o.rot||0)*Math.PI/180;l.opacity=clamp(o.opacity==null?1:+o.opacity,0,1);if(o.shadow){l.sh.on=true;if(o.shadow==='soft'){l.sh.alpha=.18;l.sh.blur=pct(4,W);l.sh.y=pct(1.2,W);}}out.push(l);}
+  for(const l of out)if(!l.name)l.name=({image:'圖片',text:'文字',shape:'形狀'})[l.type]+' '+l.id;
+  return{doc,layers:out};}
+function applySpec(sp,keep){const W=keep?S.doc.w:clamp(Math.round(+sp.w||1080),100,8000),H=keep?S.doc.h:clamp(Math.round(+sp.h||1080),100,8000);
+  S.doc={w:W,h:H,bg:'#ffffff',bgOn:true};S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();
+  const r=specBuild(sp,W,H);S.doc=r.doc;r.layers.forEach(l=>addLayer(l));
   S.sel=null;S.noWelcome=true;setTool('move');commit();buildProps();fit();}
+/* 範本縮圖：暫時換掉文件畫一張小圖，再換回來 */
+function specThumb(sp,W,H,px){const d0=S.doc,L0=S.layers;const r=specBuild(sp,W,H);const k=px/Math.max(W,H),cv=mk(Math.round(W*k),Math.round(H*k));
+  try{S.doc=r.doc;S.layers=r.layers;renderDoc(cv,k,true);}finally{S.doc=d0;S.layers=L0;r.layers.forEach(l=>cache.delete(l.id));}return cv;}
+/* 範本（v29 重做，學高質感電商／雜誌版面的排法：大量留白、細線、襯線數字、英文小標加字距、一個主色＋一個點綴色）。
+   x、y 是中心（%）；文字加 ax:'l' 時 x 是左邊緣；ls 字距（畫布寬 %）；hollow 只畫外框。 */
 const TPL=[
- ['促銷大字','#ff4d8d','#ffffff',{bg:'#ff4d8d',layers:[{type:'ellipse',x:86,y:12,w:60,h:60,fill:'#ff7aa9',opacity:.6},{type:'ellipse',x:8,y:92,w:46,h:46,fill:'#e63977',opacity:.7},{type:'text',text:'限時特賣',y:33,size:15,color:'#ffffff',weight:900},{type:'text',text:'全館 5 折起',y:52,size:9,color:'#fff36b',weight:900},{type:'rect',y:72,w:56,h:9,fill:'#ffffff',radius:5},{type:'text',text:'立即選購 ▶',y:72,size:4.5,color:'#ff4d8d'},{type:'text',text:'活動期間 11/1 – 11/11',y:88,size:3.2,color:'#ffffff',weight:400}]}],
- ['新品上市','#f6f1ea','#2b2b2b',{bg:'#f6f1ea',layers:[{type:'photo',y:37,w:84,h:56,radius:3},{type:'text',text:'NEW ARRIVAL',y:72,size:3.2,color:'#b08d57'},{type:'text',text:'新品上市',y:80.5,size:9,color:'#2b2b2b',weight:900},{type:'text',text:'舒適無痕・全天好穿',y:90.5,size:3.6,color:'#6b6b6b',weight:400}]}],
- ['折扣圓標','#1b1830','#ffd23f',{bg:'#111318',bg2:'#2a2140',layers:[{type:'photo',x:33,y:50,w:52,h:80,radius:3},{type:'ellipse',x:78,y:24,w:30,h:30,fill:'#ffd23f'},{type:'text',text:'8折',x:78,y:24,size:9,color:'#111318',weight:900},{type:'text',text:'週年慶',x:78,y:56,size:8,color:'#ffffff',weight:900},{type:'text',text:'滿千再折百',x:78,y:67,size:3.8,color:'#c9c4dd',weight:400}]}],
- ['簡約引言','#eef3f1','#22332d',{bg:'#eef3f1',layers:[{type:'rect',w:84,h:84,fill:'#ffffff',radius:3,shadow:true},{type:'rect',y:25,w:10,h:.8,fill:'#7fb7a4'},{type:'text',text:'把喜歡的事\n做到最好',y:49,size:8.5,color:'#22332d',weight:900},{type:'text',text:'— 你的品牌名稱',y:76,size:3.4,color:'#7b8a85',weight:400}]}],
- ['左文右圖','#fff7e8','#ff8a3d',{bg:'#fff7e8',layers:[{type:'photo',x:72,y:50,w:46,h:86,radius:4},{type:'rect',x:26,y:20,w:14,h:1,fill:'#ff8a3d'},{type:'text',text:'夏日\n新色',x:26,y:40,size:11,color:'#2b2118',weight:900},{type:'text',text:'清爽上市',x:26,y:62,size:4.5,color:'#ff8a3d'},{type:'rect',x:26,y:78,w:30,h:8,fill:'#2b2118',radius:4},{type:'text',text:'看更多',x:26,y:78,size:3.6,color:'#ffffff'}]}],
- ['公告通知','#5a3dff','#ffffff',{bg:'#3d5cff',bg2:'#7a3dff',layers:[{type:'text',text:'重要公告',y:22,size:5,color:'#ffe66b'},{type:'text',text:'春節出貨\n時間調整',y:44,size:11,color:'#ffffff',weight:900},{type:'rect',y:73,w:82,h:18,fill:'#ffffff',opacity:.16,radius:3},{type:'text',text:'1/25 – 2/2 暫停出貨\n2/3 起依序寄出',y:73,size:4,color:'#ffffff',weight:400}]}]];
+ ['質感特賣','#7a0f1d','#f3d9a4',{bg:'#86121f',bg2:'#4a0712',layers:[
+   {type:'rect',w:90,h:90,hollow:true,stroke:'#d9b878',strokeW:.18},
+   {type:'text',text:'YEAR-END SALE',y:15,size:2.6,font:'georgia',color:'#e6c88f',weight:400,ls:.9},
+   {type:'text',text:'年終限時特賣',y:25,size:7,color:'#ffffff',weight:900,ls:.4},
+   {type:'text',text:'50',x:42,y:55,size:34,font:'georgia',color:'#f3d9a4',weight:400},
+   {type:'text',text:'%',x:72,y:48,size:10,font:'georgia',color:'#f3d9a4',weight:400},
+   {type:'text',text:'OFF',x:72,y:61,size:5,font:'georgia',color:'#f3d9a4',weight:400,ls:.5},
+   {type:'rect',y:77,w:46,h:.18,fill:'#d9b878'},
+   {type:'text',text:'12.01 — 12.31　全館指定商品',y:83,size:2.8,color:'#f3e4c6',weight:400,ls:.3}]}],
+ ['新品上市','#efe9e1','#2b2622',{bg:'#efe9e1',layers:[
+   {type:'text',text:'RABY  STUDIO',y:6,size:2,color:'#2b2622',weight:700,ls:.8},
+   {type:'photo',y:42,w:80,h:62,fill:'#d8cfc3'},
+   {type:'text',text:'New Arrival',y:80,size:7.5,font:'georgia',italic:true,color:'#2b2622',weight:400},
+   {type:'text',text:'2026 春夏新品　正式上市',y:88,size:3.4,color:'#2b2622',weight:700,ls:.4},
+   {type:'text',text:'LIMITED COLLECTION · NO.01',y:94,size:1.9,color:'#8a7f74',weight:400,ls:.5}]}],
+ ['折扣吊牌','#b3202a','#f4ece0',{bg:'#bb2430',bg2:'#8f1620',layers:[
+   {type:'rect',x:50,y:16,w:.35,h:16,fill:'#f4ece0'},
+   {type:'rect',y:56,w:46,h:62,fill:'#f4ece0',radius:3,shadow:'soft'},
+   {type:'ellipse',y:30.5,w:4,h:4,fill:'#9c1a25'},
+   {type:'text',text:'SALE',y:40,size:9,font:'georgia',color:'#b3202a',weight:700,ls:.6},
+   {type:'text',text:'夏季特賣・全館',y:48,size:2.8,color:'#5a1a1a',weight:700,ls:.3},
+   {type:'text',text:'49',x:45,y:62,size:19,font:'georgia',color:'#b3202a',weight:400},
+   {type:'text',text:'折\n起',x:62,y:64,size:3.6,color:'#b3202a',weight:900,lh:1.1},
+   {type:'rect',y:75,w:28,h:.18,fill:'#b3202a',opacity:.5},
+   {type:'text',text:'06.01 — 06.30',y:80,size:2.4,font:'georgia',color:'#7a4a3a',weight:400,ls:.3},
+   {type:'text',text:'官網・門市同步',y:93,size:2.6,color:'#f4ece0',weight:400,ls:.6}]}],
+ ['簡約引言','#f2f0ec','#1f1f1f',{bg:'#f2f0ec',layers:[
+   {type:'text',text:'VOL.01',x:8,y:8,ax:'l',size:2,font:'georgia',color:'#1f1f1f',weight:400,ls:.3},
+   {type:'text',text:'2026',x:92,y:8,ax:'r',size:2,font:'georgia',color:'#1f1f1f',weight:400,ls:.3},
+   {type:'ellipse',y:47,w:58,h:58,hollow:true,stroke:'#1f1f1f',strokeW:.15},
+   {type:'ellipse',x:71,y:25,w:6,h:6,fill:'#c8372d'},
+   {type:'text',text:'把\n喜\n歡\n的\n事',x:56,y:47,size:5.2,font:'serif',color:'#1f1f1f',weight:700,lh:1.3},
+   {type:'text',text:'做\n到\n最\n好',x:44,y:51,size:5.2,font:'serif',color:'#1f1f1f',weight:700,lh:1.3},
+   {type:'rect',y:84,w:8,h:.15,fill:'#1f1f1f'},
+   {type:'text',text:'你的品牌名稱',y:89,size:2.4,color:'#555555',weight:400,ls:.5},
+   {type:'text',text:'make it good, every day.',y:94,size:2.2,font:'georgia',italic:true,color:'#8a8a8a',weight:400}]}],
+ ['左文右圖','#f7f3ec','#231d17',{bg:'#f7f3ec',layers:[
+   {type:'photo',x:70,y:50,w:60,h:100,fill:'#d9cdbd'},
+   {type:'text',text:'NEW SEASON',x:7,y:18,ax:'l',size:2.2,color:'#b07a4a',weight:700,ls:.6},
+   {type:'text',text:'夏日\n新色',x:7,y:36,ax:'l',size:11,color:'#231d17',weight:900,lh:1.12},
+   {type:'rect',x:12,y:55,w:10,h:.3,fill:'#b07a4a'},
+   {type:'text',text:'清爽上市\n全系列 8 折',x:7,y:63,ax:'l',size:3,color:'#5a4f45',weight:400,lh:1.6},
+   {type:'rect',x:19,y:81,w:24,h:7,fill:'#231d17',radius:3.5},
+   {type:'text',text:'立即選購　→',x:19,y:81,size:2.4,color:'#ffffff',weight:700,ls:.2}]}],
+ ['公告通知','#13213c','#c9a96e',{bg:'#15243f',bg2:'#0b1526',layers:[
+   {type:'rect',w:88,h:88,hollow:true,stroke:'#c9a96e',strokeW:.15},
+   {type:'text',text:'NOTICE',y:17,size:3,font:'georgia',color:'#c9a96e',weight:400,ls:1},
+   {type:'text',text:'春節出貨\n時間調整',y:36,size:8.5,color:'#ffffff',weight:700,lh:1.3,ls:.3},
+   {type:'rect',y:53,w:10,h:.25,fill:'#c9a96e'},
+   {type:'text',text:'1/25（六）— 2/2（日）暫停出貨\n2/3（一）起依訂單順序寄出',y:65,size:2.9,color:'#d8dbe3',weight:400,lh:1.8},
+   {type:'text',text:'感謝您的耐心與支持',y:84,size:2.4,color:'#c9a96e',weight:400,ls:.5}]}],
+ ['會員好禮','#f4dfd6','#c4473a',{bg:'#f6e3da',layers:[
+   {type:'text',text:'MEMBERSHIP GIFT',y:17,size:2.3,color:'#9b4a3e',weight:700,ls:.7},
+   {type:'text',text:'加入會員　立即領',y:26,size:6,color:'#3a2522',weight:900,ls:.2},
+   {type:'rect',y:53,w:74,h:36,fill:'#ffffff',radius:2.5,shadow:'soft'},
+   {type:'ellipse',x:13,y:53,w:6,h:6,fill:'#f6e3da'},{type:'ellipse',x:87,y:53,w:6,h:6,fill:'#f6e3da'},
+   {type:'rect',x:66,y:53,w:.2,h:26,fill:'#c4473a',opacity:.35},
+   {type:'text',text:'$200',x:39,y:50,size:13,font:'georgia',color:'#c4473a',weight:700},
+   {type:'text',text:'新會員購物金',x:39,y:62,size:2.6,color:'#7a4a40',weight:400,ls:.3},
+   {type:'text',text:'立即\n領取',x:77,y:53,size:3.6,color:'#c4473a',weight:900,lh:1.3},
+   {type:'text',text:'活動至 12/31 止，每人限領一次',y:82,size:2.3,color:'#8a5a50',weight:400,ls:.2}]}],
+ ['黑金典藏','#121212','#c9a96e',{bg:'#161514',bg2:'#0c0c0c',layers:[
+   {type:'ellipse',y:41,w:62,h:62,hollow:true,stroke:'#c9a96e',strokeW:.15},
+   {type:'photo',y:41,w:54,h:54,radius:27,fill:'#2e2a25'},
+   {type:'text',text:'LIMITED EDITION',y:79,size:2.2,color:'#c9a96e',weight:400,ls:.8},
+   {type:'text',text:'限量典藏系列',y:86,size:5.6,font:'serif',color:'#f1e6d0',weight:700,ls:.4},
+   {type:'text',text:'NT$ 2,680',y:93,size:2.8,font:'georgia',color:'#c9a96e',weight:400,ls:.3}]}],
+ ['最後一天','#ff5a1f','#ffffff',{bg:'#ff5a1f',layers:[
+   {type:'text',text:'Last Day',y:16,size:6,font:'georgia',italic:true,color:'#ffffff',weight:400},
+   {type:'text',text:'最後一天',y:35,size:15,color:'#ffffff',weight:900,ls:.3},
+   {type:'text',text:'倒數 24 小時\n錯過再等一年',x:8,y:62,ax:'l',size:3.6,color:'#ffffff',weight:700,lh:1.5},
+   {type:'ellipse',x:75,y:62,w:26,h:26,fill:'#1d1d1d'},
+   {type:'text',text:'全館\n85折',x:75,y:62,size:4,color:'#ffffff',weight:900,lh:1.25},
+   {type:'rect',y:94,w:100,h:12,fill:'#1d1d1d'},
+   {type:'text',text:'SALE　·　SALE　·　SALE　·　SALE',y:93.5,size:2.6,font:'georgia',color:'#ffffff',weight:700,ls:.5}]}],
+ ['雜誌封面','#d9d4cc','#ffffff',{bg:'#cfc8bd',layers:[
+   {type:'photo',y:50,w:100,h:100,fill:'#a99d8c'},
+   {type:'text',text:'RABY',y:17,size:22,font:'georgia',color:'#ffffff',weight:400,ls:1.5},
+   {type:'text',text:'2026 / VOL.12',x:7,y:4,ax:'l',size:1.9,color:'#ffffff',weight:700,ls:.4},
+   {type:'text',text:'秋冬穿搭\n必備單品',x:7,y:78,ax:'l',size:7,color:'#ffffff',weight:900,lh:1.2},
+   {type:'text',text:'特別企劃 — 10 款質感外套',x:7,y:92,ax:'l',size:2.5,color:'#ffffff',weight:400,ls:.3}]}],
+ ['活動資訊','#ece6dc','#1f3a2e',{bg:'#ece6dc',layers:[
+   {type:'text',text:'EVENT',y:12,size:2.4,color:'#1f3a2e',weight:700,ls:1},
+   {type:'text',text:'12.24',y:27,size:16,font:'georgia',color:'#1f3a2e',weight:400},
+   {type:'text',text:'聖誕手作市集',y:43,size:6.5,color:'#1f3a2e',weight:900,ls:.3},
+   {type:'rect',y:51,w:64,h:.15,fill:'#1f3a2e'},
+   {type:'text',text:'時間｜14:00 – 20:00\n地點｜台中草悟道\n入場｜免費，請事先報名',x:18,y:63,ax:'l',size:3,color:'#3f4a44',weight:400,lh:1.9},
+   {type:'rect',y:84,w:30,h:7,fill:'#1f3a2e',radius:3.5},
+   {type:'text',text:'立即報名',y:84,size:2.6,color:'#ffffff',weight:700,ls:.4}]}],
+ ['柔光美妝','#f9dfe4','#b4485f',{bg:'#f8dce2',bg2:'#fdf2ec',layers:[
+   {type:'ellipse',x:78,y:18,w:30,h:30,fill:'#ffffff',opacity:.45},
+   {type:'photo',y:42,w:58,h:58,radius:29,fill:'#efc9cf'},
+   {type:'text',text:'Glow Up',y:79,size:8.5,font:'georgia',italic:true,color:'#b4485f',weight:400},
+   {type:'text',text:'保養品　第二件 6 折',y:88,size:3.6,color:'#5b2b35',weight:700,ls:.3},
+   {type:'text',text:'2026 SPRING BEAUTY',y:94,size:1.9,color:'#b4485f',weight:400,ls:.6}]}]];
 const DESIGN_SYS='你是平面設計師。依使用者需求設計一張廣告圖，只輸出一個 JSON 物件，不要任何其他文字。格式：{"bg":"#RRGGBB","bg2":"#RRGGBB","layers":[...]}，bg2 可省略，有的話背景是由上到下的漸層。layers 由下層到上層，最多 12 個。所有元素的 x、y 是中心點，單位是畫布寬、高的百分比（0 到 100）；w 是畫布寬的百分比，h 是畫布高的百分比。元素種類：{"type":"rect" 或 "ellipse","x":,"y":,"w":,"h":,"fill":"#RRGGBB","radius":寬度百分比,"opacity":0到1,"rot":角度}；{"type":"photo","x":,"y":,"w":,"h":,"radius":} 代表留給使用者放商品照的位置，需要照片時才用；{"type":"text","text":"文字，可用\\n換行","x":,"y":,"size":字高佔畫布寬度的百分比（標題 8 到 14，內文 3 到 5）,"color":"#RRGGBB","weight":400 或 700 或 900,"align":"center"}。規則：文案用繁體中文，簡短有力；每一行的「字數 × size」不可超過 86，超過就換行或縮小；文字中心要離邊緣至少 8；文字和它下面的底色對比要明顯；主標題最大、只放一個重點；顏色一律用 #RRGGBB。';
 async function aiDesign(prompt,W,H){const txt=await callLLM(DESIGN_SYS,`畫布 ${W}×${H} px。需求：${prompt}`),a=txt.indexOf('{'),b=txt.lastIndexOf('}');if(a<0||b<=a)throw new Error('AI 回傳的內容看不懂，請再試一次');
   let sp;try{sp=JSON.parse(txt.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}applySpec({...sp,w:W,h:H},false);toast('做好了。點任何文字或形狀都可以修改');}
@@ -709,7 +811,8 @@ async function exportMulti(){const list=[[1080,1080,'正方'],[1080,1350,'直式
   toast('已匯出 4 種尺寸（瀏覽器若詢問，請允許下載多個檔案）');}
 (function initAIUI(){
   const ws=$('#wSize');ws.append(new Option('目前畫布',''));PRESETS.forEach(([n,w,h])=>ws.append(new Option(n,w+'x'+h)));
-  const g=$('#wTpl');TPL.forEach(([n,bg,fg,sp])=>{const b=el('button','',n);b.style.background=bg;b.style.color=fg;b.style.borderColor='#0003';b.onclick=()=>{if(S.layers.length&&!confirmReplace())return;applySpec(sp,true);toast('已套用範本。點文字就能改，照片位置點一下再匯入照片');};g.append(b);});
+  const g=$('#wTpl');TPL.forEach(([n,bg,fg,sp],i)=>{const b=el('button','tplB');b.title='套用「'+n+'」範本';const th=el('span','tth');th.style.background=bg;b.append(th,el('span','tn',n));b.onclick=()=>{if(S.layers.length&&!confirmReplace())return;applySpec(sp,true);toast('已套用範本。點文字就能改，照片位置點一下再匯入照片');};g.append(b);
+    setTimeout(()=>{try{const W=S.doc.w||1080,H=S.doc.h||1080;th.append(specThumb(sp,W,H,220));}catch(e){}},30+i*15);});
   const go=()=>{const p=$('#wPrompt').value.trim();if(!p)return toast('請先用一句話描述你要的圖');if(S.layers.length&&!confirmReplace())return;let W=S.doc.w,H=S.doc.h;if(ws.value){[W,H]=ws.value.split('x').map(Number);}aiRun($('#wGo'),()=>aiDesign(p,W,H));};
   $('#wGo').onclick=go;$('#wPrompt').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   $('#wOpen').onclick=()=>{S.noWelcome=true;showWelcome();$('#fImg').click();};$('#wBlank').onclick=()=>{S.noWelcome=true;showWelcome();openNew(false);newBlank=true;};$('#wClose').onclick=()=>{S.noWelcome=true;showWelcome();};
@@ -760,6 +863,8 @@ const CMDS={};
 function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
 function cmdLayer(a){const v=a&&a.layer;if(v==null||v==='selected'){const l=sel();if(!l)throw new Error('沒有選取圖層');return l;}const l=S.layers.find(x=>x.id===+v)||S.layers.find(x=>x.name===v);if(!l)throw new Error('找不到圖層 '+v);return l;}
 const num=(v,lo,hi,d)=>{v=+v;return isFinite(v)?clamp(v,lo,hi):d;};
+reg('template.apply','套用範本（會取代目前畫面，可復原）','name：範本名稱（'+TPL.map(t=>t[0]).join('／')+'）',a=>{const t=TPL.find(x=>x[0]===a.name);if(!t)throw new Error('沒有這個範本：'+a.name);applySpec(t[3],true);return{layers:S.layers.length};});
+reg('template.list','列出所有範本名稱','',()=>TPL.map(t=>t[0]));
 reg('file.openPsd','打開 PSD 檔（會取代目前畫面，可復原）','file（檔案物件）或 url（網址）',a=>openPsd(a.file||a.url));
 reg('select.modify','修改目前的選取範圍：擴大、縮小、羽化、平滑','op（grow、shrink、feather、smooth）, px（1到300）',a=>{selModify(String(a.op||''),a.px);});
 reg('select.byColor','依顏色選取（整張圖相近顏色，或只選相連的）','x, y（畫布像素）, tol（容差0到255）, contiguous（true只選相連的）, mode（new、add、sub）',a=>{selByColor(+a.x,+a.y,a);});
