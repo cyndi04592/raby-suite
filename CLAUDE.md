@@ -29,3 +29,4 @@
 - PS 畫面清晰度（v16）：`frame()` 用「縮放 × 螢幕像素比」的倍率重畫整張（`comp` 是畫面用的高解析畫布，`viewK` 是倍率，上限 1600 萬像素，拖曳中降到 400 萬）。文字、形狀的點陣快取跟著 `RS`（在 `renderDoc()` 裡設定）走，所以放大不會糊。要取畫布上的顏色不要用 `comp`，要另外 `renderDoc(cv,1)`。
 - 每次改 PS 後，要把屬性面板每顆按鈕（各種圖層、有無選取範圍）、每個工具（真的滑鼠拖曳）、上方按鈕、圖層按鈕、快捷鍵、送到選單都點過一遍，主控台不能有錯誤。
 - PR／AE 匯出（v17）：快速匯出在 `shared/fastexport.js`，聲音先試 AAC，不行改 Opus（MP4 裡用 `Opus`＋`dOps`，Linux 版 Chrome 常沒有 AAC），`check()` 回傳 `{why,audio}`；快速匯出不能用時用 `rabyFast.fallbackOption()` 選格式（先 H.264 MP4、再 WebM，「編碼由瀏覽器決定」的 MP4 放最後）。錄影方式錄出的 WebM 一律經 `rabyFast.fixWebm(blob,毫秒)` 補上總長度。GIF 動圖在 `shared/gif.js`（`rabyGif.create(w,h,{fps})`，每格自己挑色、只存有變動的方框），PR 的 `gifExport()` 最多 60 秒。打字匯出：`raby.export({format:'mp4'|'gif'|'webm',fps,quality,width,name})`。驗證匯出檔用 ffprobe／ffmpeg 解碼一次。
+- PR 預覽播放（v18）：`sync()` 裡 `playbackRate` 那行要放在 `if(active)` 裡面（v17 以前放錯，後面的 else 會每格把影片暫停，播放一閃一閃）。`draw()` 在影片還在找畫面（readyState<2 或 seeking）時留著上一張不重畫。播完停在最後一格（T−0.001）。測播放順不順用 /home/user/t/flick.mjs：播放中每格取畫布亮度，黑格要是 0。

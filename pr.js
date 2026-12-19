@@ -118,8 +118,8 @@ function sync(){const gh=ghostSet();for(const c of P.clips){if(c.kind==='text')c
         if(e.paused){if(Math.abs(drift)>.05)e.currentTime=want;e.play().catch(()=>{});}
         else if(Math.abs(drift)>.4){if(!e.seeking)e.currentTime=want+.05*c.speed;}
         else if(drift<-.04)rate=c.speed*1.15;else if(drift>.04)rate=c.speed*.87;}
-      else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-want)>.02)e.currentTime=want;}}
-    if(Math.abs(e.playbackRate-rate)>.001)e.playbackRate=rate;
+      else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-want)>.02)e.currentTime=want;}
+      if(Math.abs(e.playbackRate-rate)>.001)e.playbackRate=rate;}
     else{if(!e.paused)e.pause();if(P.playing&&c.start>P.t&&c.start-P.t<1.2&&!e.seeking&&Math.abs(e.currentTime-c.in)>.05)e.currentTime=c.in;}}}
 const ease=k=>k*k*(3-2*k);
 /* ---------- 特效庫（自己畫的同類效果，不是 Adobe 外掛） ---------- */
@@ -207,7 +207,10 @@ function drawText(c){const lines=c.text.split('\n'),lh=c.size*1.3,x=c.x*P.w/100,
 function drawPair(A,B){const T=TRX[B.tr.type]||TRX.dissolve,k=trK(B),W=P.w,H=P.h,sa=T.a?T.a(k,W,H):null,sb=T.b?T.b(k,W,H):null;
   const dA=()=>{if(sa)drawVisual(A,Object.assign({ghost:1},sa));},dB=()=>{if(sb)drawVisual(B,sb);};if(T.order==='ba'){dB();dA();}else{dA();dB();}
   if(T.over){const o=T.over(k);if(o>0){ctx.save();ctx.globalAlpha=clamp(o,0,1);ctx.fillStyle=T.oc;ctx.fillRect(0,0,W,H);ctx.restore();}}}
-function draw(){ctx.fillStyle='#000';ctx.fillRect(0,0,P.w,P.h);const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
+function draw(){const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
+  /* 影片還在找畫面（跳時間、剛開始播）時先留著上一張，不要畫成黑的，播放才不會一閃一閃 */
+  if(!exporting&&draw.ok&&act.some(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking;}))return;
+  draw.ok=true;ctx.fillStyle='#000';ctx.fillRect(0,0,P.w,P.h);
   const gl=ghostPairs(),gA=new Set(gl.map(g=>g[0].id));for(const tr of['V1','V2']){act.filter(c=>c.track===tr).forEach(c=>{const g=gl.find(q=>q[1]===c);if(g)drawPair(g[0],c);else if(!gA.has(c.id))drawVisual(c);});}
   act.filter(c=>c.kind==='text').forEach(drawText);
   const s=sel();if(s&&!P.playing&&!exporting&&act.includes(s)&&s.kind==='text'){ctx.save();ctx.strokeStyle='#ffffff88';ctx.setLineDash([10,8]);ctx.lineWidth=2;ctx.font=`${s.weight} ${s.size}px ${s.font}`;let w=0;const ls=s.text.split('\n');ls.forEach(q=>w=Math.max(w,ctx.measureText(q).width));const h=ls.length*s.size*1.3;ctx.strokeRect(s.x*P.w/100-w/2-10,s.y*P.h/100-h/2-6,w+20,h+12);ctx.restore();}}
@@ -215,7 +218,7 @@ function play(){if(P.playing)return;if(!total())return toast('時間軸上還沒
 function pause(){clearInterval(window.__rev);P.playing=false;$('#bPlay').textContent='播放';}
 function seek(t){P.t=clamp(t,0,Math.max(total(),0));}
 function loop(now){
-  if(P.playing){P.t+=(now-lastNow)/1000;const T=total();if(P.t>=T){P.t=T;pause();if(exporting)finishExport();}}
+  if(P.playing){P.t+=(now-lastNow)/1000;const T=total();if(P.t>=T){P.t=exporting?T:Math.max(0,T-.001);pause();if(exporting)finishExport();}}
   lastNow=now;sync();draw();
   $('#playhead').style.left=(P.t*P.pps)+'px';$('#tc').textContent=tcStr(P.t)+' / '+tcStr(total());
   if(P.playing){const sc=$('#tlScroll'),x=P.t*P.pps;if(x>sc.scrollLeft+sc.clientWidth-40||x<sc.scrollLeft)sc.scrollLeft=x-60;}
