@@ -106,3 +106,4 @@ button,select{min-height:34px}
 .trc{display:flex;flex-direction:column;gap:5px;align-items:center;padding:6px;border-radius:8px;background:#2b2d36;border:1px solid #3b3d47;cursor:pointer;color:inherit;font-size:12px}
 .trc canvas{width:100%;height:auto;border-radius:5px;background:#222}
 .trc:hover{border-color:#9b6bff;background:#33354a}.trc.on{border-color:#ffd36b}
+@media (min-width:821px){#app{grid-template-rows:auto 1fr auto 270px}#bar{flex-wrap:wrap;padding:5px 10px;row-gap:4px;white-space:nowrap}#bar button{white-space:nowrap}#tc{white-space:nowrap}}
