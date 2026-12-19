@@ -30,7 +30,7 @@
             if(!ACCEPT[href].includes(kind)){if(w)w.close();return say('「'+name+'」收不了這種檔案');}
             await put({target:href,blob:r.blob,name:r.name,ts:Date.now()});if(w)w.location.href=href;else location.href=href;}
           catch(err){if(w)w.close();say('沒有送成功：'+err.message);}};sm.append(a);});
-      wrap.append(sm);sb.onclick=e=>{e.stopPropagation();menu.style.display='none';sm.style.display=sm.style.display==='none'?'block':'none';};document.addEventListener('click',()=>{sm.style.display='none';});}
+      wrap.append(sm);sb.onclick=e=>{e.stopPropagation();menu.style.display='none';sm.style.right='auto';sm.style.left=sb.offsetLeft+'px';sm.style.display=sm.style.display==='none'?'block':'none';};document.addEventListener('click',()=>{sm.style.display='none';});}
     try{const it=await take();if(it&&typeof window.RABY_IMPORT==='function'){await window.RABY_IMPORT(new File([it.blob],it.name||'檔案',{type:it.blob.type}));say('已收到從其他工具送來的檔案');}}catch(e){}
   });
 })();
