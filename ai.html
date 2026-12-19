@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="ai.css?v=29">
+<link rel="stylesheet" href="ai.css?v=30">
 </head>
 <body>
 <div id="app">
@@ -60,6 +60,8 @@
       <h2>想畫什麼？</h2>
       <div style="color:var(--mut)">描述你要的圖示或 Logo，AI 會畫成可以編輯的向量圖。</div>
       <div class="wai"><input id="wPrompt" placeholder="例如：簡約的咖啡杯圖示，暖色系，圓角風格"><button class="pri" id="wGo">AI 幫我畫</button></div>
+      <div class="wsub">或從範例作品開始（每一塊都是可以改的向量）</div>
+      <div id="wEx" class="wgrid ex"></div>
       <div class="wsub">或從圖形庫點一個放到畫板上（可以改顏色、大小、形狀）</div>
       <div id="wTpl" class="wgrid shapes"></div>
       <div class="wrow"><button id="wOpen">匯入現有的 SVG 或圖片</button><button id="wBlank">自己從空白開始畫</button></div>
@@ -109,8 +111,8 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/ai-connect.js?v=29"></script>
-<script src="shared/nav.js?v=29"></script>
-<script src="ai.js?v=29"></script>
+<script src="shared/ai-connect.js?v=30"></script>
+<script src="shared/nav.js?v=30"></script>
+<script src="ai.js?v=30"></script>
 </body>
 </html>

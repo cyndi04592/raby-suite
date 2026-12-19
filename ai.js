@@ -448,8 +448,58 @@ function fitObjs(ids,frac){const list=S.objs.filter(o=>ids.includes(o.id));if(!l
 function addShape(d,name){const o=newObj('path',{subs:parseD(d)});o.name=name+' '+o.id;S.objs.push(o);render();fitObjs([o.id],.28);S.sel=[o.id];S.noWelcome=true;setTool('select');commit();}
 const ICON_SYS='你是向量圖示設計師。依描述畫出簡潔、好辨識的向量圖，只輸出一段完整的 SVG 程式碼，不要任何說明文字，也不要用程式碼區塊符號包起來。規則：根元素寫 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">；只能用 path、rect、circle、ellipse、polygon、line；每個圖形都要寫 fill="#RRGGBB"，只有線條的圖形寫 fill="none" 加 stroke 和 stroke-width；不要用 text、漸層、filter、clipPath、mask、use、style、class、transform；圖形數量 3 到 25 個；構圖置中，四周留 12 以上的邊距；配色 2 到 4 個顏色、要協調。';
 async function aiDraw(prompt){const txt=await callLLM(ICON_SYS,'請畫：'+prompt,6000),m=txt.match(/<svg[\s\S]*<\/svg>/i);if(!m)throw new Error('AI 回傳的內容不是 SVG，請再試一次');const n=S.objs.length;S.noWelcome=true;importSVG(m[0],true);if(S.objs.length===n)throw new Error('AI 畫的圖讀不進來，請再試一次');toast('畫好了。用「選取」移動縮放，用「錨點」改形狀');}
+/* ---------- 範例作品（v29）：學 RA 給的參考的「手法」（半調網點、包浩斯幾何、刻度介面、放射扭曲線條），
+   全部用程式自己算出來，匯入後每一塊都是可以改的向量。 ---------- */
+const f1=v=>Math.round(v*10)/10;
+const dot=(x,y,r)=>`M${f1(x-r)} ${f1(y)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(x+r)} ${f1(y)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(x-r)} ${f1(y)}Z`;
+const svgWrap=(w,h,body)=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
+function seeded(n){let s=n;return()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648;};}
+const EXAMPLES=[
+ ['半調漫波',()=>{let d='';const C=[[300,330],[770,720]];for(let r=14;r<780;r+=17){const n=Math.max(6,Math.round(2*Math.PI*r/17));for(let i=0;i<n;i++){const a=i/n*Math.PI*2,x=540+r*Math.cos(a),y=540+r*Math.sin(a);if(x<-10||y<-10||x>1090||y>1090)continue;const g=C.reduce((s,[cx,cy])=>s+Math.exp(-((x-cx)**2+(y-cy)**2)/(250*250)),0);const rr=7.6*Math.pow(Math.min(1,g),.75);if(rr>.7)d+=dot(x,y,rr);}}
+   return{w:1080,h:1080,bg:'#ffffff',body:`<path d="${d}" fill="#111111"/>`};}],
+ ['半調星芒',()=>{const st=[[330,330,270],[180,600,120],[790,330,150],[900,215,95],[640,830,180]];let d='';const sp=17;
+   for(let y=sp/2;y<1080;y+=sp)for(let x=sp/2;x<1080;x+=sp){let v=0;for(const[cx,cy,s]of st){const q=Math.pow(Math.abs(x-cx)/s,2/3)+Math.pow(Math.abs(y-cy)/s,2/3);v=Math.max(v,1-q);}const rr=8.2*Math.min(1,v*1.5);if(rr>.8)d+=dot(x,y,rr);}
+   return{w:1080,h:1080,bg:'#f4f1ea',body:`<path d="${d}" fill="#161616"/>`};}],
+ ['刻度介面',()=>{const cx=-300,cy=540,R=760;const A0=Math.acos((0-cx)/R)*0+Math.asin(540/R)*.98,ax=a=>f1(cx+R*Math.cos(a)),ay=a=>f1(cy+R*Math.sin(a));let b=`<path d="M${ax(-A0)} ${ay(-A0)}A${R} ${R} 0 0 1 ${ax(A0)} ${ay(A0)}" fill="none" stroke="#cfcfcf" stroke-width="2"/>`;
+   [-2,-1,0,1,2].forEach(k=>{const a=k*0.36,x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);b+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${k?6:8}" fill="${k?'#c4c4c4':'#222222'}"/>`;
+     if(k)b+=`<text x="${f1(x+44)}" y="${f1(y+22)}" font-family="Georgia,serif" font-size="64" fill="#d2d2d2">0${k+3}</text>`;});
+   b+=`<text x="${cx+R+70}" y="585" font-family="Arial Black,Arial,sans-serif" font-size="150" font-weight="700" fill="#2b2b2b">03</text>`;
+   b+=`<text x="${cx+R+360}" y="512" font-family="Noto Sans TC,Microsoft JhengHei,sans-serif" font-size="34" font-weight="700" fill="#2b2b2b">品牌識別</text>`;
+   b+=`<text x="${cx+R+360}" y="560" font-family="Noto Sans TC,Microsoft JhengHei,sans-serif" font-size="28" fill="#7a7a7a">一致的視覺</text><text x="${cx+R+360}" y="600" font-family="Noto Sans TC,Microsoft JhengHei,sans-serif" font-size="28" fill="#7a7a7a">讓人一眼認出你</text>`;
+   b+=`<text x="70" y="110" font-family="Georgia,serif" font-size="44" fill="#2b2b2b" letter-spacing="8">RABY</text><path d="M960 70L1010 120M1010 70L960 120" stroke="#2b2b2b" stroke-width="3" fill="none"/>`;
+   b+=`<path d="M720 1000H820" stroke="#bdbdbd" stroke-width="2" fill="none"/><text x="840" y="1010" font-family="Arial,sans-serif" font-size="26" fill="#444444">Design by RABY</text>`;
+   return{w:1080,h:1080,bg:'#efefef',body:b};}],
+ ['包浩斯半圓',()=>{const rnd=seeded(7),cols=5,rows=6,c=150,ox=(1080-cols*c)/2,oy=(1350-rows*c)/2,r=c/2-4;let b='',blk='';
+   const half=(x,y,dir)=>{const cx=x+c/2,cy=y+c/2;if(dir==='l')return`M${cx} ${cy-r}A${r} ${r} 0 0 0 ${cx} ${cy+r}Z`;if(dir==='r')return`M${cx} ${cy-r}A${r} ${r} 0 0 1 ${cx} ${cy+r}Z`;if(dir==='u')return`M${cx-r} ${cy}A${r} ${r} 0 0 1 ${cx+r} ${cy}Z`;return`M${cx-r} ${cy}A${r} ${r} 0 0 0 ${cx+r} ${cy}Z`;};
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const x=ox+i*c,y=oy+j*c;
+     if(i===0&&j===1){b+=`<path d="${half(x,y,'u')}" fill="#b5653a"/><path d="${half(x,y+6,'d')}" fill="#b5653a"/>`;continue;}
+     if(i===2&&j===3){b+=`<circle cx="${x+c/2}" cy="${y+c/2}" r="${r}" fill="#ffffff"/><path d="M${x+c/2-r} ${y+c/2}H${x+c/2+r}" stroke="#e8e2d6" stroke-width="5" fill="none"/>`;continue;}
+     const p=rnd();if(p<.5){blk+=half(x-6,y,'l')+half(x+6,y,'r');}else{blk+=half(x,y-6,'u')+half(x,y+6,'d');}}
+   return{w:1080,h:1350,bg:'#e8e2d6',body:`<path d="${blk}" fill="#121212"/>`+b};}],
+ ['放射彎線',()=>{const cx=540,cy=470,N=34;let d='';
+   for(let i=0;i<N;i++){const a1=i/N*Math.PI*2,a2=a1+Math.PI*2/N*(.42+.2*Math.sin(i*1.7));const P=(a,rx,ry)=>[cx+rx*Math.cos(a),cy+ry*Math.sin(a)];
+     const E=(a)=>{const dx=Math.cos(a),dy=Math.sin(a)*1.27;let t=1e9;if(dx>0)t=Math.min(t,(1080-cx)/dx);if(dx<0)t=Math.min(t,-cx/dx);if(dy>0)t=Math.min(t,(1350-cy)/dy);if(dy<0)t=Math.min(t,-cy/dy);return[cx+dx*t,cy+dy*t];};const [x1,y1]=P(a1,150,62),[x2,y2]=P(a2,150,62),[X1,Y1]=E(a1+.18),[X2,Y2]=E(a2+.22),[q1x,q1y]=P(a1-.32,520,560),[q2x,q2y]=P(a2-.28,520,560);
+     const cor=(Math.abs(X1-X2)>1&&Math.abs(Y1-Y2)>1)?`L${(Math.abs(X1)<1||Math.abs(X2)<1)?0:1080} ${(Math.abs(Y1)<1||Math.abs(Y2)<1)?0:1350}`:'';d+=`M${f1(x1)} ${f1(y1)}Q${f1(q1x)} ${f1(q1y)} ${f1(X1)} ${f1(Y1)}${cor}L${f1(X2)} ${f1(Y2)}Q${f1(q2x)} ${f1(q2y)} ${f1(x2)} ${f1(y2)}Z`;}
+   return{w:1080,h:1350,bg:'#2853a3',body:`<path d="${d}" fill="#e8476b"/><ellipse cx="${cx}" cy="${cy+4}" rx="150" ry="62" fill="#2853a3"/>`};}],
+ ['幾何色塊',()=>{const C=['#d8432c','#f2b632','#1f4e9c','#151515','#f1ece1'],rnd=seeded(21),n=3,s=300,o=90;let b='';
+   for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=o+i*s,y=o+j*s,bg=C[Math.floor(rnd()*4)];let fg=C[Math.floor(rnd()*5)];if(fg===bg)fg='#f1ece1';b+=`<rect x="${x}" y="${y}" width="${s}" height="${s}" fill="${bg}"/>`;const t=Math.floor(rnd()*4);
+     if(t===0)b+=`<circle cx="${x+s/2}" cy="${y+s/2}" r="${s*.36}" fill="${fg}"/>`;
+     else if(t===1){const cx=[x,x+s][Math.floor(rnd()*2)],cy=[y,y+s][Math.floor(rnd()*2)];b+=`<path d="M${cx} ${cy}L${cx===x?x+s:x} ${cy}A${s} ${s} 0 0 ${(cx===x)===(cy===y)?1:0} ${cx} ${cy===y?y+s:y}Z" fill="${fg}"/>`;}
+     else if(t===2)b+=`<path d="M${x} ${y+s}A${s/2} ${s/2} 0 0 1 ${x+s} ${y+s}Z" fill="${fg}"/>`;
+     else b+=`<path d="M${x} ${y}L${x+s} ${y+s}L${x} ${y+s}Z" fill="${fg}"/>`;}
+   return{w:1080,h:1080,bg:'#f1ece1',body:b};}],
+ ['同心波紋',()=>{let b='';for(let k=0;k<22;k++){const r=24+k*22;b+=`<circle cx="${f1(470+k*3.2)}" cy="540" r="${r}" fill="none" stroke="#151515" stroke-width="4"/>`;}
+   for(let k=0;k<17;k++){const r=24+k*22;b+=`<circle cx="${f1(640-k*2)}" cy="${f1(560+k*1.5)}" r="${r}" fill="none" stroke="#ff5a36" stroke-width="3"/>`;}
+   return{w:1080,h:1080,bg:'#f6f3ee',body:b};}],
+ ['網點漸層',()=>{let d='';const sp=20;for(let j=-60;j<60;j++)for(let i=-60;i<60;i++){const x=540+(i-j)*sp*.7071,y=540+(i+j)*sp*.7071;if(x<-10||y<-10||x>1090||y>1090)continue;const t=Math.min(1,Math.max(0,(x+y-200)/1700));const rr=sp*.62*Math.pow(t,1.3);if(rr>.7)d+=dot(x,y,rr);}
+   return{w:1080,h:1080,bg:'#141414',body:`<path d="${d}" fill="#ff4d2e"/>`};}]
+];
+const exCache=new Map();function exSpec(i){if(!exCache.has(i))exCache.set(i,EXAMPLES[i][1]());return exCache.get(i);}
+function applyExample(i){const e=exSpec(i);S.objs=[];S.sel=[];S.doc={w:e.w,h:e.h,bg:e.bg,bgOn:true};S.noWelcome=true;showWelcome();importSVG(svgWrap(e.w,e.h,e.body),false);S.doc.bg=e.bg;S.doc.bgOn=true;commit();fit();toast('已開啟範例「'+EXAMPLES[i][0]+'」。每一塊都可以點選改顏色、拉形狀');}
 function showWelcome(force){const w=$('#welcome');if(!w)return;w.style.display=(force||(!S.objs.length&&!S.noWelcome))?'grid':'none';}
 (function initAIUI(){
+  const ex=$('#wEx');if(ex)EXAMPLES.forEach(([n],i)=>{const b=el('button','exB');b.title='開啟範例「'+n+'」（會取代目前畫板，可復原）';const im=el('img');im.alt=n;b.append(im,el('span','tn',n));b.onclick=()=>{if(S.objs.length&&!confirm('會取代目前畫板上的東西（可以按復原找回來），要繼續嗎？'))return;applyExample(i);};ex.append(b);
+    setTimeout(()=>{const e=exSpec(i);im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgWrap(e.w,e.h,`<rect width="${e.w}" height="${e.h}" fill="${e.bg}"/>`+e.body));},20+i*20);});
   const g=$('#wTpl');SHAPES.forEach(([n,d])=>{const b=el('button');b.title=n;b.innerHTML='<svg viewBox="0 0 100 100" width="34" height="34"><path d="'+d+'" fill="currentColor" fill-rule="evenodd"/></svg>';b.onclick=()=>{addShape(d,n);};g.append(b);});
   const go=()=>{const p=$('#wPrompt').value.trim();if(!p)return toast('請先描述你要畫什麼');aiRun($('#wGo'),()=>aiDraw(p));};
   $('#wGo').onclick=go;$('#wPrompt').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
@@ -472,6 +522,7 @@ function placeObj(o,a){render();const W=S.doc.w,H=S.doc.h;let b=aabb([o]);
   if(a.x!=null||a.y!=null){const tx=a.x!=null?numv(a.x,-50,150,50)/100*W:b.x+b.w/2,ty=a.y!=null?numv(a.y,-50,150,50)/100*H:b.y+b.h/2;translate(o,clone(o),tx-(b.x+b.w/2),ty-(b.y+b.h/2));}
   if(a.rot!=null){render();const bb=boxOf(o);rotateAbout(o,clone(o),bb,bb.cx,bb.cy,numv(a.rot,-360,360,0)-(o.type==='path'?0:o.rot));}
   if(a.name)o.name=String(a.name).slice(0,30);}
+reg('example.open','開啟範例作品（會取代目前畫板，可復原）','name（'+EXAMPLES.map(x=>x[0]).join('、')+'）',a=>{const i=EXAMPLES.findIndex(x=>x[0]===a.name);if(i<0)throw new Error('沒有這個範例：'+a.name);applyExample(i);});
 reg('shape.add','新增形狀','kind（rect、ellipse、line、polygon、star，或圖形庫：'+SHAPES.map(x=>x[0]).join('、')+'）, x, y（中心點，畫板百分比）, w（寬度佔畫板百分比）, h（只有 rect 和 ellipse 會用到，高度佔畫板百分比）, fill, stroke, strokeW（線寬佔畫板寬度百分比）, radius（矩形圓角 0-50）, sides（多邊形或星形的角數）, rot, opacity',a=>{let o;const k=a.kind||'rect',lib=SHAPES.find(x=>x[0]===k),hr=(a.h&&a.w)?(a.h*S.doc.h)/(a.w*S.doc.w):1;
   if(lib)o=newObj('path',{subs:parseD(lib[1])});else if(k==='ellipse')o=newObj('ellipse',{cx:50,cy:50,rx:50,ry:50*hr});else if(k==='line'){o=newObj('path',{subs:[{closed:false,nodes:[N(0,50),N(100,50)]}]});o.fill.t='none';o.stroke.on=true;}
   else if(k==='polygon'||k==='star'){const s0=S.sides,st=S.star;S.sides=clamp(Math.round(+a.sides||5),3,40);S.star=k==='star';o=newObj('path',{subs:[{closed:true,nodes:polyNodes(50,50,50,-Math.PI/2)}]});S.sides=s0;S.star=st;}
