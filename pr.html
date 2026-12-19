@@ -13,6 +13,7 @@
 <div id="app">
   <div id="top">
     <a class="brand" href="index.html" title="回到首頁" style="text-decoration:none;color:inherit">芮比 <b>PR</b></a>
+    <div id="wsTabs" title="換版面，不會改到專案"></div>
     <button id="bImport">匯入素材</button>
     <button id="bAuto" class="pri" title="把素材庫裡還沒用到的素材自動排上時間軸，加上轉場和動態">一鍵成片</button>
     <button id="bBeat" title="時間軸上有音樂時，讓每次換畫面都落在音樂的拍點上">照節拍排</button>
@@ -34,9 +35,15 @@
     <button id="bHelp">快捷鍵</button>
   </div>
   <div id="bin">
-    <div class="ptitle"><span>素材庫</span><span id="binCount"></span><button id="bProxy" class="mini" title="4K、高位元率、120 格的影片，自動做一份小檔給預覽用，播放比較順。匯出仍用原檔">預覽小檔：開</button></div>
+    <div id="mixPane"><div class="ptitle"><span>混音台</span></div><div id="mixer"></div></div>
+    <div id="subPane"><div class="ptitle"><span>字幕清單</span><span id="subCount"></span></div>
+      <div id="subTools"><button id="subAdd" title="在播放頭的位置加一句">＋加一句</button><button id="subAI">AI 字幕</button><button id="subIn">匯入 SRT</button><button id="subOut">匯出 SRT</button></div>
+      <div id="subList"></div></div>
+    <div id="binPane">
+    <div class="ptitle"><span>素材庫</span><span id="binCount"></span><button id="bBinView" class="mini" title="切換大縮圖／清單">清單</button><button id="bProxy" class="mini" title="4K、高位元率、120 格的影片，自動做一份小檔給預覽用，播放比較順。匯出仍用原檔">預覽小檔：開</button></div>
     <div id="binList"></div>
-    <div class="hint" style="padding:8px 10px;border-top:1px solid var(--line)">把影片、圖片、音樂拖進來。<br>雙擊素材＝接到時間軸最後面，<br>也可以直接拖到軌道上。</div>
+    </div>
+    <div id="binHint" class="hint" style="padding:8px 10px;border-top:1px solid var(--line)">把影片、圖片、音樂拖進來。<br>雙擊素材＝接到時間軸最後面，<br>也可以直接拖到軌道上。</div>
   </div>
   <div id="pv"><canvas id="cv" width="1080" height="1920"></canvas>
     <div id="welcome"><div class="wbox">
