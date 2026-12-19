@@ -1,6 +1,6 @@
 'use strict';
 /* 共用選色面板（可打色碼、品牌色票）：所有載入 nav.js 的工具都會帶上 */
-(function(){const s=document.currentScript;if(!s||window.rabyColor)return;const c=document.createElement('script');c.src=new URL('color.js',s.src).href;document.head.append(c);})();
+(function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js']){const c=document.createElement('script');c.src=new URL(f,s.src).href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
 (function(){
   const APPS=[['ps.html','PS','修圖與廣告圖','#ff4d8d'],['lr.html','LR','照片調色','#31a8ff'],['ai.html','AI','向量圖示與 Logo','#ff9a3d'],['pr.html','PR','影片剪輯','#9b6bff'],['ae.html','AE','動態圖像','#d291ff'],['pdf.html','PDF','PDF 整理','#2fbf8f']];
@@ -13,7 +13,7 @@
   const menu=document.createElement('div');menu.id='navMenu';menu.style.cssText='position:absolute;left:0;top:calc(100% + 8px);background:#26272d;border:1px solid #3b3d47;border-radius:10px;padding:6px;display:none;z-index:300;min-width:230px;box-shadow:0 10px 30px rgba(0,0,0,.6)';
   const row=(href,tag,name,c)=>{const a=document.createElement('a');a.href=href;const on=href===here;a.style.cssText='display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:7px;text-decoration:none;color:#e6e7ea;white-space:nowrap'+(on?';background:#2f3038':'');
     const t=document.createElement('b');t.textContent=tag;t.style.cssText='width:36px;color:'+c;const n=document.createElement('span');n.textContent=name+(on?'（目前）':'');a.append(t,n);a.onmouseenter=()=>a.style.background='#2f3038';a.onmouseleave=()=>a.style.background=on?'#2f3038':'';return a;};
-  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#3b3d47;margin:6px 4px';menu.append(hr,row('index.html','首頁','回到套件首頁','#9a9ca6'));wrap.append(menu);
+  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#3b3d47;margin:6px 4px';const bk=row('#backup','搬家','備份／還原這台電腦存的資料','#9a9ca6');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};menu.append(hr,row('index.html','首頁','回到套件首頁','#9a9ca6'),bk);wrap.append(menu);
   btn.onclick=e=>{e.stopPropagation();menu.style.display=menu.style.display==='none'?'block':'none';};
   document.addEventListener('click',()=>{menu.style.display='none';});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.style.display='none';if(window.__sendMenu)window.__sendMenu.style.display='none';}});

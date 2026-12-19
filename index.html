@@ -17,6 +17,7 @@ a.card:hover{transform:translateY(-3px);border-color:var(--c)}
 .tag{display:inline-block;font-weight:800;font-size:22px;color:var(--c);margin-bottom:6px}
 .card h2{margin:0 0 6px;font-size:18px}
 .card p{margin:0;color:#9a9ca6;font-size:14px}
+.move{margin-top:22px;color:#9a9ca6;font-size:14px}.move button{margin-left:8px;background:#26272d;color:#e6e7ea;border:1px solid #3b3d47;border-radius:10px;padding:6px 14px;font:inherit;cursor:pointer}.move button:hover{border-color:#9a9ca6}
 .card ul{margin:12px 0 0;padding-left:18px;color:#c9cad1;font-size:14px}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
@@ -35,6 +36,9 @@ a.card:hover{transform:translateY(-3px);border-color:var(--c)}
     <a class="card" href="ae.html" style="--c:#d291ff"><span class="tag">AE</span><h2>動態圖像</h2><p>做片頭、人名條、促銷動畫。</p><ul><li>一句話讓 AI 做動畫</li><li>進場、出場、循環動畫用選的</li><li>關鍵影格、匯出影片</li></ul></a>
     <a class="card" href="pdf.html" style="--c:#2fbf8f"><span class="tag">PDF</span><h2>PDF 整理</h2><p>合併、拆分、刪頁、排順序。</p><ul><li>加浮水印和頁碼</li><li>圖片轉 PDF</li><li>一句話叫 AI 整理</li></ul></a>
   </div>
+  <p class="move">換電腦、換網址前，先把這台電腦存的作品和色票存成備份檔：<button id="moveBtn" type="button">搬家（備份／還原）</button></p>
 </div></main>
+<script src="shared/backup.js"></script>
+<script>document.getElementById('moveBtn').onclick=()=>window.rabyBackup&&rabyBackup.openUI();</script>
 </body>
 </html>
