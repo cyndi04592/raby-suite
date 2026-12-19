@@ -83,3 +83,6 @@ button:disabled{opacity:.6;cursor:wait}
 #tools button{position:relative}.kb{position:absolute;right:3px;top:2px;font-size:9px;font-style:normal;line-height:1;color:#ffd36b;opacity:.9;pointer-events:none}
 
 @media (min-width:821px){#app{grid-template-rows:auto 38px 1fr 24px}#top{flex-wrap:wrap;min-height:44px;padding-top:4px;padding-bottom:4px;row-gap:4px;white-space:normal}#top button{white-space:nowrap}}
+/* Tab：隱藏左右面板，只看畫面 */
+body.noPanels #app{grid-template-columns:0 1fr 0!important}
+body.noPanels #tools,body.noPanels #side{overflow:hidden;border:0;padding:0}
