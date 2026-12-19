@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const R=v=>Math.round(v*100)/100;
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2400);}
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),Math.min(9000,Math.max(2400,String(m).length*90)));}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- 狀態 ---------- */
@@ -42,14 +42,16 @@ function probe(file,kind,url){return new Promise(res=>{
     v.onseeked=grab;v.currentTime=Math.min(.5,dur/3);setTimeout(grab,1500);};
   v.onloadedmetadata=()=>{if(isFinite(v.duration)&&v.duration>0)return ready();v.ontimeupdate=()=>{if(isFinite(v.duration)){v.ontimeupdate=null;v.currentTime=0;ready();}};v.currentTime=1e7;};
   v.onerror=()=>fin(null);setTimeout(()=>fin(null),15000);v.src=url;});}
-async function importMedia(files){let added=0;
-  for(const f of files){const kind=f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':f.type.startsWith('image/')?'image':null;if(!kind)continue;
+async function importMedia(files){let added=0;const skip=[];
+  for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase(),kind=f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':f.type.startsWith('image/')?'image':
+      /^(mp4|mov|m4v|webm|mkv|avi)$/.test(ext)?'video':/^(mp3|wav|m4a|aac|ogg|flac|opus)$/.test(ext)?'audio':/^(jpe?g|png|webp|gif|bmp|avif)$/.test(ext)?'image':null;if(!kind){skip.push(f.name);continue;}
     const url=URL.createObjectURL(f),info=await probe(f,kind,url);if(!info||!info.dur){toast('這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
     const miss=P.media.find(m=>m.missing&&m.name===f.name);
     if(miss){Object.assign(miss,info,{url,missing:false,kind,file:f});added++;if(kind!=='image')peaksOf(f,miss);continue;}
     const m={id:uid++,name:f.name,kind,url,file:f,...info};P.media.push(m);added++;if(kind!=='image')peaksOf(f,m);
     if(!P.clips.length&&!P.sizeTouched&&kind==='video'&&P.media.filter(x=>x.kind==='video').length===1){if(m.w>m.h)setSize(1920,1080,true);else if(m.w===m.h)setSize(1080,1080,true);else setSize(1080,1920,true);}}
-  if(added){buildBin();buildTL();}}
+  if(skip.length)toast('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));
+  if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}}
 async function peaksOf(f,m){if(!actx||f.size>150e6||m.dur>1500)return;try{const buf=await actx.decodeAudioData(await f.arrayBuffer()),ch=buf.getChannelData(0),step=Math.max(1,Math.floor(buf.sampleRate/40)),n=Math.floor(ch.length/step),pk=new Float32Array(n);
     for(let i=0;i<n;i++){let mx=0;for(let j=i*step,e=j+step;j<e;j+=6){const v=Math.abs(ch[j]);if(v>mx)mx=v;}pk[i]=mx;}m.peaks=pk;buildTL();}catch(e){}}
 function buildBin(){const box=$('#binList');box.textContent='';$('#binCount').textContent=P.media.length+' 個';
@@ -358,22 +360,42 @@ async function fastExport(){const fps=+$('#eFps').value,bit=+$('#eBit').value,T=
   const bar=f=>{$('#expBar').firstElementChild.style.width=(f*100)+'%';$('#expTxt').textContent=Math.round(f*100)+'%';};const t0=performance.now();
   let audio=null;
   try{bar(0);$('#expTxt').textContent='正在處理聲音…';audio=await mixAudio(T);
-    const why=await rabyFast.check(P.w,P.h,fps,bit,!!audio);
-    if(why){exporting=null;$('#expMask').style.display='none';hint.innerHTML=oldHint;const o=[...$('#eFmt').options].find(x=>x.value!=='fast');if(!o)return toast('快速匯出用不了：'+why);$('#eFmt').value=o.value;toast('快速匯出用不了（'+why+'），改用一般錄影方式，影片多長就要等多久');return startExport();}
+    const ck=await rabyFast.check(P.w,P.h,fps,bit,!!audio);
+    if(ck.why){exporting=null;$('#expMask').style.display='none';hint.innerHTML=oldHint;const o=rabyFast.fallbackOption($('#eFmt'));if(!o)return toast('快速匯出用不了：'+ck.why);$('#eFmt').value=o.value;toast('快速匯出用不了（'+ck.why+'），改用一般錄影方式（'+o.textContent+'），影片多長就要等多久');return startExport();}
     const blob=await rabyFast.encode({canvas:cv,w:P.w,h:P.h,fps,bitrate:bit,duration:T,audio,renderFrame:async(i,t)=>{P.t=t;sync();await waitSeeks();draw();},cancelled:()=>ex.cancel,onProgress:bar});
-    download(blob,($('#eName').value||'raby-pr')+'-'+stamp()+'.mp4');toast('匯出完成（用了 '+((performance.now()-t0)/1000).toFixed(1)+' 秒），檔案已下載。');}
+    download(blob,($('#eName').value||'raby-pr')+'-'+stamp()+'.mp4');
+    toast('匯出完成（用了 '+((performance.now()-t0)/1000).toFixed(1)+' 秒），檔案已下載。'+(blob.audioCodec==='opus'?'這台電腦的瀏覽器不能編 AAC，聲音改用 Opus：手機、新版播放器和剪輯軟體大多能播，少數舊播放器可能沒聲音。':''),blob.audioCodec==='opus'?9000:undefined);}
   catch(e){if(e.message==='cancel')toast('已取消匯出');else toast('快速匯出失敗：'+e.message+'。可以改選其他格式再試');}
   finally{if(exporting===ex){exporting=null;$('#expMask').style.display='none';hint.innerHTML=oldHint;}P.t=0;sync();}}
+/* GIF 動圖：一格一格畫，縮小後交給 shared/gif.js。沒有聲音。 */
+const GIF_MAX=60;
+async function gifExport(){const T=total(),gw=Math.min(P.w,+$('#eGifW').value||480),gh=Math.max(2,Math.round(P.h*gw/P.w)),fps=+$('#eGifFps').value||12;
+  if(T>GIF_MAX)return toast('動圖最多 '+GIF_MAX+' 秒（GIF 檔案會非常大）。請先把影片剪短，或改匯出 MP4');
+  $('#dExp').close();pause();P.sel=null;markSel();buildProps();
+  const ex={cancel:false,fast:true,fps0:P.fps};exporting=ex;$('#expMask').style.display='grid';const hint=$('#expBox').querySelectorAll('.hint')[1]||document.createElement('div'),oldHint=hint.innerHTML;hint.innerHTML='正在做動圖（沒有聲音）。<br>請把這個分頁留在最前面。';
+  const bar=f=>{$('#expBar').firstElementChild.style.width=(f*100)+'%';$('#expTxt').textContent=Math.round(f*100)+'%';};const t0=performance.now();
+  try{const sc=document.createElement('canvas');sc.width=gw;sc.height=gh;const sx=sc.getContext('2d',{willReadFrequently:true});sx.imageSmoothingQuality='high';
+    const g=rabyGif.create(gw,gh,{fps}),N=Math.max(1,Math.round(T*fps));
+    for(let i=0;i<N;i++){if(ex.cancel)throw new Error('cancel');P.t=i/fps;sync();await waitSeeks();draw();sx.drawImage(cv,0,0,gw,gh);g.addFrame(sx.getImageData(0,0,gw,gh));if(i%2===0){bar(i/N);await sleep(0);}}
+    const blob=g.finish();download(blob,($('#eName').value||'raby-pr')+'-'+stamp()+'.gif');
+    toast('動圖完成（'+gw+'×'+gh+'，'+(blob.size/1048576).toFixed(1)+' MB，用了 '+((performance.now()-t0)/1000).toFixed(1)+' 秒），檔案已下載。'+(blob.size>15*1048576?'檔案偏大，有些聊天軟體可能傳不上去，可以改小一點的寬度或順暢度。':''));}
+  catch(e){if(e.message==='cancel')toast('已取消匯出');else toast('動圖匯出失敗：'+e.message);}
+  finally{if(exporting===ex){exporting=null;$('#expMask').style.display='none';hint.innerHTML=oldHint;}P.t=0;sync();}}
+const EXP_HINT={fast:'一格一格算出影片，通常比影片本身還快。匯出期間請把分頁留在最前面。',gif:'做成會動的圖片，沒有聲音，適合貼在網頁、簡報或聊天。最多 '+60+' 秒。',rec:'會從頭播放一次並即時錄下來，所以需要的時間等於影片長度。匯出期間請把分頁留在最前面。'};
+function expUI(){const v=$('#eFmt').value,gif=v==='gif';$('#eGifRow').style.display=$('#eGifFpsRow').style.display=gif?'':'none';$('#eBitRow').style.display=$('#eFpsRow').style.display=gif?'none':'';$('#eHint').textContent=EXP_HINT[v==='fast'||v==='gif'?v:'rec'];}
 async function startExport(){if(!total())return toast('時間軸上還沒有片段');if(P.clips.some(c=>c.kind!=='text'&&(mediaOf(c)||{missing:true}).missing))return toast('有片段缺少素材檔，請先把檔案重新匯入');
+  if(exporting)return toast('正在匯出中，請等它完成');
   if($('#eFmt').value==='fast')return fastExport();
+  if($('#eFmt').value==='gif')return gifExport();
   const mime=$('#eFmt').value,ext=(MIMES.find(m=>m[0]===mime)||[])[2]||'webm',fps=+$('#eFps').value;$('#dExp').close();pause();P.sel=null;markSel();buildProps();
   if(actx&&actx.state!=='running')await actx.resume();
   const stream=cv.captureStream(fps);let dest=null;if(actx){dest=actx.createMediaStreamDestination();master.connect(dest);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}
   let rec;try{rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:+$('#eBit').value,audioBitsPerSecond:192000});}catch(e){if(dest)master.disconnect(dest);return toast('這個瀏覽器不支援這個格式，請換一個格式');}
   const chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
-  exporting={rec,cancel:false,fps0:P.fps};P.fps=fps;$('#expMask').style.display='grid';
+  exporting={rec,cancel:false,fps0:P.fps,len:total()};P.fps=fps;$('#expMask').style.display='grid';
   rec.onstop=()=>{const ex=exporting;exporting=null;P.fps=ex.fps0;$('#expMask').style.display='none';stream.getTracks().forEach(t=>t.stop());if(dest)try{master.disconnect(dest);}catch(e){}
-    if(ex.cancel){toast('已取消匯出');return;}download(new Blob(chunks,{type:mime.split(';')[0]}),($('#eName').value||'raby-pr')+'-'+stamp()+'.'+ext);toast('匯出完成，檔案已下載');};
+    if(ex.cancel){toast('已取消匯出');return;}let blob=new Blob(chunks,{type:mime.split(';')[0]});const nm=($('#eName').value||'raby-pr')+'-'+stamp()+'.'+ext;
+    if(ext==='webm')rabyFast.fixWebm(blob,ex.len*1000).then(b=>{download(b,nm);toast('匯出完成，檔案已下載');});else{download(blob,nm);toast('匯出完成，檔案已下載');}};
   P.t=0;sync();await sleep(900);rec.start(1000);play();}
 function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;setTimeout(()=>{try{ex.rec.stop();}catch(e){}},250);}
 
@@ -484,7 +506,15 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
   const a=out.indexOf('['),b=out.lastIndexOf(']');if(a<0||b<=a)throw new Error('AI 沒有給出可以執行的動作');let list;try{list=JSON.parse(out.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}
   const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('AI 判斷這件事目前做不到');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
 (function(){const go=()=>{const t=$('#aiCmd').value.trim();if(!t)return toast('先打你想怎麼剪');if(!P.media.length)return toast('請先放素材進來');aiRun($('#aiCmdGo'),async()=>{await aiCommand(t);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});})();
-window.raby={run:(id,args)=>{try{runCmd(id,args);P.noWelcome=true;commit();}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
+/* 匯出也可以用打字叫：raby.export({format:'mp4'|'gif'|'webm', fps, quality:'一般|高|很高|最高', width（動圖寬）, name}) */
+async function exportCmd(o){o=o||{};const ef=$('#eFmt'),f=String(o.format||'mp4').toLowerCase(),opts=[...ef.options];
+  const pick=f==='gif'?opts.find(x=>x.value==='gif'):f==='webm'?opts.find(x=>/webm/.test(x.value)):(opts.find(x=>x.value==='fast')||opts.find(x=>/avc1/.test(x.value)));
+  if(!pick)return toast('這個瀏覽器不能匯出 '+f);ef.value=pick.value;expUI();
+  if(o.fps){if(f==='gif')$('#eGifFps').value=String([8,12,15].reduce((a,b)=>Math.abs(b-o.fps)<Math.abs(a-o.fps)?b:a));else $('#eFps').value=String([24,30,60].reduce((a,b)=>Math.abs(b-o.fps)<Math.abs(a-o.fps)?b:a));}
+  if(o.width)$('#eGifW').value=String([320,480,640,800].reduce((a,b)=>Math.abs(b-o.width)<Math.abs(a-o.width)?b:a));
+  const q={'一般':0,'高':1,'很高':2,'最高':3,low:0,high:1,veryhigh:2,max:3}[o.quality];if(q!=null)$('#eBit').selectedIndex=q;if(o.name)$('#eName').value=String(o.name).slice(0,60);
+  return startExport();}
+window.raby={export:exportCmd,run:(id,args)=>{try{runCmd(id,args);P.noWelcome=true;commit();}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
 window.RABY_IMPORT=f=>{P.noWelcome=true;showWelcome();return importMedia([f]);};
 
 /* ---------- 介面 ---------- */
@@ -492,7 +522,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
 (function initUI(){
   const hd=$('#tlHead');hd.append(el('div','',''));TRACKS.forEach(t=>hd.append(el('div','',t.name)));
   const ss=$('#sSize');SIZES.forEach(([n],i)=>ss.append(new Option(n,String(i))));ss.value='0';ss.onchange=()=>{const s=SIZES[+ss.value];if(s){P.sizeTouched=true;setSize(s[1],s[2]);}};
-  const ef=$('#eFmt');if(window.rabyFast&&typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined')ef.append(new Option('MP4（快速，H.264，建議）','fast'));MIMES.forEach(([m,n])=>{if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))ef.append(new Option(n,m));});
+  const ef=$('#eFmt');if(window.rabyFast&&typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined')ef.append(new Option('MP4（快速，H.264，建議）','fast'));MIMES.forEach(([m,n])=>{if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))ef.append(new Option(n,m));});if(window.rabyGif)ef.append(new Option('GIF 動圖（沒有聲音）','gif'));ef.onchange=expUI;expUI();
   $('#bImport').onclick=()=>$('#fMedia').click();$('#fMedia').onchange=e=>{importMedia([...e.target.files]);e.target.value='';};
   $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());}catch(err){toast('開啟失敗：'+err.message);}};
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),'raby-pr-'+stamp()+'.json');toast('專案已下載（不含素材檔，請把素材留在原資料夾）');};
@@ -563,7 +593,7 @@ addEventListener('keydown',e=>{
     else if(k==='v'){const b=window.__clipBoard;if(b){e.preventDefault();const n=cpClip(b);n.id=uid++;n.start=P.t;P.clips.push(n);place(n,null);P.sel=n.id;commit();}}
     return;}
   if(e.shiftKey&&k==='d'){e.preventDefault();defTrans();return;}
-  if(e.shiftKey&&e.code==='Digit7'){e.preventDefault();$('#bFx').click();return;}
+  if((e.shiftKey&&e.code==='Digit7')||(k==='f'&&!e.shiftKey&&!mod&&!e.altKey)){e.preventDefault();$('#bFx').click();return;}
   if(k==='s'&&!e.shiftKey){$('#bMagnet').click();return;}
   if(k==='q'||k==='w'){const c=sel();if(!c)return toast('先點選一個片段');runCmd('clip.trim',{clip:c.id,side:k==='q'?'start':'end',at:P.t});commit();return;}
   if(k==='l'){play();return;}
@@ -583,8 +613,8 @@ addEventListener('keydown',e=>{
 addEventListener('beforeunload',e=>{if(P.clips.length){e.preventDefault();e.returnValue='';}});
 new ResizeObserver(()=>{buildTL();}).observe($('#tlScroll'));
 commit();buildBin();requestAnimationFrame(loop);
-window.RABY_BTNKEYS=[['#bImport','Ctrl+I','ctrl+i'],['#bAuto','Shift+A','shift+a'],['#bLoad','Ctrl+O','ctrl+o'],['#bMagnet','S'],['#bSave','Ctrl+S'],['#bExport','Ctrl+M','ctrl+m'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bHelp','?'],['#aiCmdGo','/'],['#bStart','Home'],['#bPlay','Space'],['#bEnd','End'],['#bSplit','Ctrl+K'],['#bDel','Delete'],['#bRipple','Shift+Del'],['#bDup','Ctrl+C／V'],['#bFx','Shift+7'],['#bText','T'],['#bShot','Ctrl+Shift+E','ctrl+shift+e'],['#bFitTL','\\','\\']];
-window.RABY_KEYS=[['空白鍵／J K L','播放暫停／倒退／暫停／播放（跟 Premiere 一樣）'],['Ctrl+K／Ctrl+Shift+K','在播放頭切一刀／所有軌道都切'],['Q／W','剪掉播放頭前面／後面並補位'],['S','自動靠攏開關（Premiere 的 S 是「吸附」）'],['Shift+D／Ctrl+D','貼上預設轉場（溶解）'],['Shift+7','特效庫'],['T','新增字幕'],['Delete／Shift+Delete／Alt+Backspace','刪除片段／刪除並補位'],['Ctrl+C／Ctrl+V','複製片段／貼在播放頭'],['← →／Shift+← →','前後一格／前後五格'],['↑ ↓','跳到上一個／下一個剪接點'],['Home／End','開頭／結尾'],['＝ －','時間軸放大縮小'],['\\','看全部（時間軸縮到剛好）'],['Ctrl+I／Ctrl+O','匯入素材／開啟專案'],['Ctrl+M／Ctrl+Shift+E','匯出影片／匯出目前這一格（存成圖片）'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['/','跳到「叫 AI 剪」輸入框（我們獨有）'],['Shift+A','一鍵成片（我們獨有）'],['拖曳片段邊緣','修剪長度'],['預覽畫面上拖曳','移動畫面或字幕'],['預覽畫面上滾輪','縮放畫面'],['沒有做','V／C／B／A 等工具鍵（我們沒有工具列切換）、I／O 標記']];
+window.RABY_BTNKEYS=[['#bImport','Ctrl+I','ctrl+i'],['#bAuto','Shift+A','shift+a'],['#bLoad','Ctrl+O','ctrl+o'],['#bMagnet','S'],['#bSave','Ctrl+S'],['#bExport','Ctrl+M','ctrl+m'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bHelp','?'],['#aiCmdGo','/'],['#bStart','Home'],['#bPlay','Space'],['#bEnd','End'],['#bSplit','Ctrl+K'],['#bDel','Delete'],['#bRipple','Shift+Del'],['#bDup','Ctrl+C／V'],['#bFx','F'],['#bText','T'],['#bShot','Ctrl+Shift+E','ctrl+shift+e'],['#bFitTL','\\','\\']];
+window.RABY_KEYS=[['空白鍵／J K L','播放暫停／倒退／暫停／播放（跟 Premiere 一樣）'],['Ctrl+K／Ctrl+Shift+K','在播放頭切一刀／所有軌道都切'],['Q／W','剪掉播放頭前面／後面並補位'],['S','自動靠攏開關（Premiere 的 S 是「吸附」）'],['Shift+D／Ctrl+D','貼上預設轉場（溶解）'],['F／Shift+7','特效庫'],['T','新增字幕'],['Delete／Shift+Delete／Alt+Backspace','刪除片段／刪除並補位'],['Ctrl+C／Ctrl+V','複製片段／貼在播放頭'],['← →／Shift+← →','前後一格／前後五格'],['↑ ↓','跳到上一個／下一個剪接點'],['Home／End','開頭／結尾'],['＝ －','時間軸放大縮小'],['\\','看全部（時間軸縮到剛好）'],['Ctrl+I／Ctrl+O','匯入素材／開啟專案'],['Ctrl+M／Ctrl+Shift+E','匯出影片／匯出目前這一格（存成圖片）'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['/','跳到「叫 AI 剪」輸入框（我們獨有）'],['Shift+A','一鍵成片（我們獨有）'],['拖曳片段邊緣','修剪長度'],['預覽畫面上拖曳','移動畫面或字幕'],['預覽畫面上滾輪','縮放畫面'],['沒有做','V／C／B／A 等工具鍵（我們沒有工具列切換）、I／O 標記']];
 window.__pr={autoCut,aiCaptions,P,elMap,commit,importMedia,split,del,play,pause,seek,total,parseSRT,importSRT,addText,serialize};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */

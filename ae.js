@@ -152,7 +152,7 @@ function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
 const MIMES=[['video/mp4;codecs=avc1.640028','MP4（H.264，最通用）','mp4'],['video/mp4;codecs=avc1.42E01E','MP4（H.264 基本）','mp4'],['video/mp4','MP4（編碼由瀏覽器決定）','mp4'],['video/webm;codecs=vp9','WebM（VP9）','webm'],['video/webm','WebM','webm']];
 async function fastExport(){const fps=C.fps||30,T=C.dur,bit=+$('#eBit').value;$('#dExp').close();pause();C.sel=null;refresh();
-  const why=await rabyFast.check(C.w,C.h,fps,bit,false);if(why){const o=[...$('#eFmt').options].find(x=>x.value!=='fast');if(!o)return toast('快速匯出用不了：'+why);$('#eFmt').value=o.value;toast('快速匯出用不了（'+why+'），改用一般錄影方式');return startExport();}
+  const why=(await rabyFast.check(C.w,C.h,fps,bit,false)).why;if(why){const o=rabyFast.fallbackOption($('#eFmt'));if(!o)return toast('快速匯出用不了：'+why);$('#eFmt').value=o.value;toast('快速匯出用不了（'+why+'），改用一般錄影方式');return startExport();}
   const ex={cancel:false,fast:true};exporting=ex;$('#expMask').style.display='grid';const t0=performance.now();
   try{const blob=await rabyFast.encode({canvas:cv,w:C.w,h:C.h,fps,bitrate:bit,duration:T,audio:null,renderFrame:async(i,t)=>{C.t=t;draw();},cancelled:()=>ex.cancel,onProgress:f=>{$('#expBar').firstElementChild.style.width=(f*100)+'%';}});
     window.__aeLast={blob,name:'raby-ae-動畫.mp4'};download(blob,'raby-ae-'+stamp()+'.mp4');toast('匯出完成（用了 '+((performance.now()-t0)/1000).toFixed(1)+' 秒），檔案已下載。要疊到影片上，按左上角「送到」→ PR');}
@@ -161,7 +161,7 @@ async function fastExport(){const fps=C.fps||30,T=C.dur,bit=+$('#eBit').value;$(
 async function startExport(){if(!C.layers.length)return toast('畫面上還沒有東西');if($('#eFmt').value==='fast')return fastExport();const mime=$('#eFmt').value,ext=(MIMES.find(m=>m[0]===mime)||[])[2]||'webm';$('#dExp').close();pause();C.sel=null;refresh();
   const stream=cv.captureStream(30);let rec;try{rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:+$('#eBit').value});}catch(e){return toast('這個瀏覽器不支援這個格式，請換一個');}
   const chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};exporting={rec,cancel:false};$('#expMask').style.display='grid';
-  rec.onstop=()=>{const ex=exporting;exporting=null;$('#expMask').style.display='none';stream.getTracks().forEach(t=>t.stop());C.t=0;if(ex.cancel)return toast('已取消匯出');const vb=new Blob(chunks,{type:mime.split(';')[0]});window.__aeLast={blob:vb,name:'raby-ae-動畫.'+ext};download(vb,'raby-ae-'+stamp()+'.'+ext);toast('匯出完成，檔案已下載。要疊到影片上，按左上角「送到」→ PR');};
+  rec.onstop=()=>{const ex=exporting;exporting=null;$('#expMask').style.display='none';stream.getTracks().forEach(t=>t.stop());C.t=0;if(ex.cancel)return toast('已取消匯出');(ext==='webm'?rabyFast.fixWebm(new Blob(chunks,{type:mime.split(';')[0]}),C.dur*1000):Promise.resolve(new Blob(chunks,{type:mime.split(';')[0]}))).then(vb=>{window.__aeLast={blob:vb,name:'raby-ae-動畫.'+ext};download(vb,'raby-ae-'+stamp()+'.'+ext);toast('匯出完成，檔案已下載。要疊到影片上，按左上角「送到」→ PR');});};
   C.t=0;draw();await new Promise(r=>setTimeout(r,300));rec.start(500);play();}
 function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;$('#bPlay').textContent='播放';setTimeout(()=>{try{ex.rec.stop();}catch(e){}},250);}
 

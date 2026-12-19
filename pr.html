@@ -57,7 +57,7 @@
     <button id="bDel" title="Delete">刪除</button>
     <button id="bRipple" title="Shift+Delete">刪除並補位</button>
     <button id="bDup" title="Ctrl+D">複製片段</button>
-    <button id="bFx" title="F｜加上電影感、復古、故障、綠幕去背等特效">特效</button>
+    <button id="bFx" title="加上電影感、復古、故障、綠幕去背等特效">特效</button>
     <button id="bTrans" title="W｜兩段影片接在一起的地方加轉場。選一段影片再按，就換這段前面的轉場；沒選就全部接縫一起加">加轉場</button>
     <span class="sep"></span>
     <button id="bText" title="T">＋字幕</button>
@@ -79,10 +79,12 @@
 <dialog id="dExp">
   <h3>匯出影片</h3>
   <div class="row"><label>格式</label><select id="eFmt"></select></div>
-  <div class="row"><label>畫質</label><select id="eBit"><option value="4000000">一般（4 Mbps）</option><option value="8000000" selected>高（8 Mbps）</option><option value="14000000">很高（14 Mbps）</option><option value="24000000">最高（24 Mbps）</option></select></div>
-  <div class="row"><label>影格率</label><select id="eFps"><option>24</option><option selected>30</option><option>60</option></select></div>
+  <div class="row" id="eGifRow" style="display:none"><label>動圖寬度</label><select id="eGifW"><option value="320">小（寬 320）</option><option value="480" selected>中（寬 480，建議）</option><option value="640">大（寬 640）</option><option value="800">很大（寬 800）</option></select></div>
+  <div class="row" id="eGifFpsRow" style="display:none"><label>動圖順暢度</label><select id="eGifFps"><option value="8">一般（每秒 8 張，檔案小）</option><option value="12" selected>順（每秒 12 張）</option><option value="15">很順（每秒 15 張，檔案大）</option></select></div>
+  <div class="row" id="eBitRow"><label>畫質</label><select id="eBit"><option value="4000000">一般（4 Mbps）</option><option value="8000000" selected>高（8 Mbps）</option><option value="14000000">很高（14 Mbps）</option><option value="24000000">最高（24 Mbps）</option></select></div>
+  <div class="row" id="eFpsRow"><label>影格率</label><select id="eFps"><option>24</option><option selected>30</option><option>60</option></select></div>
   <div class="row"><label>檔名</label><input id="eName" value="raby-pr" style="flex:1;user-select:text"></div>
-  <p class="hint">匯出會從頭播放一次並即時錄下來，所以需要的時間等於影片長度。匯出期間請把分頁留在最前面。</p>
+  <p class="hint" id="eHint"></p>
   <div class="foot"><button data-close>取消</button><button class="pri" id="eOk">開始匯出</button></div>
 </dialog>
 <dialog id="dAI">
@@ -116,6 +118,7 @@
 </dialog>
 
 <script src="shared/fastexport.js"></script>
+<script src="shared/gif.js"></script>
 <script src="shared/ai-connect.js"></script>
 <script src="shared/nav.js"></script>
 <script src="shared/autosave.js"></script>
