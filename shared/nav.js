@@ -6,7 +6,7 @@
   const APPS=[['ps.html','PS','修圖與廣告圖','#ff4d8d'],['lr.html','LR','照片調色','#31a8ff'],['ai.html','AI','向量圖示與 Logo','#ff9a3d'],['pr.html','PR','影片剪輯','#9b6bff'],['ae.html','AE','動態圖像','#d291ff'],['pdf.html','PDF','PDF 整理','#2fbf8f']];
   window.RABY_APPS=APPS;
   const b=document.querySelector('.brand');if(!b)return;
-  const here=location.pathname.split('/').pop()||'index.html';
+  let here=location.pathname.split('/').pop()||'index.html';if(!here.includes('.'))here+='.html';
   const wrap=document.createElement('span');wrap.style.cssText='position:relative;display:inline-flex;align-items:center;margin-right:10px;flex:none';
   b.parentNode.insertBefore(wrap,b);wrap.append(b);b.style.marginRight='0';
   const btn=document.createElement('button');btn.id='navBtn';btn.textContent='全部工具 ▾';btn.title='切換到其他工具';btn.style.cssText='margin-left:8px;padding:3px 8px;white-space:nowrap';wrap.append(btn);
