@@ -44,12 +44,6 @@ function parseIndirect(b,off,doc){const lx=new Lexer(b,off);lx.skip();const n=lx
 async function pipe(u8,ts){return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ts)).arrayBuffer());}
 const inflate=u8=>pipe(u8,new DecompressionStream('deflate'));
 const deflate=u8=>pipe(u8,new CompressionStream('deflate'));
-async function decodeStream(o){const f=o.dict.get('Filter');if(!f)return o.data;const fs=Array.isArray(f)?f:[f],pm0=o.dict.get('DecodeParms'),ps=Array.isArray(pm0)?pm0:[pm0];let d=o.data;
-  for(let i=0;i<fs.length;i++){if(!(fs[i]instanceof Name)||(fs[i].s!=='FlateDecode'&&fs[i].s!=='Fl'))throw new Error('不支援的壓縮方式');d=await inflate(d);const pm=ps[i];
-    if(pm instanceof Map&&(pm.get('Predictor')||1)>=10){const cols=pm.get('Columns')||1,colors=pm.get('Colors')||1,bpc=pm.get('BitsPerComponent')||8,bpp=Math.max(1,colors*bpc>>3),rl=(cols*colors*bpc+7)>>3,rows=Math.floor(d.length/(rl+1)),out=new Uint8Array(rows*rl);
-      for(let r=0;r<rows;r++){const ft=d[r*(rl+1)],src=r*(rl+1)+1,dst=r*rl;for(let k=0;k<rl;k++){const x=d[src+k],a=k>=bpp?out[dst+k-bpp]:0,up=r?out[dst-rl+k]:0,c=(r&&k>=bpp)?out[dst-rl+k-bpp]:0;let v;
-          if(ft===0)v=x;else if(ft===1)v=x+a;else if(ft===2)v=x+up;else if(ft===3)v=x+((a+up)>>1);else{const pp=a+up-c,pa=Math.abs(pp-a),pb=Math.abs(pp-up),pc=Math.abs(pp-c);v=x+(pa<=pb&&pa<=pc?a:pb<=pc?up:c);}out[dst+k]=v&255;}}d=out;}}
-  return d;}
 
 /* ============ 解密（標準密碼保護：RC4 40／128、AES 128、AES 256） ============
    很多公司檔案只有「權限密碼」（可以打開、不能改），開啟密碼是空的，這種直接讀得進來；
@@ -150,6 +144,513 @@ class PDFDoc{
   box(pg){const num=v=>{v=this.res(v);return typeof v==='number'?v:0;},arr=v=>{v=this.res(v);return Array.isArray(v)&&v.length>=4?v.slice(0,4).map(num):null;};
     const mb=arr(pg.inh.MediaBox)||[0,0,612,792],cb=arr(pg.inh.CropBox);return{mb,cb,rot:((num(pg.inh.Rotate)%360)+360)%360};}
 }
+
+const CFF_STD='.notdef space exclam quotedbl numbersign dollar percent ampersand quoteright parenleft parenright asterisk plus comma hyphen period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at A B C D E F G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore quoteleft a b c d e f g h i j k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde exclamdown cent sterling fraction yen florin section currency quotesingle quotedblleft guillemotleft guilsinglleft guilsinglright fi fl endash dagger daggerdbl periodcentered paragraph bullet quotesinglbase quotedblbase quotedblright guillemotright ellipsis perthousand questiondown grave acute circumflex tilde macron breve dotaccent dieresis ring cedilla hungarumlaut ogonek caron emdash AE ordfeminine Lslash Oslash OE ordmasculine ae dotlessi lslash oslash oe germandbls onesuperior logicalnot mu trademark Eth onehalf plusminus Thorn onequarter divide brokenbar degree thorn threequarters twosuperior registered minus eth multiply threesuperior copyright Aacute Acircumflex Adieresis Agrave Aring Atilde Ccedilla Eacute Ecircumflex Edieresis Egrave Iacute Icircumflex Idieresis Igrave Ntilde Oacute Ocircumflex Odieresis Ograve Otilde Scaron Uacute Ucircumflex Udieresis Ugrave Yacute Ydieresis Zcaron aacute acircumflex adieresis agrave aring atilde ccedilla eacute ecircumflex edieresis egrave iacute icircumflex idieresis igrave ntilde oacute ocircumflex odieresis ograve otilde scaron uacute ucircumflex udieresis ugrave yacute ydieresis zcaron exclamsmall Hungarumlautsmall dollaroldstyle dollarsuperior ampersandsmall Acutesmall parenleftsuperior parenrightsuperior twodotenleader onedotenleader zerooldstyle oneoldstyle twooldstyle threeoldstyle fouroldstyle fiveoldstyle sixoldstyle sevenoldstyle eightoldstyle nineoldstyle commasuperior threequartersemdash periodsuperior questionsmall asuperior bsuperior centsuperior dsuperior esuperior isuperior lsuperior msuperior nsuperior osuperior rsuperior ssuperior tsuperior ff ffi ffl parenleftinferior parenrightinferior Circumflexsmall hyphensuperior Gravesmall Asmall Bsmall Csmall Dsmall Esmall Fsmall Gsmall Hsmall Ismall Jsmall Ksmall Lsmall Msmall Nsmall Osmall Psmall Qsmall Rsmall Ssmall Tsmall Usmall Vsmall Wsmall Xsmall Ysmall Zsmall colonmonetary onefitted rupiah Tildesmall exclamdownsmall centoldstyle Lslashsmall Scaronsmall Zcaronsmall Dieresissmall Brevesmall Caronsmall Dotaccentsmall Macronsmall figuredash hypheninferior Ogoneksmall Ringsmall Cedillasmall questiondownsmall oneeighth threeeighths fiveeighths seveneighths onethird twothirds zerosuperior foursuperior fivesuperior sixsuperior sevensuperior eightsuperior ninesuperior zeroinferior oneinferior twoinferior threeinferior fourinferior fiveinferior sixinferior seveninferior eightinferior nineinferior centinferior dollarinferior periodinferior commainferior Agravesmall Aacutesmall Acircumflexsmall Atildesmall Adieresissmall Aringsmall AEsmall Ccedillasmall Egravesmall Eacutesmall Ecircumflexsmall Edieresissmall Igravesmall Iacutesmall Icircumflexsmall Idieresissmall Ethsmall Ntildesmall Ogravesmall Oacutesmall Ocircumflexsmall Otildesmall Odieresissmall OEsmall Oslashsmall Ugravesmall Uacutesmall Ucircumflexsmall Udieresissmall Yacutesmall Thornsmall Ydieresissmall 001.000 001.001 001.002 001.003 Black Bold Book Light Medium Regular Roman Semibold'.split(' ');
+const ENC_STD='_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ space exclam quotedbl numbersign dollar percent ampersand quoteright parenleft parenright asterisk plus comma hyphen period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at A B C D E F G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore quoteleft a b c d e f g h i j k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ exclamdown cent sterling fraction yen florin section currency quotesingle quotedblleft guillemotleft guilsinglleft guilsinglright fi fl _ endash dagger daggerdbl periodcentered _ paragraph bullet quotesinglbase quotedblbase quotedblright guillemotright ellipsis perthousand _ questiondown _ grave acute circumflex tilde macron breve dotaccent dieresis _ ring cedilla _ hungarumlaut ogonek caron emdash _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ AE _ ordfeminine _ _ _ _ Lslash Oslash OE ordmasculine _ _ _ _ _ ae _ _ _ dotlessi _ _ lslash oslash oe germandbls _ _ _ _'.split(' '),ENC_MAC='NUL Eth eth Lslash lslash Scaron scaron Yacute yacute HT LF Thorn thorn CR Zcaron zcaron DLE DC1 DC2 DC3 DC4 onehalf onequarter onesuperior threequarters threesuperior twosuperior brokenbar minus multiply RS US space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at A B C D E F G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore grave a b c d e f g h i j k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde DEL Adieresis Aring Ccedilla Eacute Ntilde Odieresis Udieresis aacute agrave acircumflex adieresis atilde aring ccedilla eacute egrave ecircumflex edieresis iacute igrave icircumflex idieresis ntilde oacute ograve ocircumflex odieresis otilde uacute ugrave ucircumflex udieresis dagger degree cent sterling section bullet paragraph germandbls registered copyright trademark acute dieresis notequal AE Oslash infinity plusminus lessequal greaterequal yen mu partialdiff summation product pi integral ordfeminine ordmasculine Omega ae oslash questiondown exclamdown logicalnot radical florin approxequal Delta guillemotleft guillemotright ellipsis nbspace Agrave Atilde Otilde OE oe endash emdash quotedblleft quotedblright quoteleft quoteright divide lozenge ydieresis Ydieresis fraction currency guilsinglleft guilsinglright fi fl daggerdbl periodcentered quotesinglbase quotedblbase perthousand Acircumflex Ecircumflex Aacute Edieresis Egrave Iacute Icircumflex Idieresis Igrave Oacute Ocircumflex apple Ograve Uacute Ucircumflex Ugrave dotlessi circumflex tilde macron breve dotaccent ring cedilla hungarumlaut ogonek caron'.split(' '),ENC_WIN='_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ space exclam quotedbl numbersign dollar percent ampersand quotesingle parenleft parenright asterisk plus comma hyphen period slash zero one two three four five six seven eight nine colon semicolon less equal greater question at A B C D E F G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore grave a b c d e f g h i j k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde _ Euro _ quotesinglbase florin quotedblbase ellipsis dagger daggerdbl circumflex perthousand Scaron guilsinglleft OE _ Zcaron _ _ quoteleft quoteright quotedblleft quotedblright bullet endash emdash tilde trademark scaron guilsinglright oe _ zcaron Ydieresis space exclamdown cent sterling currency yen brokenbar section dieresis copyright ordfeminine guillemotleft logicalnot hyphen registered macron degree plusminus _ _ acute mu paragraph periodcentered cedilla _ ordmasculine guillemotright onequarter onehalf threequarters questiondown Agrave Aacute Acircumflex Atilde Adieresis Aring AE Ccedilla Egrave Eacute Ecircumflex Edieresis Igrave Iacute Icircumflex Idieresis Eth Ntilde Ograve Oacute Ocircumflex Otilde Odieresis multiply Oslash Ugrave Uacute Ucircumflex Udieresis Yacute Thorn germandbls agrave aacute acircumflex atilde adieresis aring ae ccedilla egrave eacute ecircumflex edieresis igrave iacute icircumflex idieresis eth ntilde ograve oacute ocircumflex otilde odieresis divide oslash ugrave uacute ucircumflex udieresis yacute thorn ydieresis'.split(' ');
+const AGL=new Map('A:41 AE:c6 Aacute:c1 Acircumflex:c2 Adieresis:c4 Agrave:c0 Aring:c5 Atilde:c3 B:42 C:43 Ccedilla:c7 D:44 Delta:2206 E:45 Eacute:c9 Ecircumflex:ca Edieresis:cb Egrave:c8 Eth:d0 Euro:20ac F:46 G:47 H:48 I:49 Iacute:cd Icircumflex:ce Idieresis:cf Igrave:cc J:4a K:4b L:4c Lslash:141 M:4d N:4e Ntilde:d1 O:4f OE:152 Oacute:d3 Ocircumflex:d4 Odieresis:d6 Ograve:d2 Omega:2126 Oslash:d8 Otilde:d5 P:50 Q:51 R:52 S:53 Scaron:160 T:54 Thorn:de U:55 Uacute:da Ucircumflex:db Udieresis:dc Ugrave:d9 V:56 W:57 X:58 Y:59 Yacute:dd Ydieresis:178 Z:5a Zcaron:17d a:61 aacute:e1 acircumflex:e2 acute:b4 adieresis:e4 ae:e6 agrave:e0 ampersand:26 approxequal:2248 aring:e5 asciicircum:5e asciitilde:7e asterisk:2a at:40 atilde:e3 b:62 backslash:5c bar:7c braceleft:7b braceright:7d bracketleft:5b bracketright:5d breve:2d8 brokenbar:a6 bullet:2022 c:63 caron:2c7 ccedilla:e7 cedilla:b8 cent:a2 circumflex:2c6 colon:3a colonmonetary:20a1 comma:2c copyright:a9 currency:a4 d:64 dagger:2020 daggerdbl:2021 degree:b0 dieresis:a8 divide:f7 dollar:24 dotaccent:2d9 dotlessi:131 e:65 eacute:e9 ecircumflex:ea edieresis:eb egrave:e8 eight:38 ellipsis:2026 emdash:2014 endash:2013 equal:3d eth:f0 exclam:21 exclamdown:a1 f:66 figuredash:2012 five:35 fiveeighths:215d florin:192 four:34 fraction:2044 g:67 germandbls:df grave:60 greater:3e greaterequal:2265 guillemotleft:ab guillemotright:bb guilsinglleft:2039 guilsinglright:203a h:68 hungarumlaut:2dd hyphen:2d i:69 iacute:ed icircumflex:ee idieresis:ef igrave:ec infinity:221e integral:222b j:6a k:6b l:6c less:3c lessequal:2264 logicalnot:ac lozenge:25ca lslash:142 m:6d macron:af minus:2212 mu:b5 multiply:d7 n:6e nine:39 notequal:2260 ntilde:f1 numbersign:23 o:6f oacute:f3 ocircumflex:f4 odieresis:f6 oe:153 ogonek:2db ograve:f2 one:31 onedotenleader:2024 oneeighth:215b onehalf:bd onequarter:bc onethird:2153 ordfeminine:aa ordmasculine:ba oslash:f8 otilde:f5 p:70 paragraph:b6 parenleft:28 parenright:29 partialdiff:2202 percent:25 period:2e periodcentered:b7 perthousand:2030 pi:3c0 plus:2b plusminus:b1 product:220f q:71 question:3f questiondown:bf quotedbl:22 quotedblbase:201e quotedblleft:201c quotedblright:201d quoteleft:2018 quoteright:2019 quotesinglbase:201a quotesingle:27 r:72 radical:221a registered:ae ring:2da s:73 scaron:161 section:a7 semicolon:3b seven:37 seveneighths:215e six:36 slash:2f space:20 sterling:a3 summation:2211 t:74 thorn:fe three:33 threeeighths:215c threequarters:be tilde:2dc trademark:2122 two:32 twodotenleader:2025 twothirds:2154 u:75 uacute:fa ucircumflex:fb udieresis:fc ugrave:f9 underscore:5f v:76 w:77 x:78 y:79 yacute:fd ydieresis:ff yen:a5 z:7a zcaron:17e zero:30'.split(' ').map(p=>{const i=p.lastIndexOf(':');return[p.slice(0,i),parseInt(p.slice(i+1),16)];}));
+/* ============ PDF 畫出：自己寫的頁面繪製（不用別人的套件） ============
+   拆內容 parseContent → 執行 runOps（線條、顏色、圖片、文字、表單群組）→ 畫在 canvas。
+   字型自己讀：TrueType（glyf）、CFF（Type2 字形程式）、Type1（加密字形程式）、Type3；沒有內嵌的字用電腦內建相近字型。 */
+const mmul=(m,n)=>[m[0]*n[0]+m[1]*n[2],m[0]*n[1]+m[1]*n[3],m[2]*n[0]+m[3]*n[2],m[2]*n[1]+m[3]*n[3],m[4]*n[0]+m[5]*n[2]+n[4],m[4]*n[1]+m[5]*n[3]+n[5]];
+const mapp=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+const minv=m=>{const d=m[0]*m[3]-m[1]*m[2]||1e-9;return[m[3]/d,-m[1]/d,-m[2]/d,m[0]/d,(m[2]*m[5]-m[3]*m[4])/d,(m[1]*m[4]-m[0]*m[5])/d];};
+const MID=[1,0,0,1,0,0];
+const nnum=(v,d)=>typeof v==='number'?v:d;
+function narr(doc,v){v=doc.res(v);return Array.isArray(v)?v.map(x=>nnum(doc.res(x),0)):null;}
+function nmatrix(doc,v){const a=narr(doc,v);return a&&a.length>=6?a.slice(0,6):null;}
+
+/* ---------- 解壓縮：Flate、LZW、ASCIIHex、ASCII85、RunLength；圖片用的 DCT/JPX/CCITT/JBIG2 交給圖片處理 ---------- */
+const FABBR={Fl:'FlateDecode',AHx:'ASCIIHexDecode',A85:'ASCII85Decode',LZW:'LZWDecode',RL:'RunLengthDecode',DCT:'DCTDecode',CCF:'CCITTFaxDecode'};
+const IMGF=new Set(['DCTDecode','JPXDecode','CCITTFaxDecode','JBIG2Decode']);
+function unPredict(d,pm){const P=pm instanceof Map?(pm.get('Predictor')||1):1;if(P<2)return d;const cols=pm.get('Columns')||1,colors=pm.get('Colors')||1,bpc=pm.get('BitsPerComponent')||8,bpp=Math.max(1,colors*bpc>>3),rl=(cols*colors*bpc+7)>>3;
+  if(P===2){if(bpc!==8)return d;const out=new Uint8Array(d);for(let r=0;r*rl<out.length;r++)for(let k=bpp;k<rl;k++){const i=r*rl+k;if(i<out.length)out[i]=(out[i]+out[i-bpp])&255;}return out;}
+  const rows=Math.floor(d.length/(rl+1)),out=new Uint8Array(rows*rl);
+  for(let r=0;r<rows;r++){const ft=d[r*(rl+1)],src=r*(rl+1)+1,dst=r*rl;for(let k=0;k<rl;k++){const x=d[src+k],a=k>=bpp?out[dst+k-bpp]:0,up=r?out[dst-rl+k]:0,c=(r&&k>=bpp)?out[dst-rl+k-bpp]:0;let v;
+      if(ft===0)v=x;else if(ft===1)v=x+a;else if(ft===2)v=x+up;else if(ft===3)v=x+((a+up)>>1);else{const pp=a+up-c,pa=Math.abs(pp-a),pb=Math.abs(pp-up),pc=Math.abs(pp-c);v=x+(pa<=pb&&pa<=pc?a:pb<=pc?up:c);}out[dst+k]=v&255;}}
+  return out;}
+function lzwDec(d,early){let o=new Uint8Array(Math.max(1024,d.length*4)),ol=0,pos=0,buf=0,bits=0,cw=9,dict,prev=null;const put=a=>{if(ol+a.length>o.length){const n=new Uint8Array((o.length+a.length)*2);n.set(o.subarray(0,ol));o=n;}o.set(a,ol);ol+=a.length;};
+  const reset=()=>{dict=[];for(let i=0;i<256;i++)dict.push(Uint8Array.of(i));dict.push(null,null);cw=9;prev=null;};reset();
+  for(;;){while(bits<cw){if(pos>=d.length)return o.slice(0,ol);buf=((buf<<8)|d[pos++])&0xffffff;bits+=8;}const code=(buf>>(bits-cw))&((1<<cw)-1);bits-=cw;
+    if(code===256){reset();continue;}if(code===257)break;let e;if(code<dict.length&&dict[code])e=dict[code];else if(prev){e=new Uint8Array(prev.length+1);e.set(prev);e[prev.length]=prev[0];}else break;
+    put(e);if(prev){const n=new Uint8Array(prev.length+1);n.set(prev);n[prev.length]=e[0];dict.push(n);}prev=e;if(dict.length+early>=(1<<cw)&&cw<12)cw++;}
+  return o.slice(0,ol);}
+function a85Dec(d){const out=[];let g=[];for(let i=0;i<d.length;i++){const c=d[i];if(c===126)break;if(c===122&&!g.length){out.push(0,0,0,0);continue;}if(c<33||c>117)continue;g.push(c-33);
+    if(g.length===5){let v=0;for(const x of g)v=v*85+x;out.push(v>>>24,(v>>>16)&255,(v>>>8)&255,v&255);g=[];}}
+  if(g.length>1){const n=g.length;while(g.length<5)g.push(84);let v=0;for(const x of g)v=v*85+x;[v>>>24,(v>>>16)&255,(v>>>8)&255,v&255].slice(0,n-1).forEach(x=>out.push(x));}return new Uint8Array(out);}
+function ahxDec(d){const h=[];for(const c of d){if(c===62)break;const v=c>=48&&c<=57?c-48:c>=65&&c<=70?c-55:c>=97&&c<=102?c-87:-1;if(v>=0)h.push(v);}if(h.length&1)h.push(0);const o=new Uint8Array(h.length>>1);for(let i=0;i<o.length;i++)o[i]=h[2*i]*16+h[2*i+1];return o;}
+function rlDec(d){const out=[];for(let i=0;i<d.length;){const n=d[i++];if(n===128)break;if(n<128){for(let k=0;k<=n&&i<d.length;k++)out.push(d[i++]);}else{const v=d[i++];for(let k=0;k<257-n;k++)out.push(v);}}return new Uint8Array(out);}
+async function decodeFull(o,dict){dict=dict||o.dict;let f=dict.get('Filter');if(f instanceof Ref)f=null;const fs=f?(Array.isArray(f)?f:[f]):[],pm0=dict.get('DecodeParms')||dict.get('DP'),ps=Array.isArray(pm0)?pm0:[pm0];let d=o.data;
+  for(let i=0;i<fs.length;i++){const nm=fs[i]instanceof Name?(FABBR[fs[i].s]||fs[i].s):'',pm=ps[i];
+    if(IMGF.has(nm))return{data:d,img:nm,parms:pm instanceof Map?pm:null};
+    if(nm==='FlateDecode')d=unPredict(await inflateLoose(d),pm);
+    else if(nm==='LZWDecode')d=unPredict(lzwDec(d,pm instanceof Map&&pm.get('EarlyChange')===0?0:1),pm);
+    else if(nm==='ASCII85Decode')d=a85Dec(d);else if(nm==='ASCIIHexDecode')d=ahxDec(d);else if(nm==='RunLengthDecode')d=rlDec(d);
+    else throw new Error('不支援的壓縮方式');}
+  return{data:d,img:null};}
+/* 有些檔案壓縮資料尾巴壞掉：盡量把解得出來的部分留下 */
+async function inflateLoose(d){try{return await inflate(d);}catch(e){const ds=new DecompressionStream('deflate'),w=ds.writable.getWriter(),r=ds.readable.getReader(),parts=[];w.write(d).catch(()=>{});w.close().catch(()=>{});
+    try{for(;;){const{value,done}=await r.read();if(done)break;parts.push(value);}}catch(err){}if(!parts.length)throw e;const n=parts.reduce((a,p)=>a+p.length,0),o=new Uint8Array(n);let k=0;for(const p of parts){o.set(p,k);k+=p.length;}return o;}}
+async function decodeStream(o){const r=await decodeFull(o);if(r.img)throw new Error('不支援的壓縮方式');return r.data;}
+async function sBytes(doc,v){v=doc.res(v);if(!(v instanceof Stream))return null;const c=doc._sb||(doc._sb=new WeakMap());if(c.has(v))return c.get(v);let d=null;try{d=await decodeStream(v);}catch(e){}c.set(v,d);return d;}
+
+/* ---------- 拆內容：運算元＋運算子 ---------- */
+function parseContent(b){const lx=new Lexer(b,0),ops=[];let args=[],s=-1;
+  for(;;){lx.skip();if(lx.p>=b.length)break;const c=b[lx.p],st=lx.p;
+    if(c===47||c===40||c===60||c===91){if(s<0)s=st;try{args.push(lx.value());}catch(e){lx.p++;}continue;}
+    if((c>=48&&c<=57)||c===43||c===45||c===46){if(s<0)s=st;const t=lx.tok();args.push(+t||0);if(lx.p===st)lx.p++;continue;}
+    if(c===93||c===41||c===62||c===123||c===125){lx.p++;continue;}
+    const op=lx.tok();if(!op){lx.p++;continue;}
+    if(op==='true'||op==='false'||op==='null'){if(s<0)s=st;args.push(op==='true'?true:op==='false'?false:null);continue;}
+    if(op==='BI'){const d=new Map();for(;;){lx.skip();if(lx.p>=b.length)break;if(b[lx.p]===47){const k=lx.value().s;d.set(k,lx.value());}else{const t=lx.tok();if(t==='ID'||!t)break;}}
+      let p=lx.p+1,e=-1;for(let q=p;q<b.length-1;q++)if(b[q]===69&&b[q+1]===73&&WS.has(b[q-1])&&(q+2>=b.length||WS.has(b[q+2])||DL.has(b[q+2]))){e=q;break;}
+      if(e<0)e=b.length;let de=e-1;if(b[de]===10)de--;if(b[de]===13)de--;ops.push({op:'BI',a:[d,b.subarray(p,de+1)],s:s<0?st:s,e:Math.min(b.length,e+2)});lx.p=e+2;args=[];s=-1;continue;}
+    ops.push({op,a:args,s:s<0?st:s,e:lx.p});args=[];s=-1;}
+  return ops;}
+
+/* ---------- 顏色空間、函數 ---------- */
+/* 印刷四色轉螢幕顏色：用常見印刷油墨在白紙上的顏色做內插，比單純相減自然 */
+const INK=[[255,255,255],[0,174,239],[236,0,140],[46,49,146],[255,242,0],[0,166,81],[237,28,36],[54,54,55]];
+function cmykRgb(c,m,y,k){c=clamp(c,0,1);m=clamp(m,0,1);y=clamp(y,0,1);k=clamp(k,0,1);const o=[0,0,0];for(let i=0;i<8;i++){const w=(i&1?c:1-c)*(i&2?m:1-m)*(i&4?y:1-y);if(!w)continue;for(let j=0;j<3;j++)o[j]+=w*INK[i][j];}
+  const kk=1-k*.86;return[o[0]*kk/255,o[1]*kk/255,o[2]*kk/255];}
+const CSG={n:1,rgb:c=>[c[0],c[0],c[0]],nm:'G'},CSRGB={n:3,rgb:c=>[c[0],c[1],c[2]],nm:'RGB'},CSCMYK={n:4,rgb:c=>cmykRgb(c[0],c[1],c[2],c[3]),nm:'CMYK'};
+function labRgb(L,a,b){let y=(L+16)/116,x=y+a/500,z=y-b/200;const f=t=>t>6/29?t*t*t:3*(6/29)*(6/29)*(t-4/29);x=.9505*f(x);y=f(y);z=1.089*f(z);
+  const g=v=>v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055;return[g(3.2406*x-1.5372*y-.4986*z),g(-.9689*x+1.8758*y+.0415*z),g(.0557*x-.204*y+1.057*z)].map(v=>clamp(v,0,1));}
+async function getCS(doc,v,res,depth=0){v=doc.res(v);if(depth>6)return CSG;
+  if(v instanceof Name){switch(v.s){case'DeviceGray':case'G':case'CalGray':return CSG;case'DeviceRGB':case'RGB':case'CalRGB':return CSRGB;case'DeviceCMYK':case'CMYK':return CSCMYK;case'Pattern':return{n:1,pat:true,rgb:()=>[0,0,0]};}
+    const d=res instanceof Map?doc.res(res.get('ColorSpace')):null;if(d instanceof Map&&d.has(v.s))return getCS(doc,d.get(v.s),null,depth+1);return CSG;}
+  if(!Array.isArray(v)||!v.length)return CSG;const t=doc.res(v[0]),nm=t instanceof Name?t.s:'';
+  if(nm==='CalGray')return CSG;if(nm==='CalRGB')return CSRGB;if(nm==='CalCMYK')return CSCMYK;
+  if(nm==='ICCBased'){const st=doc.res(v[1]),N=st instanceof Stream?nnum(doc.res(st.dict.get('N')),3):3;return N===1?CSG:N===4?CSCMYK:CSRGB;}
+  if(nm==='Lab'){return{n:3,lab:true,rgb:c=>labRgb(c[0],c[1],c[2])};}
+  if(nm==='Indexed'||nm==='I'){const base=await getCS(doc,v[1],res,depth+1),hi=nnum(doc.res(v[2]),255),lk0=doc.res(v[3]),lk=lk0 instanceof Str?strBytes(lk0.raw):lk0 instanceof Stream?(await sBytes(doc,lk0)||new Uint8Array(0)):new Uint8Array(0),bn=base.n,pal=[];
+    for(let i=0;i<=hi;i++){const c=[];for(let k=0;k<bn;k++)c.push((lk[i*bn+k]||0)/255);if(base.lab){c[0]*=100;c[1]=c[1]*255-128;c[2]=c[2]*255-128;}pal.push(base.rgb(c));}
+    return{n:1,indexed:true,hival:hi,pal,rgb:c=>pal[clamp(Math.round(c[0]),0,hi)]||[0,0,0]};}
+  if(nm==='Separation'||nm==='DeviceN'){const names=nm==='Separation'?[doc.res(v[1])]:(doc.res(v[1])||[]).map(x=>doc.res(x)),alt=await getCS(doc,v[2],res,depth+1),fn=await getFn(doc,v[3]);
+    if(nm==='Separation'&&names[0]instanceof Name&&names[0].s==='None')return{n:1,none:true,rgb:()=>null};
+    if(nm==='Separation'&&names[0]instanceof Name&&names[0].s==='All')return{n:1,rgb:c=>[1-c[0],1-c[0],1-c[0]]};
+    return{n:names.length||1,rgb:c=>{let o=fn(c);if(alt.lab)o=[o[0],o[1],o[2]];return alt.rgb(o);}};}
+  if(nm==='Pattern')return{n:v[1]?(await getCS(doc,v[1],res,depth+1)).n:1,pat:true,under:v[1]?await getCS(doc,v[1],res,depth+1):null,rgb:()=>[0,0,0]};
+  return getCS(doc,t,res,depth+1);}
+function psCompile(src){const toks=src.match(/[{}]|[^\s{}]+/g)||[];let i=0;const blk=()=>{const out=[];while(i<toks.length){const t=toks[i++];if(t==='{')out.push(blk());else if(t==='}')return out;else out.push(isNaN(+t)?t:+t);}return out;};
+  const top=blk();return top.length===1&&Array.isArray(top[0])?top[0]:top;}
+function psRun(code,st){for(let i=0;i<code.length;i++){const t=code[i];if(typeof t==='number'||Array.isArray(t)){st.push(t);continue;}let a,b;
+    switch(t){case'add':b=st.pop();a=st.pop();st.push(a+b);break;case'sub':b=st.pop();a=st.pop();st.push(a-b);break;case'mul':b=st.pop();a=st.pop();st.push(a*b);break;case'div':b=st.pop();a=st.pop();st.push(b?a/b:0);break;
+      case'idiv':b=st.pop();a=st.pop();st.push(b?Math.trunc(a/b):0);break;case'mod':b=st.pop();a=st.pop();st.push(b?a%b:0);break;case'neg':st.push(-st.pop());break;case'abs':st.push(Math.abs(st.pop()));break;
+      case'ceiling':st.push(Math.ceil(st.pop()));break;case'floor':st.push(Math.floor(st.pop()));break;case'round':st.push(Math.round(st.pop()));break;case'truncate':case'cvi':st.push(Math.trunc(st.pop()));break;case'cvr':break;
+      case'sqrt':st.push(Math.sqrt(Math.max(0,st.pop())));break;case'sin':st.push(Math.sin(st.pop()*Math.PI/180));break;case'cos':st.push(Math.cos(st.pop()*Math.PI/180));break;
+      case'atan':b=st.pop();a=st.pop();{let r=Math.atan2(a,b)*180/Math.PI;if(r<0)r+=360;st.push(r);}break;case'exp':b=st.pop();a=st.pop();st.push(Math.pow(a,b));break;case'ln':st.push(Math.log(st.pop()));break;case'log':st.push(Math.log10(st.pop()));break;
+      case'eq':b=st.pop();a=st.pop();st.push(a===b);break;case'ne':b=st.pop();a=st.pop();st.push(a!==b);break;case'gt':b=st.pop();a=st.pop();st.push(a>b);break;case'ge':b=st.pop();a=st.pop();st.push(a>=b);break;case'lt':b=st.pop();a=st.pop();st.push(a<b);break;case'le':b=st.pop();a=st.pop();st.push(a<=b);break;
+      case'and':b=st.pop();a=st.pop();st.push(typeof a==='boolean'?a&&b:a&b);break;case'or':b=st.pop();a=st.pop();st.push(typeof a==='boolean'?a||b:a|b);break;case'xor':b=st.pop();a=st.pop();st.push(typeof a==='boolean'?a!==b:a^b);break;case'not':a=st.pop();st.push(typeof a==='boolean'?!a:~a);break;
+      case'bitshift':b=st.pop();a=st.pop();st.push(b>=0?a<<b:a>>-b);break;case'true':st.push(true);break;case'false':st.push(false);break;
+      case'dup':st.push(st[st.length-1]);break;case'pop':st.pop();break;case'exch':b=st.pop();a=st.pop();st.push(b,a);break;case'copy':{const n=st.pop();st.push(...st.slice(st.length-n));}break;
+      case'index':{const n=st.pop();st.push(st[st.length-1-n]);}break;case'roll':{const j=st.pop(),n=st.pop();if(n>0){const part=st.splice(st.length-n,n),k=((j%n)+n)%n;st.push(...part.slice(n-k),...part.slice(0,n-k));}}break;
+      case'if':{const p=st.pop(),c=st.pop();if(c)psRun(p,st);}break;case'ifelse':{const p2=st.pop(),p1=st.pop(),c=st.pop();psRun(c?p1:p2,st);}break;default:break;}}}
+async function getFn(doc,v){v=doc.res(v);if(Array.isArray(v)){const fs=[];for(const x of v)fs.push(await getFn(doc,x));return x=>fs.map(f=>f(x)[0]);}
+  const d=v instanceof Stream?v.dict:v;if(!(d instanceof Map))return x=>x;const T=doc.res(d.get('FunctionType')),dom=narr(doc,d.get('Domain'))||[0,1],rng=narr(doc,d.get('Range'));
+  const cl=(x,i)=>clamp(+x||0,dom[2*i],dom[2*i+1]),clR=o=>rng?o.map((y,j)=>j*2<rng.length?clamp(y,rng[2*j],rng[2*j+1]):y):o;
+  if(T===2){const C0=narr(doc,d.get('C0'))||[0],C1=narr(doc,d.get('C1'))||[1],N=nnum(doc.res(d.get('N')),1);return x=>{const t=Math.pow(cl(x[0],0),N);return clR(C0.map((c,j)=>c+t*((C1[j]??1)-c)));};}
+  if(T===3){const fs=[];for(const f of doc.res(d.get('Functions'))||[])fs.push(await getFn(doc,f));const B=narr(doc,d.get('Bounds'))||[],E=narr(doc,d.get('Encode'))||[];
+    return x=>{const t=cl(x[0],0);let k=0;while(k<B.length&&t>=B[k])k++;k=Math.min(k,fs.length-1);const a=k?B[k-1]:dom[0],b=k<B.length?B[k]:dom[1],e0=E[2*k]??0,e1=E[2*k+1]??1,u=b===a?e0:e0+(t-a)/(b-a)*(e1-e0);return clR(fs[k]?fs[k]([u]):[u]);};}
+  if(T===0&&v instanceof Stream){const data=await sBytes(doc,v)||new Uint8Array(0),size=narr(doc,d.get('Size'))||[2],bps=nnum(doc.res(d.get('BitsPerSample')),8),m=size.length,n=(rng||[0,1]).length/2,enc=narr(doc,d.get('Encode'))||size.flatMap(s=>[0,s-1]),dec=narr(doc,d.get('Decode'))||rng||[0,1],mx=Math.pow(2,bps)-1;
+    const samp=idx=>{const out=[];for(let j=0;j<n;j++){const bit=(idx*n+j)*bps;let val=0;if(bps===8)val=data[bit>>3]||0;else if(bps===16)val=((data[bit>>3]||0)<<8)|(data[(bit>>3)+1]||0);else{for(let q=0;q<bps;q++){const bb=bit+q;val=(val<<1)|(((data[bb>>3]||0)>>(7-(bb&7)))&1);}}out.push(dec[2*j]+val/mx*(dec[2*j+1]-dec[2*j]));}return out;};
+    return x=>{const e=[];for(let i=0;i<m;i++){const xi=cl(x[i],i),t=enc[2*i]+(xi-dom[2*i])/((dom[2*i+1]-dom[2*i])||1)*(enc[2*i+1]-enc[2*i]);e.push(clamp(t,0,size[i]-1));}
+      if(m===1){const i0=Math.floor(e[0]),i1=Math.min(size[0]-1,i0+1),f=e[0]-i0,a=samp(i0),b=samp(i1);return clR(a.map((y,j)=>y+(b[j]-y)*f));}
+      let idx=0,mul=1;for(let i=0;i<m;i++){idx+=Math.round(e[i])*mul;mul*=size[i];}return clR(samp(idx));};}
+  if(T===4&&v instanceof Stream){const code=psCompile(latin.decode(await sBytes(doc,v)||new Uint8Array(0)));return x=>{const st=x.map((y,i)=>cl(y,i));try{psRun(code,st);}catch(e){}const n=rng?rng.length/2:st.length;return clR(st.slice(Math.max(0,st.length-n)).map(y=>+y||0));};}
+  return x=>x;}
+/* ---------- 字型：自己讀字形外框 ---------- */
+function sfnt(b){if(b.length<12)return null;const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);let base=0;if(latin.decode(b.subarray(0,4))==='ttcf')base=dv.getUint32(12);
+  const n=dv.getUint16(base+4),T={};for(let i=0;i<n;i++){const p=base+12+16*i;if(p+16>b.length)break;T[latin.decode(b.subarray(p,p+4))]={o:dv.getUint32(p+8),l:dv.getUint32(p+12)};}
+  return{dv,T,b,otto:latin.decode(b.subarray(base,base+4))==='OTTO'};}
+function readCmaps(s){const{dv,T}=s,out={};if(!T.cmap)return out;const c0=T.cmap.o;try{const n=dv.getUint16(c0+2);
+  for(let i=0;i<n;i++){const pid=dv.getUint16(c0+4+i*8),eid=dv.getUint16(c0+6+i*8),off=c0+dv.getUint32(c0+8+i*8),fmt=dv.getUint16(off),m=new Map(),key=pid*10+eid;if(out[key])continue;
+    if(fmt===0){for(let k=0;k<256;k++){const g=dv.getUint8(off+6+k);if(g)m.set(k,g);}}
+    else if(fmt===4){const sx2=dv.getUint16(off+6),seg=sx2/2,eP=off+14,sP=eP+sx2+2,dP=sP+sx2,rP=dP+sx2;
+      for(let k=0;k<seg;k++){const e=dv.getUint16(eP+2*k),st=dv.getUint16(sP+2*k),dl=dv.getInt16(dP+2*k),ro=dv.getUint16(rP+2*k);if(st>e)continue;
+        for(let ch=st;ch<=e&&ch!==0xFFFF;ch++){let g;if(!ro)g=(ch+dl)&0xFFFF;else{const a=rP+2*k+ro+2*(ch-st);if(a+2>dv.byteLength)break;g=dv.getUint16(a);if(g)g=(g+dl)&0xFFFF;}if(g)m.set(ch,g);}}}
+    else if(fmt===6){const f=dv.getUint16(off+6),cnt=dv.getUint16(off+8);for(let k=0;k<cnt;k++){const g=dv.getUint16(off+10+2*k);if(g)m.set(f+k,g);}}
+    else if(fmt===12){const ng=dv.getUint32(off+12);for(let k=0;k<ng&&k<70000;k++){const p=off+16+12*k,a=dv.getUint32(p),e=dv.getUint32(p+4),g=dv.getUint32(p+8);for(let ch=a;ch<=e&&ch-a<70000;ch++)m.set(ch,g+ch-a);}}
+    else continue;out[key]=m;}}catch(e){}return out;}
+function parseTT(b){const s=sfnt(b);if(!s)return null;const{dv,T}=s;
+  if(s.otto&&T['CFF ']){const cff=parseCFF(b.subarray(T['CFF '].o,T['CFF '].o+T['CFF '].l));if(cff)cff.cmaps=readCmaps(s);return cff;}
+  if(!T.glyf||!T.loca||!T.head)return null;const upm=dv.getUint16(T.head.o+18)||1000,lf=dv.getInt16(T.head.o+50),ng=T.maxp?dv.getUint16(T.maxp.o+4):0,loca=[];
+  const cnt=lf?T.loca.l/4:T.loca.l/2;for(let i=0;i<cnt;i++)loca.push(lf?dv.getUint32(T.loca.o+4*i):dv.getUint16(T.loca.o+2*i)*2);
+  return{kind:'tt',dv,glyf:T.glyf.o,glyfEnd:T.glyf.o+T.glyf.l,loca,ng:Math.max(ng,loca.length-1),k:1000/upm,cmaps:readCmaps(s),cache:new Map()};}
+function ttCmds(f,gid,depth){if(depth>8||gid+1>=f.loca.length)return[];const a=f.glyf+f.loca[gid],e=f.glyf+f.loca[gid+1];if(e<=a||e>f.glyfEnd)return[];const dv=f.dv,nc=dv.getInt16(a);
+  if(nc>=0){const ends=[];let q=a+10;for(let i=0;i<nc;i++){ends.push(dv.getUint16(q));q+=2;}const np=nc?ends[nc-1]+1:0;q+=2+dv.getUint16(q);const fl=[];
+    while(fl.length<np){const v=dv.getUint8(q++);fl.push(v);if(v&8){let r=dv.getUint8(q++);while(r--&&fl.length<np)fl.push(v);}}
+    const xs=new Array(np),ys=new Array(np);let x=0;for(let i=0;i<np;i++){const v=fl[i];if(v&2){const d=dv.getUint8(q++);x+=v&16?d:-d;}else if(!(v&16)){x+=dv.getInt16(q);q+=2;}xs[i]=x;}
+    let y=0;for(let i=0;i<np;i++){const v=fl[i];if(v&4){const d=dv.getUint8(q++);y+=v&32?d:-d;}else if(!(v&32)){y+=dv.getInt16(q);q+=2;}ys[i]=y;}
+    const out=[];let s=0;for(const en of ends){const n=en-s+1;if(n<2){s=en+1;continue;}const P=i=>{const j=s+((i%n)+n)%n;return[xs[j],ys[j],fl[j]&1];};
+      let st=0;while(st<n&&!P(st)[2])st++;let start;if(st===n){const a0=P(0),a1=P(1);start=[(a0[0]+a1[0])/2,(a0[1]+a1[1])/2];st=0;}else start=P(st);
+      out.push(['M',start[0],start[1]]);let ctrl=null;
+      for(let k=1;k<=n;k++){const p=P(st+k);if(p[2]){if(ctrl){out.push(['Q',ctrl[0],ctrl[1],p[0],p[1]]);ctrl=null;}else out.push(['L',p[0],p[1]]);}
+        else{if(ctrl){const mx=(ctrl[0]+p[0])/2,my=(ctrl[1]+p[1])/2;out.push(['Q',ctrl[0],ctrl[1],mx,my]);}ctrl=p;}}
+      if(ctrl)out.push(['Q',ctrl[0],ctrl[1],start[0],start[1]]);out.push(['Z']);s=en+1;}
+    return out;}
+  const out=[];let q=a+10,flags;do{flags=dv.getUint16(q);const gi=dv.getUint16(q+2);q+=4;let dx,dy;if(flags&1){dx=dv.getInt16(q);dy=dv.getInt16(q+2);q+=4;}else{dx=dv.getInt8(q);dy=dv.getInt8(q+1);q+=2;}if(!(flags&2))dx=dy=0;
+    let A=1,B=0,C=0,D=1;const f2=p=>dv.getInt16(p)/16384;if(flags&8){A=D=f2(q);q+=2;}else if(flags&0x40){A=f2(q);D=f2(q+2);q+=4;}else if(flags&0x80){A=f2(q);B=f2(q+2);C=f2(q+4);D=f2(q+6);q+=8;}
+    for(const c of ttCmds(f,gi,depth+1)){const o=[c[0]];for(let i=1;i<c.length;i+=2)o.push(A*c[i]+C*c[i+1]+dx,B*c[i]+D*c[i+1]+dy);out.push(o);}}while(flags&0x20);
+  return out;}
+function cmdPath(cmds,m){const p=new Path2D();let any=false;for(const c of cmds){const t=(i)=>[m[0]*c[i]+m[2]*c[i+1]+m[4],m[1]*c[i]+m[3]*c[i+1]+m[5]];
+    if(c[0]==='M'){p.moveTo(...t(1));any=true;}else if(c[0]==='L')p.lineTo(...t(1));else if(c[0]==='Q')p.quadraticCurveTo(...t(1),...t(3));else if(c[0]==='C')p.bezierCurveTo(...t(1),...t(3),...t(5));else p.closePath();}
+  return any?p:null;}
+function parseCFF(b){try{const u16=p=>(b[p]<<8)|b[p+1];
+  const idx=p=>{const n=u16(p);if(!n)return{items:[],end:p+2};const os=b[p+2];let q=p+3;const rd=()=>{let v=0;for(let i=0;i<os;i++)v=v*256+b[q++];return v;};const offs=[];for(let i=0;i<=n;i++)offs.push(rd());const base=q-1;return{items:offs.slice(0,n).map((o,i)=>b.subarray(base+o,base+offs[i+1])),end:base+offs[n]};};
+  const dict=d=>{const m=new Map();let ops=[];for(let i=0;i<d.length;){const v=d[i];
+      if(v<=21){let k=v;i++;if(v===12)k=1200+d[i++];m.set(k,ops);ops=[];}
+      else if(v===28){ops.push(((d[i+1]<<8)|d[i+2])<<16>>16);i+=3;}else if(v===29){ops.push((d[i+1]<<24)|(d[i+2]<<16)|(d[i+3]<<8)|d[i+4]);i+=5;}
+      else if(v===30){let s='';i++;const nib='0123456789.E?-?-';for(;;){const x=d[i++];if(x===undefined)break;let stop=false;for(const n of[x>>4,x&15]){if(n===15){stop=true;break;}s+=n===12?'E-':n===14?'-':nib[n];}if(stop)break;}ops.push(parseFloat(s)||0);}
+      else if(v>=32&&v<=246){ops.push(v-139);i++;}else if(v>=247&&v<=250){ops.push((v-247)*256+d[i+1]+108);i+=2;}else if(v>=251&&v<=254){ops.push(-(v-251)*256-d[i+1]-108);i+=2;}else i++;}
+    return m;};
+  const nameI=idx(b[2]),topI=idx(nameI.end),strI=idx(topI.end),gsI=idx(strI.end),top=dict(topI.items[0]||new Uint8Array(0)),strs=strI.items.map(x=>latin.decode(x));
+  const csOff=(top.get(17)||[])[0];if(!csOff)return null;const cs=idx(csOff).items,ng=cs.length,sid=s=>s<391?CFF_STD[s]:strs[s-391];
+  const privOf=dd=>{const pv=dd.get(18);if(!pv||pv.length<2)return{subrs:[]};const[sz,off]=pv,pd=dict(b.subarray(off,off+sz)),so=(pd.get(19)||[])[0];return{subrs:so?idx(off+so).items:[]};};
+  const isCID=top.has(1230),cf={kind:'cff',cs,ng,gsubrs:gsI.items,isCID,fm:top.get(1207)||(isCID?null:[.001,0,0,.001,0,0]),priv:privOf(top),cache:new Map()};
+  const csOffset=(top.get(15)||[0])[0],gidOf=[0];
+  if(csOffset>2){const f=b[csOffset];let p=csOffset+1;if(f===0){for(let g=1;g<ng;g++){gidOf.push(u16(p));p+=2;}}else{while(gidOf.length<ng){const first=u16(p),nl=f===1?b[p+2]:u16(p+2);p+=f===1?3:4;for(let k=0;k<=nl&&gidOf.length<ng;k++)gidOf.push(first+k);}}}
+  else for(let g=1;g<ng;g++)gidOf.push(g);
+  if(isCID){cf.byCid=new Map();gidOf.forEach((c,g)=>cf.byCid.set(c,g));const fa=(top.get(1236)||[])[0],fsel=(top.get(1237)||[])[0];
+    cf.fds=fa?idx(fa).items.map(x=>{const dd=dict(x);const pv=privOf(dd);pv.fm=dd.get(1207)||null;return pv;}):[cf.priv];
+    if(fsel){const f=b[fsel];if(f===0)cf.fdSel=g=>b[fsel+1+g];else if(f===3){const nr=u16(fsel+1),rs=[];for(let i=0;i<nr;i++)rs.push([u16(fsel+3+3*i),b[fsel+5+3*i]]);cf.fdSel=g=>{let fd=0;for(const[s,f2]of rs){if(s<=g)fd=f2;else break;}return fd;};}}
+    const tm=cf.fm||[1,0,0,1,0,0];cf.fmOf=g=>{const fd=cf.fds[cf.fdSel?cf.fdSel(g):0];return fd&&fd.fm?mmul(fd.fm,tm):(cf.fm||[.001,0,0,.001,0,0]);};}
+  else{cf.byName=new Map();gidOf.forEach((s,g)=>cf.byName.set(sid(s),g));cf.nameOf=g=>sid(gidOf[g]);
+    const eo=(top.get(16)||[0])[0],enc=new Map();if(eo===0){ENC_STD.forEach((n,c)=>{if(n!=='_'&&cf.byName.has(n))enc.set(c,cf.byName.get(n));});}
+    else if(eo>1){const f=b[eo];let p=eo+1;if((f&127)===0){const n=b[p++];for(let i=1;i<=n;i++)enc.set(b[p++],i);}else{const nr=b[p++];let g=1;for(let i=0;i<nr;i++){const first=b[p],nl=b[p+1];p+=2;for(let k=0;k<=nl;k++)enc.set(first+k,g++);}}
+      if(f&128){const ns=b[p++];for(let i=0;i<ns;i++){const c=b[p],s=u16(p+1);p+=3;const g=cf.byName.get(sid(s));if(g!=null)enc.set(c,g);}}}
+    cf.enc=enc;}
+  return cf;}catch(e){return null;}}
+function t2Cmds(cf,gid,depth=0){const code=cf.cs[gid];if(!code||depth>3)return[];const fd=cf.fds?cf.fds[cf.fdSel?cf.fdSel(gid):0]||cf.fds[0]:cf.priv,ls=(fd&&fd.subrs)||[],gs=cf.gsubrs;
+  const bias=n=>n<1240?107:n<33900?1131:32768;const cmds=[];let st=[],ns=0,x=0,y=0,open=false,wd=false,end=false;
+  const mv=(dx,dy)=>{if(open)cmds.push(['Z']);x+=dx;y+=dy;cmds.push(['M',x,y]);open=true;},ln=(dx,dy)=>{x+=dx;y+=dy;cmds.push(['L',x,y]);};
+  const cv=(a,b2,c,d,e,f)=>{const x1=x+a,y1=y+b2,x2=x1+c,y2=y1+d;x=x2+e;y=y2+f;cmds.push(['C',x1,y1,x2,y2,x,y]);};
+  const stems=()=>{if(st.length&1&&!wd)st.shift();wd=true;ns+=st.length>>1;st=[];};
+  const run=(c,dp)=>{if(dp>12)return;let i=0;while(i<c.length&&!end){const v=c[i++];
+      if(v>=32){if(v<=246)st.push(v-139);else if(v<=250)st.push((v-247)*256+c[i++]+108);else if(v<=254)st.push(-(v-251)*256-c[i++]-108);else{st.push(((c[i]<<24)|(c[i+1]<<16)|(c[i+2]<<8)|c[i+3])/65536);i+=4;}continue;}
+      if(v===28){st.push(((c[i]<<8)|c[i+1])<<16>>16);i+=2;continue;}
+      switch(v){case 1:case 3:case 18:case 23:stems();break;case 19:case 20:stems();i+=(ns+7)>>3;break;
+        case 21:if(st.length>2&&!wd)st.shift();wd=true;mv(st[0]||0,st[1]||0);st=[];break;case 22:if(st.length>1&&!wd)st.shift();wd=true;mv(st[0]||0,0);st=[];break;case 4:if(st.length>1&&!wd)st.shift();wd=true;mv(0,st[0]||0);st=[];break;
+        case 5:for(let k=0;k+1<st.length;k+=2)ln(st[k],st[k+1]);st=[];break;
+        case 6:case 7:{let h=v===6;for(let k=0;k<st.length;k++){h?ln(st[k],0):ln(0,st[k]);h=!h;}st=[];break;}
+        case 8:for(let k=0;k+5<st.length;k+=6)cv(st[k],st[k+1],st[k+2],st[k+3],st[k+4],st[k+5]);st=[];break;
+        case 24:{let k=0;for(;k+5<st.length-2;k+=6)cv(st[k],st[k+1],st[k+2],st[k+3],st[k+4],st[k+5]);ln(st[k],st[k+1]);st=[];break;}
+        case 25:{let k=0;for(;k+1<st.length-6;k+=2)ln(st[k],st[k+1]);cv(st[k],st[k+1],st[k+2],st[k+3],st[k+4],st[k+5]);st=[];break;}
+        case 26:{let k=0,d1=0;if(st.length&1){d1=st[0];k=1;}for(;k+3<st.length;k+=4){cv(d1,st[k],st[k+1],st[k+2],0,st[k+3]);d1=0;}st=[];break;}
+        case 27:{let k=0,d1=0;if(st.length&1){d1=st[0];k=1;}for(;k+3<st.length;k+=4){cv(st[k],d1,st[k+1],st[k+2],st[k+3],0);d1=0;}st=[];break;}
+        case 30:case 31:{let h=v===31,k=0;while(k+3<st.length){const last=st.length-k===5;if(h)cv(st[k],0,st[k+1],st[k+2],st[k+3],last?st[k+4]:0);else cv(0,st[k],st[k+1],st[k+2],last?st[k+4]:0,st[k+3]);k+=last?5:4;h=!h;}st=[];break;}
+        case 10:{const n=st.pop()+bias(ls.length);if(ls[n])run(ls[n],dp+1);break;}case 29:{const n=st.pop()+bias(gs.length);if(gs[n])run(gs[n],dp+1);break;}
+        case 11:return;
+        case 14:{if((st.length===1||st.length===5)&&!wd)st.shift();wd=true;if(st.length>=4&&cf.byName){const[adx,ady,bc,ac]=st,bg=cf.byName.get(ENC_STD[bc]),ag=cf.byName.get(ENC_STD[ac]);
+            if(bg!=null)for(const c2 of t2Cmds(cf,bg,depth+1))cmds.push(c2);if(ag!=null)for(const c2 of t2Cmds(cf,ag,depth+1)){const o=[c2[0]];for(let j=1;j<c2.length;j+=2)o.push(c2[j]+adx,c2[j+1]+ady);cmds.push(o);}}
+          end=true;break;}
+        case 12:{const e=c[i++],s=st;if(e===35){cv(s[0],s[1],s[2],s[3],s[4],s[5]);cv(s[6],s[7],s[8],s[9],s[10],s[11]);st=[];}
+          else if(e===34){cv(s[0],0,s[1],s[2],s[3],0);cv(s[4],0,s[5],-s[2],s[6],0);st=[];}
+          else if(e===36){cv(s[0],s[1],s[2],s[3],s[4],0);cv(s[5],0,s[6],s[7],s[8],-(s[1]+s[3]+s[7]));st=[];}
+          else if(e===37){const dx=s[0]+s[2]+s[4]+s[6]+s[8],dy=s[1]+s[3]+s[5]+s[7]+s[9];cv(s[0],s[1],s[2],s[3],s[4],s[5]);if(Math.abs(dx)>Math.abs(dy))cv(s[6],s[7],s[8],s[9],s[10],-dy);else cv(s[6],s[7],s[8],s[9],-dx,s[10]);st=[];}
+          else{let a2,b3;switch(e){case 9:st.push(Math.abs(st.pop()));break;case 10:b3=st.pop();a2=st.pop();st.push(a2+b3);break;case 11:b3=st.pop();a2=st.pop();st.push(a2-b3);break;case 12:b3=st.pop();a2=st.pop();st.push(b3?a2/b3:0);break;
+              case 14:st.push(-st.pop());break;case 18:st.pop();break;case 27:st.push(st[st.length-1]);break;case 28:b3=st.pop();a2=st.pop();st.push(b3,a2);break;case 24:b3=st.pop();a2=st.pop();st.push(a2*b3);break;case 26:st.push(Math.sqrt(st.pop()));break;default:st=[];}}
+          break;}
+        default:st=[];}}};
+  run(code,0);if(open)cmds.push(['Z']);return cmds;}
+function t1Decrypt(d,r,skip){const o=new Uint8Array(Math.max(0,d.length-skip));for(let i=0;i<d.length;i++){const c=d[i],p=c^(r>>8);r=((c+r)*52845+22719)&0xFFFF;if(i>=skip)o[i-skip]=p;}return o;}
+function parseT1(b,len1){try{if(b[0]===0x80){const seg=[];let p=0;while(p<b.length&&b[p]===0x80&&b[p+1]!==3){const n=b[p+2]|(b[p+3]<<8)|(b[p+4]<<16)|(b[p+5]<<24);seg.push(b.subarray(p+6,p+6+n));p+=6+n;}if(seg.length>=2){len1=seg[0].length;const nb=new Uint8Array(seg[0].length+seg[1].length);nb.set(seg[0]);nb.set(seg[1],seg[0].length);b=nb;}}
+    let ee=findBytes(b,enc('eexec'),0);if(ee<0)return null;if(!len1||len1>b.length||len1<ee)len1=ee+5;let s0=ee+5;while(WS.has(b[s0]))s0++;
+    const clear=latin.decode(b.subarray(0,ee)),f={kind:'t1',cs:new Map(),subrs:[],cache:new Map(),enc:null,fm:[.001,0,0,.001,0,0]};
+    const fm=clear.match(/\/FontMatrix\s*\[([^\]]*)\]/);if(fm){const a=fm[1].trim().split(/\s+/).map(Number);if(a.length===6&&a.every(x=>!isNaN(x)))f.fm=a;}
+    if(/\/Encoding\s+StandardEncoding/.test(clear))f.enc=ENC_STD.slice();else{const e=[];const re=/dup\s+(\d+)\s*\/([^\s\/\[\]{}()<>]+)\s+put/g;let m;while((m=re.exec(clear)))e[+m[1]]=m[2];if(e.length)f.enc=e;}
+    let raw=b.subarray(s0);const hex=[...raw.subarray(0,4)].every(c=>/[0-9a-fA-F]/.test(String.fromCharCode(c)));if(hex)raw=ahxDec(raw);
+    const d=t1Decrypt(raw,55665,4),txt=latin.decode(d),liv=txt.match(/\/lenIV\s+(-?\d+)/),lenIV=liv?+liv[1]:4;
+    const cs=x=>lenIV<0?x:t1Decrypt(x,4330,lenIV);
+    const sp=txt.indexOf('/Subrs');if(sp>=0){const re=/dup\s+(\d+)\s+(\d+)\s+(\S+)\s/y;let p=txt.indexOf('dup',sp);for(;;){re.lastIndex=p;const m=re.exec(txt);if(!m)break;const st=re.lastIndex,n=+m[2];f.subrs[+m[1]]=cs(d.subarray(st,st+n));p=st+n;const nx=txt.indexOf('dup',p),ce=txt.indexOf('/CharStrings',p);if(nx<0||(ce>=0&&ce<nx))break;p=nx;}}
+    const cp=txt.indexOf('/CharStrings');if(cp>=0){const re=/\/([^\s\/\[\]{}()<>]+)\s+(\d+)\s+(\S+)\s/y;let p=txt.indexOf('/',cp+12);for(let guard=0;guard<70000;guard++){re.lastIndex=p;const m=re.exec(txt);if(!m)break;const st=re.lastIndex,n=+m[2];f.cs.set(m[1],cs(d.subarray(st,st+n)));p=txt.indexOf('/',st+n);if(p<0)break;const endp=txt.indexOf('end',st+n);if(endp>=0&&endp<p&&!/^\s*$/.test(txt.slice(st+n,endp).replace(/\b(ND|\|-|noaccess|def|put)\b/g,'')))break;}}
+    return f.cs.size?f:null;}catch(e){return null;}}
+function t1Cmds(f,name,depth=0){const code=f.cs.get(name);if(!code||depth>3)return[];const cmds=[];let st=[],x=0,y=0,open=false,flex=null,ps=[],sbx=0,end=false;
+  const mv=(nx,ny)=>{x=nx;y=ny;if(flex){flex.push([x,y]);return;}if(open)cmds.push(['Z']);cmds.push(['M',x,y]);open=true;};
+  const cv=(a,b2,c,d,e,g)=>{const x1=x+a,y1=y+b2,x2=x1+c,y2=y1+d;x=x2+e;y=y2+g;cmds.push(['C',x1,y1,x2,y2,x,y]);};
+  const run=(c,dp)=>{if(dp>12)return;let i=0;while(i<c.length&&!end){const v=c[i++];
+      if(v>=32){if(v<=246)st.push(v-139);else if(v<=250)st.push((v-247)*256+c[i++]+108);else if(v<=254)st.push(-(v-251)*256-c[i++]-108);else{st.push((c[i]<<24)|(c[i+1]<<16)|(c[i+2]<<8)|c[i+3]);i+=4;}continue;}
+      switch(v){case 13:sbx=st[0]||0;x=sbx;y=0;st=[];break;case 21:mv(x+st[0],y+st[1]);st=[];break;case 22:mv(x+st[0],y);st=[];break;case 4:mv(x,y+st[0]);st=[];break;
+        case 5:x+=st[0];y+=st[1];cmds.push(['L',x,y]);st=[];break;case 6:x+=st[0];cmds.push(['L',x,y]);st=[];break;case 7:y+=st[0];cmds.push(['L',x,y]);st=[];break;
+        case 8:cv(st[0],st[1],st[2],st[3],st[4],st[5]);st=[];break;case 30:cv(0,st[0],st[1],st[2],st[3],0);st=[];break;case 31:cv(st[0],0,st[1],st[2],0,st[3]);st=[];break;
+        case 9:if(open){cmds.push(['Z']);open=false;}st=[];break;case 10:{const n=st.pop();if(f.subrs[n])run(f.subrs[n],dp+1);break;}case 11:return;case 14:end=true;break;case 1:case 3:st=[];break;
+        case 12:{const e=c[i++];if(e===7){x=st[0];y=st[1];sbx=x;st=[];}else if(e===6){const[asb,adx,ady,bc,ac]=st;st=[];const bn=ENC_STD[bc],an=ENC_STD[ac];for(const c2 of t1Cmds(f,bn,depth+1))cmds.push(c2);
+              for(const c2 of t1Cmds(f,an,depth+1)){const o=[c2[0]];for(let j=1;j<c2.length;j+=2)o.push(c2[j]+sbx+adx-asb,c2[j+1]+ady);cmds.push(o);}end=true;}
+            else if(e===12){const b3=st.pop(),a2=st.pop();st.push(b3?a2/b3:0);}
+            else if(e===16){const n=st.pop(),cnt=st.pop(),args=st.splice(Math.max(0,st.length-cnt),cnt);
+              if(n===1){flex=[];}else if(n===0&&flex){const p=flex;flex=null;if(p.length>=7){cmds.push(['C',...p[1],...p[2],...p[3]],['C',...p[4],...p[5],...p[6]]);x=p[6][0];y=p[6][1];}ps=[y,x];}
+              else if(n===3)ps=[3];else if(n!==2)ps=args.slice();}
+            else if(e===17){st.push(ps.length?ps.pop():0);}else if(e===33){x=st[0];y=st[1];st=[];}else st=[];break;}
+        default:st=[];}}};
+  run(code,0);if(open)cmds.push(['Z']);return cmds;}
+/* ToUnicode／編碼 CMap */
+function u16str(h){let s='';for(let i=0;i+3<h.length+3;i+=4){const v=parseInt(h.substr(i,4).padEnd(4,'0'),16);if(!isNaN(v))s+=String.fromCharCode(v);}return s;}
+function parseToUni(s){const m=new Map();let r;const bc=/beginbfchar([\s\S]*?)endbfchar/g;while((r=bc.exec(s))){const re=/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]*)>/g;let x;while((x=re.exec(r[1])))m.set(parseInt(x[1],16),u16str(x[2]));}
+  const br=/beginbfrange([\s\S]*?)endbfrange/g;while((r=br.exec(s))){const re=/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(<[0-9a-fA-F]*>|\[[^\]]*\])/g;let x;while((x=re.exec(r[1]))){const lo=parseInt(x[1],16),hi=Math.min(parseInt(x[2],16),lo+65535);
+      if(x[3][0]==='['){const ls=x[3].match(/<([0-9a-fA-F]*)>/g)||[];for(let c=lo;c<=hi&&c-lo<ls.length;c++)m.set(c,u16str(ls[c-lo].slice(1,-1)));}
+      else{const h=x[3].slice(1,-1),base=u16str(h);if(!base)continue;for(let c=lo;c<=hi;c++){const k=c-lo;m.set(c,base.slice(0,-1)+String.fromCharCode(base.charCodeAt(base.length-1)+k));}}}}
+  return m;}
+const hexBytes=h=>{const o=[];for(let i=0;i<h.length;i+=2)o.push(parseInt(h.substr(i,2),16));return o;};
+function predefCMap(nm){const R=(n,lo,hi)=>({n,lo,hi});const all2=[R(2,[0,0],[255,255])];
+  if(/^Identity-[HV]$/.test(nm))return{ranges:all2,id:true};
+  if(/UCS2/.test(nm))return{ranges:all2,uni:c=>String.fromCharCode(c)};
+  if(/UTF16/.test(nm))return{ranges:[R(2,[0,0],[0xD7,255]),R(4,[0xD8,0,0xDC,0],[0xDB,255,0xDF,255]),R(2,[0xE0,0],[255,255])],uni:(c,n)=>n===4?String.fromCharCode(c>>>16,c&0xFFFF):String.fromCharCode(c)};
+  const lead=(a,b)=>[R(1,[0],[0x80]),R(2,[a,0x40],[b,0xFE])];
+  if(/B5|ETen|HKscs|CNS-EUC/i.test(nm))return{ranges:lead(0x81,0xFE),dec:'big5'};
+  if(/GB|GBK/i.test(nm))return{ranges:lead(0x81,0xFE),dec:'gbk'};
+  if(/RKSJ/.test(nm))return{ranges:[R(1,[0],[0x80]),R(1,[0xA0],[0xDF]),R(2,[0x81,0x40],[0x9F,0xFC]),R(2,[0xE0,0x40],[0xFC,0xFC])],dec:'shift_jis'};
+  if(/KSC|UHC|Hangul/i.test(nm))return{ranges:lead(0x81,0xFE),dec:'euc-kr'};
+  if(/EUC/.test(nm))return{ranges:[R(1,[0],[0x80]),R(2,[0x8E,0xA0],[0xFE,0xFE])],dec:'euc-jp'};
+  return{ranges:all2,id:true};}
+function parseEncCMap(s){const out={ranges:[],cid:new Map(),cr:[]};let r;const cs=/begincodespacerange([\s\S]*?)endcodespacerange/g;while((r=cs.exec(s))){const re=/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g;let x;while((x=re.exec(r[1])))out.ranges.push({n:x[1].length>>1,lo:hexBytes(x[1]),hi:hexBytes(x[2])});}
+  const cr=/begincidrange([\s\S]*?)endcidrange/g;while((r=cr.exec(s))){const re=/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(\d+)/g;let x;while((x=re.exec(r[1])))out.cr.push([parseInt(x[1],16),parseInt(x[2],16),+x[3]]);}
+  const cc=/begincidchar([\s\S]*?)endcidchar/g;while((r=cc.exec(s))){const re=/<([0-9a-fA-F]+)>\s*(\d+)/g;let x;while((x=re.exec(r[1])))out.cid.set(parseInt(x[1],16),+x[2]);}
+  const use=s.match(/\/([\w.-]+)\s+usecmap/);if(use){const p=predefCMap(use[1]);if(!out.ranges.length)out.ranges=p.ranges;if(p.id&&!out.cr.length&&!out.cid.size)out.id=true;if(p.dec)out.dec=p.dec;if(p.uni)out.uni=p.uni;}
+  if(!out.ranges.length)out.ranges=[{n:2,lo:[0,0],hi:[255,255]}];if(!out.cr.length&&!out.cid.size&&!use)out.id=true;return out;}
+function splitCodes(cm,b){const out=[];for(let i=0;i<b.length;){let hit=0;for(let n=1;n<=4&&!hit;n++){if(i+n>b.length)break;for(const r of cm.ranges){if(r.n!==n)continue;let ok=true;for(let k=0;k<n;k++)if(b[i+k]<r.lo[k]||b[i+k]>r.hi[k]){ok=false;break;}if(ok){hit=n;break;}}}
+    const n=hit||Math.min(b.length-i,(cm.ranges[0]&&cm.ranges[0].n)||1);let v=0;for(let k=0;k<n;k++)v=v*256+b[i+k];out.push([v,n]);i+=n;}return out;}
+const FAMS={sans:'Arial,"Liberation Sans","Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC","PingFang TC","WenQuanYi Zen Hei",sans-serif',serif:'"Times New Roman","Liberation Serif",PMingLiU,"Noto Serif TC","Noto Serif CJK TC","Songti TC","AR PL UMing TW",serif',mono:'"Courier New","Liberation Mono",monospace',
+  csans:'"Microsoft JhengHei","Noto Sans TC","Noto Sans CJK TC","PingFang TC","WenQuanYi Zen Hei",sans-serif',cserif:'PMingLiU,MingLiU,"Noto Serif TC","Noto Serif CJK TC","Songti TC","AR PL UMing TW","WenQuanYi Zen Hei",serif'};
+const encByName=n=>n==='WinAnsiEncoding'?ENC_WIN:n==='MacRomanEncoding'?ENC_MAC:n==='StandardEncoding'?ENC_STD:null;
+function glyphUni(n){if(!n||n==='_'||n==='.notdef')return'';if(AGL.has(n))return String.fromCodePoint(AGL.get(n));let m=n.match(/^uni([0-9A-Fa-f]{4,})/);if(m){let s='';for(let i=0;i+4<=m[1].length;i+=4)s+=String.fromCharCode(parseInt(m[1].substr(i,4),16));return s;}
+  m=n.match(/^u([0-9A-Fa-f]{4,6})$/);if(m)return String.fromCodePoint(parseInt(m[1],16));if(n.length===1)return n;m=n.match(/^([A-Za-z]+)\.(sc|alt|\w+)$/);if(m)return glyphUni(m[1]);return'';}
+const winDec=new TextDecoder('windows-1252');
+async function getFont(doc,ref){const fd=doc.res(ref);const c=doc._fc||(doc._fc=new Map());if(!(fd instanceof Map))return null;if(c.has(fd))return c.get(fd);const p=buildFont(doc,fd).catch(e=>null);c.set(fd,p);return p;}
+async function buildFont(doc,fd){const R=v=>doc.res(v),sub=(R(fd.get('Subtype'))||{}).s||'Type1',F={sub,cache:new Map(),wcache:new Map()};
+  const dname=x=>x instanceof Name?x.s:x instanceof Str?latin.decode(strBytes(x.raw)):'';
+  let desc=fd;if(sub==='Type0'){const ds=R(fd.get('DescendantFonts'));desc=R(Array.isArray(ds)?ds[0]:ds);if(!(desc instanceof Map))desc=new Map();}
+  const fdesc=R(desc.get('FontDescriptor')),fl=fdesc instanceof Map?nnum(R(fdesc.get('Flags')),0):0;
+  F.name=dname(R(fd.get('BaseFont'))||R(desc.get('BaseFont'))).replace(/^[A-Z]{6}\+/,'');const nm=F.name.toLowerCase(),fw=fdesc instanceof Map?nnum(R(fdesc.get('FontWeight')),0):0;
+  F.bold=/bold|black|heavy|semibold|demi|w[5-9]\b|粗|黑體/.test(nm)||fw>=600||!!(fl&262144);F.italic=/italic|oblique/.test(nm)||!!(fl&64);F.mono=/courier|mono|consol/.test(nm)||!!(fl&1);
+  F.serif=/times|serif|roman|ming|song|sung|mincho|明|宋|garamond|georgia|cambria|book|kai|楷/.test(nm.replace(/sans/g,''))||(!!(fl&2)&&!/sans|gothic|hei|arial|helvet|黑/.test(nm));
+  F.symbolic=!!(fl&4)&&!(fl&32);
+  const tu=R(fd.get('ToUnicode'));if(tu instanceof Stream){const t=await sBytes(doc,tu);if(t)F.tu=parseToUni(latin.decode(t));}
+  if(sub==='Type3'){F.t3={procs:R(fd.get('CharProcs')),fm:nmatrix(doc,fd.get('FontMatrix'))||[.001,0,0,.001,0,0],res:R(fd.get('Resources'))};}
+  /* 內嵌字型 */
+  let ff=null,ffKind='';if(fdesc instanceof Map)for(const k of['FontFile2','FontFile3','FontFile']){const s=R(fdesc.get(k));if(s instanceof Stream){ff=s;ffKind=k;break;}}
+  if(ff){const data=await sBytes(doc,ff);if(data){const st=R(ff.dict.get('Subtype'));
+      if(ffKind==='FontFile2'||(st&&st.s==='OpenType'))F.prog=parseTT(data);else if(ffKind==='FontFile3')F.prog=(st&&st.s==='OpenType')?parseTT(data):parseCFF(data);else F.prog=parseT1(data,nnum(R(ff.dict.get('Length1')),0));
+      if(!F.prog&&ffKind!=='FontFile'){F.prog=parseTT(data)||parseCFF(data);}
+      F.embedded=true;if(!F.prog)F.progFail=true;}}
+  if(sub==='Type0'){const ev=R(fd.get('Encoding'));let cm=ev instanceof Name?predefCMap(ev.s):ev instanceof Stream?parseEncCMap(latin.decode(await sBytes(doc,ev)||new Uint8Array(0))):predefCMap('Identity-H');
+    F.vert=ev instanceof Name?/-V$/.test(ev.s):/\/WMode\s+1/.test(ev instanceof Stream?latin.decode(await sBytes(doc,ev)||new Uint8Array(0)):'');
+    const si=R(desc.get('CIDSystemInfo')),ord=si instanceof Map?dname(R(si.get('Ordering'))):'';F.ord=ord;F.cjk=/CNS|GB|Japan|Korea/.test(ord)||!!cm.dec||(!!cm.uni&&!F.embedded);
+    const dec=cm.dec?new TextDecoder(cm.dec):null;F.codes=b=>splitCodes(cm,b);
+    F.cid=(c)=>cm.id?c:cm.cid&&cm.cid.has(c)?cm.cid.get(c):(()=>{if(cm.cr)for(const[a,b,s]of cm.cr)if(c>=a&&c<=b)return s+c-a;return cm.uni||cm.dec?null:c;})();
+    F.dw=nnum(R(desc.get('DW')),1000);const W=new Map(),wa=R(desc.get('W'));if(Array.isArray(wa)){for(let i=0;i<wa.length;){const a=R(wa[i]),b=R(wa[i+1]);if(Array.isArray(b)){b.forEach((w,k)=>W.set(a+k,nnum(R(w),F.dw)));i+=2;}else{const w=nnum(R(wa[i+2]),F.dw);for(let c=a;c<=b&&c-a<70000;c++)W.set(c,w);i+=3;}}}
+    const dw2=narr(doc,desc.get('DW2'))||[880,-1000];F.vy=dw2[0];F.w1=dw2[1];
+    F.w=c=>{const cid=F.cid(c);if(cid==null)return null;return W.has(cid)?W.get(cid):F.dw;};
+    F.uniRaw=(c,n)=>cm.uni?cm.uni(c,n):dec?dec.decode(new Uint8Array(n===2?[c>>8,c&255]:[c&255])):'';
+    let c2g=null;const cg=R(desc.get('CIDToGIDMap'));if(cg instanceof Stream){const d=await sBytes(doc,cg);if(d)c2g=cid=>cid*2+1<d.length?(d[cid*2]<<8)|d[cid*2+1]:0;}
+    F.gid=c=>{const cid=F.cid(c);if(cid==null||!F.prog)return null;if(F.prog.kind==='cff'){if(F.prog.isCID)return F.prog.byCid.get(cid)??0;return cid;}return c2g?c2g(cid):cid;};}
+  else{let base=null;const diffs=new Map(),ev=R(fd.get('Encoding'));
+    if(ev instanceof Name)base=encByName(ev.s);else if(ev instanceof Map){F.encDict=true;const be=R(ev.get('BaseEncoding'));if(be instanceof Name)base=encByName(be.s);const d=R(ev.get('Differences'));if(Array.isArray(d)){let k=0;for(const x of d){const v=R(x);if(typeof v==='number')k=v;else if(v instanceof Name){diffs.set(k,v.s);k++;}}}}
+    const prog=F.prog;const builtin=prog&&prog.kind==='t1'?prog.enc:null;
+    if(!base&&!(prog&&(prog.kind==='t1'||prog.kind==='cff')&&F.symbolic))base=sub==='TrueType'&&F.symbolic?null:(sub==='TrueType'?ENC_WIN:(prog&&prog.kind!=='tt'&&F.symbolic?null:ENC_STD));
+    F.diffs=diffs;F.base=base;F.codes=b=>{const o=[];for(const x of b)o.push([x,1]);return o;};
+    F.gname=c=>{const d=diffs.get(c);if(d)return d;if(base&&base[c]&&base[c]!=='_')return base[c];if(builtin&&builtin[c])return builtin[c];return null;};
+    const fc=nnum(R(fd.get('FirstChar')),0),wa=R(fd.get('Widths')),mw=fdesc instanceof Map?nnum(R(fdesc.get('MissingWidth')),0):0;
+    if(Array.isArray(wa)){const ws=wa.map(x=>nnum(R(x),0));F.w=c=>{const i=c-fc;return i>=0&&i<ws.length?ws[i]:mw;};}else F.w=()=>null;
+    if(F.t3){const fm=F.t3.fm;const ow=F.w;F.w=c=>{const v=ow(c);return v==null?null:v*fm[0]*1000;};}
+    F.uniRaw=c=>{const g=F.gname(c);const u=glyphUni(g);if(u)return u;if(!g&&!F.symbolic&&c>=32)return winDec.decode(new Uint8Array([c]));if(prog&&prog.kind==='tt'&&F.symbolic&&c>=32&&!F.encDict)return winDec.decode(new Uint8Array([c]));return'';};
+    if(prog&&prog.kind==='tt'){const cm=prog.cmaps,c31=cm[31],c30=cm[30],c10=cm[10];
+      F.gid=c=>{const g=F.gname(c);let id;if(c31&&(!F.symbolic||diffs.size||F.base)){const u=glyphUni(g)||(!g?winDec.decode(new Uint8Array([c])):'');if(u)id=c31.get(u.codePointAt(0));}
+        if(!id&&c30)id=c30.get(0xF000+c)||c30.get(c)||c30.get(0xF100+c)||c30.get(0xF200+c);if(!id&&c10){const mi=g?ENC_MAC.indexOf(g):-1;id=c10.get(mi>=0?mi:c);}
+        if(!id&&c31)id=c31.get(c)||c31.get(0xF000+c);if(id==null&&!c31&&!c30&&!c10)id=c;return id||0;};}
+    else if(prog&&prog.kind==='cff'){F.gid=c=>{const g=F.gname(c);let id=g&&prog.byName?prog.byName.get(g):undefined;if(id==null&&prog.enc)id=prog.enc.get(c);if(id==null&&prog.byName){const u=F.uniRaw(c);if(u){for(const[n2,gg]of prog.byName)if(glyphUni(n2)===u){id=gg;break;}}}return id||0;};}
+    else if(prog&&prog.kind==='t1'){F.gid=c=>{let g=F.gname(c);if(g&&prog.cs.has(g))return g;g=builtin&&builtin[c];return g&&prog.cs.has(g)?g:0;};}}
+  F.uni=(c,n)=>{if(F.tu&&F.tu.has(c))return F.tu.get(c);let u=F.uniRaw(c,n);if(!u&&F.prog&&F.prog.cmaps&&F.prog.cmaps[31]&&F.gid){const g=F.gid(c);if(g){const r=F.rev31||(F.rev31=(()=>{const m=new Map();for(const[k,v]of F.prog.cmaps[31])if(!m.has(v))m.set(v,k);return m;})());if(r.has(g))u=String.fromCodePoint(r.get(g));}}return u;};
+  /* 字形外框（1000 單位＝一個字高，y 向上），找不到就回傳 undefined 改用電腦字型 */
+  F.path=c=>{if(!F.prog||!F.gid)return undefined;if(F.cache.has(c))return F.cache.get(c);const g=F.gid(c);let p=null;
+    try{const pr=F.prog;if(g!==0&&g!=null){if(pr.kind==='tt'){const k=pr.k;p=cmdPath(ttCmds(pr,g,0),[k,0,0,k,0,0]);}else if(pr.kind==='cff'){const fm=pr.fmOf?pr.fmOf(g):(pr.fm||[.001,0,0,.001,0,0]);p=cmdPath(t2Cmds(pr,g),fm.map(v=>v*1000));}else if(pr.kind==='t1'){p=cmdPath(t1Cmds(pr,g),pr.fm.map(v=>v*1000));}}}catch(e){p=null;}
+    F.cache.set(c,p);return p;};
+  F.has=c=>{if(!F.prog)return!F.embedded;const g=F.gid(c);return!!g;};
+  const fam=F.mono?FAMS.mono:F.cjk?(F.serif?FAMS.cserif:FAMS.csans):F.serif?FAMS.serif:FAMS.sans;F.css=(F.italic?'italic ':'')+(F.bold?'700 ':'400 ')+'100px '+fam;
+  if(F.embedded&&!F.prog&&!F.t3)F.note='有一種內嵌字型讀不出來，改用相近字型顯示';
+  return F;}
+/* ---------- 圖片 ---------- */
+const IABBR={W:'Width',H:'Height',BPC:'BitsPerComponent',CS:'ColorSpace',D:'Decode',F:'Filter',DP:'DecodeParms',IM:'ImageMask',I:'Interpolate',L:'Length'};
+const CSABBR={G:'DeviceGray',RGB:'DeviceRGB',CMYK:'DeviceCMYK',I:'Indexed'};
+function mkCanvas(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w|0);c.height=Math.max(1,h|0);return c;}
+async function decodeImage(R,st,res,inl){const doc=R.doc;let dict=st?st.dict:new Map([...inl[0]].map(([k,v])=>[IABBR[k]||k,v instanceof Name&&CSABBR[v.s]?new Name(CSABBR[v.s]):v]));
+  const g=k=>doc.res(dict.get(k)),w=nnum(g('Width'),0)|0,h=nnum(g('Height'),0)|0;if(w<=0||h<=0||w*h>6e7)return null;
+  const isMask=g('ImageMask')===true,bpc=isMask?1:nnum(g('BitsPerComponent'),8),dec0=narr(doc,dict.get('Decode'));
+  const df=await decodeFull(st||{data:inl[1]},dict);
+  if(df.img==='JPXDecode'||df.img==='CCITTFaxDecode'||df.img==='JBIG2Decode'){R.notes.add(df.img==='JPXDecode'?'有 JPEG2000 格式的圖片目前畫不出來（以灰色框代替）':'有傳真／黑白壓縮格式的掃描圖目前畫不出來（以灰色框代替）');const c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#ddd';x.fillRect(0,0,2,2);return{img:c,w,h};}
+  if(isMask){const inv=dec0&&dec0[0]===1,c=mkCanvas(w,h),x=c.getContext('2d'),id=x.createImageData(w,h),rb=(w+7)>>3,d=df.data;
+    for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const bit=((d[y*rb+(xx>>3)]||0)>>(7-(xx&7)))&1;if((bit===0)!==inv)id.data[(y*w+xx)*4+3]=255;}x.putImageData(id,0,0);return{img:c,w,h,mask:true};}
+  let cs=await getCS(doc,dict.get('ColorSpace')||new Name('DeviceGray'),res);let img,c=null;
+  if(df.img==='DCTDecode'){try{img=await createImageBitmap(new Blob([df.data],{type:'image/jpeg'}));}catch(e){return null;}
+    if(cs===CSCMYK&&dec0&&dec0[0]===1){}}
+  else{const n=cs.n,d=df.data,rb=Math.ceil(w*n*bpc/8),mx=(1<<bpc)-1;c=mkCanvas(w,h);const x=c.getContext('2d'),id=x.createImageData(w,h),o=id.data;
+    const dflt=cs.indexed?[0,mx]:cs.lab?[0,100,-100,100,-100,100]:null,dc=dec0||dflt;
+    const comp=(v,k)=>dc?dc[2*k]+v*(dc[2*k+1]-dc[2*k])/(cs.indexed?mx:mx):v/mx;
+    const rd=(y,i)=>{if(bpc===8)return d[y*rb+i]||0;if(bpc===16)return d[y*rb+i*2]||0;const bit=i*bpc,byte=d[y*rb+(bit>>3)]||0;return(byte>>(8-bpc-(bit&7)))&mx;};
+    const sc=bpc===16?255:mx;
+    if(n===1){const lut=new Uint8Array((sc+1)*3);for(let v=0;v<=sc;v++){const vv=bpc===16?v*257/65535*mx:v;const r=cs.rgb([dc?dc[0]+vv*(dc[1]-dc[0])/mx:vv/mx])||[1,1,1];lut[v*3]=r[0]*255;lut[v*3+1]=r[1]*255;lut[v*3+2]=r[2]*255;}
+      for(let y=0;y<h;y++)for(let i=0;i<w;i++){const v=rd(y,i),p=(y*w+i)*4;o[p]=lut[v*3];o[p+1]=lut[v*3+1];o[p+2]=lut[v*3+2];o[p+3]=255;}}
+    else if(bpc===8&&!dec0&&cs===CSRGB){for(let y=0;y<h;y++)for(let i=0;i<w;i++){const s=y*rb+i*3,p=(y*w+i)*4;o[p]=d[s];o[p+1]=d[s+1];o[p+2]=d[s+2];o[p+3]=255;}}
+    else{const cache=new Map();for(let y=0;y<h;y++)for(let i=0;i<w;i++){let key=0;const vs=[];for(let k=0;k<n;k++){const v=rd(y,i*n+k);vs.push(v);key=key*256+v;}let r=cache.get(key);if(!r){r=cs.rgb(vs.map((v,k)=>bpc===16?comp(v*257/65535*mx,k):comp(v,k)))||[1,1,1];if(cache.size<200000)cache.set(key,r);}
+        const p=(y*w+i)*4;o[p]=r[0]*255;o[p+1]=r[1]*255;o[p+2]=r[2]*255;o[p+3]=255;}}
+    /* 指定顏色當透明（Mask 陣列） */
+    const mk=doc.res(dict.get('Mask'));if(Array.isArray(mk)){const rg=mk.map(v=>nnum(doc.res(v),0));for(let y=0;y<h;y++)for(let i=0;i<w;i++){let hit=true;for(let k=0;k<n;k++){const v=rd(y,i*n+k);if(v<rg[2*k]||v>rg[2*k+1]){hit=false;break;}}if(hit)o[(y*w+i)*4+3]=0;}}
+    x.putImageData(id,0,0);img=c;}
+  /* 半透明遮罩（SMask）或黑白遮罩（Mask 圖） */
+  const sm=doc.res(dict.get('SMask')),mk=doc.res(dict.get('Mask')),ms=sm instanceof Stream?sm:mk instanceof Stream?mk:null;
+  if(ms){const a=await decodeImage(R,ms,res,null);if(a){if(!c){c=mkCanvas(w,h);c.getContext('2d').drawImage(img,0,0);}const x=c.getContext('2d'),id=x.getImageData(0,0,w,h),t=mkCanvas(w,h),tx=t.getContext('2d');tx.imageSmoothingEnabled=true;tx.drawImage(a.img,0,0,w,h);const ad=tx.getImageData(0,0,w,h).data;
+      for(let i=0;i<w*h;i++)id.data[i*4+3]=ms===sm?ad[i*4]:(a.mask?ad[i*4+3]:255-ad[i*4]);x.putImageData(id,0,0);img=c;}}
+  else if(st&&sm===undefined&&false){}
+  return{img,w,h,smaskSrc:ms===sm};}
+async function getImage(R,st,res){const c=R.doc._ic||(R.doc._ic=new WeakMap());if(c.has(st))return c.get(st);const p=decodeImage(R,st,res,null).catch(()=>null);c.set(st,p);return p;}
+/* 半透明遮罩（ExtGState 的 SMask，例如網頁陰影）：先把遮罩畫成一張透明度圖 */
+async function getMask(R,sm){const doc=R.doc,key=sm;R._mk=R._mk||new Map();if(R._mk.has(key))return R._mk.get(key);let out=null;
+  try{const d=sm.d,G=doc.res(d.get('G'));if(G instanceof Stream){const lum=!nameIs(doc.res(d.get('S')),'Alpha'),c=mkCanvas(R.W,R.H),x=c.getContext('2d');
+      if(lum){const bc=narr(doc,d.get('BC'));x.fillStyle=bc&&bc.length===1?rgbCss([bc[0],bc[0],bc[0]]):bc&&bc.length===3?rgbCss(bc):'#000';x.fillRect(0,0,R.W,R.H);}
+      const fm=nmatrix(doc,G.dict.get('Matrix'))||MID,bb=narr(doc,G.dict.get('BBox')),sub=Object.assign({},R,{ctx:x,depth:R.depth+1,collect:false,gs:Object.assign(gs0(),{ctm:mmul(fm,sm.ctm)}),stack:[],hide:0,gm:1,_mk:R._mk});
+      setCT(sub);if(bb){x.beginPath();x.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);x.clip();x.beginPath();}
+      await runOps(sub,await opsOf(doc,G),doc.res(G.dict.get('Resources'))||R.res,sub.gs.ctm,false);
+      const id=x.getImageData(0,0,R.W,R.H),p=id.data;for(let i=0;i<p.length;i+=4){const a=lum?(p[i]*.3+p[i+1]*.59+p[i+2]*.11):p[i+3];p[i]=p[i+1]=p[i+2]=255;p[i+3]=a;}
+      const m=mkCanvas(R.W,R.H);m.getContext('2d').putImageData(id,0,0);out=m;}}catch(e){out=null;}
+  R._mk.set(key,out);return out;}
+function maskInto(R,draw,mk){const t=mkCanvas(R.W,R.H),x=t.getContext('2d');draw(x);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='destination-in';x.drawImage(mk,0,0);
+  const c=R.ctx;c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.drawImage(t,0,0);c.restore();}
+function drawImg(R,im,mk){const{ctx,gs}=R;if(!im)return;const M=mmul([1/im.w,0,0,-1/im.h,0,1],mmul(gs.ctm,R.base));let src=im.img;
+  if(im.mask){const key=gs.fcss;im.col=im.col||new Map();src=im.col.get(key);if(!src){src=mkCanvas(im.w,im.h);const x=src.getContext('2d');x.fillStyle=gs.fcss||'#000';x.fillRect(0,0,im.w,im.h);x.globalCompositeOperation='destination-in';x.drawImage(im.img,0,0);if(im.col.size<8)im.col.set(key,src);}}
+  const put=x=>{x.save();x.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);x.globalAlpha=gs.fa*(R.gm||1);x.globalCompositeOperation=mk?'source-over':gs.bm;const sx=Math.hypot(M[0],M[1]);x.imageSmoothingEnabled=!(sx>4&&im.w<=64);x.imageSmoothingQuality='high';x.drawImage(src,0,0);x.restore();};
+  if(mk)maskInto(R,put,mk);else put(ctx);}
+
+/* ---------- 漸層、花紋 ---------- */
+async function shadeStyle(R,sh){const doc=R.doc;sh=doc.res(sh);const d=sh instanceof Stream?sh.dict:sh;if(!(d instanceof Map))return null;const t=nnum(doc.res(d.get('ShadingType')),2),cs=await getCS(doc,d.get('ColorSpace'),R.res),co=narr(doc,d.get('Coords'))||[],dom=narr(doc,d.get('Domain'))||[0,1];
+  const fnv=d.get('Function'),fn=fnv?await getFn(doc,fnv):null,css=c=>{const r=cs.rgb(c)||[1,1,1];return`rgb(${r[0]*255},${r[1]*255},${r[2]*255})`;};
+  if((t===2||t===3)&&fn){const g=t===2?R.ctx.createLinearGradient(co[0],co[1],co[2],co[3]):R.ctx.createRadialGradient(co[0],co[1],Math.max(0,co[2]),co[3],co[4],Math.max(0,co[5]));for(let i=0;i<=32;i++){const u=i/32;g.addColorStop(u,css(fn([dom[0]+(dom[1]-dom[0])*u])));}return g;}
+  R.notes.add('有特殊漸層用單色近似顯示');const bg=narr(doc,d.get('Background'));if(bg)return css(bg);if(fn)return css(fn([(dom[0]+dom[1])/2]));return'#ccc';}
+function devBounds(R,M){const iv=minv(M),pts=[[0,0],[R.W,0],[0,R.H],[R.W,R.H]].map(p=>mapp(iv,p[0],p[1])),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);return[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];}
+async function fillPattern(R,rule,stroke){const{ctx,gs,doc}=R,p=gs.pat;if(!p)return;const pd=p.obj instanceof Stream?p.obj.dict:p.obj,pt=nnum(doc.res(pd.get('PatternType')),1),pm=nmatrix(doc,pd.get('Matrix'))||MID,M=mmul(pm,mmul(R.patBase,R.base));
+  ctx.save();if(rule)ctx.clip(rule);ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;
+  if(pt===2){const st=await shadeStyle(R,pd.get('Shading'));if(st){ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);ctx.fillStyle=st;const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);}}
+  else if(p.obj instanceof Stream&&(R.pdepth||0)<3){const bb=narr(doc,pd.get('BBox'))||[0,0,1,1],xs=Math.abs(nnum(doc.res(pd.get('XStep')),bb[2]-bb[0]))||1,ys=Math.abs(nnum(doc.res(pd.get('YStep')),bb[3]-bb[1]))||1;
+    let k=Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]));k=Math.min(k,2048/xs,2048/ys);if(k*xs<1||k*ys<1)k=Math.max(1/xs,1/ys);const cw=Math.max(1,Math.round(xs*k)),ch=Math.max(1,Math.round(ys*k)),cell=mkCanvas(cw,ch);
+    const sub=Object.assign({},R,{ctx:cell.getContext('2d'),base:[k,0,0,-k,-bb[0]*k,ch+bb[1]*k],W:cw,H:ch,depth:R.depth+1,pdepth:(R.pdepth||0)+1,collect:false,uncolored:nnum(doc.res(pd.get('PaintType')),1)===2?gs.fcss:null});
+    sub.gs=Object.assign(gs0(),{fcss:gs.fcss});sub.stack=[];try{const ops=await opsOf(doc,p.obj);await runOps(sub,ops,doc.res(pd.get('Resources'))||R.res,MID);}catch(e){}
+    const pat=ctx.createPattern(cell,'repeat'),C=mmul([1/k,0,0,-1/k,bb[0],ch/k+bb[1]],M);pat.setTransform(new DOMMatrix(C));ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=pat;ctx.fillRect(0,0,R.W,R.H);}
+  ctx.restore();}
+
+/* ---------- 執行內容 ---------- */
+async function opsOf(doc,st){const c=doc._pc||(doc._pc=new WeakMap());if(c.has(st))return c.get(st);const b=await sBytes(doc,st);const ops=b?parseContent(b):[];c.set(st,ops);return ops;}
+const BMS={Normal:'source-over',Compatible:'source-over',Multiply:'multiply',Screen:'screen',Overlay:'overlay',Darken:'darken',Lighten:'lighten',ColorDodge:'color-dodge',ColorBurn:'color-burn',HardLight:'hard-light',SoftLight:'soft-light',Difference:'difference',Exclusion:'exclusion',Hue:'hue',Saturation:'saturation',Color:'color',Luminosity:'luminosity'};
+const rgbCss=r=>r?`rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`:null;
+function gs0(){return{ctm:MID,fcs:CSG,scs:CSG,fc:[0,0,0],sc:[0,0,0],fcss:'rgb(0,0,0)',scss:'rgb(0,0,0)',pat:null,spat:null,lw:1,lc:0,lj:0,ml:10,dash:[],dph:0,fa:1,sa:1,bm:'source-over',font:null,fs:0,tc:0,tw:0,th:1,tl:0,tmode:0,rise:0};}
+function setCT(R){const M=mmul(R.gs.ctm,R.base);R.ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);}
+const textCtx=mkCanvas(4,4).getContext('2d');
+function fbWidth(F,u){if(!u)return .5;const k=F.css+'|'+u;let w=F.wcache.get(k);if(w==null){textCtx.font=F.css;w=textCtx.measureText(u).width/100;F.wcache.set(k,w);}return w;}
+/* 一段文字：每個字畫出來，並記下位置（改字用） */
+async function showText(R,bytes,opId,isTop){const{gs,ctx}=R,F=gs.font;if(!F||!(bytes instanceof Uint8Array))return;const fs=gs.fs,th=gs.th,rec=R.collect&&!R.inT3?{id:opId,top:isTop,form:R.depth>0,F,fname:gs.fname,fs,tc:gs.tc,tw:gs.tw,th,tmode:gs.tmode,color:gs.fcss,g:[],adv:0,m0:mmul(R.tm,gs.ctm)}:null;
+  const draw=!R.hide&&gs.tmode!==3&&gs.tmode!==7&&!(isTop&&R.skip&&R.skip.has(opId));
+  if(draw){ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=gs.fcss||'#000';ctx.strokeStyle=gs.scss||'#000';}
+  for(const[code,nb]of F.codes(bytes)){let w0=F.w(code);const u=F.uni(code,nb);if(w0==null)w0=F.t3?0:fbWidth(F,u)*1000;const adv=w0/1000;
+    const Tm=R.tm,G=mmul([fs*th,0,0,fs,0,gs.rise],mmul(Tm,gs.ctm));let Gv=G;if(F.vert){const vx=-w0/2/1000*fs,vy=-(F.vy/1000)*fs;Gv=mmul([1,0,0,1,vx,vy],G);}
+    if(draw)await drawGlyph(R,F,code,u,Gv,adv);
+    if(rec){const o=mapp(Gv,0,0);rec.g.push({x:o[0],y:o[1],u,c:code,nb});}
+    if(F.vert){const ty=((F.w1/1000)*fs+gs.tc+(nb===1&&code===32?gs.tw:0));R.tm=mmul([1,0,0,1,0,ty],Tm);}
+    else{const tx=(adv*fs+gs.tc+(nb===1&&code===32?gs.tw:0))*th;R.tm=mmul([1,0,0,1,tx,0],Tm);if(rec)rec.adv+=tx;}}
+  if(rec){rec.m1=mmul(R.tm,gs.ctm);R.cur&&R.cur.push(rec);}
+  if(draw)setCT(R);return rec;}
+async function drawGlyph(R,F,code,u,G,adv){const{ctx,gs}=R;
+  if(F.t3){const nm=F.gname(code),pr=F.t3.procs instanceof Map?R.doc.res(F.t3.procs.get(nm)):null;if(!(pr instanceof Stream)||(R.t3d||0)>3)return;const ops=await opsOf(R.doc,pr),sv={gs:R.gs,stack:R.stack,tm:R.tm,tlm:R.tlm,uncolored:R.uncolored,res:R.res};
+    R.gs=Object.assign({},gs,{ctm:mmul(F.t3.fm,G)});R.stack=[];R.inT3=true;R.t3d=(R.t3d||0)+1;ctx.save();setCT(R);try{await runOps(R,ops,F.t3.res||R.res,R.gs.ctm,false);}catch(e){}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();R.t3d--;R.inT3=R.t3d>0;Object.assign(R,sv);return;}
+  const p=F.path(code),B=mmul(G,R.base),mode=gs.tmode%4;
+  if(p){ctx.setTransform(B[0]/1000,B[1]/1000,B[2]/1000,B[3]/1000,B[4],B[5]);if(mode===0||mode===2)ctx.fill(p);if(mode===1||mode===2){ctx.lineWidth=gs.lw*1000/(Math.abs(gs.fs)||1);ctx.stroke(p);}return;}
+  if(p===null&&F.embedded&&F.prog)return;
+  if(!u||u===' '||u==='\u00a0')return;
+  ctx.font=F.css;const mw=ctx.measureText(u).width/100,sx=mw>0&&adv>0?clamp(adv/mw,.55,1.6):1;
+  const Q=mmul([sx/100,0,0,-1/100,0,0],B);ctx.setTransform(Q[0],Q[1],Q[2],Q[3],Q[4],Q[5]);if(mode===1)ctx.strokeText(u,0,0);else ctx.fillText(u,0,0);}
+async function setColor(R,stroke,args,op){const gs=R.gs;if(R.uncolored)return;let cs=stroke?gs.scs:gs.fcs;
+  if(op==='g'||op==='G'){cs=CSG;}else if(op==='rg'||op==='RG'){cs=CSRGB;}else if(op==='k'||op==='K'){cs=CSCMYK;}
+  const last=args[args.length-1];let pat=null,comps=args.filter(a=>typeof a==='number');
+  if(last instanceof Name){const pd=R.doc.res(R.res&&R.doc.res(R.res.get('Pattern'))),po=pd instanceof Map?R.doc.res(pd.get(last.s)):null;if(po)pat={obj:po};if(cs.under)comps=comps;}
+  const rgb=pat?(cs.under?cs.under.rgb(comps):[0,0,0]):cs.none?null:cs.rgb(comps.length?comps:[0,0,0,0]);
+  if(stroke){gs.scs=cs;gs.scss=rgbCss(rgb);gs.spat=pat;}else{gs.fcs=cs;gs.fcss=rgbCss(rgb);gs.pat=pat;}}
+function initCol(cs){if(cs.none)return null;if(cs===CSCMYK)return cs.rgb([0,0,0,1]);if(cs===CSG||cs===CSRGB||cs.lab||cs.indexed||cs.pat)return cs.rgb([0,0,0]);return cs.rgb(new Array(cs.n).fill(1));}
+function lwFix(R){const M=mmul(R.gs.ctm,R.base),s=Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))||1,lw=R.gs.lw;return lw*s<1?1/s:lw;}
+async function doPaint(R,fill,stroke,eo,close){const{ctx,gs}=R;if(close)ctx.closePath();
+  if(!R.hide){if(fill){const rule=eo?'evenodd':'nonzero';if(gs.pat&&!R.uncolored)await fillPattern(R,rule);else{const col=R.uncolored||gs.fcss;if(col){const mk=gs.smask?await getMask(R,gs.smask):null;if(mk){ctx.save();ctx.clip(rule);maskInto(R,x=>{x.setTransform(1,0,0,1,0,0);x.globalAlpha=gs.fa*(R.gm||1);x.fillStyle=col;x.fillRect(0,0,R.W,R.H);},mk);ctx.restore();}else{ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=col;ctx.fill(rule);}}}}
+    if(stroke){const col=R.uncolored||gs.scss;if(col){ctx.globalAlpha=gs.sa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.strokeStyle=gs.spat?'#888':col;ctx.lineWidth=lwFix(R);ctx.lineCap=['butt','round','square'][gs.lc]||'butt';ctx.lineJoin=['miter','round','bevel'][gs.lj]||'miter';ctx.miterLimit=Math.max(1,gs.ml);
+        const ok=gs.dash.length&&gs.dash.every(v=>v>=0)&&gs.dash.some(v=>v>0);ctx.setLineDash(ok?gs.dash:[]);ctx.lineDashOffset=gs.dph;ctx.stroke();}}}
+  if(R.clip){ctx.clip(R.clip);R.clip=null;}ctx.beginPath();}
+async function doXObject(R,name,res){const{doc,gs,ctx}=R,xd=doc.res(res&&doc.res(res.get('XObject'))),x=xd instanceof Map?doc.res(xd.get(name)):null;if(!(x instanceof Stream))return;const st=doc.res(x.dict.get('Subtype'));
+  const oc=x.dict.get('OC');if(oc instanceof Ref&&R.ocOff.has(oc.n))return;
+  if(st&&st.s==='Image'){if(R.hide)return;drawImg(R,await getImage(R,x,res),gs.smask?await getMask(R,gs.smask):null);return;}
+  if(st&&st.s==='Form'){if(R.depth>14)return;const fm=nmatrix(doc,x.dict.get('Matrix'))||MID,bb=narr(doc,x.dict.get('BBox')),grp=doc.res(x.dict.get('Group'))instanceof Map;ctx.save();const sv={gs:R.gs,stack:R.stack,res:R.res,pb:R.patBase,gm:R.gm};R.gs=Object.assign({},gs,{ctm:mmul(fm,gs.ctm)});if(grp){R.gm=(R.gm||1)*gs.fa;R.gs.fa=1;R.gs.sa=1;}R.stack=[];setCT(R);
+    if(bb&&bb.length>=4){ctx.beginPath();ctx.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);ctx.clip();ctx.beginPath();}
+    R.depth++;R.patBase=R.gs.ctm;try{await runOps(R,await opsOf(doc,x),doc.res(x.dict.get('Resources'))||res,R.gs.ctm,false);}catch(e){}while(R.stack.length){R.stack.pop();ctx.restore();}R.depth--;ctx.restore();R.gs=sv.gs;R.stack=sv.stack;R.res=sv.res;R.patBase=sv.pb;R.gm=sv.gm;}}
+async function runOps(R,ops,res,ctm0,isTop){const{doc,ctx}=R;R.res=res;R.gs.ctm=ctm0||R.gs.ctm;setCT(R);ctx.beginPath();let cx=0,cy=0,sx=0,sy=0;const mc=[];
+  const fontsD=()=>doc.res(res&&doc.res(res.get('Font')));
+  for(let oi=0;oi<ops.length;oi++){const{op,a}=ops[oi],gs=R.gs;R.res=res;
+    if(R.deadline&&(oi&255)===0&&performance.now()>R.deadline){R.notes.add('這頁內容太多，只畫出一部分');break;}
+    switch(op){
+      case'q':R.stack.push(gs);R.gs=Object.assign({},gs);ctx.save();break;
+      case'Q':if(R.stack.length){R.gs=R.stack.pop();ctx.restore();}break;
+      case'cm':if(a.length>=6){gs.ctm=mmul(a.slice(0,6),gs.ctm);setCT(R);}break;
+      case'w':gs.lw=+a[0]||0;break;case'J':gs.lc=a[0]|0;break;case'j':gs.lj=a[0]|0;break;case'M':gs.ml=+a[0]||10;break;
+      case'd':gs.dash=Array.isArray(a[0])?a[0].map(v=>+doc.res(v)||0):[];gs.dph=+a[1]||0;break;
+      case'gs':{const eg=doc.res(res&&doc.res(res.get('ExtGState'))),e=eg instanceof Map&&a[0]instanceof Name?doc.res(eg.get(a[0].s)):null;if(e instanceof Map)for(const[k,v0]of e){const v=doc.res(v0);
+          if(k==='LW')gs.lw=+v||0;else if(k==='LC')gs.lc=v|0;else if(k==='LJ')gs.lj=v|0;else if(k==='ML')gs.ml=+v||10;else if(k==='D'&&Array.isArray(v)){gs.dash=(doc.res(v[0])||[]).map(x=>+doc.res(x)||0);gs.dph=+v[1]||0;}
+          else if(k==='CA')gs.sa=clamp(+v,0,1);else if(k==='ca')gs.fa=clamp(+v,0,1);else if(k==='BM'){const b=Array.isArray(v)?doc.res(v[0]):v;gs.bm=b instanceof Name&&BMS[b.s]||'source-over';}
+          else if(k==='SMask'){gs.smask=v instanceof Map?{d:v,ctm:gs.ctm}:null;}
+          else if(k==='Font'&&Array.isArray(v)){gs.font=await getFont(doc,v[0]);gs.fs=+doc.res(v[1])||0;}}}break;
+      case'm':cx=sx=+a[0];cy=sy=+a[1];ctx.moveTo(cx,cy);break;case'l':cx=+a[0];cy=+a[1];ctx.lineTo(cx,cy);break;
+      case'c':ctx.bezierCurveTo(a[0],a[1],a[2],a[3],a[4],a[5]);cx=a[4];cy=a[5];break;case'v':ctx.bezierCurveTo(cx,cy,a[0],a[1],a[2],a[3]);cx=a[2];cy=a[3];break;case'y':ctx.bezierCurveTo(a[0],a[1],a[2],a[3],a[2],a[3]);cx=a[2];cy=a[3];break;
+      case'h':ctx.closePath();cx=sx;cy=sy;break;case're':ctx.rect(+a[0],+a[1],+a[2],+a[3]);cx=sx=+a[0];cy=sy=+a[1];break;
+      case'S':await doPaint(R,0,1,0,0);break;case's':await doPaint(R,0,1,0,1);break;case'f':case'F':await doPaint(R,1,0,0,0);break;case'f*':await doPaint(R,1,0,1,0);break;
+      case'B':await doPaint(R,1,1,0,0);break;case'B*':await doPaint(R,1,1,1,0);break;case'b':await doPaint(R,1,1,0,1);break;case'b*':await doPaint(R,1,1,1,1);break;case'n':await doPaint(R,0,0,0,0);break;
+      case'W':R.clip='nonzero';break;case'W*':R.clip='evenodd';break;
+      case'CS':gs.scs=await getCS(doc,a[0],res);gs.scss=rgbCss(initCol(gs.scs));gs.spat=null;break;
+      case'cs':gs.fcs=await getCS(doc,a[0],res);gs.fcss=rgbCss(initCol(gs.fcs));gs.pat=null;break;
+      case'SC':case'SCN':case'G':case'RG':case'K':await setColor(R,true,a,op);break;case'sc':case'scn':case'g':case'rg':case'k':await setColor(R,false,a,op);break;
+      case'sh':if(!R.hide&&a[0]instanceof Name){const sd=doc.res(res&&doc.res(res.get('Shading'))),sh=sd instanceof Map?sd.get(a[0].s):null;if(sh){const st=await shadeStyle(R,sh);if(st){ctx.save();ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=st;const M=mmul(gs.ctm,R.base);const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);ctx.restore();}}}break;
+      case'Do':if(a[0]instanceof Name&&!R.hide)await doXObject(R,a[0].s,res);break;
+      case'BI':if(!R.hide){const im=await decodeImage(R,null,res,a).catch(()=>null);drawImg(R,im,gs.smask?await getMask(R,gs.smask):null);}break;
+      case'BT':R.tm=MID;R.tlm=MID;R.cur=isTop?R.runs:R.collect?R.runs:null;break;case'ET':setCT(R);break;
+      case'Tc':gs.tc=+a[0]||0;break;case'Tw':gs.tw=+a[0]||0;break;case'Tz':gs.th=(+a[0]||0)/100;break;case'TL':gs.tl=+a[0]||0;break;case'Tr':gs.tmode=a[0]|0;break;case'Ts':gs.rise=+a[0]||0;break;
+      case'Tf':{const fd=fontsD();gs.fname=a[0]instanceof Name?a[0].s:'';gs.font=fd instanceof Map&&a[0]instanceof Name?await getFont(doc,fd.get(a[0].s)):null;if(!gs.font&&!R.fbFont)R.fbFont=await buildFont(doc,new Map([['Subtype',new Name('Type1')],['BaseFont',new Name('Helvetica')]]));if(!gs.font)gs.font=R.fbFont;gs.fs=+a[1]||0;break;}
+      case'Td':R.tlm=mmul([1,0,0,1,+a[0]||0,+a[1]||0],R.tlm||MID);R.tm=R.tlm;break;case'TD':gs.tl=-(+a[1]||0);R.tlm=mmul([1,0,0,1,+a[0]||0,+a[1]||0],R.tlm||MID);R.tm=R.tlm;break;
+      case'Tm':if(a.length>=6){R.tlm=a.slice(0,6).map(Number);R.tm=R.tlm;}break;case'T*':R.tlm=mmul([1,0,0,1,0,-gs.tl],R.tlm||MID);R.tm=R.tlm;break;
+      case'Tj':if(R.tm&&a[0]instanceof Str){const r=await showText(R,strBytes(a[0].raw),oi,isTop);if(r)r.op='Tj';}break;
+      case"'":case'"':if(R.tm){if(op==='"'){gs.tw=+a[0]||0;gs.tc=+a[1]||0;}R.tlm=mmul([1,0,0,1,0,-gs.tl],R.tlm);R.tm=R.tlm;const s=a[a.length-1];if(s instanceof Str){const r=await showText(R,strBytes(s.raw),oi,isTop);if(r)r.op=op;}}break;
+      case'TJ':if(R.tm&&Array.isArray(a[0])){let rec=null;const F=gs.font,parts=[];for(const el of a[0]){if(el instanceof Str){const before=R.cur;let r;R.cur=null;r=await showText(R,strBytes(el.raw),oi,isTop);R.cur=before;if(r){if(!rec){rec=r;rec.op='TJ';}else{rec.g.push(...r.g);rec.adv+=r.adv;rec.m1=r.m1;}}}
+            else if(typeof el==='number'){const d=-el/1000*gs.fs*gs.th;if(F&&F.vert)R.tm=mmul([1,0,0,1,0,-el/1000*gs.fs],R.tm);else{R.tm=mmul([1,0,0,1,d,0],R.tm);if(rec){rec.adv+=d;rec.m1=mmul(R.tm,gs.ctm);}}}}
+          if(rec&&R.cur)R.cur.push(rec);}break;
+      case'd0':break;case'd1':if(R.inT3)R.uncolored=R.gs.fcss||'#000';break;
+      case'BMC':mc.push(false);break;
+      case'BDC':{let hide=false;if(a[0]instanceof Name&&a[0].s==='OC'){const pr=a[1];let ref=null;if(pr instanceof Name){const pd=doc.res(res&&doc.res(res.get('Properties')));const v=pd instanceof Map?pd.get(pr.s):null;if(v instanceof Ref)ref=v;}
+          if(ref){if(R.ocOff.has(ref.n))hide=true;else{const o=doc.res(ref);if(o instanceof Map&&nameIs(o.get('Type'),'OCMD')){const og=doc.res(o.get('OCGs'));const list=Array.isArray(og)?og:[og];if(list.length&&list.every(r=>r instanceof Ref&&R.ocOff.has(r.n)))hide=true;}}}}
+        mc.push(hide);if(hide)R.hide++;break;}
+      case'EMC':if(mc.length&&mc.pop())R.hide--;break;
+      default:break;}}
+  while(mc.length)if(mc.pop())R.hide--;}
+function ocOffOf(doc){if(doc._oc)return doc._oc;const s=new Set();try{const root=doc.res(doc.trailer.get('Root')),ocp=root instanceof Map?doc.res(root.get('OCProperties')):null,d=ocp instanceof Map?doc.res(ocp.get('D')):null,off=d instanceof Map?doc.res(d.get('OFF')):null;if(Array.isArray(off))off.forEach(r=>{if(r instanceof Ref)s.add(r.n);});}catch(e){}return doc._oc=s;}
+async function pageOps(pg){if(pg._ops)return pg._ops;const doc=pg.doc,c=doc.res(pg.dict.get('Contents')),list=Array.isArray(c)?c:[c],parts=[];
+  for(const s of list){const b=await sBytes(doc,s);if(b)parts.push(b);}const n=parts.reduce((x,p)=>x+p.length+1,0),bytes=new Uint8Array(n);let k=0;for(const p of parts){bytes.set(p,k);k+=p.length;bytes[k++]=10;}
+  pg._ops={bytes,ops:parseContent(bytes)};return pg._ops;}
+function pageBase(pg,scale,extraRot){const b=pg.doc.box(pg),bx=b.cb?[Math.max(Math.min(b.cb[0],b.cb[2]),Math.min(b.mb[0],b.mb[2])),Math.max(Math.min(b.cb[1],b.cb[3]),Math.min(b.mb[1],b.mb[3])),Math.min(Math.max(b.cb[0],b.cb[2]),Math.max(b.mb[0],b.mb[2])),Math.min(Math.max(b.cb[1],b.cb[3]),Math.max(b.mb[1],b.mb[3]))]:b.mb;
+  const x0=Math.min(bx[0],bx[2]),y0=Math.min(bx[1],bx[3]),x1=Math.max(bx[0],bx[2]),y1=Math.max(bx[1],bx[3]),rot=(((b.rot+(extraRot||0))%360)+360)%360,s=scale,pw=x1-x0||612,ph=y1-y0||792;
+  const base=rot===0?[s,0,0,-s,-x0*s,y1*s]:rot===90?[0,s,s,0,-y0*s,-x0*s]:rot===180?[-s,0,0,s,x1*s,-y0*s]:[0,-s,-s,0,y1*s,x1*s];
+  return{base,rot,box:[x0,y0,x1,y1],W:Math.max(1,Math.round((rot%180?ph:pw)*s)),H:Math.max(1,Math.round((rot%180?pw:ph)*s))};}
+/* 畫一頁：回傳畫布和每段文字的位置 */
+async function renderPage(pg,scale,opt={}){const doc=pg.doc,pb=pageBase(pg,scale,opt.rot),cv=opt.canvas||mkCanvas(pb.W,pb.H);cv.width=pb.W;cv.height=pb.H;const ctx=cv.getContext('2d');
+  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,pb.W,pb.H);
+  const R={doc,ctx,base:pb.base,W:pb.W,H:pb.H,runs:[],notes:new Set(),skip:opt.skip||null,depth:0,hide:0,collect:opt.collect!==false,ocOff:ocOffOf(doc),gs:gs0(),stack:[],patBase:MID,deadline:performance.now()+(opt.timeout||20000)};
+  const res=doc.res(pg.inh.Resources);let ops=[];try{ops=(await pageOps(pg)).ops;}catch(e){R.notes.add('這頁的內容讀取失敗');}
+  ctx.save();try{await runOps(R,ops,res instanceof Map?res:new Map(),MID,true);}catch(e){R.notes.add('這頁有部分內容畫不出來');console.warn(e);}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();
+  if(opt.annots!==false){const an=doc.res(pg.dict.get('Annots'));if(Array.isArray(an))for(const ar of an){const ad=doc.res(ar);if(!(ad instanceof Map))continue;const fl=nnum(doc.res(ad.get('F')),0),st=doc.res(ad.get('Subtype'));if(fl&2||fl&32||(st&&st.s==='Popup'))continue;
+      let ap=doc.res(ad.get('AP'));ap=ap instanceof Map?doc.res(ap.get('N')):null;if(ap instanceof Map){const as=doc.res(ad.get('AS'));ap=as instanceof Name?doc.res(ap.get(as.s)):null;}if(!(ap instanceof Stream))continue;
+      const rect=narr(doc,ad.get('Rect')),bb=narr(doc,ap.dict.get('BBox'))||[0,0,1,1],fm=nmatrix(doc,ap.dict.get('Matrix'))||MID;if(!rect)continue;
+      const pts=[[bb[0],bb[1]],[bb[2],bb[1]],[bb[0],bb[3]],[bb[2],bb[3]]].map(p=>mapp(fm,p[0],p[1])),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),bx0=Math.min(...xs),by0=Math.min(...ys),bw=Math.max(...xs)-bx0||1,bh=Math.max(...ys)-by0||1;
+      const rx0=Math.min(rect[0],rect[2]),ry0=Math.min(rect[1],rect[3]),A=[(Math.abs(rect[2]-rect[0]))/bw,0,0,(Math.abs(rect[3]-rect[1]))/bh,rx0-bx0*(Math.abs(rect[2]-rect[0]))/bw,ry0-by0*(Math.abs(rect[3]-rect[1]))/bh];
+      const M=mmul(fm,A);ctx.save();R.gs=gs0();R.gs.ctm=M;R.stack=[];R.collect=false;setCT(R);ctx.beginPath();ctx.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);ctx.clip();ctx.beginPath();R.depth=1;
+      try{await runOps(R,await opsOf(doc,ap),doc.res(ap.dict.get('Resources'))||res,M,false);}catch(e){}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();}}
+  for(const f of doc._fc?doc._fc.values():[]){const F=await f;if(F&&F.note)R.notes.add(F.note);}
+  if(opt.after){ctx.save();try{await opt.after(R,ctx);}catch(e){console.warn(e);}ctx.restore();}
+  return{canvas:cv,base:pb.base,rot:pb.rot,box:pb.box,W:pb.W,H:pb.H,runs:R.runs,notes:[...R.notes],scale};}
 
 /* ============ PDF 寫出 ============ */
 function ser(v,out,mapRef){
