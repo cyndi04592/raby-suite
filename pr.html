@@ -34,7 +34,7 @@
     <button id="bHelp">快捷鍵</button>
   </div>
   <div id="bin">
-    <div class="ptitle"><span>素材庫</span><span id="binCount"></span></div>
+    <div class="ptitle"><span>素材庫</span><span id="binCount"></span><button id="bProxy" class="mini" title="4K、高位元率、120 格的影片，自動做一份小檔給預覽用，播放比較順。匯出仍用原檔">預覽小檔：開</button></div>
     <div id="binList"></div>
     <div class="hint" style="padding:8px 10px;border-top:1px solid var(--line)">把影片、圖片、音樂拖進來。<br>雙擊素材＝接到時間軸最後面，<br>也可以直接拖到軌道上。</div>
   </div>
@@ -52,6 +52,7 @@
     <button id="bPlay" class="pri" title="空白鍵" style="min-width:72px">播放</button>
     <button id="bEnd" title="End">⏭</button>
     <span id="tc">00:00.00 / 00:00.00</span>
+    <label id="pqBox" title="預覽畫質越低，播放越順。匯出永遠是完整畫質，不受影響" style="color:var(--mut);white-space:nowrap">預覽 <select id="sPq"><option value="auto">自動（建議）</option><option value="1">完整</option><option value="0.5">一半</option><option value="0.25">四分之一</option></select></label>
     <span class="sep"></span>
     <button id="bSplit" title="S">分割</button>
     <button id="bDel" title="Delete">刪除</button>
