@@ -133,7 +133,30 @@ async function decodeFile(f){
   try{const u=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});return await viaURL(u);}catch(e){}
   const u=URL.createObjectURL(f);try{return await viaURL(u);}finally{setTimeout(()=>URL.revokeObjectURL(u),5000);}}
 async function loadImageFile(f){try{const im=await decodeFile(f);addImage(im,f.name.replace(/\.[^.]+$/,''));}catch(e){toast('無法讀取：'+f.name+'（瀏覽器不支援這個格式，HEIC 請先轉成 JPG）');}}
-async function importFiles(files){for(const f of files)if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(f.name))await loadImageFile(f);}
+async function importFiles(files){for(const f of files){if(/\.ps[bd]$/i.test(f.name)){await openPsd(f);continue;}if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(f.name))await loadImageFile(f);}}
+function psdNotes(list){const old=document.getElementById('psdNote');if(old)old.remove();const b=el('div');b.id='psdNote';
+  b.style.cssText='position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:60;max-width:min(520px,92vw);background:#2b2b33;color:#fff;border:1px solid #ffb84d;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.7;box-shadow:0 8px 30px #0008';
+  const t=el('div','','這個 PSD 有些東西沒辦法完整讀進來：');t.style.cssText='font-weight:700;color:#ffb84d;margin-bottom:4px';b.append(t);
+  list.forEach(x=>b.append(el('div','','・'+x)));const f=el('div','','圖層的位置、透明度、遮罩和像素都有保留。');f.style.cssText='opacity:.75;margin-top:4px';b.append(f);
+  const c=el('button','btn','知道了');c.style.cssText='margin-top:8px';c.onclick=()=>b.remove();b.append(c);document.body.append(b);}
+/* 開啟 Photoshop 的 PSD：讀圖層、透明度、混合模式、遮罩。讀不到的東西（調整圖層、樣式…）會照實告訴使用者 */
+async function openPsd(src){
+  if(!window.rabyPsd){toast('PSD 讀取器沒載入');return{ok:false};}
+  let buf,name='psd';
+  try{if(typeof src==='string'){const r=await fetch(src);if(!r.ok)throw new Error('下載失敗 '+r.status);buf=await r.arrayBuffer();name=src.split('/').pop().replace(/\.[^.]+$/,'');}
+    else{buf=await src.arrayBuffer();name=src.name.replace(/\.[^.]+$/,'');}}catch(e){toast('讀不到檔案：'+e.message);return{ok:false,error:e.message};}
+  let r;try{r=await rabyPsd.parse(buf);}catch(e){const m=(e instanceof RangeError||/bounds|Invalid typed array|out of range/i.test(e.message))?'檔案不完整或已經壞掉（可能是下載到一半）':e.message;toast('PSD 打不開：'+m);return{ok:false,error:m};}
+  const oldN=document.getElementById('psdNote');if(oldN)oldN.remove();
+  const had=S.layers.length>0;
+  S.doc={w:r.w,h:r.h,bg:'#ffffff',bgOn:false};S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();
+  if(r.layers.length){for(const L of r.layers){const l=newLayer('image',{bmp:L.canvas,w:L.w,h:L.h,x:L.left+L.w/2,y:L.top+L.h/2,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});if(L.mask)l.mask=L.mask;S.layers.push(l);}}
+  else{S.layers.push(newLayer('image',{bmp:r.merged,w:r.w,h:r.h,name:name}));}
+  S.sel=S.layers[S.layers.length-1].id;S.noWelcome=true;commit();buildProps();fit();
+  const msg='已打開 PSD：'+r.w+'×'+r.h+'，'+S.layers.length+' 個圖層'+(had?'（原本的畫面可以按復原找回）':'');
+  toast(msg);
+  if(r.notes.length)psdNotes(r.notes);
+  return{ok:true,w:r.w,h:r.h,layers:S.layers.length,notes:r.notes};}
+
 function dupLayer(){const l=sel();if(!l)return;const n=cp(l);n.id=uid++;n.name=l.name+' 複本';n.x+=20;n.y+=20;S.layers.splice(idxOf(l)+1,0,n);S.sel=n.id;commit();buildProps();}
 function delLayer(){const l=sel();if(!l)return;S.layers.splice(idxOf(l),1);cache.delete(l.id);S.sel=null;commit();buildProps();}
 function moveLayer(d){const l=sel();if(!l)return;const i=idxOf(l),j=i+d;if(j<0||j>=S.layers.length)return;S.layers.splice(i,1);S.layers.splice(j,0,l);commit();}
@@ -435,6 +458,7 @@ const CMDS={};
 function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
 function cmdLayer(a){const v=a&&a.layer;if(v==null||v==='selected'){const l=sel();if(!l)throw new Error('沒有選取圖層');return l;}const l=S.layers.find(x=>x.id===+v)||S.layers.find(x=>x.name===v);if(!l)throw new Error('找不到圖層 '+v);return l;}
 const num=(v,lo,hi,d)=>{v=+v;return isFinite(v)?clamp(v,lo,hi):d;};
+reg('file.openPsd','打開 PSD 檔（會取代目前畫面，可復原）','file（檔案物件）或 url（網址）',a=>openPsd(a.file||a.url));
 reg('layer.select','選取圖層','layer',a=>{select(cmdLayer(a).id);});
 reg('layer.set','改圖層的位置、大小、旋轉、透明度、名稱、顯示','layer, x, y（中心點，畫布百分比）, w, h（百分比）, rot（度）, opacity（0到1）, name, visible',a=>{const l=cmdLayer(a),W=S.doc.w,H=S.doc.h;
   if(a.x!=null)l.x=num(a.x,-100,200,50)/100*W;if(a.y!=null)l.y=num(a.y,-100,200,50)/100*H;
@@ -461,7 +485,7 @@ reg('image.repair','把目前選取範圍裡的東西抹掉，用周圍的顏色
 reg('mask.fromSelection','用目前的選取範圍替選取的圖層做遮罩（沒有選取範圍就加一個全顯示的遮罩）','無',()=>maskFromSel());
 reg('mask.invert','反轉選取圖層的遮罩','無',()=>maskInvert());
 reg('mask.remove','刪除選取圖層的遮罩','無',()=>maskRemove());
-function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==='object'?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,40)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){S.noWelcome=true;commit();buildProps();}return{ok,fail};}
 function docSummary(){const W=S.doc.w,H=S.doc.h,r=v=>Math.round(v*10)/10;return{canvas:{w:W,h:H,bg:S.doc.bg},selected:S.sel,layers:S.layers.map((l,i)=>Object.assign({id:l.id,order:i,name:l.name,type:l.type,x:r(l.x/W*100),y:r(l.y/H*100),w:r(l.w/W*100),h:r(l.h/H*100)},l.type==='text'?{text:l.text,size:r(l.size/W*100),color:l.color}:l.type==='shape'?{fill:l.fill,photoSlot:!!l.ph}:{}))};}
 async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
@@ -472,7 +496,7 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
 (function(){$('#bGen').onclick=()=>$('#dGen').showModal();$('#genGo').onclick=()=>{const p=$('#genPrompt').value.trim();if(!p)return toast('請先描述你要的圖');aiRun($('#genGo'),async()=>{await aiGenerate(p,$('#genSize').value);$('#dGen').close();});};})();
 window.RABY_EXPORT=async()=>{if(!S.layers.length){toast('畫布上還沒有東西');return null;}const cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1,false);const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return blob?{blob,name:'raby-ps.png'}:null;};
 window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
-window.raby={run:(id,args)=>{runCmd(id,args);commit();buildProps();},batch:runBatch,commands:CMDS,summary:docSummary};
+window.raby={run:(id,args)=>{const r=runCmd(id,args);if(r&&typeof r.then==='function')return r;commit();buildProps();},batch:runBatch,commands:CMDS,summary:docSummary};
 
 /* ---------- 對話框與按鈕 ---------- */
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
@@ -543,4 +567,4 @@ new ResizeObserver(resizeView).observe($('#stage'));
   if(auto){try{await deserialize(auto);ok=true;if(S.layers.length)toast('已還原上次的工作（按「新增」可重新開始）');}catch(e){}}
   if(!ok){commit();buildProps();fit();}
   requestAnimationFrame(frame);})();
-window.__ps={applySpec,TPL,aiDesign,showWelcome,selAll,selErase,selFill,selToLayer,applyGradient,floodFill,scaleDoc,rotateDoc,buildProps,S,commit,addImage,serialize,deserialize,setTool,sel,exportImage,floodErase};
+window.__ps={renderDoc,mk,openPsd,applySpec,TPL,aiDesign,showWelcome,selAll,selErase,selFill,selToLayer,applyGradient,floodFill,scaleDoc,rotateDoc,buildProps,S,commit,addImage,serialize,deserialize,setTool,sel,exportImage,floodErase};

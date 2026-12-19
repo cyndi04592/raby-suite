@@ -22,3 +22,4 @@
 - 自動存檔在 `shared/autosave.js` 的 `rabyAuto(key,{save,load})`，存在使用者那台電腦的瀏覽器（IndexedDB `raby-auto`）。PR、LR、AE、PDF 用它；PS、AI 向量是早期各自寫的。新工具一律用它，並在 commit 後呼叫 `auto.touch()`。
 - 手機直拿的版面寫在各工具 css 最下面的 `@media (max-width:820px)`；目前只有 PR、LR、PDF 有做。上方工具列在手機上不可以用 overflow 捲動（會把下拉選單切掉），用換行。
 - `manifest.webmanifest` 讓套件可以裝成電腦上的程式；裝了以後 PDF 檔點兩下會開 `pdf.html`（`launchQueue`）。圖示在 `shared/icon-*.png`，自己畫的。
+- PS 開 PSD：讀取器在 `shared/psd.js`（`rabyPsd.parse`，只讀不寫），PS 端在 `ps.js` 的 `openPsd()`，指令 `file.openPsd`（參數 file 或 url）。讀得到：圖層、位置、透明度、混合模式、顯示隱藏、剪裁、遮罩、群組（攤平）、8／16 位元、RGB／灰階／CMYK。讀不到的（調整圖層、圖層樣式、可編輯文字、智慧型物件內容、Lab／索引色／32 位元）一定要用 `psdNotes()` 照實告訴使用者，不可假裝讀進來。測試檔產生器和驗證：用 ImageMagick 與 psd-tools 交叉比對。

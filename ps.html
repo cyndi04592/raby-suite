@@ -16,7 +16,7 @@
     <button id="bTpl" class="pri">範本／AI 設計</button>
     <button id="bGen" title="用文字生成一張圖，放到畫布上">AI 生圖</button>
     <button id="bNew">新增</button>
-    <button id="bOpen">匯入圖片</button>
+    <button id="bOpen" title="可以選照片，也可以選 Photoshop 的 PSD 檔（會帶進圖層）">匯入圖片／PSD</button>
     <button id="bLoad">開啟專案</button>
     <button id="bSave">儲存專案</button>
     <button id="bExport">匯出</button>
@@ -52,7 +52,7 @@
       <div class="wai"><input id="wPrompt" placeholder="例如：雙11內衣促銷貼文，粉色系，要有折扣數字和購買按鈕"><select id="wSize"></select><button class="pri" id="wGo">AI 幫我做</button></div>
       <div class="wsub">或選一個範本開始（文字、顏色、照片都可以再改）</div>
       <div id="wTpl" class="wgrid"></div>
-      <div class="wrow"><button id="wOpen">開啟照片來修圖／去背</button><button id="wBlank">從空白畫布開始</button></div>
+      <div class="wrow"><button id="wOpen" title="照片或 Photoshop 的 PSD 檔都可以">開啟照片或 PSD 來修圖／去背</button><button id="wBlank">從空白畫布開始</button></div>
     </div></div>
   </div>
   <div id="side">
@@ -75,7 +75,7 @@
 </div>
 <div id="drop">放開以匯入圖片</div>
 <div id="toast"></div>
-<input type="file" id="fImg" accept="image/*" multiple hidden>
+<input type="file" id="fImg" accept="image/*,.psd,.psb" multiple hidden>
 <input type="file" id="fPrj" accept=".json,application/json" hidden>
 
 <dialog id="dNew">
@@ -130,6 +130,7 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
+<script src="shared/psd.js"></script>
 <script src="shared/ai-connect.js"></script>
 <script src="shared/nav.js"></script>
 <script src="ps.js"></script>
