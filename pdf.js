@@ -242,8 +242,8 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='checkbox'&&ae.type!=='range')return;if(document.querySelector('dialog[open]'))return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
     if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(mod&&k==='a'){e.preventDefault();A.items.forEach(i=>A.sel.add(i.id));refresh();}
     else if((e.key==='Delete'||e.key==='Backspace')&&A.sel.size){e.preventDefault();act('pages.delete',{pages:'selected'});}});
-  window.RABY_BTNKEYS=[['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+Shift+E','ctrl+shift+e'],['#bSplit','Shift+S','shift+s'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bKeep','K','k'],['#bDel','Delete'],['#bRotAll','R','r'],['#aiCmdGo','/']];
-  window.RABY_KEYS=[['/','跳到「叫 AI 整理」輸入框'],['Ctrl+O','加入 PDF／圖片'],['Ctrl+Shift+E','匯出 PDF'],['Shift+S','拆成單頁'],['K','只保留選取的頁'],['Ctrl+A','全選頁面'],['Delete','刪掉選取的頁面'],['R','轉 90 度（有選取就轉選取的，沒選就全部）'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做']];
+  window.RABY_BTNKEYS=[['#bAdd','Ctrl+Shift+I','ctrl+shift+i'],['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+S','ctrl+s'],['#bExport','Ctrl+Shift+S','ctrl+shift+s'],['#bSplit','Shift+S','shift+s'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bKeep','K','k'],['#bDel','Ctrl+Shift+D','ctrl+shift+d'],['#bRotAll','Ctrl+Shift+＋','ctrl+shift+='],['#bRotAll','Ctrl+Shift+＋','ctrl+shift++'],['#aiCmdGo','/']];
+  window.RABY_KEYS=[['Ctrl+O／Ctrl+Shift+I','開啟／插入 PDF 或圖片'],['Ctrl+S／Ctrl+Shift+S','存成 PDF（匯出）'],['Ctrl+Shift+＋','頁面順時針轉 90 度（有選取就轉選取的，沒選就全部）'],['Ctrl+Shift+D／Delete','刪掉選取的頁面'],['Ctrl+A','全選頁面'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Shift+S','拆成單頁（我們自己定的）'],['K','只保留選取的頁（我們自己定的）'],['/','跳到「叫 AI 整理」輸入框（我們獨有）'],['不能一樣的','Ctrl+Shift+－ 逆時針轉、Ctrl+Shift+R 被瀏覽器佔用']];
   syncForm();commit();
 })();
 window.RABY_IMPORT=f=>addFiles([f]);
