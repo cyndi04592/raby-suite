@@ -50,12 +50,71 @@ async function decodeStream(o){const f=o.dict.get('Filter');if(!f)return o.data;
       for(let r=0;r<rows;r++){const ft=d[r*(rl+1)],src=r*(rl+1)+1,dst=r*rl;for(let k=0;k<rl;k++){const x=d[src+k],a=k>=bpp?out[dst+k-bpp]:0,up=r?out[dst-rl+k]:0,c=(r&&k>=bpp)?out[dst-rl+k-bpp]:0;let v;
           if(ft===0)v=x;else if(ft===1)v=x+a;else if(ft===2)v=x+up;else if(ft===3)v=x+((a+up)>>1);else{const pp=a+up-c,pa=Math.abs(pp-a),pb=Math.abs(pp-up),pc=Math.abs(pp-c);v=x+(pa<=pb&&pa<=pc?a:pb<=pc?up:c);}out[dst+k]=v&255;}}d=out;}}
   return d;}
+
+/* ============ 解密（標準密碼保護：RC4 40／128、AES 128、AES 256） ============
+   很多公司檔案只有「權限密碼」（可以打開、不能改），開啟密碼是空的，這種直接讀得進來；
+   要開啟密碼的檔案，會請使用者輸入一次（只放在這個分頁的記憶體裡，不會存起來）。 */
+function md5(u8){const K=new Int32Array(64),S=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+  for(let i=0;i<64;i++)K[i]=Math.floor(Math.abs(Math.sin(i+1))*4294967296)|0;
+  const n=u8.length,len=((n+8>>6)+1)<<6,m=new Uint8Array(len);m.set(u8);m[n]=128;const bits=n*8;for(let i=0;i<4;i++)m[len-8+i]=(bits>>>(8*i))&255;m[len-4]=Math.floor(n/536870912)&255;
+  let a0=0x67452301,b0=0xefcdab89|0,c0=0x98badcfe|0,d0=0x10325476;const W=new Int32Array(16);
+  for(let o=0;o<len;o+=64){for(let i=0;i<16;i++)W[i]=m[o+i*4]|m[o+i*4+1]<<8|m[o+i*4+2]<<16|m[o+i*4+3]<<24;let A=a0,B=b0,C=c0,D=d0;
+    for(let i=0;i<64;i++){let F,g;if(i<16){F=(B&C)|(~B&D);g=i;}else if(i<32){F=(D&B)|(~D&C);g=(5*i+1)&15;}else if(i<48){F=B^C^D;g=(3*i+5)&15;}else{F=C^(B|~D);g=(7*i)&15;}
+      F=(F+A+K[i]+W[g])|0;A=D;D=C;C=B;B=(B+((F<<S[i])|(F>>>(32-S[i]))))|0;}
+    a0=(a0+A)|0;b0=(b0+B)|0;c0=(c0+C)|0;d0=(d0+D)|0;}
+  const out=new Uint8Array(16);[a0,b0,c0,d0].forEach((v,i)=>{for(let j=0;j<4;j++)out[i*4+j]=(v>>>(8*j))&255;});return out;}
+function rc4(key,data){const S=new Uint8Array(256);for(let i=0;i<256;i++)S[i]=i;for(let i=0,j=0;i<256;i++){j=(j+S[i]+key[i%key.length])&255;const t=S[i];S[i]=S[j];S[j]=t;}
+  const out=new Uint8Array(data.length);for(let k=0,i=0,j=0;k<data.length;k++){i=(i+1)&255;j=(j+S[i])&255;const t=S[i];S[i]=S[j];S[j]=t;out[k]=data[k]^S[(S[i]+S[j])&255];}return out;}
+const cat=(...a)=>{const n=a.reduce((s,x)=>s+x.length,0),o=new Uint8Array(n);let p=0;for(const x of a){o.set(x,p);p+=x.length;}return o;};
+const PADPW=new Uint8Array([0x28,0xBF,0x4E,0x5E,0x4E,0x75,0x8A,0x41,0x64,0x00,0x4E,0x56,0xFF,0xFA,0x01,0x08,0x2E,0x2E,0x00,0xB6,0xD0,0x68,0x3E,0x80,0x2F,0x0C,0xA9,0xFE,0x64,0x53,0x69,0x7A]);
+async function aesKey(k,use){return crypto.subtle.importKey('raw',k,'AES-CBC',false,[use]);}
+/* 沒有補位的 AES-CBC 解密：先自己做一個合法的補位區塊接在後面，瀏覽器才肯解 */
+async function aesDecNoPad(key,iv,data){const ek=await aesKey(key,'encrypt'),dk=await aesKey(key,'decrypt'),last=data.length?data.subarray(data.length-16):iv;
+  const pad=new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv:last},ek,new Uint8Array(16).fill(16))).subarray(0,16);
+  return new Uint8Array(await crypto.subtle.decrypt({name:'AES-CBC',iv},dk,cat(data,pad)));}
+async function aesEncNoPad(key,iv,data){const ek=await aesKey(key,'encrypt');return new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv},ek,data)).subarray(0,data.length);}
+async function aesDec(key,data){if(data.length<32)return new Uint8Array(0);const iv=data.subarray(0,16),body=data.subarray(16,16+((data.length-16)&~15));
+  try{return new Uint8Array(await crypto.subtle.decrypt({name:'AES-CBC',iv},await aesKey(key,'decrypt'),body));}catch(e){const d=await aesDecNoPad(key,iv,body),p=d[d.length-1];return p>0&&p<=16?d.subarray(0,d.length-p):d;}}
+const sha=async(alg,u8)=>new Uint8Array(await crypto.subtle.digest(alg,u8));
+async function hash2B(pw,salt,udata,R){let K=await sha('SHA-256',cat(pw,salt,udata));if(R<6)return K;
+  for(let i=0;;i++){const K1=new Uint8Array(64*(pw.length+K.length+udata.length));const one=cat(pw,K,udata);for(let j=0;j<64;j++)K1.set(one,j*one.length);
+    const E=await aesEncNoPad(K.subarray(0,16),K.subarray(16,32),K1);let m=0;for(let j=0;j<16;j++)m+=E[j];m%=3;K=await sha(m===0?'SHA-256':m===1?'SHA-384':'SHA-512',E);
+    if(i>=63&&E[E.length-1]<=i-31)break;}return K.subarray(0,32);}
+function strBytes(raw){if(raw[0]===60){const h=latin.decode(raw.subarray(1,raw.length-1)).replace(/[^0-9a-fA-F]/g,'');const o=new Uint8Array((h.length+1)>>1);for(let i=0;i<o.length;i++)o[i]=parseInt((h.substr(i*2,2)+'0').slice(0,2),16);return o;}
+  const o=[];for(let i=1;i<raw.length-1;i++){let c=raw[i];if(c===92){c=raw[++i];const m={110:10,114:13,116:9,98:8,102:12};if(m[c]!=null)o.push(m[c]);else if(c>=48&&c<=55){let v=c-48,k=0;while(k<2&&raw[i+1]>=48&&raw[i+1]<=55){v=v*8+raw[++i]-48;k++;}o.push(v&255);}else if(c===13){if(raw[i+1]===10)i++;}else if(c===10){}else o.push(c);}else if(c===13){o.push(10);if(raw[i+1]===10)i++;}else o.push(c);}return new Uint8Array(o);}
+const hexStr=u8=>new Str(enc('<'+Array.from(u8,b=>b.toString(16).padStart(2,'0')).join('')+'>'));
+async function setupCrypt(doc,pwStr){const E=doc.res(doc.trailer.get('Encrypt'));if(!(E instanceof Map))throw new Error('密碼設定讀不懂');
+  const flt=doc.res(E.get('Filter'));if(!nameIs(flt,'Standard'))throw new Error('這個 PDF 用的是特殊的保護方式（不是一般密碼），目前打不開');
+  const V=doc.res(E.get('V'))||0,R=doc.res(E.get('R'))||2,O=strBytes(doc.res(E.get('O')).raw),U=strBytes(doc.res(E.get('U')).raw),P=doc.res(E.get('P'))|0;
+  const pwRaw=new TextEncoder().encode((pwStr||'').normalize('NFKC'));
+  let method='RC4';if(V>=4){const cf=doc.res(E.get('CF')),sm=doc.res(E.get('StmF'));const f=cf instanceof Map&&sm instanceof Name?doc.res(cf.get(sm.s)):null;const cfm=f instanceof Map?doc.res(f.get('CFM')):null;method=nameIs(cfm,'AESV2')?'AES':nameIs(cfm,'AESV3')?'AES256':nameIs(cfm,'None')?'None':'RC4';if(sm instanceof Name&&sm.s==='Identity')method='None';}
+  if(R>=5){const pw=pwRaw.subarray(0,127),tryUser=async()=>{const h=await hash2B(pw,U.subarray(32,40),new Uint8Array(0),R);if(h.every((x,i)=>x===U[i])){const k=await hash2B(pw,U.subarray(40,48),new Uint8Array(0),R);return aesDecNoPad(k,new Uint8Array(16),strBytes(doc.res(E.get('UE')).raw).subarray(0,32));}return null;};
+    const tryOwner=async()=>{const u48=U.subarray(0,48),h=await hash2B(pw,O.subarray(32,40),u48,R);if(h.every((x,i)=>x===O[i])){const k=await hash2B(pw,O.subarray(40,48),u48,R);return aesDecNoPad(k,new Uint8Array(16),strBytes(doc.res(E.get('OE')).raw).subarray(0,32));}return null;};
+    const key=(await tryUser())||(pwStr?await tryOwner():null);if(!key)throw needPw();return{key,method:'AES256',R};}
+  const n=R===2?5:Math.max(5,Math.min(16,(doc.res(E.get('Length'))||40)/8|0));
+  const ids=doc.res(doc.trailer.get('ID')),id0=Array.isArray(ids)&&doc.res(ids[0])instanceof Str?strBytes(doc.res(ids[0]).raw):new Uint8Array(0);
+  const padded=pw=>{const o=new Uint8Array(32);const b=latin.decode(pw).length?enc(pwStr):new Uint8Array(0);o.set(b.subarray(0,32));o.set(PADPW.subarray(0,32-Math.min(32,b.length)),Math.min(32,b.length));return o;};
+  const keyFor=pw=>{const em=doc.res(E.get('EncryptMetadata'));let h=md5(cat(pw,O.subarray(0,32),new Uint8Array([P&255,P>>8&255,P>>16&255,P>>>24&255]),id0,R>=4&&em===false?new Uint8Array([255,255,255,255]):new Uint8Array(0)));
+    if(R>=3)for(let i=0;i<50;i++)h=md5(h.subarray(0,n));return h.subarray(0,n);};
+  const checkU=key=>{if(R===2){const u=rc4(key,PADPW);return u.every((x,i)=>x===U[i]);}let u=md5(cat(PADPW,id0));for(let i=0;i<20;i++){const k=key.map(x=>x^i);u=rc4(k,u);}return u.subarray(0,16).every((x,i)=>x===U[i]);};
+  const pwB=padded(pwRaw);let key=keyFor(pwB);
+  if(!checkU(key)){/* 也許輸入的是擁有者密碼：先還原出使用者密碼 */let ok=false;if(pwStr){let ok0=md5(pwB);if(R>=3)for(let i=0;i<50;i++)ok0=md5(ok0);ok0=ok0.subarray(0,n);let up=O.subarray(0,32);if(R===2)up=rc4(ok0,up);else for(let i=19;i>=0;i--)up=rc4(ok0.map(x=>x^i),up);key=keyFor(up);ok=checkU(key);}if(!ok)throw needPw();}
+  return{key,method,R};}
+function needPw(){const e=new Error('這個 PDF 需要開啟密碼');e.needPw=true;return e;}
+async function decryptAll(doc,cr){if(cr.method==='None')return;const encNum=doc.trailer.get('Encrypt') instanceof Ref?doc.trailer.get('Encrypt').n:-1;
+  const objKey=(num,gen)=>{if(cr.method==='AES256')return cr.key;const k=md5(cat(cr.key,new Uint8Array([num&255,num>>8&255,num>>16&255,gen&255,gen>>8&255]),cr.method==='AES'?enc('sAlT'):new Uint8Array(0)));return k.subarray(0,Math.min(cr.key.length+5,16));};
+  const dec=async(k,u8)=>cr.method==='RC4'?rc4(k,u8):aesDec(k,u8);
+  const walk=async(v,k)=>{if(v instanceof Str)return hexStr(await dec(k,strBytes(v.raw)));if(Array.isArray(v)){for(let i=0;i<v.length;i++)v[i]=await walk(v[i],k);return v;}
+    if(v instanceof Map){for(const[a,b]of v)v.set(a,await walk(b,k));return v;}if(v instanceof Stream){await walk(v.dict,k);return v;}return v;};
+  for(const[num,e]of doc.x){if(e.t!==1||num===encNum)continue;const v=doc.get(num);if(v==null)continue;const k=objKey(num,e.g||0);
+    if(v instanceof Stream){if(nameIs(v.dict.get('Type'),'XRef'))continue;await walk(v.dict,k);if(!nameIs(v.dict.get('Type'),'Metadata')||doc.res(doc.res(doc.trailer.get('Encrypt')).get('EncryptMetadata'))!==false)v.data=await dec(k,v.data);}
+    else await walk(v,k);}}
 class PDFDoc{
-  static async load(buf,name){const d=new PDFDoc();d.b=new Uint8Array(buf);d.name=name;d.x=new Map();d.cache=new Map();d.trailer=new Map();d.scanned=false;
+  static async load(buf,name,pw){const d=new PDFDoc();d.b=new Uint8Array(buf);d.name=name;d.x=new Map();d.cache=new Map();d.trailer=new Map();d.scanned=false;
     if(latin.decode(d.b.subarray(0,1024)).indexOf('%PDF-')<0)throw new Error('這不是 PDF 檔');
     try{await d.readXref();if(!d.trailer.get('Root'))throw new Error('no root');}catch(e){d.x.clear();d.cache.clear();d.trailer=new Map();d.scan();}
+    if(d.trailer.get('Encrypt')){const cr=await setupCrypt(d,pw);await decryptAll(d,cr);d.trailer.delete('Encrypt');d.wasEncrypted=true;}
     await d.loadObjStms();
-    if(d.trailer.get('Encrypt'))throw new Error('這個 PDF 有密碼保護，請先用原本的軟體解除密碼再匯入');
     d.collectPages();return d;}
   async readXref(){const b=this.b,tail=latin.decode(b.subarray(Math.max(0,b.length-2048))),m=tail.lastIndexOf('startxref');if(m<0)throw new Error('startxref');let off=parseInt(tail.slice(m+9));const seen=new Set();
     while(off!=null&&!isNaN(off)&&!seen.has(off)){seen.add(off);const lx=new Lexer(b,off);lx.skip();let tr;
@@ -168,9 +227,16 @@ async function toJpeg(file){let bm;try{bm=await createImageBitmap(file,{imageOri
   const k=Math.min(1,3200/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bm,0,0,c.width,c.height);
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.9)),t=document.createElement('canvas'),s=Math.min(1,220/Math.max(c.width,c.height));t.width=c.width*s;t.height=c.height*s;t.getContext('2d').drawImage(c,0,0,t.width,t.height);
   return{type:'img',jpeg:new Uint8Array(await blob.arrayBuffer()),w:c.width,h:c.height,name:file.name,thumb:t.toDataURL('image/jpeg',.7)};}
+/* 開啟密碼只放在這個分頁的記憶體，不寫進任何地方 */
+const PWS=new Map();
+function askPw(name,wrong){return new Promise(res=>{const d=document.createElement('dialog');d.innerHTML='<h3>這個 PDF 有開啟密碼</h3><p class="hint"></p><input type="password" style="width:100%;margin:8px 0" autocomplete="off"><div class="foot" style="display:flex;gap:8px;justify-content:flex-end"><button>取消</button><button class="pri">打開</button></div>';
+  d.querySelector('p').textContent=(wrong?'密碼不對，請再試一次。':'')+name;const inp=d.querySelector('input'),[no,ok]=d.querySelectorAll('button');let done=false;const fin=v=>{if(done)return;done=true;d.close();d.remove();res(v);};
+  ok.onclick=()=>fin(inp.value);no.onclick=()=>fin(null);inp.onkeydown=e=>{if(e.key==='Enter')fin(inp.value);};d.addEventListener('close',()=>fin(null));document.body.append(d);d.showModal();inp.focus();});}
 async function addFiles(files){let pages=0;const bad=[];
   for(const f of files){const fi=(A.files=A.files||[]).push(f)-1;try{
-      if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const doc=await PDFDoc.load(await f.arrayBuffer(),f.name);doc.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'pdf',page:pg,name:f.name,idx:i},rot:0,fi,pi:i});pages++;});}
+      if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const buf=await f.arrayBuffer(),pk=f.name+'/'+f.size;let doc=null,pw=PWS.get(pk),tries=0;
+        for(;;){try{doc=await PDFDoc.load(buf,f.name,pw);break;}catch(e){if(!e.needPw||tries>=3)throw e;pw=await askPw(f.name,tries>0);if(pw==null)throw new Error('沒有輸入密碼，所以沒有加入');tries++;}}
+        if(pw)PWS.set(pk,pw);if(doc.wasEncrypted)setTimeout(()=>toast(f.name+' 原本有密碼保護，已解開加入；匯出的新檔不會再有密碼'),3400);doc.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'pdf',page:pg,name:f.name,idx:i},rot:0,fi,pi:i});pages++;});}
       else if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)){A.items.push({id:uid++,src:await toJpeg(f),rot:0,fi,pi:0});pages++;}
       else bad.push(f.name+'（不支援這種檔案）');
     }catch(e){bad.push(f.name+'：'+e.message);}}
