@@ -51,7 +51,7 @@
           <div><b>叫 AI 整理</b>在上方打一句話，例如「把奇數頁刪掉」、「把王小明換成李大同」。</div>
         </div>
         <div class="wrow"><button class="pri" id="wOpen">選擇檔案</button></div>
-        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。有密碼的 PDF 也能開。目前不能壓縮、轉成 Word、辨識掃描圖裡的文字。</div>
+        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。有密碼的 PDF 也能開，匯出時也能壓縮、加密碼。目前不能轉成 Word、辨識掃描圖裡的文字、填表格。</div>
       </div></div>
     </div>
     <div id="editor" hidden>
@@ -63,6 +63,9 @@
           <button data-mode="edit" title="點原本的字直接改（E）">改字</button>
           <button data-mode="text" title="在頁面上點一下加新的字（T）">加文字</button>
           <button data-mode="box" title="拖一個框，蓋掉不要的地方（W）">白色遮蓋</button>
+          <button data-mode="redact" title="塗黑要保密的地方，匯出時底下的字會真的刪掉（R）">塗黑</button>
+          <button data-mode="hl" title="在字上畫螢光筆、底線、刪除線（H）">螢光筆</button>
+          <button data-mode="note" title="貼一張便利貼留言（N）">便利貼</button>
           <button data-mode="move" title="拖曳、改大小、刪除放上去的東西（V）">選取</button>
         </span>
         <button id="edSig" class="pri2">簽名</button><button id="edStamp" class="pri2">蓋章</button>
@@ -70,7 +73,7 @@
         <button id="edZo" title="縮小（Ctrl＋滾輪）">－</button><span id="edZoom"></span><button id="edZi" title="放大（Ctrl＋滾輪）">＋</button><button id="edFit">符合寬度</button>
         <span id="edBusy" class="hint" hidden>畫面處理中…</span>
       </div>
-      <div id="edHintRow"><span id="edHint" class="hint"></span><span id="edNote" class="hint warn" hidden></span></div>
+      <div id="edHintRow"><span id="edHint" class="hint"></span><span id="edHlOpts" hidden><span class="seg"><button data-ht="hl" class="on">螢光</button><button data-ht="ul">底線</button><button data-ht="so">刪除線</button></span><span class="seg"><button data-hc="yellow" class="on" title="黃（底線、刪除線用紅）">黃</button><button data-hc="green">綠</button><button data-hc="pink">粉紅</button><button data-hc="blue">藍</button></span></span><span id="edRedFind" hidden><input id="edRedQ" placeholder="找字全部塗黑，例如電話號碼" style="width:200px;user-select:text"><label class="chk"><input type="checkbox" id="edRedRe"> 用規則找</label><button id="edRedGo">全部塗黑</button></span><span id="edNote" class="hint warn" hidden></span></div>
       <div id="edScroll"><div id="edPage"><canvas id="edCv"></canvas><div id="edOv"></div><div id="edHl" hidden></div></div></div>
     </div>
   </div>
@@ -79,6 +82,10 @@
     <div id="opts">
       <h4>匯出</h4>
       <div class="row"><label>檔名</label><input id="outName" value="raby-pdf" style="flex:1"><span id="size" class="hint"></span></div>
+      <div class="row"><label>壓縮</label><select id="cmp" style="flex:1"><option value="none">不壓縮（畫質最好）</option><option value="normal">一般（照片縮小，列印還是清楚）</option><option value="small">最小（適合用 Email 寄，照片會比較糊）</option></select></div>
+      <div class="row"><label>密碼</label><input id="pwOpen" type="password" autocomplete="new-password" placeholder="可不填；填了，打開檔案要輸入密碼" style="flex:1;user-select:text"></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="pwLock"> 只能看和列印（不准複製文字、不准修改）</label></div>
+      <div class="hint" id="pwHint" hidden>密碼只用在這次匯出，不會存起來。忘記密碼就打不開，請自己記好。</div>
       <h4>浮水印</h4>
       <div class="row"><label>文字</label><input id="wmText" placeholder="打字就會出現在每一頁" style="flex:1"></div>
       <div class="row"><label>常用</label><span id="wmQuick" class="btns"></span></div>

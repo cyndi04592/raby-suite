@@ -513,7 +513,7 @@ async function getMask(R,sm){const doc=R.doc,key=sm;R._mk=R._mk||new Map();if(R.
   R._mk.set(key,out);return out;}
 function maskInto(R,draw,mk){const t=mkCanvas(R.W,R.H),x=t.getContext('2d');draw(x);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='destination-in';x.drawImage(mk,0,0);
   const c=R.ctx;c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.drawImage(t,0,0);c.restore();}
-function drawImg(R,im,mk){const{ctx,gs}=R;if(!im)return;const M=mmul([1/im.w,0,0,-1/im.h,0,1],mmul(gs.ctm,R.base));let src=im.img;
+function drawImg(R,im,mk){const{ctx,gs}=R;if(!im)return;if(R.collect&&R.imgs)R.imgs.push([[0,0],[1,0],[0,1],[1,1]].map(q=>mapp(gs.ctm,q[0],q[1])));const M=mmul([1/im.w,0,0,-1/im.h,0,1],mmul(gs.ctm,R.base));let src=im.img;
   if(im.mask){const key=gs.fcss;im.col=im.col||new Map();src=im.col.get(key);if(!src){src=mkCanvas(im.w,im.h);const x=src.getContext('2d');x.fillStyle=gs.fcss||'#000';x.fillRect(0,0,im.w,im.h);x.globalCompositeOperation='destination-in';x.drawImage(im.img,0,0);if(im.col.size<8)im.col.set(key,src);}}
   const put=x=>{x.save();x.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);x.globalAlpha=gs.fa*(R.gm||1);x.globalCompositeOperation=mk?'source-over':gs.bm;const sx=Math.hypot(M[0],M[1]);x.imageSmoothingEnabled=!(sx>4&&im.w<=64);x.imageSmoothingQuality='high';x.drawImage(src,0,0);x.restore();};
   if(mk)maskInto(R,put,mk);else put(ctx);}
@@ -549,9 +549,9 @@ async function showText(R,bytes,opId,isTop){const{gs,ctx}=R,F=gs.font;if(!F||!(b
   for(const[code,nb]of F.codes(bytes)){let w0=F.w(code);const u=F.uni(code,nb);if(w0==null)w0=F.t3?0:fbWidth(F,u)*1000;const adv=w0/1000;
     const Tm=R.tm,G=mmul([fs*th,0,0,fs,0,gs.rise],mmul(Tm,gs.ctm));let Gv=G;if(F.vert){const vx=-w0/2/1000*fs,vy=-(F.vy/1000)*fs;Gv=mmul([1,0,0,1,vx,vy],G);}
     if(draw)await drawGlyph(R,F,code,u,Gv,adv);
-    if(rec){const o=mapp(Gv,0,0);rec.g.push({x:o[0],y:o[1],u,c:code,nb});}
+    const gi=rec?rec.g.push({x:0,y:0,u,c:code,nb,o:0,t:0})-1:-1;if(rec){const o=mapp(Gv,0,0);Object.assign(rec.g[gi],{x:o[0],y:o[1],o:rec.adv});}
     if(F.vert){const ty=((F.w1/1000)*fs+gs.tc+(nb===1&&code===32?gs.tw:0));R.tm=mmul([1,0,0,1,0,ty],Tm);}
-    else{const tx=(adv*fs+gs.tc+(nb===1&&code===32?gs.tw:0))*th;R.tm=mmul([1,0,0,1,tx,0],Tm);if(rec)rec.adv+=tx;}}
+    else{const tx=(adv*fs+gs.tc+(nb===1&&code===32?gs.tw:0))*th;R.tm=mmul([1,0,0,1,tx,0],Tm);if(rec){rec.adv+=tx;rec.g[gi].t=tx;}}}
   if(rec){rec.m1=mmul(R.tm,gs.ctm);R.cur&&R.cur.push(rec);}
   if(draw)setCT(R);return rec;}
 async function drawGlyph(R,F,code,u,G,adv){const{ctx,gs}=R;
@@ -638,7 +638,7 @@ function pageBase(pg,scale,extraRot){const b=pg.doc.box(pg),bx=b.cb?[Math.max(Ma
 /* 畫一頁：回傳畫布和每段文字的位置 */
 async function renderPage(pg,scale,opt={}){const doc=pg.doc,pb=pageBase(pg,scale,opt.rot),cv=opt.canvas||mkCanvas(pb.W,pb.H);cv.width=pb.W;cv.height=pb.H;const ctx=cv.getContext('2d');
   ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,pb.W,pb.H);
-  const R={doc,ctx,base:pb.base,W:pb.W,H:pb.H,runs:[],notes:new Set(),skip:opt.skip||null,depth:0,hide:0,collect:opt.collect!==false,ocOff:ocOffOf(doc),gs:gs0(),stack:[],patBase:MID,deadline:performance.now()+(opt.timeout||20000)};
+  const R={doc,ctx,base:pb.base,W:pb.W,H:pb.H,runs:[],imgs:[],notes:new Set(),skip:opt.skip||null,depth:0,hide:0,collect:opt.collect!==false,ocOff:ocOffOf(doc),gs:gs0(),stack:[],patBase:MID,deadline:performance.now()+(opt.timeout||20000)};
   const res=doc.res(pg.inh.Resources);let ops=[];try{ops=(await pageOps(pg)).ops;}catch(e){R.notes.add('這頁的內容讀取失敗');}
   ctx.save();try{await runOps(R,ops,res instanceof Map?res:new Map(),MID,true);}catch(e){R.notes.add('這頁有部分內容畫不出來');console.warn(e);}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();
   if(opt.annots!==false){const an=doc.res(pg.dict.get('Annots'));if(Array.isArray(an))for(const ar of an){const ad=doc.res(ar);if(!(ad instanceof Map))continue;const fl=nnum(doc.res(ad.get('F')),0),st=doc.res(ad.get('Subtype'));if(fl&2||fl&32||(st&&st.s==='Popup'))continue;
@@ -650,7 +650,7 @@ async function renderPage(pg,scale,opt={}){const doc=pg.doc,pb=pageBase(pg,scale
       try{await runOps(R,await opsOf(doc,ap),doc.res(ap.dict.get('Resources'))||res,M,false);}catch(e){}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();}}
   for(const f of doc._fc?doc._fc.values():[]){const F=await f;if(F&&F.note)R.notes.add(F.note);}
   if(opt.after){ctx.save();try{await opt.after(R,ctx);}catch(e){console.warn(e);}ctx.restore();}
-  return{canvas:cv,base:pb.base,rot:pb.rot,box:pb.box,W:pb.W,H:pb.H,runs:R.runs,notes:[...R.notes],scale};}
+  return{canvas:cv,base:pb.base,rot:pb.rot,box:pb.box,W:pb.W,H:pb.H,runs:R.runs,imgs:R.imgs,notes:[...R.notes],scale};}
 
 /* ============ PDF 寫出 ============ */
 function ser(v,out,mapRef){
@@ -668,17 +668,48 @@ class Writer{
   set(n,chunks){this.objs[n]=chunks;}
   add(chunks){const n=this.alloc();this.objs[n]=chunks;return n;}
   stream(dictStr,bytes){return this.add([`<< ${dictStr} /Length ${bytes.length} >>\nstream\n`,bytes,'\nendstream']);}
-  build(root,info){const parts=[];let pos=0;const push=c=>{const u=typeof c==='string'?enc(c):c;parts.push(u);pos+=u.length;};push('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n');const offs=[0];
+  build(root,info,extra){const parts=[];let pos=0;const push=c=>{const u=typeof c==='string'?enc(c):c;parts.push(u);pos+=u.length;};push('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n');const offs=[0];
     for(let n=1;n<this.objs.length;n++){offs[n]=pos;push(n+' 0 obj\n');(this.objs[n]||['null']).forEach(push);push('\nendobj\n');}
     const xr=pos;let t='xref\n0 '+this.objs.length+'\n0000000000 65535 f \n';for(let n=1;n<this.objs.length;n++)t+=String(offs[n]).padStart(10,'0')+' 00000 n \n';
-    push(t+`trailer\n<< /Size ${this.objs.length} /Root ${root} 0 R /Info ${info} 0 R >>\nstartxref\n${xr}\n%%EOF\n`);return new Blob(parts,{type:'application/pdf'});}
+    push(t+`trailer\n<< /Size ${this.objs.length} /Root ${root} 0 R /Info ${info} 0 R ${extra||''}>>\nstartxref\n${xr}\n%%EOF\n`);return new Blob(parts,{type:'application/pdf'});}
 }
-function makeCopier(W,doc,pageMap){const memo=new Map(),queue=[];
+/* ---------- 壓縮：圖片縮小重存成 JPG，沒壓縮的資料用 Flate 壓 ---------- */
+const CMP={normal:{max:2000,q:.8},small:{max:1300,q:.6}};
+async function jpegOf(src,w,h,cmp){const k=Math.min(1,cmp.max/Math.max(w,h)),W2=Math.max(1,Math.round(w*k)),H2=Math.max(1,Math.round(h*k)),c=mkCanvas(W2,H2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W2,H2);x.imageSmoothingQuality='high';x.drawImage(src,0,0,W2,H2);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',cmp.q));return{data:new Uint8Array(await b.arrayBuffer()),w:W2,h:H2};}
+async function slimStream(doc,v,cmp,isMask){const d=v.dict,g=k=>doc.res(d.get(k));
+  if(nameIs(g('Subtype'),'Image')&&!isMask&&g('ImageMask')!==true&&!Array.isArray(g('Mask'))){
+    const w=nnum(g('Width'),0),h=nnum(g('Height'),0),bpc=nnum(g('BitsPerComponent'),8),f=g('Filter'),fl=(Array.isArray(f)?f:f?[f]:[]).map(x=>{x=doc.res(x);return x instanceof Name?x.s:'';});
+    const odd=fl.some(x=>/JPX|CCITT|JBIG2/.test(x)),dct=fl.includes('DCTDecode');
+    if(!odd&&w*h>=40000&&bpc>=8){try{const cs=await getCS(doc,d.get('ColorSpace')||new Name('DeviceGray'),new Map());
+        if(!cs.indexed&&!(dct&&cs.n===4)){const nd=new Map(d);nd.delete('SMask');nd.delete('Mask');const im=await decodeImage({doc,notes:new Set()},new Stream(nd,v.data),new Map(),null);
+          if(im&&!im.mask){const j=await jpegOf(im.img,w,h,cmp);if(j.data.length<v.data.length*.9){const out=new Map(d);for(const k of['Filter','DecodeParms','DP','Decode','Length','Intent'])out.delete(k);
+              out.set('Width',j.w);out.set('Height',j.h);out.set('ColorSpace',new Name('DeviceRGB'));out.set('BitsPerComponent',8);out.set('Filter',new Name('DCTDecode'));return new Stream(out,j.data);}}}}catch(e){}}}
+  if(!d.has('Filter')&&v.data.length>64){const z=await deflate(v.data);if(z.length<v.data.length){const out=new Map(d);out.set('Filter',new Name('FlateDecode'));return new Stream(out,z);}}
+  return v;}
+function makeCopier(W,doc,pageMap,cmp){const memo=new Map(),queue=[],masks=new Set();
   const mapRef=r=>{const tgt=doc.get(r.n);if(tgt===null||tgt===undefined)return'null';
     if(tgt instanceof Map){const ty=tgt.get('Type');if(nameIs(ty,'Page')){const nn=pageMap.get(r.n);return nn?nn+' 0 R':'null';}if(nameIs(ty,'Pages')||nameIs(ty,'Catalog'))return'null';}
-    let nn=memo.get(r.n);if(!nn){nn=W.alloc();memo.set(r.n,nn);queue.push([nn,tgt]);}return nn+' 0 R';};
-  return{mapRef,flush(){while(queue.length){const[nn,v]=queue.pop(),out=[];ser(v,out,mapRef);W.set(nn,out);}}};}
+    let nn=memo.get(r.n);if(!nn){nn=W.alloc();memo.set(r.n,nn);queue.push([nn,tgt,r.n]);}return nn+' 0 R';};
+  return{mapRef,async flush(){while(queue.length){let[nn,v,on]=queue.pop();const out=[];
+    if(cmp&&v instanceof Stream){const sm=v.dict.get('SMask');if(sm instanceof Ref)masks.add(sm.n);if(v.dict.get('Mask') instanceof Ref)masks.add(v.dict.get('Mask').n);v=await slimStream(doc,v,cmp,masks.has(on));}
+    ser(v,out,mapRef);W.set(nn,out);}}};}
 const fx=v=>String(+v.toFixed(3));
+/* ---------- 加密碼（AES-256，跟 Acrobat 相同的標準密碼保護）：密碼只在這次匯出用，不存 ---------- */
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+const hexOf=u8=>'<'+Array.from(u8,b=>b.toString(16).padStart(2,'0')).join('')+'>';
+async function aesEnc(key,data){const iv=rnd(16);return cat(iv,new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv},await aesKey(key,'encrypt'),data)));}
+async function encryptPDF(blob,userPw,lock){const doc=await PDFDoc.load(await blob.arrayBuffer(),'enc');const W=new Writer(),fk=rnd(32),z16=new Uint8Array(16),te=new TextEncoder();
+  const upw=te.encode(String(userPw||'').normalize('NFKC')).subarray(0,127),opw=lock?rnd(32):upw;
+  const uv=rnd(8),uk=rnd(8),U=cat(await hash2B(upw,uv,new Uint8Array(0),6),uv,uk),UE=await aesEncNoPad(await hash2B(upw,uk,new Uint8Array(0),6),z16,fk);
+  const ov=rnd(8),ok=rnd(8),O=cat(await hash2B(opw,ov,U,6),ov,ok),OE=await aesEncNoPad(await hash2B(opw,ok,U,6),z16,fk);
+  const P=lock?(0xFFFFF8C4|0):-4,pb=new Uint8Array(16);new DataView(pb.buffer).setInt32(0,P,true);pb.set([255,255,255,255],4);pb.set(enc('Tadb'),8);pb.set(rnd(4),12);const Perms=await aesEncNoPad(fk,z16,pb);
+  const walk=async v=>{if(v instanceof Str)return new Str(enc(hexOf(await aesEnc(fk,strBytes(v.raw)))));if(Array.isArray(v)){const o=[];for(const x of v)o.push(await walk(x));return o;}
+    if(v instanceof Map){const o=new Map();for(const[a,b]of v)o.set(a,await walk(b));return o;}if(v instanceof Stream)return new Stream(await walk(v.dict),await aesEnc(fk,v.data));return v;};
+  let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
+  for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;const v=doc.get(n);if(v==null)continue;const out=[];ser(await walk(v),out,r=>r.n+' 0 R');W.set(n,out);}
+  const en=W.add([`<< /Filter /Standard /V 5 /R 6 /Length 256 /CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> /StmF /StdCF /StrF /StdCF /O ${hexOf(O)} /U ${hexOf(U)} /OE ${hexOf(OE)} /UE ${hexOf(UE)} /P ${P} /Perms ${hexOf(Perms)} /EncryptMetadata true >>`]);
+  const id=hexOf(rnd(16));return W.build(doc.trailer.get('Root').n,doc.trailer.get('Info').n,`/Encrypt ${en} 0 R /ID [${id} ${id}] `);}
 async function makeWatermark(W,o){const c=document.createElement('canvas'),x=c.getContext('2d'),font='900 120px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';x.font=font;const lines=String(o.text).split('\n'),lh=150;let tw=10;lines.forEach(l=>tw=Math.max(tw,x.measureText(l).width));
   c.width=Math.ceil(tw)+40;c.height=lines.length*lh+20;x.font=font;x.textBaseline='middle';x.textAlign='center';x.fillStyle=o.color;lines.forEach((l,i)=>x.fillText(l,c.width/2,10+lh*(i+.5)));
   const d=x.getImageData(0,0,c.width,c.height).data,n=c.width*c.height,rgb=new Uint8Array(n*3),al=new Uint8Array(n),k=clamp(o.opacity,0,1);for(let i=0;i<n;i++){rgb[i*3]=d[i*4];rgb[i*3+1]=d[i*4+1];rgb[i*3+2]=d[i*4+2];al[i]=Math.round(d[i*4+3]*k);}
@@ -766,6 +797,24 @@ async function t3Finish(W,S){const PX=256;for(const f of S.t3){const procs=[],xo
     f.list.forEach((ch,i)=>{let h='';for(const u of ch.split(''))h+=hex2(u.charCodeAt(0)>>8)+hex2(u.charCodeAt(0)&255);tu+=`<${hex2(i+1)}> <${h}>\n`;});tu+='endbfchar endcmap CMapName currentdict /CMap defineresource pop end end';
     const tun=W.stream('',enc(tu));W.set(f.num,[`<< /Type /Font /Subtype /Type3 /FontBBox [-300 -400 1300 1200] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << ${procs.join(' ')} >> /Encoding << /Type /Encoding /Differences [1 ${f.list.map((_,i)=>'/g'+(i+1)).join(' ')}] >> /FirstChar 1 /LastChar ${f.list.length} /Widths [${widths.join(' ')}] /Resources << /XObject << ${xo.join(' ')} >> >> /ToUnicode ${tun} 0 R >>`]);}}
 /* 標記寫進 PDF */
+/* ---------- 註解：螢光筆／底線／刪除線、便利貼（匯出成真正的 PDF 註解，Acrobat 的留言清單看得到） ---------- */
+const NOTE_OPS='1.5 16.5 m 1.5 17.3 2.2 17.8 3 17.8 c 15 17.8 l 15.8 17.8 16.5 17.3 16.5 16.5 c 16.5 6.5 l 16.5 5.7 15.8 5 15 5 c 7.5 5 l 3.5 1 l 4.5 5 l 3 5 l 2.2 5 1.5 5.7 1.5 6.5 c h B\n0.4 0.35 0.2 RG 1 w 4.5 14 m 13.5 14 l S 4.5 11 m 13.5 11 l S 4.5 8 m 10.5 8 l S\n';
+const NOTE_PATH='M1.5 16.5 C1.5 17.3 2.2 17.8 3 17.8 L15 17.8 C15.8 17.8 16.5 17.3 16.5 16.5 L16.5 6.5 C16.5 5.7 15.8 5 15 5 L7.5 5 L3.5 1 L4.5 5 L3 5 C2.2 5 1.5 5.7 1.5 6.5 Z';
+const pdfText=t=>'<FEFF'+[...String(t)].map(ch=>{const c=ch.codePointAt(0);if(c<0x10000)return c.toString(16).padStart(4,'0');const v=c-0x10000;return((0xD800+(v>>10)).toString(16)+(0xDC00+(v&1023)).toString(16));}).join('')+'>';
+const pdfDate=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`(D:${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())})`;};
+function quadOf(r){const M=markM(r),P=[[-r.w/2,r.h/2],[r.w/2,r.h/2],[-r.w/2,-r.h/2],[r.w/2,-r.h/2]].map(q=>mapp(M,q[0],q[1]));return P;}
+async function annotObjs(W,it,pageNum){const out=[];
+  for(const m of it.marks||[]){
+    if(m.k==='hl'&&m.rs&&m.rs.length){const Q=m.rs.map(quadOf),all=Q.flat(),x0=Math.min(...all.map(p=>p[0]))-1,y0=Math.min(...all.map(p=>p[1]))-1,x1=Math.max(...all.map(p=>p[0]))+1,y1=Math.max(...all.map(p=>p[1]))+1,c=cssRgb(m.color).map(fx).join(' ');
+      let ap='';for(const q of Q){if(m.type==='hl')ap+=`${fx(q[0][0])} ${fx(q[0][1])} m ${fx(q[1][0])} ${fx(q[1][1])} l ${fx(q[3][0])} ${fx(q[3][1])} l ${fx(q[2][0])} ${fx(q[2][1])} l h f\n`;
+        else{const h=Math.hypot(q[0][0]-q[2][0],q[0][1]-q[2][1]),k=m.type==='ul'?.12:.45,a=[q[2][0]+(q[0][0]-q[2][0])*k,q[2][1]+(q[0][1]-q[2][1])*k],b=[q[3][0]+(q[1][0]-q[3][0])*k,q[3][1]+(q[1][1]-q[3][1])*k];ap+=`${fx(Math.max(.6,h/14))} w ${fx(a[0])} ${fx(a[1])} m ${fx(b[0])} ${fx(b[1])} l S\n`;}}
+      const st=W.stream(`/Type /XObject /Subtype /Form /BBox [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /Resources << /ExtGState << /G0 << /BM /Multiply /ca 1 /CA 1 >> >> >>`,enc(`/G0 gs ${c} rg ${c} RG\n`+ap));
+      const sub={hl:'Highlight',ul:'Underline',so:'StrikeOut'}[m.type]||'Highlight';
+      out.push(W.add([`<< /Type /Annot /Subtype /${sub} /Rect [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /QuadPoints [${Q.map(q=>q.map(p=>fx(p[0])+' '+fx(p[1])).join(' ')).join(' ')}] /C [${c}] /F 4 /P ${pageNum} 0 R /M ${pdfDate()} /Contents ${pdfText(m.comment||m.text||'')} /AP << /N ${st} 0 R >> >>`]));}
+    else if(m.k==='note'){const x0=m.cx-m.w/2,y0=m.cy-m.h/2,c=cssRgb(m.color||'#ffd43b').map(fx).join(' ');
+      const st=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 18 18]`,enc(`${c} rg 0.25 0.22 0.1 RG 0.8 w\n${NOTE_OPS}`));
+      out.push(W.add([`<< /Type /Annot /Subtype /Text /Name /Comment /Rect [${fx(x0)} ${fx(y0)} ${fx(x0+m.w)} ${fx(y0+m.h)}] /C [${c}] /F 28 /P ${pageNum} 0 R /M ${pdfDate()} /Contents ${pdfText(m.text||'')} /Open false /AP << /N ${st} 0 R >> >>`]));}}
+  return out;}
 const markM=m=>{const t=-(m.a||0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t);return[c,s,-s,c,m.cx,m.cy];};
 const mtx=M=>M.map(fx).join(' ');
 function loadImgURL(u){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('圖片讀取失敗'));im.src=u;});}
@@ -787,32 +836,57 @@ async function marksOps(W,it,res,S,doc){let s='';const F=res.get('Font'),X=res.g
     else if(m.k==='box'){s+=`q ${cssRgb(m.color||'#fff').map(fx).join(' ')} rg ${mtx(markM(m))} cm ${fx(-m.w/2)} ${fx(-m.h/2)} ${fx(m.w)} ${fx(m.h)} re f Q\n`;}}
   return s;}
 /* 改字：把原本那幾段字的指令換成「只移動、不畫字」 */
-async function rewriteContent(pg,marks){const po=await pageOps(pg),rep=new Map();for(const m of marks)if(m.k==='edit'&&m.top)for(const o of m.ids){const op=po.ops[o.id];if(op&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(o.id,blankOp(op,o));}
+/* ---------- 塗黑：把框裡的字真的從檔案刪掉 ----------
+   最上層的字：改寫那一段文字指令，框裡的字換成同寬的空白位移，框外的字位置不變。
+   框碰到圖片、表單裡的字、直排字：整頁改成圖片（才能保證刪乾淨），會告訴使用者。 */
+const redactBoxes=marks=>(marks||[]).filter(m=>m.k==='box'&&m.redact);
+function inBox(b,x,y,pad){const M=minv(markM(b)),q=mapp(M,x,y),p=pad||0;return Math.abs(q[0])<=b.w/2+p&&Math.abs(q[1])<=b.h/2+p;}
+function quadHitsBox(b,pts){const M=minv(markM(b)),q=pts.map(p=>mapp(M,p[0],p[1])),xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);return Math.max(...xs)>-b.w/2&&Math.min(...xs)<b.w/2&&Math.max(...ys)>-b.h/2&&Math.min(...ys)<b.h/2;}
+function glyphCenter(r,g){const m=r.m0,sc=Math.hypot(m[0],m[1])||1,c=m[0]/sc,s=m[1]/sc,size=Math.abs(r.fs)*Math.hypot(m[2],m[3]),w=(g.t||0)*sc;return[g.x+c*w/2-s*size*.35,g.y+s*w/2+c*size*.35];}
+function redactOp(op,r,kill){const k=r.fs*r.th;if(!k)return null;const parts=[];let cur=0;const num=d=>{const n=-d*1000/k;if(Math.abs(n)>.01)parts.push(fx(n));};
+  r.g.forEach((g,i)=>{if(kill[i])return;num(g.o-cur);{let h='';for(let k=g.nb-1;k>=0;k--)h+=hex2((g.c>>(8*k))&255);parts.push('<'+h+'>');}cur=g.o+g.t;});num(r.adv-cur);const tj=`[${parts.join(' ')}] TJ`;
+  if(op.op==="'")return'T* '+tj;if(op.op==='"')return`${fx(+op.a[0]||0)} Tw ${fx(+op.a[1]||0)} Tc T* ${tj}`;return tj;}
+async function redactPlan(pg,marks,rot){const B=redactBoxes(marks);if(!B.length)return null;const r=await renderPage(pg,.2,{rot,annots:false});const rep=new Map();let flat=false,count=0;
+  for(const run of r.runs){const kill=run.g.map(g=>{const c=glyphCenter(run,g);return B.some(b=>inBox(b,c[0],c[1]));});if(!kill.some(Boolean))continue;count+=kill.filter(Boolean).length;
+    if(!run.top||run.form||run.F.vert||run.inT3){flat=true;continue;}rep.set(run.id,op=>redactOp(op,run,kill)||blankOp(op,run));}
+  if(r.imgs.some(q=>B.some(b=>quadHitsBox(b,q))))flat=true;return{rep,flat,count,B};}
+async function rewriteContent(pg,marks,extra){const po=await pageOps(pg),rep=new Map();for(const m of marks)if(m.k==='edit'&&m.top)for(const o of m.ids){const op=po.ops[o.id];if(op&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(o.id,blankOp(op,o));}
+  if(extra)for(const[id,f]of extra){const op=po.ops[id];if(op&&!rep.has(id)&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(id,f(op));}
   if(!rep.size)return null;const parts=[];let p=0;const ids=[...rep.keys()].sort((a,b)=>po.ops[a].s-po.ops[b].s);for(const id of ids){const op=po.ops[id];parts.push(po.bytes.subarray(p,op.s),enc(rep.get(id)));p=op.e;}parts.push(po.bytes.subarray(p));
   const n=parts.reduce((a,b)=>a+b.length,0),out=new Uint8Array(n);let q=0;for(const x of parts){out.set(x,q);q+=x.length;}return out;}
-async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任何頁面');const W=new Writer(),pagesNum=W.alloc(),nums=items.map(()=>W.alloc()),pmaps=new Map(),copiers=new Map(),S={img:new Map(),t3:[],assets:opt.assets};
+async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任何頁面');const W=new Writer(),pagesNum=W.alloc(),nums=items.map(()=>W.alloc()),pmaps=new Map(),copiers=new Map(),S={img:new Map(),t3:[],assets:opt.assets},cmp=CMP[opt.cmp]||null;
   items.forEach((it,i)=>{if(it.src.type!=='pdf')return;const d=it.src.page.doc;if(!pmaps.has(d))pmaps.set(d,new Map());const pm=pmaps.get(d),n=it.src.page.num;if(n!=null&&!pm.has(n))pm.set(n,nums[i]);});
   const fontNum=opt.pn.on?W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']):0,wm=opt.wm.text.trim()?await makeWatermark(W,opt.wm):null,imgObj=new Map();
-  for(let i=0;i<items.length;i++){const it=items[i],dict=new Map();let box,rot,resources,contents,mapRef=()=>'null',cp=null,doc=null;
-    if(it.src.type==='pdf'){const pg=it.src.page;doc=pg.doc;cp=copiers.get(doc);if(!cp){cp=makeCopier(W,doc,pmaps.get(doc));copiers.set(doc,cp);}mapRef=cp.mapRef;
+  const flatPages=[];
+  for(let i=0;i<items.length;i++){const it=items[i],dict=new Map();let box,rot,resources,contents,mapRef=()=>'null',cp=null,doc=null,noMarks=false;
+    const plan=it.src.type==='pdf'&&!opt.noFlat?await redactPlan(it.src.page,it.marks,0):null;
+    if(plan&&plan.flat){flatPages.push(i+1);const f=await flattenItem(it,opt),num=W.stream(`/Type /XObject /Subtype /Image /Width ${f.w} /Height ${f.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,f.data);
+      box=[0,0,f.PW,f.PH];rot=0;noMarks=true;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()],['ExtGState',new Map()]]);
+      contents=[new NewRef(W.stream('',enc(`q ${fx(f.PW)} 0 0 ${fx(f.PH)} 0 0 cm /RabyIm Do Q\n`)))];}
+    else if(it.src.type==='pdf'){const pg=it.src.page;doc=pg.doc;cp=copiers.get(doc);if(!cp){cp=makeCopier(W,doc,pmaps.get(doc),cmp);copiers.set(doc,cp);}mapRef=cp.mapRef;
       const b=doc.box(pg);box=b.cb||b.mb;rot=(b.rot+it.rot)%360;
-      for(const[k,v]of pg.dict)if(!['Parent','Type','MediaBox','CropBox','Rotate','Resources','Contents','B','StructParents'].includes(k))dict.set(k,v);
+      for(const[k,v]of pg.dict)if(!['Parent','Type','MediaBox','CropBox','Rotate','Resources','Contents','B','StructParents'].includes(k)&&!(cmp&&['Thumb','PieceInfo','Metadata'].includes(k)))dict.set(k,v);
       dict.set('MediaBox',b.mb);if(b.cb)dict.set('CropBox',b.cb);const r=doc.res(pg.inh.Resources);resources=r instanceof Map?new Map(r):new Map();
       const c=pg.dict.get('Contents'),cr=doc.res(c);contents=Array.isArray(cr)?cr.slice():(c!=null&&cr!=null?[c]:[]);
-      if(it.marks&&it.marks.some(m=>m.k==='edit'&&m.top)){const nb=await rewriteContent(pg,it.marks);if(nb)contents=[new NewRef(W.stream('/Filter /FlateDecode',await deflate(nb)))];}
+      if(plan&&plan.B){const an=doc.res(dict.get('Annots'));if(Array.isArray(an))dict.set('Annots',an.filter(ar=>{const ad=doc.res(ar),rc=ad instanceof Map?narr(doc,ad.get('Rect')):null;return!(rc&&plan.B.some(b=>quadHitsBox(b,[[rc[0],rc[1]],[rc[2],rc[1]],[rc[0],rc[3]],[rc[2],rc[3]]])));}));}
+      if(it.marks&&(it.marks.some(m=>m.k==='edit'&&m.top)||(plan&&plan.rep.size))){const nb=await rewriteContent(pg,it.marks,plan&&plan.rep);if(nb)contents=[new NewRef(W.stream('/Filter /FlateDecode',await deflate(nb)))];}
       for(const k of['XObject','Font','ExtGState']){const sub=doc.res(resources.get(k));resources.set(k,sub instanceof Map?new Map(sub):new Map());}
-    }else{const im=it.src;let num=imgObj.get(im);if(!num){num=W.stream(`/Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,im.jpeg);imgObj.set(im,num);}
+    }else{const im=it.src;let num=imgObj.get(im);if(!num){let jd=im.jpeg,jw=im.w,jh=im.h;if(cmp){try{const bm=await createImageBitmap(new Blob([im.jpeg],{type:'image/jpeg'})),j=await jpegOf(bm,im.w,im.h,cmp);if(j.data.length<jd.length*.9){jd=j.data;jw=j.w;jh=j.h;}}catch(e){}}num=W.stream(`/Type /XObject /Subtype /Image /Width ${jw} /Height ${jh} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,jd);imgObj.set(im,num);}
       const g=imgGeom(im,opt.img);box=[0,0,g.PW,g.PH];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()],['ExtGState',new Map()]]);
       contents=[new NewRef(W.stream('',enc(`q ${fx(g.dw)} 0 0 ${fx(g.dh)} ${fx((g.PW-g.dw)/2)} ${fx((g.PH-g.dh)/2)} cm /RabyIm Do Q\n`)))];}
-    const mk=it.marks&&it.marks.length?await marksOps(W,it,resources,S,doc):'';
+    const mk=!noMarks&&it.marks&&it.marks.length?await marksOps(W,it,resources,S,doc):'';
     const ov=mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(W.stream('',enc('\nQ\n'+ov)))];}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note')){const nw=await annotObjs(W,it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
-    const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)cp.flush();}
+    const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
   await t3Finish(W,S);W.set(pagesNum,[`<< /Type /Pages /Kids [${nums.map(n=>n+' 0 R').join(' ')}] /Count ${nums.length} >>`]);
-  const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R >>`]),info=W.add(['<< /Producer (Raby PDF) >>']);return W.build(root,info);}
+  const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R >>`]),info=W.add(['<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
+/* 整頁變圖片（塗黑碰到圖片時，才能保證底下的東西刪乾淨） */
+async function flattenItem(it,opt){const tmp=await buildPDF([it],{...opt,cmp:null,noFlat:true,wm:{...opt.wm,text:''},pn:{...opt.pn,on:false}}),d=await PDFDoc.load(await tmp.arrayBuffer(),'flat'),k=200/72,r=await renderPage(d.pages[0],k,{});
+  const b=await new Promise(res=>r.canvas.toBlob(res,'image/jpeg',.9)),data=new Uint8Array(await b.arrayBuffer());const w=r.canvas.width,h=r.canvas.height;r.canvas.width=1;return{data,w,h,PW:w/k,PH:h/k};}
 function imgGeom(im,mode){let PW,PH,dw,dh;if(mode==='orig'){PW=dw=im.w*.75;PH=dh=im.h*.75;}else{const land=im.w>im.h;PW=land?841.89:595.28;PH=land?595.28:841.89;const m=mode==='a4m'?28:0,k=Math.min((PW-2*m)/im.w,(PH-2*m)/im.h);dw=im.w*k;dh=im.h*k;}return{PW,PH,dw,dh};}
 
 /* ============ 狀態 ============ */
@@ -879,7 +953,10 @@ async function itemPage(it){if(it.src.type==='pdf')return it.src.page;if(it._vp&
   const blob=await buildPDF([{...it,rot:0,marks:[]}],Object.assign({},A,{wm:{...A.wm,text:''},pn:{...A.pn,on:false}})),d=await PDFDoc.load(await blob.arrayBuffer(),'img');it._vp={key:A.img,src:it.src,pg:d.pages[0]};return d.pages[0];}
 const imgCache=new Map();function assetImg(id){const a=A.assets.get(id);if(!a)return null;let im=imgCache.get(a.url);if(!im){im=new Image();im.src=a.url;imgCache.set(a.url,im);}return im;}
 /* 在畫布上畫簽名／印章／遮蓋（縮圖和轉圖片用） */
-function drawMarkCanvas(ctx,base,m){if(m.k==='edit'||m.k==='text')return;const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);
+function drawMarkCanvas(ctx,base,m){if(m.k==='edit'||m.k==='text')return;
+  if(m.k==='hl'){for(const r of m.rs||[]){const M=mmul(markM(r),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);ctx.fillStyle=ctx.strokeStyle=m.color;
+      if(m.type==='hl'){ctx.globalCompositeOperation='multiply';ctx.fillRect(-r.w/2,-r.h/2,r.w,r.h);}else{ctx.lineWidth=Math.max(.6,r.h/14);const y=m.type==='ul'?-r.h/2+r.h*.12:-r.h/2+r.h*.45;ctx.beginPath();ctx.moveTo(-r.w/2,y);ctx.lineTo(r.w/2,y);ctx.stroke();}ctx.restore();}return;}
+  if(m.k==='note'){const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0]/18*m.w,M[1]/18*m.w,M[2]/18*m.h,M[3]/18*m.h,M[4],M[5]);ctx.translate(-9,-9);ctx.fillStyle=m.color||'#ffd43b';ctx.strokeStyle='#40381a';ctx.lineWidth=.8;const np=new Path2D(NOTE_PATH);ctx.fill(np);ctx.stroke(np);ctx.restore();return;}const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);
   if(m.k==='box'){ctx.fillStyle=m.color||'#fff';ctx.fillRect(-m.w/2,-m.h/2,m.w,m.h);}
   else if(m.k==='img'){const im=assetImg(m.asset);if(im&&im.complete&&im.naturalWidth){if(m.blend==='multiply')ctx.globalCompositeOperation='multiply';ctx.scale(1,-1);ctx.drawImage(im,-m.w/2,-m.h/2,m.w,m.h);}}
   else if(m.k==='ink'){ctx.strokeStyle=m.color||'#000';ctx.lineWidth=m.lw||1.6;ctx.lineCap='round';ctx.lineJoin='round';for(const st of m.strokes||[]){ctx.beginPath();for(let i=0;i<st.length;i+=2){const x=st[i]*m.w-m.w/2,y=m.h/2-st[i+1]*m.h;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}if(st.length===2)ctx.lineTo(st[0]*m.w-m.w/2+.3,m.h/2-st[1]*m.h);ctx.stroke();}}
@@ -899,7 +976,7 @@ async function runThumbs(){thRun=true;while(thQ.length){const[it,paper]=thQ.shif
 function openEditor(i){if(!A.items.length)return toast('請先加入 PDF 或圖片');E.i=clamp(i|0,0,A.items.length-1);E.on=true;E.sel=-1;closePop();$('#editor').hidden=false;$('#gridWrap').hidden=true;$('#bar2').hidden=true;setMode(E.mode);drawEditor(true);}
 function closeEditor(){E.on=false;closePop();$('#editor').hidden=true;$('#gridWrap').hidden=false;$('#bar2').hidden=false;refresh();}
 function setMode(m){E.mode=m;document.querySelectorAll('#edTools [data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('#edPage').dataset.mode=m;
-  const H={move:'拖曳放上去的簽名、印章、文字；拉右下角改大小；按 Delete 刪除。',edit:'把滑鼠移到原本的字上，點一下就能直接改。新字會放在原來的位置、用原來的字型。',text:'在頁面上點一下，就在那裡加一行字。',box:'在頁面上拖一個框，蓋掉不要的地方（例如舊的字、塗改）。'};$('#edHint').textContent=H[m]||'';hideHl();}
+  const H={move:'拖曳放上去的簽名、印章、文字；拉右下角改大小；按 Delete 刪除。',edit:'把滑鼠移到原本的字上，點一下就能直接改。新字會放在原來的位置、用原來的字型。',text:'在頁面上點一下，就在那裡加一行字。',box:'在頁面上拖一個框，蓋掉不要的地方（例如舊的字、塗改）。只是蓋住，底下的字還在檔案裡；要讓別人看不到請用「塗黑」。',redact:'拖一個框把要保密的地方塗黑。匯出時框裡的字會真的從檔案刪掉（不只是蓋住），別人複製、搜尋都找不到。',hl:'從字的開頭拖到結尾，就會畫上記號。可以跨好幾行。',note:'在頁面上點一下貼一張便利貼，寫留言給對方。'};$('#edHint').textContent=H[m]||'';$('#edRedFind').hidden=m!=='redact';$('#edHlOpts').hidden=m!=='hl';hideHl();}
 async function drawEditor(full){const it=A.items[E.i];if(!it)return closeEditor();const tok=++E.tok,pg=await itemPage(it),dpr=devicePixelRatio||1,pb1=pageBase(pg,1,it.rot),wrapW=Math.max(200,$('#edScroll').clientWidth-48),wrapH=Math.max(200,$('#edScroll').clientHeight-48);
   const fit=Math.min(wrapW/pb1.W,E.zoomFitH?wrapH/pb1.H:9),s=clamp(fit*E.zoom,.15,8);$('#edPno').textContent=`第 ${E.i+1} / ${A.items.length} 頁`;$('#edZoom').textContent=Math.round(s*100/ (96/72))+'%';
   const sig=it.rot+'|'+JSON.stringify((it.marks||[]).filter(m=>m.k==='edit').map(m=>[m.key,m.text,m.align,m.color]));
@@ -917,35 +994,61 @@ function updMark(idx,patch){const it=A.items[E.i],list=(it.marks||[]).slice();li
 /* 簽名、印章、遮蓋、新文字：可以拖曳的框 */
 function textBox(m){const lay=layoutText(m.text||' ',[],m.size,{serif:m.font==='serif',bold:m.bold});return{w:Math.max(lay.width,m.size),h:m.size*1.25};}
 function renderMarksDom(){const ov=$('#edOv'),it=A.items[E.i];ov.textContent='';if(!it||!E.cssBase)return;const s=E.scale,vr=E.rot||0;
-  (it.marks||[]).forEach((m,idx)=>{if(m.k==='edit')return;const d=el('div','mk mk-'+m.k+(idx===E.sel?' sel':''));d.dataset.i=idx;let w,h,cx,cy,ang;
+  (it.marks||[]).forEach((m,idx)=>{if(m.k==='edit')return;
+    if(m.k==='hl'){(m.rs||[]).forEach((r,j)=>{const d=el('div','mk mk-hl t-'+m.type+(idx===E.sel?' sel':''));d.dataset.i=idx;const v=toView(r.cx,r.cy);d.style.cssText=`left:${v[0]}px;top:${v[1]}px;width:${r.w*s}px;height:${r.h*s}px;transform:translate(-50%,-50%) rotate(${((r.a||0)+vr)%360}deg);--hc:${m.color}`;d.title=m.text||'';
+        if(idx===E.sel&&j===0){const del=el('button','mkdel','✕');del.title='刪除（Delete）';del.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(del);}ov.append(d);});return;}
+    const d=el('div','mk mk-'+m.k+(idx===E.sel?' sel':''));d.dataset.i=idx;let w,h,cx,cy,ang;
     if(m.k==='text'){const tb=textBox(m),t=-(m.a||0)*Math.PI/180,c=Math.cos(t),sn=Math.sin(t),mx=tb.w/2,my=m.size*.32;cx=m.x+c*mx-sn*my;cy=m.y+sn*mx+c*my;w=tb.w;h=tb.h;}else{w=m.w;h=m.h;cx=m.cx;cy=m.cy;}
     ang=((m.a||0)+vr)%360;const v=toView(cx,cy);d.style.cssText=`left:${v[0]}px;top:${v[1]}px;width:${w*s}px;height:${h*s}px;transform:translate(-50%,-50%) rotate(${ang}deg)`;
     if(m.k==='img'){const im=assetImg(m.asset);if(im){const c=im.cloneNode();c.draggable=false;if(m.blend==='multiply')c.style.mixBlendMode='multiply';d.append(c);}}
     else if(m.k==='ink'){const c=mkCanvas(Math.max(2,w*s*2),Math.max(2,h*s*2)),x=c.getContext('2d');x.scale(c.width/m.w,c.height/m.h);x.strokeStyle=m.color;x.lineWidth=m.lw||1.6;x.lineCap='round';x.lineJoin='round';for(const st of m.strokes||[]){x.beginPath();for(let i=0;i<st.length;i+=2){i?x.lineTo(st[i]*m.w,st[i+1]*m.h):x.moveTo(st[i]*m.w,st[i+1]*m.h);}x.stroke();}d.append(c);}
-    else if(m.k==='box')d.style.background=m.color||'#fff';
-    if(idx===E.sel){const del=el('button','mkdel','✕');del.title='刪除（Delete）';del.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(del);if(m.k!=='text'){const rz=el('i','mkrz');rz.title='拉這裡改大小';rz.dataset.rz='1';d.append(rz);}}
+    else if(m.k==='note'){d.innerHTML=`<svg viewBox="0 0 18 18"><path d="${NOTE_PATH}" transform="translate(0 18) scale(1 -1)" fill="${m.color||'#ffd43b'}" stroke="#40381a" stroke-width=".8"/><path d="M4.5 4h9M4.5 7h9M4.5 10h6" stroke="#665a33"/></svg>`;d.title=m.text||'（空白便利貼，點一下寫字）';}
+    else if(m.k==='box'){d.style.background=m.color||'#fff';if(m.redact){d.classList.add('red');d.title='塗黑：匯出時底下的字會刪掉';}}
+    if(idx===E.sel){const del=el('button','mkdel','✕');del.title='刪除（Delete）';del.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(del);if(m.k!=='text'&&m.k!=='note'){const rz=el('i','mkrz');rz.title='拉這裡改大小';rz.dataset.rz='1';d.append(rz);}}
     ov.append(d);});}
 function removeMark(idx){const it=A.items[E.i];if(!it||!it.marks||!it.marks[idx])return;const m=it.marks[idx];setMarks(it.marks.filter((_,j)=>j!==idx));E.sel=-1;closePop();commit();if(m.k==='edit')drawEditor(true);else{compose();renderMarksDom();}}
 /* 滑鼠：拖曳框、點字、畫遮蓋 */
 let drag=null;
 function edDown(e){if(e.button!==0||!E.cssBase)return;if(e.target.closest('#edPop'))return;const it=A.items[E.i],mkEl=e.target.closest('.mk');const p=toPage(e);
-  if(mkEl){const idx=+mkEl.dataset.i,m=it.marks[idx];if(E.sel!==idx){E.sel=idx;renderMarksDom();}e.preventDefault();const rz=!!e.target.dataset.rz;drag={idx,start:p,orig:{...m},rz,moved:false};$('#edPage').setPointerCapture(e.pointerId);
+  if(mkEl){const idx=+mkEl.dataset.i,m=it.marks[idx];if(E.sel!==idx){E.sel=idx;renderMarksDom();}e.preventDefault();if(m.k==='hl')return;const rz=!!e.target.dataset.rz;drag={idx,start:p,orig:{...m},rz,moved:false};$('#edPage').setPointerCapture(e.pointerId);
     if(m.k==='text'&&e.detail>=2){drag=null;openPop(idx);}return;}
   if(E.mode==='edit'){const ln=hitLine(p);if(ln){e.preventDefault();openEditLine(ln);}else{E.sel=-1;closePop();renderMarksDom();}return;}
   if(E.mode==='text'){e.preventDefault();addTextAt(p);return;}
-  if(E.mode==='box'){e.preventDefault();drag={box:true,start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
+  if(E.mode==='note'){e.preventDefault();addNoteAt(p);return;}
+  if(E.mode==='hl'){e.preventDefault();drag={hl:true,start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
+  if(E.mode==='box'||E.mode==='redact'){e.preventDefault();drag={box:true,redact:E.mode==='redact',start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
   E.sel=-1;closePop();renderMarksDom();}
 function edMove(e){if(!E.cssBase)return;const p=toPage(e);
-  if(!drag){if(E.mode==='edit'){const ln=hitLine(p);showHl(ln);$('#edPage').style.cursor=ln?'text':'default';}return;}
-  const it=A.items[E.i];if(drag.box){const a=drag.start,list=(it.marks||[]).slice(),m={k:'box',cx:(a[0]+p[0])/2,cy:(a[1]+p[1])/2,w:Math.abs(p[0]-a[0]),h:Math.abs(p[1]-a[1]),a:0,color:'#ffffff'};
+  if(!drag){if(E.mode==='hl'){$('#edPage').style.cursor=hitLine(p)?'text':'crosshair';return;}if(E.mode==='edit'){const ln=hitLine(p);showHl(ln);$('#edPage').style.cursor=ln?'text':'default';}return;}
+  const it=A.items[E.i];if(drag.hl){const sel=selRects(drag.start,p),list=(it.marks||[]).slice(),m={k:'hl',type:E.hlType||'hl',color:hlColor(),rs:sel.rs,text:sel.text};if(drag.idx<0){list.push(m);drag.idx=list.length-1;}else list[drag.idx]=m;it.marks=list;E.sel=-1;renderMarksDom();return;}
+  if(drag.box){const a=drag.start,list=(it.marks||[]).slice(),m={k:'box',cx:(a[0]+p[0])/2,cy:(a[1]+p[1])/2,w:Math.abs(p[0]-a[0]),h:Math.abs(p[1]-a[1]),a:0,color:drag.redact?'#000000':'#ffffff'};if(drag.redact)m.redact=true;
     if(E.rot%180){}if(drag.idx<0){list.push(m);drag.idx=list.length-1;}else list[drag.idx]=m;it.marks=list;E.sel=drag.idx;renderMarksDom();return;}
   const dx=p[0]-drag.start[0],dy=p[1]-drag.start[1];if(Math.hypot(dx,dy)*E.scale>2)drag.moved=true;if(!drag.moved)return;const o=drag.orig;
   if(drag.rz){const t=(o.a||0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t),lx=dx*c-dy*s,ly=-(dx*s+dy*c);let w=Math.max(8,o.w+lx*2),h=Math.max(6,o.h+ly*2),k=1;if(o.k!=='box'){k=Math.max(w/o.w,h/o.h);w=o.w*k;h=o.h*k;}updMark(drag.idx,o.k==='ink'?{w,h,lw:(o.lw||1.8)*k}:{w,h});}
   else if(o.k==='text')updMark(drag.idx,{x:o.x+dx,y:o.y+dy});else updMark(drag.idx,{cx:o.cx+dx,cy:o.cy+dy});
   renderMarksDom();if(o.k==='text')compose();}
 function edUp(e){if(!drag)return;const d=drag;drag=null;const it=A.items[E.i];
+  if(d.hl){const m=it.marks&&it.marks[d.idx];if(!m||!m.rs.length){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));renderMarksDom();if(!m)toast('從字的開頭拖到結尾，就會畫上記號');return;}commit();compose();renderMarksDom();return;}
   if(d.box){const m=it.marks&&it.marks[d.idx];if(!m||m.w*E.scale<4||m.h*E.scale<4){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));E.sel=-1;renderMarksDom();return;}E.sel=d.idx;commit();renderMarksDom();return;}
-  if(d.moved){commit();}else if(it.marks[d.idx]&&it.marks[d.idx].k==='text')openPop(d.idx);}
+  if(d.moved){commit();}else if(it.marks[d.idx]&&it.marks[d.idx].k==='text')openPop(d.idx);else if(it.marks[d.idx]&&it.marks[d.idx].k==='note')openNote(d.idx);}
+/* 選字：從按下的地方到放開的地方，照原本文字的順序一行一行選 */
+const HLC={yellow:'#ffe14d',green:'#7ee08a',pink:'#ff8fc7',blue:'#7cc4ff',red:'#e5484d'};
+const hlColor=()=>E.hlType==='hl'||!E.hlType?HLC[E.hlCol||'yellow']:(E.hlCol==='yellow'||!E.hlCol?'#e5484d':HLC[E.hlCol]);
+function lineGlyphs(l){if(l._G)return l._G;const G=[];for(const r of l.runs){const sc=Math.hypot(r.m0[0],r.m0[1])||1;for(const g of r.g)G.push({u:g.u||'',p:(g.x-l.x)*l.cos+(g.y-l.y)*l.sin,w:Math.max(0,(g.t||0)*sc)});}G.sort((a,b)=>a.p-b.p);return l._G=G;}
+function caretAt(p,loose){let best=null,bd=1e9;E.lines.forEach((l,li)=>{if(l.vert)return;const dx=p[0]-l.x,dy=p[1]-l.y,u=dx*l.cos+dy*l.sin,v=-dx*l.sin+dy*l.cos;const dv=v<-.25*l.size?-.25*l.size-v:v>1.0*l.size?v-1.0*l.size:0,du=u<-.3*l.size?-.3*l.size-u:u>l.len+.3*l.size?u-l.len-.3*l.size:0,d=dv*3+du;
+    if(d<bd&&(loose||d===0)){bd=d;const G=lineGlyphs(l);let gi=G.length;for(let k=0;k<G.length;k++)if(u<G[k].p+G[k].w/2){gi=k;break;}best={li,gi};}});return bd<1e8?best:null;}
+function selRects(p0,p1){const a=caretAt(p0,false),b=caretAt(p1,true);if(!a||!b)return{rs:[],text:''};let s0=a,s1=b;if(b.li<a.li||(b.li===a.li&&b.gi<a.gi)){s0=b;s1=a;}const rs=[];let text='';
+  for(let li=s0.li;li<=s1.li;li++){const l=E.lines[li];if(l.vert)continue;const G=lineGlyphs(l),i0=li===s0.li?s0.gi:0,i1=li===s1.li?s1.gi:G.length;if(i1<=i0)continue;
+    const u0=G[i0].p,u1=G[i1-1].p+Math.max(G[i1-1].w,l.size*.25),cu=(u0+u1)/2,cv=l.size*.36;rs.push({cx:l.x+l.cos*cu-l.sin*cv,cy:l.y+l.sin*cu+l.cos*cv,w:u1-u0,h:l.size*1.18,a:-Math.atan2(l.sin,l.cos)*180/Math.PI});text+=(text?'\n':'')+G.slice(i0,i1).map(g=>g.u).join('');}
+  return{rs,text};}
+/* 便利貼 */
+function addNoteAt(p){const it=A.items[E.i],list=(it.marks||[]).slice();list.push({k:'note',cx:p[0]+9,cy:p[1]-9,w:18,h:18,a:-(E.rot||0),text:'',color:'#ffd43b'});it.marks=list;E.sel=list.length-1;renderMarksDom();openNote(list.length-1,true);}
+function openNote(idx,isNew){closePop();const it=A.items[E.i],m=it.marks[idx];if(!m)return;E.sel=idx;renderMarksDom();const v=toView(m.cx+m.w/2,m.cy+m.h/2),box=el('div');box.id='edNotePop';
+  box.style.cssText=`left:${v[0]+8}px;top:${v[1]}px`;const ta=el('textarea');ta.value=m.text||'';ta.placeholder='寫給對方看的留言…';ta.rows=4;
+  const bar=el('div','popBar'),ok=el('button','pri','完成'),del=el('button','','刪除');bar.append(del,ok);box.append(ta,bar);$('#edPage').append(box);
+  const fin=()=>{const t=ta.value;E.pop=null;box.remove();if(!t.trim()&&isNew){setMarks(it.marks.filter((_,j)=>j!==idx));renderMarksDom();return;}updMark(idx,{text:t});commit();renderMarksDom();};
+  ok.onclick=fin;del.onclick=()=>{E.pop=null;box.remove();removeMark(idx);};ta.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();fin();}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();fin();}};
+  box.onpointerdown=e=>e.stopPropagation();E.pop={el:box,idx,isNew:false,note:true};setTimeout(()=>ta.focus(),0);}
 function hitLine(p){let best=null;for(const l of E.lines)if(lineHit(l,p[0],p[1])&&(!best||l.size<best.size))best=l;return best;}
 function hideHl(){const h=$('#edHl');if(h)h.hidden=true;}
 function showHl(l){const h=$('#edHl');if(!l){h.hidden=true;return;}const s=E.scale,v=toView(l.x-l.sin*l.size*.95,l.y+l.cos*l.size*.95),it=A.items[E.i],m=(it.marks||[]).find(x=>x.k==='edit'&&x.key===lineKey(l)),len=m?Math.max(l.len,editLayout(m,lineFonts(l)).width):l.len;
@@ -1108,8 +1211,27 @@ reg('stamp.place','把之前存的印章蓋到頁面上','page, x, y, width, whi
 reg('stamp.make','自己做一個印章並存起來','text（印章上的字，例如公司名稱或姓名）, sub（小字，可省略）, shape（"square" 方形名字章、"round" 圓形公司章、"oval" 橢圓日期章）, color（#RRGGBB，預設紅色）',a=>{const c=trimCanvas(makeStamp({text:a.text,sub:a.sub,shape:['square','round','oval'].includes(a.shape)?a.shape:'round',color:/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:'#d01c1c'}));const it=canvasItem(c,'stamp');it.wpt=a.shape==='square'?70:a.shape==='oval'?110:100;libAdd(it);toast('印章做好了，已存起來');return'nocommit';});
 reg('whiteout.add','用白色（或指定顏色）蓋掉一塊地方','page, x, y（左上角，pt）, w, h（寬高 pt）, color（#RRGGBB，預設白色）',async a=>{const[,it]=itemAt(a.page),p0=await viewToPage(it,a.x,a.y),p1=await viewToPage(it,(+a.x||0)+(+a.w||0),(+a.y||0)+(+a.h||0));
   it.marks=[...(it.marks||[]),{k:'box',cx:(p0[0]+p1[0])/2,cy:(p0[1]+p1[1])/2,w:Math.abs(p1[0]-p0[0]),h:Math.abs(p1[1]-p0[1]),a:0,color:/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:'#ffffff'}];});
+/* 找字塗黑：同樣的字在每一頁都框起來 */
+async function findBoxes(it,q,isRe){if(it.src.type!=='pdf')return[];const{lines}=await pageLines(it),out=[];let re=null;
+  if(isRe){try{re=new RegExp(q,'g');}catch(e){throw new Error('找字的規則寫錯了');}}const qq=String(q).replace(/\s+/g,'');if(!re&&!qq)return[];
+  for(const l of lines){if(l.vert)continue;const G=[];for(const r of l.runs){const sc=Math.hypot(r.m0[0],r.m0[1])||1;for(const g of r.g){if(!g.u||/^\s+$/.test(g.u))continue;G.push({u:g.u,p:(g.x-l.x)*l.cos+(g.y-l.y)*l.sin,w:(g.t||0)*sc});}}
+    const S=G.map(g=>g.u).join(''),idx=[];let k=0;const at=[];G.forEach((g,i)=>{for(let j=0;j<g.u.length;j++)at.push(i);});
+    if(re){re.lastIndex=0;let m;while((m=re.exec(S))){if(!m[0].length){re.lastIndex++;continue;}idx.push([m.index,m.index+m[0].length]);}}
+    else{let f=S.indexOf(qq);while(f>=0){idx.push([f,f+qq.length]);f=S.indexOf(qq,f+qq.length);}}
+    for(const[a,b]of idx){const g0=G[at[a]],g1=G[at[b-1]],u0=g0.p-l.size*.06,u1=g1.p+Math.max(g1.w,l.size*.3)+l.size*.06,cu=(u0+u1)/2,cv=l.size*.33;
+      out.push({k:'box',redact:true,color:'#000000',cx:l.x+l.cos*cu-l.sin*cv,cy:l.y+l.sin*cu+l.cos*cv,w:u1-u0,h:l.size*1.25,a:-Math.atan2(l.sin,l.cos)*180/Math.PI});}}
+  return out;}
+async function redactFind(q,pages,isRe){let n=0;for(const i of pagesOf(pages||'all')){const it=A.items[i],bx=await findBoxes(it,q,isRe);if(bx.length){it.marks=[...(it.marks||[]),...bx];n+=bx.length;}}return n;}
+reg('redact.add','把一塊地方塗黑（匯出時底下的字會真的刪掉）','page, x, y（左上角，pt）, w, h',async a=>{const[,it]=itemAt(a.page),p0=await viewToPage(it,a.x,a.y),p1=await viewToPage(it,(+a.x||0)+(+a.w||0),(+a.y||0)+(+a.h||0));
+  it.marks=[...(it.marks||[]),{k:'box',redact:true,color:'#000000',cx:(p0[0]+p1[0])/2,cy:(p0[1]+p1[1])/2,w:Math.abs(p1[0]-p0[0]),h:Math.abs(p1[1]-p0[1]),a:0}];});
+reg('redact.find','找出某些字，每一頁都塗黑（例如身分證字號、電話）','text（要找的字）, regex（true＝用規則找，例如 "[A-Z][12]\\d{8}"）, pages（可省略＝全部）',async a=>{const n=await redactFind(a.text,a.pages,!!a.regex);window.raby.lastResult={count:n};toast(n?`找到 ${n} 處，已經塗黑。匯出時這些字會從檔案刪掉`:'沒有找到這些字');if(!n)return'nocommit';});
+reg('highlight.find','找出某些字畫上螢光筆／底線／刪除線（匯出成真的註解）','text（要找的字）, type（"hl" 螢光、"ul" 底線、"so" 刪除線）, color（"yellow"／"green"／"pink"／"blue"／"red" 或 #RRGGBB）, regex（true＝用規則找）, pages（可省略＝全部）',async a=>{const ty=['hl','ul','so'].includes(a.type)?a.type:'hl',col=/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:HLC[a.color]||(ty==='hl'?HLC.yellow:'#e5484d');let n=0;
+  for(const i of pagesOf(a.pages||'all')){const it=A.items[i],bx=await findBoxes(it,a.text,!!a.regex);if(bx.length){it.marks=[...(it.marks||[]),...bx.map(b=>({k:'hl',type:ty,color:col,rs:[{cx:b.cx,cy:b.cy,w:b.w,h:b.h*.95,a:b.a}],text:String(a.text)}))];n+=bx.length;}}
+  window.raby.lastResult={count:n};toast(n?`畫了 ${n} 處`:'沒有找到這些字');if(!n)return'nocommit';});
+reg('note.add','在頁面上貼一張便利貼留言','page, x, y（從左上角算起 pt）, text（留言內容）',async a=>{const[,it]=itemAt(a.page),q=await viewToPage(it,a.x,a.y);it.marks=[...(it.marks||[]),{k:'note',cx:q[0]+9,cy:q[1]-9,w:18,h:18,a:0,text:String(a.text||''),color:'#ffd43b'}];});
 reg('mark.delete','刪掉頁面上放的第幾個東西（簽名、印章、文字、遮蓋、改過的字）','page, index（第幾個，從 1 開始）',a=>{const[,it]=itemAt(a.page),k=(+a.index||1)-1;if(!it.marks||!it.marks[k])throw new Error('沒有這個');it.marks=it.marks.filter((_,j)=>j!==k);});
 reg('mark.clear','把某幾頁上放的東西全部拿掉（改過的字會變回原本的）','pages',a=>{for(const i of pagesOf(a.pages||'all'))A.items[i].marks=[];});
+reg('export.pdf','匯出 PDF（可壓縮、加密碼）','name（檔名，可省略）, compress（"none" 不壓縮、"normal" 一般、"small" 最小）, password（打開要輸入的密碼，可省略）, lock（true＝只能看和列印）',async a=>{if(!A.items.length)throw new Error('還沒有加入任何檔案');const{blob,msg}=await makeOutPDF(a);download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size};return'nocommit';});
 reg('export.images','把頁面轉成圖片下載','format（"png"／"jpg"）, dpi（清晰度：96 螢幕、150 一般、300 印刷）, pages（可省略＝全部）',async a=>{await exportImages(a);return'nocommit';});
 
 /* ============ 畫面 ============ */
@@ -1128,10 +1250,18 @@ function refresh(){const g=$('#grid');g.textContent='';$('#count').textContent=A
 let lastBlob=null,lastPage=1;
 function showPage(n){lastPage=n;if(prevURL)$('#preview').src=prevURL+'#page='+n+'&toolbar=0&navpanes=0';}
 function schedulePreview(){clearTimeout(prevT);const box=$('#prevWrap');if(!A.items.length){$('#preview').removeAttribute('src');box.classList.add('empty');return;}box.classList.remove('empty');
-  prevT=setTimeout(async()=>{try{const blob=await buildPDF(A.items,A);lastBlob=blob;if(prevURL)URL.revokeObjectURL(prevURL);prevURL=URL.createObjectURL(blob);$('#preview').src=prevURL+'#page='+Math.min(lastPage,A.items.length)+'&toolbar=0&navpanes=0';$('#size').textContent='檔案大小約 '+(blob.size/1048576).toFixed(blob.size<1048576?2:1)+' MB';}catch(e){toast('預覽失敗：'+e.message);}},500);}
+  prevT=setTimeout(async()=>{try{const blob=await buildPDF(A.items,A);lastBlob=blob;if(prevURL)URL.revokeObjectURL(prevURL);prevURL=URL.createObjectURL(blob);$('#preview').src=prevURL+'#page='+Math.min(lastPage,A.items.length)+'&toolbar=0&navpanes=0';$('#size').textContent='檔案大小約 '+mb(blob.size)+($('#cmp').value!=='none'?'（壓縮前）':'');}catch(e){toast('預覽失敗：'+e.message);}},500);}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
-async function exportPDF(){if(!A.items.length)return toast('還沒有加入任何檔案');try{download(await buildPDF(A.items,A),($('#outName').value.trim()||'raby-pdf')+'-'+stamp()+'.pdf');toast('已匯出');}catch(e){toast('匯出失敗：'+e.message);}}
+async function makeOutPDF(o){const cmp=o.compress||'none';let blob=await buildPDF(A.items,{...A,cmp}),msg='已匯出';const fp=blob.flatPages||[];
+  if(cmp!=='none'){const raw=lastBlob&&lastBlob.size||0;msg=`已匯出，壓縮後 ${mb(blob.size)}`+(raw>blob.size?`（原本約 ${mb(raw)}）`:'');}
+  if(o.lock&&!o.password)throw new Error('要先設一個密碼，才能限制複製和修改');
+  if(o.password){blob=await encryptPDF(blob,o.password,!!o.lock);msg+='，打開要輸入密碼'+(o.lock?'，而且只能看和列印':'');}
+  if(fp.length)msg+=`。第 ${fp.join('、')} 頁的塗黑碰到圖片，整頁轉成圖片才能刪乾淨（這幾頁的字不能再選取）`;
+  return{blob,msg};}
+const mb=n=>(n/1048576).toFixed(n<1048576?2:1)+' MB';
+async function exportPDF(){if(!A.items.length)return toast('還沒有加入任何檔案');const busy=toast('正在匯出…');
+  try{const{blob,msg}=await makeOutPDF({compress:$('#cmp').value,password:$('#pwOpen').value,lock:$('#pwLock').checked});download(blob,($('#outName').value.trim()||'raby-pdf')+'-'+stamp()+'.pdf');toast(msg);}catch(e){toast('匯出失敗：'+e.message);}}
 async function exportSplit(){const n=A.items.length;if(!n)return toast('還沒有加入任何檔案');if(n>40)return toast('超過 40 頁，請先用「只保留」選出要拆的頁面');const nm=$('#outName').value.trim()||'raby-pdf';
   try{for(let i=0;i<n;i++){download(await buildPDF([A.items[i]],{...A,pn:{...A.pn,on:false}}),`${nm}-第${String(i+1).padStart(2,'0')}頁.pdf`);await new Promise(r=>setTimeout(r,350));}toast(`已拆成 ${n} 個檔案（瀏覽器若詢問，請允許下載多個檔案）`);}catch(e){toast('拆分失敗：'+e.message);}}
 function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$('#wmAngle').value=A.wm.angle;$('#wmOp').value=Math.round(A.wm.opacity*100);$('#wmColor').value=A.wm.color;$('#wmTile').checked=A.wm.tile;$('#pnOn').checked=A.pn.on;$('#pnFmt').value=A.pn.fmt;$('#pnPos').value=A.pn.pos;$('#imgSize').value=A.img;}
@@ -1141,7 +1271,8 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   $('#bExport').onclick=exportPDF;$('#bSplit').onclick=exportSplit;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
   $('#bEdit').onclick=()=>openEditor(A.sel.size?Math.max(0,A.items.findIndex(x=>A.sel.has(x.id))):0);$('#bImg').onclick=openImgDlg;$('#imgOk').onclick=imgGo;$('#imgRange').onchange=()=>{$('#imgPages').hidden=$('#imgRange').value!=='range';};
   $('#edBack').onclick=closeEditor;$('#edPrev').onclick=()=>{if(E.i>0){E.i--;E.sel=-1;closePop();drawEditor(true);}};$('#edNext').onclick=()=>{if(E.i<A.items.length-1){E.i++;E.sel=-1;closePop();drawEditor(true);}};
-  document.querySelectorAll('#edTools [data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('#edSig').onclick=openSig;$('#edStamp').onclick=openStamp;
+  document.querySelectorAll('#edTools [data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));document.querySelectorAll('#edHlOpts [data-ht]').forEach(b=>b.onclick=()=>{E.hlType=b.dataset.ht;document.querySelectorAll('#edHlOpts [data-ht]').forEach(x=>x.classList.toggle('on',x===b));});document.querySelectorAll('#edHlOpts [data-hc]').forEach(b=>b.onclick=()=>{E.hlCol=b.dataset.hc;document.querySelectorAll('#edHlOpts [data-hc]').forEach(x=>x.classList.toggle('on',x===b));});
+  const redGo=()=>{const q=$('#edRedQ').value.trim();if(!q)return toast('先打要塗黑的字');act('redact.find',{text:q,regex:$('#edRedRe').checked});};$('#edRedGo').onclick=redGo;$('#edRedQ').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();redGo();}e.stopPropagation();};$('#edSig').onclick=openSig;$('#edStamp').onclick=openStamp;
   $('#edZi').onclick=()=>{E.zoom=Math.min(6,E.zoom*1.25);drawEditor();};$('#edZo').onclick=()=>{E.zoom=Math.max(.25,E.zoom/1.25);drawEditor();};$('#edFit').onclick=()=>{E.zoom=1;drawEditor();};
   const ep=$('#edPage');ep.addEventListener('pointerdown',edDown);ep.addEventListener('pointermove',edMove);ep.addEventListener('pointerup',edUp);ep.addEventListener('pointercancel',edUp);ep.addEventListener('pointerleave',()=>{if(!drag)hideHl();});
   $('#edScroll').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();E.zoom=clamp(E.zoom*(e.deltaY<0?1.1:1/1.1),.25,6);clearTimeout(E.wt);E.wt=setTimeout(()=>drawEditor(),120);}},{passive:false});
@@ -1156,6 +1287,8 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   let t=0;const later=fn=>()=>{fn();refresh();clearTimeout(t);t=setTimeout(()=>{hist=hist.slice(0,hi+1);hist.push(snap());hi=hist.length-1;},600);};
   $('#wmText').oninput=later(()=>A.wm.text=$('#wmText').value);$('#wmSize').oninput=later(()=>A.wm.size=+$('#wmSize').value);$('#wmAngle').oninput=later(()=>A.wm.angle=+$('#wmAngle').value);$('#wmOp').oninput=later(()=>A.wm.opacity=$('#wmOp').value/100);$('#wmColor').oninput=later(()=>A.wm.color=$('#wmColor').value);$('#wmTile').onchange=later(()=>A.wm.tile=$('#wmTile').checked);
   [['機密','#cc2222'],['樣本','#888888'],['僅供內部使用','#888888'],['草稿','#888888']].forEach(([w,c])=>{const b=el('button','',w);b.onclick=()=>act('watermark.set',{text:w,color:c});$('#wmQuick').append(b);});$('#wmQuick').append(Object.assign(el('button','','拿掉'),{onclick:()=>act('watermark.clear',{})}));
+  $('#cmp').onchange=()=>{const t=$('#size').textContent.replace('（壓縮前）','');if(t)$('#size').textContent=t+($('#cmp').value!=='none'?'（壓縮前）':'');};
+  $('#pwOpen').oninput=()=>{$('#pwHint').hidden=!$('#pwOpen').value;};$('#pwLock').onchange=()=>{if($('#pwLock').checked&&!$('#pwOpen').value){$('#pwHint').hidden=false;toast('請先在上面填一個密碼');}};
   $('#pnOn').onchange=later(()=>A.pn.on=$('#pnOn').checked);$('#pnFmt').onchange=later(()=>A.pn.fmt=$('#pnFmt').value);$('#pnPos').onchange=later(()=>A.pn.pos=$('#pnPos').value);$('#imgSize').onchange=later(()=>A.img=$('#imgSize').value);
   const go=()=>{const v=$('#aiCmd').value.trim();if(!v)return toast('先打你想怎麼整理');if(!A.items.length)return toast('請先加入 PDF');aiRun($('#aiCmdGo'),async()=>{await aiCommand(v);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();addFiles([...e.dataTransfer.files]);}});
@@ -1166,7 +1299,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
       if(e.key==='PageDown'){e.preventDefault();$('#edNext').click();return;}if(e.key==='PageUp'){e.preventDefault();$('#edPrev').click();return;}
       if(m&&/^Arrow/.test(e.key)){e.preventDefault();const st=e.shiftKey?10:1,d={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,-st],ArrowDown:[0,st]}[e.key],iv=minv(E.cssBase),p0=mapp(iv,0,0),p1=mapp(iv,d[0],d[1]),dx=(p1[0]-p0[0])/E.scale*1,dy=(p1[1]-p0[1])/E.scale*1;
         const k2=E.scale;if(m.k==='text')updMark(E.sel,{x:m.x+dx*k2,y:m.y+dy*k2});else if(m.k!=='edit')updMark(E.sel,{cx:m.cx+dx*k2,cy:m.cy+dy*k2});renderMarksDom();if(m.k==='text')compose();clearTimeout(E.kt);E.kt=setTimeout(commit,500);return;}
-      const mm={v:'move',e:'edit',t:'text',w:'box'}[k];if(mm&&!e.shiftKey){setMode(mm);return;}}
+      const mm={v:'move',e:'edit',t:'text',w:'box',r:'redact',h:'hl',n:'note'}[k];if(mm&&!e.shiftKey){setMode(mm);return;}}
     if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(mod&&k==='a'){e.preventDefault();A.items.forEach(i=>A.sel.add(i.id));refresh();}
     else if((e.key==='Delete'||e.key==='Backspace')&&A.sel.size){e.preventDefault();act('pages.delete',{pages:'selected'});}});
   window.RABY_BTNKEYS=[['#bAdd','Ctrl+Shift+I','ctrl+shift+i'],['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+S','ctrl+s'],['#bExport','Ctrl+Shift+S','ctrl+shift+s'],['#bSplit','Shift+S','shift+s'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bKeep','K','k'],['#bDel','Ctrl+Shift+D','ctrl+shift+d'],['#bRotAll','Ctrl+Shift+＋','ctrl+shift+='],['#bRotAll','Ctrl+Shift+＋','ctrl+shift++'],['#aiCmdGo','/']];
@@ -1175,7 +1308,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
 })();
 window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
-window.__pdf={A,E,PDFDoc,buildPDF,addFiles,renderPage,textLines,openEditor,exportImages,libGet};
+window.__pdf={A,E,PDFDoc,buildPDF,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
 const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[]})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},

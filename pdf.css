@@ -108,3 +108,13 @@ button,select{min-height:34px}
 }
 
 @media (min-width:821px){#app{grid-template-rows:auto 1fr}#top{flex-wrap:wrap;min-height:44px;padding-top:4px;padding-bottom:4px;row-gap:4px;white-space:normal}#top button{white-space:nowrap}}
+
+#edRedFind{display:flex;gap:6px;align-items:center;margin-left:auto}#edRedFind[hidden]{display:none}#edRedFind input{background:#15161b;border:1px solid var(--line);color:inherit;border-radius:6px;padding:3px 8px}
+.mk.red{outline:1px dashed #e5484d;outline-offset:1px}
+#edHlOpts{display:flex;gap:8px;align-items:center;margin-left:auto}#edHlOpts[hidden]{display:none}
+.mk.mk-hl{pointer-events:auto;background:none;border:0}.mk-hl.t-hl{background:var(--hc);mix-blend-mode:multiply;opacity:.85}
+.mk-hl.t-ul{border-bottom:2px solid var(--hc)}.mk-hl.t-so{background:linear-gradient(transparent 52%,var(--hc) 52%,var(--hc) calc(52% + 2px),transparent calc(52% + 2px))}
+.mk-hl.sel{outline:1px dashed #4aa3ff}.mk.mk-note{cursor:pointer}.mk.mk-note svg{width:100%;height:100%;display:block;filter:drop-shadow(0 1px 1px #0006)}
+#edNotePop{position:absolute;z-index:30;pointer-events:auto;background:#24252c;border:1px solid var(--line);border-radius:8px;padding:8px;box-shadow:0 6px 24px #0008;width:240px}
+#edNotePop textarea{width:100%;box-sizing:border-box;background:#fffbe0;color:#222;border:0;border-radius:4px;padding:6px;font:14px/1.5 inherit;resize:vertical;user-select:text}
+#edNotePop .popBar{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
