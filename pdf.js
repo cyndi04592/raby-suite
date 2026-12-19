@@ -438,7 +438,7 @@ async function buildFont(doc,fd){const R=v=>doc.res(v),sub=(R(fd.get('Subtype'))
     F.cid=(c)=>cm.id?c:cm.cid&&cm.cid.has(c)?cm.cid.get(c):(()=>{if(cm.cr)for(const[a,b,s]of cm.cr)if(c>=a&&c<=b)return s+c-a;return cm.uni||cm.dec?null:c;})();
     F.dw=nnum(R(desc.get('DW')),1000);const W=new Map(),wa=R(desc.get('W'));if(Array.isArray(wa)){for(let i=0;i<wa.length;){const a=R(wa[i]),b=R(wa[i+1]);if(Array.isArray(b)){b.forEach((w,k)=>W.set(a+k,nnum(R(w),F.dw)));i+=2;}else{const w=nnum(R(wa[i+2]),F.dw);for(let c=a;c<=b&&c-a<70000;c++)W.set(c,w);i+=3;}}}
     const dw2=narr(doc,desc.get('DW2'))||[880,-1000];F.vy=dw2[0];F.w1=dw2[1];
-    F.w=c=>{const cid=F.cid(c);if(cid==null)return null;return W.has(cid)?W.get(cid):F.dw;};
+    F.w=c=>{const cid=F.cid(c);if(cid==null)return W.size?null:F.dw;return W.has(cid)?W.get(cid):F.dw;};
     F.uniRaw=(c,n)=>cm.uni?cm.uni(c,n):dec?dec.decode(new Uint8Array(n===2?[c>>8,c&255]:[c&255])):'';
     let c2g=null;const cg=R(desc.get('CIDToGIDMap'));if(cg instanceof Stream){const d=await sBytes(doc,cg);if(d)c2g=cid=>cid*2+1<d.length?(d[cid*2]<<8)|d[cid*2+1]:0;}
     F.gid=c=>{const cid=F.cid(c);if(cid==null||!F.prog)return null;if(F.prog.kind==='cff'){if(F.prog.isCID)return F.prog.byCid.get(cid)??0;return cid;}return c2g?c2g(cid):cid;};}
@@ -543,7 +543,7 @@ function setCT(R){const M=mmul(R.gs.ctm,R.base);R.ctx.setTransform(M[0],M[1],M[2
 const textCtx=mkCanvas(4,4).getContext('2d');
 function fbWidth(F,u){if(!u)return .5;const k=F.css+'|'+u;let w=F.wcache.get(k);if(w==null){textCtx.font=F.css;w=textCtx.measureText(u).width/100;F.wcache.set(k,w);}return w;}
 /* 一段文字：每個字畫出來，並記下位置（改字用） */
-async function showText(R,bytes,opId,isTop){const{gs,ctx}=R,F=gs.font;if(!F||!(bytes instanceof Uint8Array))return;const fs=gs.fs,th=gs.th,rec=R.collect&&!R.inT3?{id:opId,top:isTop,form:R.depth>0,F,fname:gs.fname,fs,tc:gs.tc,tw:gs.tw,th,tmode:gs.tmode,color:gs.fcss,g:[],adv:0,m0:mmul(R.tm,gs.ctm)}:null;
+async function showText(R,bytes,opId,isTop){const{gs,ctx}=R,F=gs.font;if(!F||!(bytes instanceof Uint8Array))return;const fs=gs.fs,th=gs.th,rec=R.collect&&!R.inT3?{id:opId,top:isTop,form:R.depth>0,F,fname:gs.fname,fref:gs.fref,fs,tc:gs.tc,tw:gs.tw,th,tmode:gs.tmode,color:gs.fcss,g:[],adv:0,m0:mmul(R.tm,gs.ctm)}:null;
   const draw=!R.hide&&gs.tmode!==3&&gs.tmode!==7&&!(isTop&&R.skip&&R.skip.has(opId));
   if(draw){ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=gs.fcss||'#000';ctx.strokeStyle=gs.scss||'#000';}
   for(const[code,nb]of F.codes(bytes)){let w0=F.w(code);const u=F.uni(code,nb);if(w0==null)w0=F.t3?0:fbWidth(F,u)*1000;const adv=w0/1000;
@@ -596,7 +596,7 @@ async function runOps(R,ops,res,ctm0,isTop){const{doc,ctx}=R;R.res=res;R.gs.ctm=
           if(k==='LW')gs.lw=+v||0;else if(k==='LC')gs.lc=v|0;else if(k==='LJ')gs.lj=v|0;else if(k==='ML')gs.ml=+v||10;else if(k==='D'&&Array.isArray(v)){gs.dash=(doc.res(v[0])||[]).map(x=>+doc.res(x)||0);gs.dph=+v[1]||0;}
           else if(k==='CA')gs.sa=clamp(+v,0,1);else if(k==='ca')gs.fa=clamp(+v,0,1);else if(k==='BM'){const b=Array.isArray(v)?doc.res(v[0]):v;gs.bm=b instanceof Name&&BMS[b.s]||'source-over';}
           else if(k==='SMask'){gs.smask=v instanceof Map?{d:v,ctm:gs.ctm}:null;}
-          else if(k==='Font'&&Array.isArray(v)){gs.font=await getFont(doc,v[0]);gs.fs=+doc.res(v[1])||0;}}}break;
+          else if(k==='Font'&&Array.isArray(v)){gs.fref=v[0];gs.font=await getFont(doc,v[0]);gs.fs=+doc.res(v[1])||0;}}}break;
       case'm':cx=sx=+a[0];cy=sy=+a[1];ctx.moveTo(cx,cy);break;case'l':cx=+a[0];cy=+a[1];ctx.lineTo(cx,cy);break;
       case'c':ctx.bezierCurveTo(a[0],a[1],a[2],a[3],a[4],a[5]);cx=a[4];cy=a[5];break;case'v':ctx.bezierCurveTo(cx,cy,a[0],a[1],a[2],a[3]);cx=a[2];cy=a[3];break;case'y':ctx.bezierCurveTo(a[0],a[1],a[2],a[3],a[2],a[3]);cx=a[2];cy=a[3];break;
       case'h':ctx.closePath();cx=sx;cy=sy;break;case're':ctx.rect(+a[0],+a[1],+a[2],+a[3]);cx=sx=+a[0];cy=sy=+a[1];break;
@@ -611,7 +611,7 @@ async function runOps(R,ops,res,ctm0,isTop){const{doc,ctx}=R;R.res=res;R.gs.ctm=
       case'BI':if(!R.hide){const im=await decodeImage(R,null,res,a).catch(()=>null);drawImg(R,im,gs.smask?await getMask(R,gs.smask):null);}break;
       case'BT':R.tm=MID;R.tlm=MID;R.cur=isTop?R.runs:R.collect?R.runs:null;break;case'ET':setCT(R);break;
       case'Tc':gs.tc=+a[0]||0;break;case'Tw':gs.tw=+a[0]||0;break;case'Tz':gs.th=(+a[0]||0)/100;break;case'TL':gs.tl=+a[0]||0;break;case'Tr':gs.tmode=a[0]|0;break;case'Ts':gs.rise=+a[0]||0;break;
-      case'Tf':{const fd=fontsD();gs.fname=a[0]instanceof Name?a[0].s:'';gs.font=fd instanceof Map&&a[0]instanceof Name?await getFont(doc,fd.get(a[0].s)):null;if(!gs.font&&!R.fbFont)R.fbFont=await buildFont(doc,new Map([['Subtype',new Name('Type1')],['BaseFont',new Name('Helvetica')]]));if(!gs.font)gs.font=R.fbFont;gs.fs=+a[1]||0;break;}
+      case'Tf':{const fd=fontsD();gs.fname=a[0]instanceof Name?a[0].s:'';gs.fref=fd instanceof Map&&a[0]instanceof Name?fd.get(a[0].s):null;gs.font=fd instanceof Map&&a[0]instanceof Name?await getFont(doc,fd.get(a[0].s)):null;if(!gs.font&&!R.fbFont)R.fbFont=await buildFont(doc,new Map([['Subtype',new Name('Type1')],['BaseFont',new Name('Helvetica')]]));if(!gs.font)gs.font=R.fbFont;gs.fs=+a[1]||0;break;}
       case'Td':R.tlm=mmul([1,0,0,1,+a[0]||0,+a[1]||0],R.tlm||MID);R.tm=R.tlm;break;case'TD':gs.tl=-(+a[1]||0);R.tlm=mmul([1,0,0,1,+a[0]||0,+a[1]||0],R.tlm||MID);R.tm=R.tlm;break;
       case'Tm':if(a.length>=6){R.tlm=a.slice(0,6).map(Number);R.tm=R.tlm;}break;case'T*':R.tlm=mmul([1,0,0,1,0,-gs.tl],R.tlm||MID);R.tm=R.tlm;break;
       case'Tj':if(R.tm&&a[0]instanceof Str){const r=await showText(R,strBytes(a[0].raw),oi,isTop);if(r)r.op='Tj';}break;
@@ -691,28 +691,129 @@ function overlay(box,rot,idx,total,opt,wm){const[x0,y0,x1,y1]=box,cx=(x0+x1)/2,c
   if(opt.pn.on){const txt=opt.pn.fmt==='n'?String(idx+1):opt.pn.fmt==='p'?`- ${idx+1} -`:`${idx+1} / ${total}`,fs=clamp(opt.pn.size||10,6,36);let w=0;for(const ch of txt)w+=(ch>='0'&&ch<='9'?.556:ch==='-'?.333:.278)*fs;
     const ux=opt.pn.pos==='l'?-vw/2+28:opt.pn.pos==='r'?vw/2-28-w:-w/2,[tx,ty]=toPage(ux,-vh/2+22);s+=`BT /RabyF ${fs} Tf 0.25 g ${fx(cR)} ${fx(sR)} ${fx(-sR)} ${fx(cR)} ${fx(tx)} ${fx(ty)} Tm (${txt}) Tj ET\n`;}
   return s;}
-async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任何頁面');const W=new Writer(),pagesNum=W.alloc(),nums=items.map(()=>W.alloc()),pmaps=new Map(),copiers=new Map();
+/* ============ 改字、簽名、蓋章：頁面上的標記 ============
+   標記存在每一頁的 it.marks（PDF 原始座標，單位 pt，y 向上）：
+   edit＝改原本的字（ids：要拿掉的原文字指令）、text＝新加的字、img＝簽名照片／印章、ink＝手寫簽名（向量）、box＝白色遮蓋。
+   改動時一律換新的陣列和新物件，不改舊的，復原才不會壞。 */
+/* 把一段段文字併成「一行」，給使用者點選 */
+function textLines(runs){const L=[];
+  for(const r of runs){if(!r.g.length||!r.F)continue;const m=r.m0,cs=Math.hypot(m[0],m[1])||1,size=Math.abs(r.fs)*Math.hypot(m[2],m[3]);if(!(size>0.5))continue;const cos=m[0]/cs,sin=m[1]/cs,ox=r.g[0].x,oy=r.g[0].y,e=mapp(r.m1,0,0);
+    const txt=r.g.map(g=>g.u).join(''),last=L[L.length-1];
+    if(last&&!r.F.vert&&!last.vert&&Math.abs(last.cos-cos)<.02&&Math.abs(last.sin-sin)<.02&&Math.abs(last.size-size)<.2*size&&last.top===(r.top&&!r.form)){
+      const dx=ox-last.x,dy=oy-last.y,u=dx*cos+dy*sin,v=-dx*sin+dy*cos,gap=u-last.len;
+      if(Math.abs(v)<.3*size&&gap>-.5*size&&gap<1.2*size){const sp=gap>.22*size&&!/\s$/.test(last.text)&&!/^\s/.test(txt)?' ':'';last.text+=sp+txt;last.runs.push(r);const ue=(e[0]-last.x)*cos+(e[1]-last.y)*sin;last.len=Math.max(last.len,ue);continue;}}
+    L.push({runs:[r],x:ox,y:oy,cos,sin,size,len:Math.max(0,(e[0]-ox)*cos+(e[1]-oy)*sin),text:txt,F:r.F,fref:r.fref,fname:r.fname,color:r.color||'rgb(0,0,0)',top:r.top&&!r.form,vert:!!r.F.vert,inv:r.tmode===3,th:r.th,tc:r.tc,fs:r.fs});}
+  L.forEach(l=>{l.text=l.text.replace(/\s+$/,'');});return L.filter(l=>l.text.trim());}
+function lineHit(l,px,py){const dx=px-l.x,dy=py-l.y,u=dx*l.cos+dy*l.sin,v=-dx*l.sin+dy*l.cos;return u>-.15*l.size&&u<l.len+.15*l.size&&v>-.3*l.size&&v<1.0*l.size;}
+const lineKey=l=>l.runs.map(r=>r.id+(r.top?'':'f'+r.g.length+'@'+Math.round(r.g[0].x)+','+Math.round(r.g[0].y))).join('|');
+/* 新字要用的字型：原本的字型裡有這個字就用原字型（一模一樣），沒有才用電腦內建的相近字型 */
+function encMap(F){if(F._enc)return F._enc;const m=new Map(),add=(u,c,nb)=>{if(u&&[...u].length===1&&!m.has(u))m.set(u,[c,nb]);};
+  if(F.tu)for(const[c,u]of F.tu)add(u,c,F.sub==='Type0'?2:1);
+  if(F.sub!=='Type0'){for(let c=0;c<256;c++)add(F.uni(c,1),c,1);}
+  else if(F.prog&&F.prog.cmaps&&F.prog.cmaps[31]&&F.cid&&F.cid(65)===65){for(const[u,g]of F.prog.cmaps[31])if(u<0x10000)add(String.fromCharCode(u),g,2);}
+  return F._enc=m;}
+function canUse(F,ch){if(!F||!F.codes||F.t3||F.vert)return null;const e=encMap(F).get(ch);
+  if(!e){if(!F.embedded&&F.sub==='Type0'&&F.uniRaw&&ch.charCodeAt(0)<0x10000){try{if(F.uniRaw(ch.charCodeAt(0),2)===ch)return[ch.charCodeAt(0),2];}catch(err){}}return null;}
+  if(F.embedded){if(!F.prog)return F.tu&&F.tu.size?e:null;const p=F.path(e[0]);if(p===null&&!/\s/.test(ch))return null;if(p===undefined)return null;}
+  return e;}
+function fbCss(serif,bold,italic,latin){return(italic?'italic ':'')+(bold?'700 ':'400 ')+'100px '+(latin?(serif?FAMS.serif:FAMS.sans):(serif?FAMS.cserif:FAMS.csans));}
+function measureCss(css,ch){textCtx.font=css;return textCtx.measureText(ch).width/100;}
+/* 排字：每個字先找原本那一行用過的字型（一模一樣），都沒有才用電腦內建的相近字型 */
+function layoutText(text,Fs,size,o){const th=o.th||1,tcPage=o.tcPage||0,segs=[];let x=0;const fb=fbCss(o.serif,o.bold,o.italic,o.latin),miss=new Set();
+  for(const ch of text){let e=null,fi=-1,w;for(let k=0;k<Fs.length&&!e;k++){e=canUse(Fs[k],ch);if(e)fi=k;}
+    if(e){const F=Fs[fi];let w0=F.w(e[0]);if(w0==null)w0=fbWidth(F,ch)*1000;w=(w0/1000*size+tcPage+(ch===' '&&e[1]===1?(o.twPage||0):0))*th;}
+    else{w=measureCss(fb,ch)*size*th;if(!/\s/.test(ch))miss.add(ch);}
+    const kind=e?'o'+fi:'f',last=segs[segs.length-1];if(!last||last.kind!==kind)segs.push({kind,fi,x,gl:[]});segs[segs.length-1].gl.push({ch,e,x,w});x+=w;}
+  return{segs,width:x,miss:[...miss],fb,off:0};}
+const styleOf=(m,Fs)=>m.k==='edit'?{serif:!!(Fs[0]&&Fs[0].serif),bold:!!(Fs[0]&&Fs[0].bold),italic:!!(Fs[0]&&Fs[0].italic),latin:!!(Fs[0]&&!Fs[0].cjk)}:{serif:m.font==='serif',bold:!!m.bold};
+function editLayout(m,Fs){const st=styleOf(m,Fs),lay=layoutText(m.text,Fs,m.size,{th:m.th,tcPage:m.tcPage,serif:st.serif,bold:st.bold,italic:st.italic,latin:st.latin});lay.off=m.align==='c'?(m.len-lay.width)/2:m.align==='r'?m.len-lay.width:0;return lay;}
+const markLayout=(m,Fs)=>m.k==='edit'?editLayout(m,Fs):layoutText(m.text,[],m.size,styleOf(m,Fs));
+const markCS=m=>{if(m.k==='edit')return[m.cos,m.sin];const t=-(m.a||0)*Math.PI/180;return[Math.cos(t),Math.sin(t)];};
+async function markFonts(m,doc){if(m.k!=='edit'||!doc)return[];const out=[];for(const r of m.frefs||(m.fref?[m.fref]:[])){const F=await getFont(doc,toRef(r));if(F)out.push(F);}return out;}
+async function drawTextMark(R,ctx,m,Fs,base){const lay=markLayout(m,Fs),[cos,sin]=markCS(m),th=m.th||1;
+  if(m.k==='edit'&&m.cover){const pad=m.size*.12,B=mmul([cos,sin,-sin,cos,m.x,m.y],base);ctx.save();ctx.setTransform(B[0],B[1],B[2],B[3],B[4],B[5]);ctx.fillStyle=m.bg||'#fff';const x0=Math.min(0,lay.off)-pad,L=Math.max(m.len,lay.width+lay.off)+pad;ctx.fillRect(x0,-m.size*.28,L-x0,m.size*1.18);ctx.restore();}
+  const fake=R||{doc:null,ctx,base,gs:gs0()},sv=[fake.ctx,fake.base,fake.gs];fake.ctx=ctx;fake.base=base;fake.gs=Object.assign({},gs0(),{tmode:0,lw:1,fs:m.size,fcss:m.color,scss:m.color});
+  ctx.fillStyle=m.color||'#000';ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  for(const s of lay.segs)for(const g of s.gl){const d=lay.off+g.x,G=[m.size*th*cos,m.size*th*sin,-m.size*sin,m.size*cos,m.x+d*cos,m.y+d*sin];
+    if(s.kind!=='f'){const F=Lfont(Fs,s.fi);let w0=F.w(g.e[0]);if(w0==null)w0=fbWidth(F,g.ch)*1000;ctx.fillStyle=m.color||'#000';await drawGlyph(fake,F,g.e[0],g.ch,G,w0/1000);}
+    else if(!/\s/.test(g.ch)){const B=mmul(G,base),Q=mmul([1/100,0,0,-1/100,0,0],B);ctx.setTransform(Q[0],Q[1],Q[2],Q[3],Q[4],Q[5]);ctx.font=lay.fb;ctx.fillStyle=m.color||'#000';ctx.fillText(g.ch,0,0);}}
+  [fake.ctx,fake.base,fake.gs]=sv;ctx.setTransform(1,0,0,1,0,0);return lay;}
+const Lfont=(Fs,i)=>Fs[i];
+/* 拿掉原文字：同樣的移動距離，但不畫字，後面的字位置完全不變 */
+function blankOp(op,o){const n=o.fs&&o.th?-o.adv/(o.fs*o.th)*1000:0,tj=`[${fx(n)}] TJ`;
+  if(op.op==="'")return'T* '+tj;if(op.op==='"')return`${fx(+op.a[0]||0)} Tw ${fx(+op.a[1]||0)} Tc T* ${tj}`;return tj;}
+const hex2=b=>b.toString(16).padStart(2,'0');
+function codesHex(gl){let h='';for(const g of gl){const[c,nb]=g.e;h+=nb===2?hex2(c>>8)+hex2(c&255):hex2(c&255);}return'<'+h+'>';}
+const cssRgb=c=>{if(!c)return[0,0,0];let m=c.match(/^#([0-9a-f]{6})$/i);if(m){const v=parseInt(m[1],16);return[(v>>16)/255,((v>>8)&255)/255,(v&255)/255];}m=c.match(/rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/);return m?[m[1]/255,m[2]/255,m[3]/255]:[0,0,0];};
+/* 寫進 PDF 的文字指令；原字型沒有的字，用自己畫的「補字字型」（每個字是一張很清楚的小圖，各種看 PDF 的軟體顯示都一樣，也能搜尋、複製） */
+function textOps(m,lay,names,t3){const[cos,sin]=markCS(m),th=m.th||1,col=cssRgb(m.color);let s=`BT ${col.map(fx).join(' ')} rg ${fx(th*100)} Tz 0 Tw\n`;
+  const tm=d=>[m.size*cos,m.size*sin,-m.size*sin,m.size*cos,m.x+d*cos,m.y+d*sin].map(fx).join(' ');
+  for(const sg of lay.segs){if(sg.kind!=='f'){s+=`/${names[sg.fi]} 1 Tf ${fx((m.tcPage||0)/m.size)} Tc ${tm(lay.off+sg.x)} Tm ${codesHex(sg.gl)} Tj\n`;continue;}
+    let cur=null,buf='',x0=0;const flush=()=>{if(cur&&buf)s+=`/${cur} 1 Tf 0 Tc ${tm(lay.off+x0)} Tm <${buf}> Tj\n`;buf='';};
+    for(const g of sg.gl){const[fn,code]=t3(g.ch,lay.fb,m.color);if(fn!==cur){flush();cur=fn;x0=g.x;}buf+=hex2(code);}flush();}
+  return s+'ET\n';}
+/* 補字字型（Type3）：等所有頁面都寫完，再把用到的字一次畫好放進檔案 */
+function t3Pick(W,S,ch,css,color){const vk=css+'|'+color;let f=S.t3.find(x=>x.vk===vk&&(x.map.has(ch)||x.list.length<250));if(!f){f={vk,css,color,num:W.alloc(),map:new Map(),list:[],name:'RabyT'+(S.t3.length+1)};S.t3.push(f);}
+  let c=f.map.get(ch);if(c==null){c=f.list.length+1;f.map.set(ch,c);f.list.push(ch);}return[f,c];}
+async function t3Finish(W,S){const PX=256;for(const f of S.t3){const procs=[],xo=[],widths=[],col=cssRgb(f.color).map(v=>Math.round(v*255)),css=f.css.replace('100px',PX+'px');
+    for(let i=0;i<f.list.length;i++){const ch=f.list[i],code=i+1,adv=measureCss(f.css,ch)*1000;widths.push(fx(adv));let proc=`${fx(adv)} 0 d0\n`;
+      if(!/\s/.test(ch)){textCtx.font=css;const mt=textCtx.measureText(ch),L=Math.ceil(mt.actualBoundingBoxLeft||0)+3,Rr=Math.ceil(mt.actualBoundingBoxRight||PX*.6)+3,As=Math.ceil(mt.actualBoundingBoxAscent||PX*.8)+3,De=Math.ceil(mt.actualBoundingBoxDescent||PX*.2)+3,w=Math.max(1,L+Rr),h=Math.max(1,As+De);
+        const c=mkCanvas(w,h),x=c.getContext('2d');x.font=css;x.fillStyle='#000';x.fillText(ch,L,As);const d=x.getImageData(0,0,w,h).data,al=new Uint8Array(w*h),rgb=new Uint8Array(w*h*3);for(let p=0;p<w*h;p++){al[p]=d[p*4+3];rgb[p*3]=col[0];rgb[p*3+1]=col[1];rgb[p*3+2]=col[2];}
+        const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al)),im=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${sm} 0 R`,await deflate(rgb));
+        const k=1000/PX;xo.push(`/I${code} ${im} 0 R`);proc+=`q ${fx(w*k)} 0 0 ${fx(h*k)} ${fx(-L*k)} ${fx(-De*k)} cm /I${code} Do Q`;}
+      procs.push(`/g${code} ${W.stream('',enc(proc))} 0 R`);}
+    let tu='/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /RabyT3 def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange\n'+f.list.length+' beginbfchar\n';
+    f.list.forEach((ch,i)=>{let h='';for(const u of ch.split(''))h+=hex2(u.charCodeAt(0)>>8)+hex2(u.charCodeAt(0)&255);tu+=`<${hex2(i+1)}> <${h}>\n`;});tu+='endbfchar endcmap CMapName currentdict /CMap defineresource pop end end';
+    const tun=W.stream('',enc(tu));W.set(f.num,[`<< /Type /Font /Subtype /Type3 /FontBBox [-300 -400 1300 1200] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << ${procs.join(' ')} >> /Encoding << /Type /Encoding /Differences [1 ${f.list.map((_,i)=>'/g'+(i+1)).join(' ')}] >> /FirstChar 1 /LastChar ${f.list.length} /Widths [${widths.join(' ')}] /Resources << /XObject << ${xo.join(' ')} >> >> /ToUnicode ${tun} 0 R >>`]);}}
+/* 標記寫進 PDF */
+const markM=m=>{const t=-(m.a||0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t);return[c,s,-s,c,m.cx,m.cy];};
+const mtx=M=>M.map(fx).join(' ');
+function loadImgURL(u){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('圖片讀取失敗'));im.src=u;});}
+async function assetObj(W,a,S){if(S.img.has(a))return S.img.get(a);const im=await loadImgURL(a.url),w=im.naturalWidth,h=im.naturalHeight,c=mkCanvas(w,h),x=c.getContext('2d');x.drawImage(im,0,0);const d=x.getImageData(0,0,w,h).data,n=w*h,rgb=new Uint8Array(n*3),al=new Uint8Array(n);
+  for(let i=0;i<n;i++){rgb[i*3]=d[i*4];rgb[i*3+1]=d[i*4+1];rgb[i*3+2]=d[i*4+2];al[i]=d[i*4+3];}
+  const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al)),num=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${sm} 0 R`,await deflate(rgb));S.img.set(a,num);return num;}
+const toRef=r=>r&&typeof r.n==='number'?new Ref(r.n,r.g||0):null;
+async function marksOps(W,it,res,S,doc){let s='';const F=res.get('Font'),X=res.get('XObject'),G=res.get('ExtGState');let k=0;
+  for(const m of it.marks||[]){k++;
+    if(m.k==='edit'||m.k==='text'){const Fs=await markFonts(m,doc),lay=markLayout(m,Fs),refs=m.frefs||(m.fref?[m.fref]:[]),names=Fs.map((_,j)=>'RabyO'+k+'_'+j);
+      lay.segs.forEach(g=>{if(g.kind!=='f')F.set(names[g.fi],toRef(refs[g.fi]));});
+      if(m.k==='edit'&&m.cover){const pad=m.size*.12,L=Math.max(m.len,lay.width+lay.off)+pad,x0=Math.min(0,lay.off)-pad;s+=`q ${cssRgb(m.bg||'#fff').map(fx).join(' ')} rg ${mtx([m.cos,m.sin,-m.sin,m.cos,m.x,m.y])} cm ${fx(x0)} ${fx(-m.size*.28)} ${fx(L-x0)} ${fx(m.size*1.18)} re f Q\n`;}
+      s+='q\n'+textOps(m,lay,names,(ch,css,color)=>{const[f,c]=t3Pick(W,S,ch,css,color||'#000');F.set(f.name,new NewRef(f.num));return[f.name,c];})+'Q\n';}
+    else if(m.k==='img'){const a=(S.assets||new Map()).get(m.asset);if(!a)continue;const num=await assetObj(W,a,S),nm='RabyM'+num;X.set(nm,new NewRef(num));let g='';
+      if(m.blend==='multiply'){if(!S.mul)S.mul=W.add(['<< /Type /ExtGState /BM /Multiply >>']);G.set('RabyMul',new NewRef(S.mul));g='/RabyMul gs ';}
+      s+=`q ${g}${mtx(mmul([m.w,0,0,m.h,-m.w/2,-m.h/2],markM(m)))} cm /${nm} Do Q\n`;}
+    else if(m.k==='ink'){const col=cssRgb(m.color);s+=`q ${mtx(markM(m))} cm ${col.map(fx).join(' ')} RG ${fx(m.lw||1.6)} w 1 J 1 j\n`;
+      for(const st of m.strokes||[]){for(let i=0;i<st.length;i+=2){const x=st[i]*m.w-m.w/2,y=m.h/2-st[i+1]*m.h;s+=`${fx(x)} ${fx(y)} ${i?'l':'m'} `;}if(st.length===2)s+=`${fx(st[0]*m.w-m.w/2+.01)} ${fx(m.h/2-st[1]*m.h)} l `;s+='S\n';}s+='Q\n';}
+    else if(m.k==='box'){s+=`q ${cssRgb(m.color||'#fff').map(fx).join(' ')} rg ${mtx(markM(m))} cm ${fx(-m.w/2)} ${fx(-m.h/2)} ${fx(m.w)} ${fx(m.h)} re f Q\n`;}}
+  return s;}
+/* 改字：把原本那幾段字的指令換成「只移動、不畫字」 */
+async function rewriteContent(pg,marks){const po=await pageOps(pg),rep=new Map();for(const m of marks)if(m.k==='edit'&&m.top)for(const o of m.ids){const op=po.ops[o.id];if(op&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(o.id,blankOp(op,o));}
+  if(!rep.size)return null;const parts=[];let p=0;const ids=[...rep.keys()].sort((a,b)=>po.ops[a].s-po.ops[b].s);for(const id of ids){const op=po.ops[id];parts.push(po.bytes.subarray(p,op.s),enc(rep.get(id)));p=op.e;}parts.push(po.bytes.subarray(p));
+  const n=parts.reduce((a,b)=>a+b.length,0),out=new Uint8Array(n);let q=0;for(const x of parts){out.set(x,q);q+=x.length;}return out;}
+async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任何頁面');const W=new Writer(),pagesNum=W.alloc(),nums=items.map(()=>W.alloc()),pmaps=new Map(),copiers=new Map(),S={img:new Map(),t3:[],assets:opt.assets};
   items.forEach((it,i)=>{if(it.src.type!=='pdf')return;const d=it.src.page.doc;if(!pmaps.has(d))pmaps.set(d,new Map());const pm=pmaps.get(d),n=it.src.page.num;if(n!=null&&!pm.has(n))pm.set(n,nums[i]);});
   const fontNum=opt.pn.on?W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']):0,wm=opt.wm.text.trim()?await makeWatermark(W,opt.wm):null,imgObj=new Map();
-  for(let i=0;i<items.length;i++){const it=items[i],dict=new Map();let box,rot,resources,contents,mapRef=()=>'null',cp=null;
-    if(it.src.type==='pdf'){const pg=it.src.page,doc=pg.doc;cp=copiers.get(doc);if(!cp){cp=makeCopier(W,doc,pmaps.get(doc));copiers.set(doc,cp);}mapRef=cp.mapRef;
+  for(let i=0;i<items.length;i++){const it=items[i],dict=new Map();let box,rot,resources,contents,mapRef=()=>'null',cp=null,doc=null;
+    if(it.src.type==='pdf'){const pg=it.src.page;doc=pg.doc;cp=copiers.get(doc);if(!cp){cp=makeCopier(W,doc,pmaps.get(doc));copiers.set(doc,cp);}mapRef=cp.mapRef;
       const b=doc.box(pg);box=b.cb||b.mb;rot=(b.rot+it.rot)%360;
       for(const[k,v]of pg.dict)if(!['Parent','Type','MediaBox','CropBox','Rotate','Resources','Contents','B','StructParents'].includes(k))dict.set(k,v);
       dict.set('MediaBox',b.mb);if(b.cb)dict.set('CropBox',b.cb);const r=doc.res(pg.inh.Resources);resources=r instanceof Map?new Map(r):new Map();
       const c=pg.dict.get('Contents'),cr=doc.res(c);contents=Array.isArray(cr)?cr.slice():(c!=null&&cr!=null?[c]:[]);
-      for(const k of['XObject','Font']){const sub=doc.res(resources.get(k));resources.set(k,sub instanceof Map?new Map(sub):new Map());}
+      if(it.marks&&it.marks.some(m=>m.k==='edit'&&m.top)){const nb=await rewriteContent(pg,it.marks);if(nb)contents=[new NewRef(W.stream('/Filter /FlateDecode',await deflate(nb)))];}
+      for(const k of['XObject','Font','ExtGState']){const sub=doc.res(resources.get(k));resources.set(k,sub instanceof Map?new Map(sub):new Map());}
     }else{const im=it.src;let num=imgObj.get(im);if(!num){num=W.stream(`/Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,im.jpeg);imgObj.set(im,num);}
-      let PW,PH,dw,dh;if(opt.img==='orig'){PW=dw=im.w*.75;PH=dh=im.h*.75;}else{const land=im.w>im.h;PW=land?841.89:595.28;PH=land?595.28:841.89;const m=opt.img==='a4m'?28:0,k=Math.min((PW-2*m)/im.w,(PH-2*m)/im.h);dw=im.w*k;dh=im.h*k;}
-      box=[0,0,PW,PH];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()]]);
-      contents=[new NewRef(W.stream('',enc(`q ${fx(dw)} 0 0 ${fx(dh)} ${fx((PW-dw)/2)} ${fx((PH-dh)/2)} cm /RabyIm Do Q\n`)))];}
-    const ov=overlay(box,rot,i,items.length,opt,wm);
+      const g=imgGeom(im,opt.img);box=[0,0,g.PW,g.PH];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()],['ExtGState',new Map()]]);
+      contents=[new NewRef(W.stream('',enc(`q ${fx(g.dw)} 0 0 ${fx(g.dh)} ${fx((g.PW-g.dw)/2)} ${fx((g.PH-g.dh)/2)} cm /RabyIm Do Q\n`)))];}
+    const mk=it.marks&&it.marks.length?await marksOps(W,it,resources,S,doc):'';
+    const ov=mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(W.stream('',enc('\nQ\n'+ov)))];}
-    for(const k of['XObject','Font'])if(!resources.get(k).size)resources.delete(k);
+    for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)cp.flush();}
-  W.set(pagesNum,[`<< /Type /Pages /Kids [${nums.map(n=>n+' 0 R').join(' ')}] /Count ${nums.length} >>`]);
+  await t3Finish(W,S);W.set(pagesNum,[`<< /Type /Pages /Kids [${nums.map(n=>n+' 0 R').join(' ')}] /Count ${nums.length} >>`]);
   const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R >>`]),info=W.add(['<< /Producer (Raby PDF) >>']);return W.build(root,info);}
+function imgGeom(im,mode){let PW,PH,dw,dh;if(mode==='orig'){PW=dw=im.w*.75;PH=dh=im.h*.75;}else{const land=im.w>im.h;PW=land?841.89:595.28;PH=land?595.28:841.89;const m=mode==='a4m'?28:0,k=Math.min((PW-2*m)/im.w,(PH-2*m)/im.h);dw=im.w*k;dh=im.h*k;}return{PW,PH,dw,dh};}
 
 /* ============ 狀態 ============ */
 const A={items:[],sel:new Set(),wm:{text:'',size:60,angle:30,opacity:.18,color:'#888888',tile:false},pn:{on:false,fmt:'nt',pos:'c',size:10},img:'a4m',noWelcome:false};
@@ -760,29 +861,270 @@ reg('pages.duplicate','複製頁面','pages',a=>{const s=pagesOf(a.pages);for(le
 reg('watermark.set','設定浮水印（每一頁都會有）','text（文字，可換行）, size（寬度佔頁面百分比 10-100）, angle（角度）, opacity（0.05-1）, color（#RRGGBB）, tile（true 表示鋪滿）',a=>{if(a.text!=null)A.wm.text=String(a.text).slice(0,60);if(a.size!=null)A.wm.size=clamp(+a.size||60,10,100);if(a.angle!=null)A.wm.angle=clamp(+a.angle||0,-180,180);if(a.opacity!=null)A.wm.opacity=clamp(+a.opacity||.18,.03,1);if(/^#[0-9a-fA-F]{6}$/.test(a.color||''))A.wm.color=a.color;if(a.tile!=null)A.wm.tile=!!a.tile;});
 reg('watermark.clear','拿掉浮水印','無',()=>{A.wm.text='';});
 reg('pagenumber.set','設定頁碼','on（true、false）, format（"n"＝1、"nt"＝1 / 5、"p"＝- 1 -）, position（"l" 左、"c" 中、"r" 右）, size（字級 6-36）',a=>{A.pn.on=a.on!==false;if(['n','nt','p'].includes(a.format))A.pn.fmt=a.format;if(['l','c','r'].includes(a.position))A.pn.pos=a.position;if(a.size!=null)A.pn.size=clamp(+a.size||10,6,36);});
-function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
-function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,40)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();syncForm();}return{ok,fail};}
-function act(id,args){try{runCmd(id,args);commit();syncForm();}catch(e){toast(e.message);}}
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==='object'?args:{});}
+async function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,40)){try{await runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();syncForm();}return{ok,fail};}
+function act(id,args){try{const r=runCmd(id,args);const done=v=>{if(v!=='nocommit')commit();syncForm();if(E.on)drawEditor();};if(r&&r.then)return r.then(done,e=>toast(e.message));done(r);}catch(e){toast(e.message);}}
 function summary(){const groups=[];A.items.forEach((it,i)=>{const nm=it.src.type==='pdf'?it.src.name:it.src.name+'（圖片）',g=groups[groups.length-1];if(g&&g.file===nm)g.to=i+1;else groups.push({file:nm,from:i+1,to:i+1});});
-  return{totalPages:A.items.length,files:groups,rotated:A.items.map((it,i)=>it.rot?{page:i+1,deg:it.rot}:null).filter(Boolean),selected:A.items.map((it,i)=>A.sel.has(it.id)?i+1:0).filter(Boolean),watermark:A.wm.text||null,pageNumber:A.pn.on};}
+  return{totalPages:A.items.length,files:groups,rotated:A.items.map((it,i)=>it.rot?{page:i+1,deg:it.rot}:null).filter(Boolean),selected:A.items.map((it,i)=>A.sel.has(it.id)?i+1:0).filter(Boolean),watermark:A.wm.text||null,pageNumber:A.pn.on,marks:A.items.map((it,i)=>it.marks&&it.marks.length?{page:i+1,items:it.marks.map((m,k)=>({index:k+1,type:{edit:'改過的字',text:'新加的字',img:'簽名或印章',ink:'手寫簽名',box:'遮蓋'}[m.k],text:m.text}))}:null).filter(Boolean),savedSignatures:libGet().filter(x=>x.kind==='sig').length,savedStamps:libGet().filter(x=>x.kind==='stamp').length};}
 async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
-  const out=await callLLM('你在操作一個 PDF 整理工具。依使用者的要求，輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。頁碼從 1 開始，是「目前的順序」。注意：刪除或移動之後頁碼會改變，所以要刪多頁時請用一個 pages.delete 一次列出全部頁碼，不要分成多個指令。做不到的事（例如壓縮、轉成 Word、辨識文字、改內文）就不要輸出指令。\n可用指令：\n'+cat,'目前文件：\n'+JSON.stringify(summary())+'\n\n使用者要求：'+text,2000);
+  const out=await callLLM('你在操作一個 PDF 整理工具。依使用者的要求，輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。頁碼從 1 開始，是「目前的順序」。注意：刪除或移動之後頁碼會改變，所以要刪多頁時請用一個 pages.delete 一次列出全部頁碼，不要分成多個指令。可以改內文（text.replace 會用原本的字型放在原本的位置）、加字、放簽名或印章、轉成圖片。做不到的事（例如壓縮、轉成 Word、辨識掃描圖裡的文字）就不要輸出指令。座標 x、y 以頁面左上角為 0，單位 pt。\n可用指令：\n'+cat,'目前文件：\n'+JSON.stringify(summary())+'\n\n使用者要求：'+text,2000);
   const a=out.indexOf('['),b=out.lastIndexOf(']');if(a<0||b<=a)throw new Error('AI 沒有給出可以執行的動作');let list;try{list=JSON.parse(out.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}
-  const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('這件事目前做不到（這個工具不能壓縮、轉檔或改內文）');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
+  const r=await runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('這件事目前做不到（這個工具不能壓縮、轉成 Word 或辨識掃描圖裡的字）');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
+
+/* ============ 頁面編輯：改字、加字、簽名、蓋章、白色遮蓋 ============ */
+A.assets=new Map();
+const E={on:false,i:0,zoom:1,mode:'edit',scale:1,cssBase:null,res:null,lines:[],pg:null,base:null,tok:0,sel:-1,pop:null};
+const totalRot=it=>it.src.type==='pdf'?((it.src.page.doc.box(it.src.page).rot+it.rot)%360):it.rot%360;
+async function itemPage(it){if(it.src.type==='pdf')return it.src.page;if(it._vp&&it._vp.key===A.img&&it._vp.src===it.src)return it._vp.pg;
+  const blob=await buildPDF([{...it,rot:0,marks:[]}],Object.assign({},A,{wm:{...A.wm,text:''},pn:{...A.pn,on:false}})),d=await PDFDoc.load(await blob.arrayBuffer(),'img');it._vp={key:A.img,src:it.src,pg:d.pages[0]};return d.pages[0];}
+const imgCache=new Map();function assetImg(id){const a=A.assets.get(id);if(!a)return null;let im=imgCache.get(a.url);if(!im){im=new Image();im.src=a.url;imgCache.set(a.url,im);}return im;}
+/* 在畫布上畫簽名／印章／遮蓋（縮圖和轉圖片用） */
+function drawMarkCanvas(ctx,base,m){if(m.k==='edit'||m.k==='text')return;const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);
+  if(m.k==='box'){ctx.fillStyle=m.color||'#fff';ctx.fillRect(-m.w/2,-m.h/2,m.w,m.h);}
+  else if(m.k==='img'){const im=assetImg(m.asset);if(im&&im.complete&&im.naturalWidth){if(m.blend==='multiply')ctx.globalCompositeOperation='multiply';ctx.scale(1,-1);ctx.drawImage(im,-m.w/2,-m.h/2,m.w,m.h);}}
+  else if(m.k==='ink'){ctx.strokeStyle=m.color||'#000';ctx.lineWidth=m.lw||1.6;ctx.lineCap='round';ctx.lineJoin='round';for(const st of m.strokes||[]){ctx.beginPath();for(let i=0;i<st.length;i+=2){const x=st[i]*m.w-m.w/2,y=m.h/2-st[i+1]*m.h;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}if(st.length===2)ctx.lineTo(st[0]*m.w-m.w/2+.3,m.h/2-st[1]*m.h);ctx.stroke();}}
+  ctx.restore();}
+async function drawTextMarks(R,ctx,base,it,pg,kinds){for(const m of it.marks||[]){if(!kinds.includes(m.k))continue;await drawTextMark(R,ctx,m,await markFonts(m,pg&&pg.doc),base);}}
+const editSkip=it=>{const s=new Set();for(const m of it.marks||[])if(m.k==='edit'&&m.top)m.ids.forEach(o=>s.add(o.id));return s;};
+async function renderItem(it,scale,full){const pg=await itemPage(it);return renderPage(pg,scale,{rot:it.rot,skip:editSkip(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,full?['edit','text']:['edit']);if(full)for(const m of it.marks||[])drawMarkCanvas(ctx,R.base,m);}});}
+/* ---------- 縮圖 ---------- */
+const TH=new WeakMap();let thQ=[],thRun=false;
+function thumbKey(it){return it.rot+'|'+(it.marks?it.marks.length+':'+(TH.get(it.marks)||(TH.set(it.marks,Math.random()),TH.get(it.marks))):'0');}
+function queueThumb(it,paper){thQ.push([it,paper]);if(!thRun){thRun=true;setTimeout(runThumbs,30);}}
+async function runThumbs(){thRun=true;while(thQ.length){const[it,paper]=thQ.shift();if(!paper.isConnected)continue;const src=it.src.type==='pdf'?it.src.page:it.src,c=src._th||(src._th=new Map()),k=thumbKey(it);let url=c.get(k);
+    if(!url){try{const pg=await itemPage(it),pb=pageBase(pg,1,it.rot),s=Math.min(240/pb.W,300/pb.H);await Promise.all([...(it.marks||[])].filter(m=>m.k==='img').map(m=>{const im=assetImg(m.asset);return im&&!im.complete?new Promise(r=>{im.onload=im.onerror=r;}):0;}));
+        const r=await renderItem(it,s,true);url=r.canvas.toDataURL('image/jpeg',.8);c.set(k,url);}catch(e){url='';}}
+    if(url&&paper.isConnected){paper.textContent='';const im=el('img');im.src=url;im.draggable=false;paper.append(im);}}thRun=false;}
+/* ---------- 編輯畫面 ---------- */
+function openEditor(i){if(!A.items.length)return toast('請先加入 PDF 或圖片');E.i=clamp(i|0,0,A.items.length-1);E.on=true;E.sel=-1;closePop();$('#editor').hidden=false;$('#gridWrap').hidden=true;$('#bar2').hidden=true;setMode(E.mode);drawEditor(true);}
+function closeEditor(){E.on=false;closePop();$('#editor').hidden=true;$('#gridWrap').hidden=false;$('#bar2').hidden=false;refresh();}
+function setMode(m){E.mode=m;document.querySelectorAll('#edTools [data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('#edPage').dataset.mode=m;
+  const H={move:'拖曳放上去的簽名、印章、文字；拉右下角改大小；按 Delete 刪除。',edit:'把滑鼠移到原本的字上，點一下就能直接改。新字會放在原來的位置、用原來的字型。',text:'在頁面上點一下，就在那裡加一行字。',box:'在頁面上拖一個框，蓋掉不要的地方（例如舊的字、塗改）。'};$('#edHint').textContent=H[m]||'';hideHl();}
+async function drawEditor(full){const it=A.items[E.i];if(!it)return closeEditor();const tok=++E.tok,pg=await itemPage(it),dpr=devicePixelRatio||1,pb1=pageBase(pg,1,it.rot),wrapW=Math.max(200,$('#edScroll').clientWidth-48),wrapH=Math.max(200,$('#edScroll').clientHeight-48);
+  const fit=Math.min(wrapW/pb1.W,E.zoomFitH?wrapH/pb1.H:9),s=clamp(fit*E.zoom,.15,8);$('#edPno').textContent=`第 ${E.i+1} / ${A.items.length} 頁`;$('#edZoom').textContent=Math.round(s*100/ (96/72))+'%';
+  const sig=it.rot+'|'+JSON.stringify((it.marks||[]).filter(m=>m.k==='edit').map(m=>[m.key,m.text,m.align,m.color]));
+  if(full||!E.base||E.scale!==s||E.pg!==pg||E.sig!==sig){E.sig=sig;$('#edBusy').hidden=false;const r=await renderPage(pg,s*dpr,{rot:it.rot,skip:editSkip(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,['edit']);}});$('#edBusy').hidden=true;if(tok!==E.tok)return;
+    E.base=r.canvas;E.res=r;E.scale=s;E.pg=pg;E.cssBase=pageBase(pg,s,it.rot).base;E.rot=r.rot;E.lines=it.src.type==='pdf'?textLines(r.runs):[];E.notes=r.notes;}
+  const cv=$('#edCv'),r=E.res;if(cv.width!==r.W||cv.height!==r.H){cv.width=r.W;cv.height=r.H;}cv.style.width=r.W/dpr+'px';cv.style.height=r.H/dpr+'px';$('#edPage').style.width=r.W/dpr+'px';$('#edPage').style.height=r.H/dpr+'px';
+  await compose();renderMarksDom();
+  const notes=[...(E.notes||[])];if(it.src.type==='pdf'&&!E.lines.length)notes.unshift('這頁沒有可以改的文字（可能是掃描的圖片）。可以用「白色遮蓋」蓋掉，再用「加文字」寫上新的');$('#edNote').textContent=notes.join('；');$('#edNote').hidden=!notes.length;}
+async function compose(){const it=A.items[E.i],cv=$('#edCv'),x=cv.getContext('2d');if(!E.base)return;x.setTransform(1,0,0,1,0,0);x.drawImage(E.base,0,0);const dpr=devicePixelRatio||1,b=E.res.base;await drawTextMarks(null,x,b,it,E.pg,['text']);}
+/* 頁面座標 ↔ 畫面座標 */
+const toView=(x,y)=>mapp(E.cssBase,x,y);
+function toPage(ev){const r=$('#edPage').getBoundingClientRect();return mapp(minv(E.cssBase),ev.clientX-r.left,ev.clientY-r.top);}
+function setMarks(list,keepSel){const it=A.items[E.i];it.marks=list;if(!keepSel)E.sel=Math.min(E.sel,list.length-1);}
+function updMark(idx,patch){const it=A.items[E.i],list=(it.marks||[]).slice();list[idx]=Object.assign({},list[idx],patch);it.marks=list;}
+/* 簽名、印章、遮蓋、新文字：可以拖曳的框 */
+function textBox(m){const lay=layoutText(m.text||' ',[],m.size,{serif:m.font==='serif',bold:m.bold});return{w:Math.max(lay.width,m.size),h:m.size*1.25};}
+function renderMarksDom(){const ov=$('#edOv'),it=A.items[E.i];ov.textContent='';if(!it||!E.cssBase)return;const s=E.scale,vr=E.rot||0;
+  (it.marks||[]).forEach((m,idx)=>{if(m.k==='edit')return;const d=el('div','mk mk-'+m.k+(idx===E.sel?' sel':''));d.dataset.i=idx;let w,h,cx,cy,ang;
+    if(m.k==='text'){const tb=textBox(m),t=-(m.a||0)*Math.PI/180,c=Math.cos(t),sn=Math.sin(t),mx=tb.w/2,my=m.size*.32;cx=m.x+c*mx-sn*my;cy=m.y+sn*mx+c*my;w=tb.w;h=tb.h;}else{w=m.w;h=m.h;cx=m.cx;cy=m.cy;}
+    ang=((m.a||0)+vr)%360;const v=toView(cx,cy);d.style.cssText=`left:${v[0]}px;top:${v[1]}px;width:${w*s}px;height:${h*s}px;transform:translate(-50%,-50%) rotate(${ang}deg)`;
+    if(m.k==='img'){const im=assetImg(m.asset);if(im){const c=im.cloneNode();c.draggable=false;if(m.blend==='multiply')c.style.mixBlendMode='multiply';d.append(c);}}
+    else if(m.k==='ink'){const c=mkCanvas(Math.max(2,w*s*2),Math.max(2,h*s*2)),x=c.getContext('2d');x.scale(c.width/m.w,c.height/m.h);x.strokeStyle=m.color;x.lineWidth=m.lw||1.6;x.lineCap='round';x.lineJoin='round';for(const st of m.strokes||[]){x.beginPath();for(let i=0;i<st.length;i+=2){i?x.lineTo(st[i]*m.w,st[i+1]*m.h):x.moveTo(st[i]*m.w,st[i+1]*m.h);}x.stroke();}d.append(c);}
+    else if(m.k==='box')d.style.background=m.color||'#fff';
+    if(idx===E.sel){const del=el('button','mkdel','✕');del.title='刪除（Delete）';del.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(del);if(m.k!=='text'){const rz=el('i','mkrz');rz.title='拉這裡改大小';rz.dataset.rz='1';d.append(rz);}}
+    ov.append(d);});}
+function removeMark(idx){const it=A.items[E.i];if(!it||!it.marks||!it.marks[idx])return;const m=it.marks[idx];setMarks(it.marks.filter((_,j)=>j!==idx));E.sel=-1;closePop();commit();if(m.k==='edit')drawEditor(true);else{compose();renderMarksDom();}}
+/* 滑鼠：拖曳框、點字、畫遮蓋 */
+let drag=null;
+function edDown(e){if(e.button!==0||!E.cssBase)return;if(e.target.closest('#edPop'))return;const it=A.items[E.i],mkEl=e.target.closest('.mk');const p=toPage(e);
+  if(mkEl){const idx=+mkEl.dataset.i,m=it.marks[idx];if(E.sel!==idx){E.sel=idx;renderMarksDom();}e.preventDefault();const rz=!!e.target.dataset.rz;drag={idx,start:p,orig:{...m},rz,moved:false};$('#edPage').setPointerCapture(e.pointerId);
+    if(m.k==='text'&&e.detail>=2){drag=null;openPop(idx);}return;}
+  if(E.mode==='edit'){const ln=hitLine(p);if(ln){e.preventDefault();openEditLine(ln);}else{E.sel=-1;closePop();renderMarksDom();}return;}
+  if(E.mode==='text'){e.preventDefault();addTextAt(p);return;}
+  if(E.mode==='box'){e.preventDefault();drag={box:true,start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
+  E.sel=-1;closePop();renderMarksDom();}
+function edMove(e){if(!E.cssBase)return;const p=toPage(e);
+  if(!drag){if(E.mode==='edit'){const ln=hitLine(p);showHl(ln);$('#edPage').style.cursor=ln?'text':'default';}return;}
+  const it=A.items[E.i];if(drag.box){const a=drag.start,list=(it.marks||[]).slice(),m={k:'box',cx:(a[0]+p[0])/2,cy:(a[1]+p[1])/2,w:Math.abs(p[0]-a[0]),h:Math.abs(p[1]-a[1]),a:0,color:'#ffffff'};
+    if(E.rot%180){}if(drag.idx<0){list.push(m);drag.idx=list.length-1;}else list[drag.idx]=m;it.marks=list;E.sel=drag.idx;renderMarksDom();return;}
+  const dx=p[0]-drag.start[0],dy=p[1]-drag.start[1];if(Math.hypot(dx,dy)*E.scale>2)drag.moved=true;if(!drag.moved)return;const o=drag.orig;
+  if(drag.rz){const t=(o.a||0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t),lx=dx*c-dy*s,ly=-(dx*s+dy*c);let w=Math.max(8,o.w+lx*2),h=Math.max(6,o.h+ly*2),k=1;if(o.k!=='box'){k=Math.max(w/o.w,h/o.h);w=o.w*k;h=o.h*k;}updMark(drag.idx,o.k==='ink'?{w,h,lw:(o.lw||1.8)*k}:{w,h});}
+  else if(o.k==='text')updMark(drag.idx,{x:o.x+dx,y:o.y+dy});else updMark(drag.idx,{cx:o.cx+dx,cy:o.cy+dy});
+  renderMarksDom();if(o.k==='text')compose();}
+function edUp(e){if(!drag)return;const d=drag;drag=null;const it=A.items[E.i];
+  if(d.box){const m=it.marks&&it.marks[d.idx];if(!m||m.w*E.scale<4||m.h*E.scale<4){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));E.sel=-1;renderMarksDom();return;}E.sel=d.idx;commit();renderMarksDom();return;}
+  if(d.moved){commit();}else if(it.marks[d.idx]&&it.marks[d.idx].k==='text')openPop(d.idx);}
+function hitLine(p){let best=null;for(const l of E.lines)if(lineHit(l,p[0],p[1])&&(!best||l.size<best.size))best=l;return best;}
+function hideHl(){const h=$('#edHl');if(h)h.hidden=true;}
+function showHl(l){const h=$('#edHl');if(!l){h.hidden=true;return;}const s=E.scale,v=toView(l.x-l.sin*l.size*.95,l.y+l.cos*l.size*.95),it=A.items[E.i],m=(it.marks||[]).find(x=>x.k==='edit'&&x.key===lineKey(l)),len=m?Math.max(l.len,editLayout(m,lineFonts(l)).width):l.len;
+  const ang=Math.atan2(-(l.sin),l.cos)*180/Math.PI+(E.rot||0);h.style.cssText=`left:${v[0]}px;top:${v[1]}px;width:${(len+l.size*.2)*s}px;height:${l.size*1.25*s}px;transform:rotate(${ang}deg) translateX(${-l.size*.1*s}px)`;h.hidden=false;}
+/* ---------- 改原本的字 ---------- */
+function sampleBg(l){const r=E.res;if(!r)return'#ffffff';const x=E.base.getContext('2d'),pts=[];const k=r.base;for(const[u,v]of[[-.4,-.35],[l.len+.4*l.size,-.35],[-.4,1.05*l.size],[l.len/2,-.38*l.size],[l.len/2,1.08*l.size],[l.len+.4*l.size,1.05*l.size]]){const px=l.x+l.cos*u-l.sin*v,py=l.y+l.sin*u+l.cos*v,d=mapp(k,px,py);
+    try{const c=pixAt(E.base,d[0],d[1]);pts.push([c[0],c[1],c[2]]);}catch(e){}}
+  if(!pts.length)return'#ffffff';const md=i=>pts.map(p=>p[i]).sort((a,b)=>a-b)[pts.length>>1];return'#'+[md(0),md(1),md(2)].map(v=>v.toString(16).padStart(2,'0')).join('');}
+const plainRef=r=>r&&typeof r.n==='number'?{n:r.n,g:r.g}:null;
+function lineFrefs(l){const out=[],seen=new Set();for(const r of l.runs){const p=plainRef(r.fref);if(p&&!seen.has(p.n+'_'+p.g)){seen.add(p.n+'_'+p.g);out.push(p);}}return out;}
+function lineFonts(l){const out=[];for(const r of l.runs)if(r.F&&!out.includes(r.F))out.push(r.F);return out;}
+function openEditLine(l){const it=A.items[E.i],key=lineKey(l),idx=(it.marks||[]).findIndex(m=>m.k==='edit'&&m.key===key);
+  if(idx>=0)return openPop(idx);if(l.vert)return toast('直排的字目前不能改，可以用白色遮蓋＋加文字');
+  const fsz=l.fs||1,m={k:'edit',key,ids:l.runs.filter(r=>r.top&&!r.form).map(r=>({id:r.id,op:r.op,adv:r.adv,fs:r.fs,th:r.th})),orig:l.text,text:l.text,x:l.x,y:l.y,cos:l.cos,sin:l.sin,size:l.size,len:l.len,th:l.th||1,tcPage:(l.tc||0)*l.size/fsz,
+    color:l.color,fref:plainRef(l.fref),frefs:lineFrefs(l),fname:l.fname,top:l.top&&!l.inv,cover:!l.top||l.inv,bg:(!l.top||l.inv)?sampleBg(l):null,align:'l'};
+  if(!m.top)m.ids=[];const list=(it.marks||[]).slice();list.push(m);it.marks=list;E.pending=list.length-1;openPop(list.length-1,true);}
+/* 小視窗：改字內容、對齊、顏色、字大小 */
+function closePop(cancel){const p=E.pop;if(!p)return;E.pop=null;p.el.remove();if(p.isNew&&cancel){const it=A.items[E.i];setMarks(it.marks.filter((_,j)=>j!==p.idx));}}
+function openPop(idx,isNew){closePop();const it=A.items[E.i],m=it.marks[idx];if(!m)return;E.sel=m.k==='text'?idx:-1;renderMarksDom();
+  const s=E.scale,box=el('div');box.id='edPop';const inp=el('input');inp.value=m.text;inp.spellcheck=false;
+  const F=m.k==='edit'&&m.fref?null:null;const size=m.size*s,cos=m.k==='edit'?m.cos:Math.cos(-(m.a||0)*Math.PI/180),sin=m.k==='edit'?m.sin:Math.sin(-(m.a||0)*Math.PI/180);
+  const v=toView(m.x-sin*m.size*.95,m.y+cos*m.size*.95),ang=Math.atan2(-sin,cos)*180/Math.PI+(E.rot||0);
+  const fam=m.k==='edit'?(m.cover?'':''):'';inp.style.cssText=`font-size:${size}px;height:${m.size*1.3*s}px;min-width:${Math.max(60,(m.len||0)*s+size)}px;color:${m.color||'#000'};font-family:${(m.k==='text'?m.font==='serif':false)?FAMS.cserif:FAMS.csans};font-weight:${m.bold?700:400}`;
+  const wrap=el('div','popIn');wrap.style.cssText=`left:${v[0]}px;top:${v[1]}px;transform:rotate(${ang}deg);transform-origin:0 0`;wrap.append(inp);
+  const bar=el('div','popBar'),st=el('div','popSt');const B=(t,tip,fn,on)=>{const b=el('button',on?'on':'',t);b.title=tip;b.onpointerdown=e=>e.preventDefault();b.onclick=fn;bar.append(b);return b;};
+  const cur=()=>A.items[E.i].marks[E.pop?E.pop.idx:idx];
+  const upd=patch=>{updMark(E.pop.idx,patch);status();if(cur().k==='text'){compose();renderMarksDom();}};
+  const status=async()=>{const mm=cur();if(!mm)return;const Fs=mm.k==='edit'?await markFonts(mm,E.pg.doc):[];const lay=markLayout(Object.assign({},mm,{text:inp.value}),Fs);
+    if(mm.k==='edit'){if(!Fs.length)st.textContent='原本的字型讀不到，新字會用電腦內建的相近字型。';else if(lay.miss.length)st.textContent=`原本的字型裡沒有「${lay.miss.slice(0,12).join('、')}${lay.miss.length>12?'…':''}」，這幾個字會用相近字型補上；其他字用原本的字型。`;else st.textContent='✓ 全部用原本的字型，位置跟原來那一行對齊。';}
+    else st.textContent=`字大小 ${Math.round(mm.size*10)/10} pt`;};
+  if(m.k==='edit'){[['l','靠左','新字從原本那一行的開頭寫起'],['c','置中','新字對齊原本那一行的中間'],['r','靠右','新字對齊原本那一行的結尾']].forEach(([k,t,tip])=>{const b=B(t,tip,()=>{upd({align:k});bar.querySelectorAll('.al').forEach(x=>x.classList.toggle('on',x===b));});b.classList.add('al');if(m.align===k)b.classList.add('on');});
+    B('還原','改回原本的字',()=>{const i2=E.pop.idx;closePop();removeMark(i2);});}
+  else{B('－','字小一點',()=>{upd({size:Math.max(4,cur().size/1.15)});inp.style.fontSize=cur().size*s+'px';});B('＋','字大一點',()=>{upd({size:Math.min(300,cur().size*1.15)});inp.style.fontSize=cur().size*s+'px';});
+    const f=B(m.font==='serif'?'明體':'黑體','換字體（黑體／明體）',()=>{const nf=cur().font==='serif'?'sans':'serif';upd({font:nf});f.textContent=nf==='serif'?'明體':'黑體';inp.style.fontFamily=nf==='serif'?FAMS.cserif:FAMS.csans;});
+    const bb=B('粗','粗體',()=>{upd({bold:!cur().bold});bb.classList.toggle('on',cur().bold);inp.style.fontWeight=cur().bold?700:400;},m.bold);
+    B('刪除','刪掉這行字',()=>{const i2=E.pop.idx;closePop();removeMark(i2);});}
+  const col=el('input');col.type='color';col.title='顏色';col.value=(()=>{const c=cssRgb(m.color);return'#'+c.map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');})();col.oninput=()=>{upd({color:col.value});inp.style.color=col.value;};bar.append(col);
+  B('完成','完成（Enter）',()=>finishPop());
+  const pane=el('div','popPane');pane.append(bar,st);wrap.append(pane);box.append(wrap);$('#edPage').append(box);E.pop={el:box,idx,isNew,inp};
+  inp.oninput=()=>status();inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();finishPop();}else if(e.key==='Escape'){e.preventDefault();closePop(true);drawEditor(false);}e.stopPropagation();};
+  status();setTimeout(()=>{inp.focus();if(isNew&&m.k==='text')inp.select();},0);}
+function finishPop(){const p=E.pop;if(!p)return;const it=A.items[E.i],m=it.marks[p.idx],t=p.inp.value;
+  if(m.k==='text'&&!t.trim()){closePop(true);if(!p.isNew){setMarks(it.marks.filter((_,j)=>j!==p.idx));commit();}compose();renderMarksDom();return;}
+  if(m.k==='edit'&&t===m.orig&&m.align==='l'){E.pop=null;p.el.remove();setMarks(it.marks.filter((_,j)=>j!==p.idx));commit();drawEditor(true);return;}
+  updMark(p.idx,{text:t});E.pop=null;p.el.remove();commit();if(m.k==='edit')drawEditor(true);else{compose();renderMarksDom();}}
+function addTextAt(p){const it=A.items[E.i],t=(-(E.rot||0))%360,list=(it.marks||[]).slice();const th=-t*Math.PI/180;
+  list.push({k:'text',x:p[0]-Math.sin(th)*0,y:p[1]-14*.35,size:14,color:'#000000',text:'在這裡打字',font:'sans',bold:false,a:t});it.marks=list;E.sel=list.length-1;compose();renderMarksDom();openPop(list.length-1,true);}
+/* ---------- 簽名、印章 ---------- */
+const LIBK='raby-pdf-lib';
+const libGet=()=>{try{return JSON.parse(localStorage.getItem(LIBK)||'[]');}catch(e){return[];}};
+function libSave(list){for(let n=list.length;n>0;n--){try{localStorage.setItem(LIBK,JSON.stringify(list.slice(-n)));return true;}catch(e){}}return false;}
+function libAdd(item){const l=libGet();l.push(item);if(!libSave(l.slice(-24)))toast('瀏覽器空間不夠，這個沒有存起來，但這次還是可以用');}
+function viewCenter(){const sc=$('#edScroll'),r=$('#edPage').getBoundingClientRect(),s=sc.getBoundingClientRect();return mapp(minv(E.cssBase),s.left+s.width/2-r.left,s.top+Math.min(s.height,r.height)/2-r.top);}
+function placeLib(item,where,ii){const own=ii==null,i=own?E.i:ii,it=A.items[i];if(!it)return;const c=where||viewCenter(),a=(-totalRot(it)+360)%360;let m;
+  const w=item.kind==='stamp'?(item.wpt||95):160,h=w*item.h/item.w;
+  if(item.type==='ink')m={k:'ink',cx:c[0],cy:c[1],w,h,a,strokes:item.strokes,color:item.color,lw:item.lwRel?item.lwRel*w:1.8};
+  else{const id=item.id;if(!A.assets.has(id))A.assets.set(id,{url:item.url,w:item.w,h:item.h,kind:item.kind});m={k:'img',asset:id,cx:c[0],cy:c[1],w,h,a,blend:item.kind==='stamp'?'multiply':'normal'};}
+  const list=(it.marks||[]).slice();list.push(m);it.marks=list;if(E.on&&i===E.i){E.sel=list.length-1;setMode('move');renderMarksDom();}if(own){commit();toast('已放上去：可以拖曳位置、拉右下角改大小');}}
+/* 照片去背：把接近白色的紙底變透明，只留下筆跡或印泥 */
+function cutout(img,o){const k=Math.min(1,1400/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height)),w=Math.round((img.naturalWidth||img.width)*k),h=Math.round((img.naturalHeight||img.height)*k),c=mkCanvas(w,h),x=c.getContext('2d');x.drawImage(img,0,0,w,h);const id=x.getImageData(0,0,w,h),d=id.data;
+  const lum=[];for(let i=0;i<d.length;i+=16)lum.push(.3*d[i]+.59*d[i+1]+.11*d[i+2]);lum.sort((a,b)=>a-b);const paper=lum[Math.floor(lum.length*.7)]||255,th=paper*(1-o.strength*.5);
+  let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y++)for(let i=0;i<w;i++){const p=(y*w+i)*4,r=d[p],g=d[p+1],b=d[p+2],L=.3*r+.59*g+.11*b;let a;
+      if(o.red){const red=r-(g+b)/2;a=clamp((red-25)/60,0,1)*clamp((paper-L)/(paper*.15+1)+.4,0,1);}else a=clamp((th-L)/(th*.25+1),0,1);
+      d[p+3]=Math.round(a*255);if(o.color){d[p]=o.color[0];d[p+1]=o.color[1];d[p+2]=o.color[2];}else if(o.red){d[p]=Math.max(r,180);d[p+1]=Math.min(g,60);d[p+2]=Math.min(b,70);}if(a>.15){if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y;}}
+  x.putImageData(id,0,0);if(x1<0)return null;const pad=4;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);const o2=mkCanvas(x1-x0+1,y1-y0+1);o2.getContext('2d').drawImage(c,-x0,-y0);return o2;}
+/* 自己做印章：方形（名字章）、圓形（公司章）、橢圓（日期章） */
+function makeStamp(o){const S=800,c=mkCanvas(S,o.shape==='oval'?560:S),x=c.getContext('2d',{willReadFrequently:true}),col=o.color||'#d01c1c',W=c.width,H=c.height;x.strokeStyle=x.fillStyle=col;const fam='"DFKai-SB","BiauKai","標楷體","Kaiti TC","AR PL UKai TW",'+FAMS.cserif;
+  const t=(o.text||'').trim()||'印章';
+  if(o.shape==='square'){x.lineWidth=46;x.strokeRect(40,40,S-80,S-80);const ch=[...t].slice(0,9),n=ch.length,cols=n<=1?1:n<=4?2:3,rows=Math.ceil(n/cols),cw=(S-180)/cols,rh=(S-180)/rows;x.textAlign='center';x.textBaseline='middle';
+    x.font=`700 ${Math.min(cw,rh)*.92}px ${fam}`;ch.forEach((cc,i)=>{const col2=Math.floor(i/rows),row=i%rows,cx=S-90-cw*(col2+.5),cy=90+rh*(row+.5);x.save();x.translate(cx,cy);x.scale(cw/Math.min(cw,rh),rh/Math.min(cw,rh));x.fillText(cc,0,0);x.restore();});}
+  else if(o.shape==='round'){x.lineWidth=30;x.beginPath();x.arc(S/2,S/2,S/2-30,0,Math.PI*2);x.stroke();x.lineWidth=8;x.beginPath();x.arc(S/2,S/2,S/2-62,0,Math.PI*2);x.stroke();
+    const ch=[...t].slice(0,16),n=ch.length,span=Math.min(Math.PI*1.35,n*.3),r=S/2-140,fs=Math.min(110,r*span/n*1.05);x.font=`700 ${fs}px ${fam}`;x.textAlign='center';x.textBaseline='middle';
+    ch.forEach((cc,i)=>{const a=-Math.PI/2-span/2+span*(i+.5)/n;x.save();x.translate(S/2+Math.cos(a)*r,S/2+Math.sin(a)*r);x.rotate(a+Math.PI/2);x.fillText(cc,0,0);x.restore();});
+    x.save();x.translate(S/2,S/2+20);x.beginPath();for(let i=0;i<10;i++){const rr=i%2?42:105,a=-Math.PI/2+i*Math.PI/5;x.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);}x.closePath();x.fill();x.restore();
+    if(o.sub){x.font=`700 54px ${fam}`;x.fillText(o.sub.slice(0,14),S/2,S/2+210);}}
+  else{x.lineWidth=22;x.beginPath();x.ellipse(W/2,H/2,W/2-24,H/2-24,0,0,Math.PI*2);x.stroke();x.lineWidth=8;[H*.34,H*.66].forEach(yy=>{const dx=Math.sqrt(Math.max(0,1-Math.pow((yy-H/2)/(H/2-24),2)))*(W/2-24);x.beginPath();x.moveTo(W/2-dx+8,yy);x.lineTo(W/2+dx-8,yy);x.stroke();});
+    x.textAlign='center';x.textBaseline='middle';
+    /* 字太長就縮小，一定塞在橢圓裡面 */
+    const fit=(str,px,yy,band)=>{if(!str)return;const ry=H/2-24,rx=W/2-24,edge=Math.min(Math.abs(yy-band/2-H/2),Math.abs(yy+band/2-H/2))>=ry?0:Math.max(Math.abs(yy-band/2-H/2),Math.abs(yy+band/2-H/2)),avail=2*Math.sqrt(Math.max(0,1-Math.pow(edge/ry,2)))*rx-60;x.font=`700 ${px}px ${fam}`;const w=x.measureText(str).width;if(w>avail)x.font=`700 ${Math.max(20,px*avail/w)}px ${fam}`;x.fillText(str,W/2,yy);};
+    fit(t.slice(0,16),78,H*.2,70);const d=new Date();fit(o.date||`${d.getFullYear()-1911}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`,96,H/2,90);fit((o.sub||'').slice(0,16),70,H*.8,64);}
+  /* 一點點不均勻，比較像真的蓋上去 */
+  const id=x.getImageData(0,0,W,H),d=id.data;let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;for(let i=3;i<d.length;i+=4)if(d[i])d[i]=Math.round(d[i]*(.82+.18*rnd()));x.putImageData(id,0,0);return c;}
+function trimCanvas(c){const x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height).data;let x0=c.width,y0=c.height,x1=-1,y1=-1;for(let y=0;y<c.height;y++)for(let i=0;i<c.width;i++)if(d[(y*c.width+i)*4+3]>10){if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y;}if(x1<0)return c;const o=mkCanvas(x1-x0+9,y1-y0+9);o.getContext('2d').drawImage(c,-x0+4,-y0+4);return o;}
+/* ---------- 轉成圖片 ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;}
+function zipStore(files){const parts=[],cd=[];let off=0;const d=new Date(),tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of files){const nm=new TextEncoder().encode(f.name),crc=crc32(f.data),h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(8,0,true);h.setUint16(10,tm,true);h.setUint16(12,dt,true);h.setUint32(14,crc,true);h.setUint32(18,f.data.length,true);h.setUint32(22,f.data.length,true);h.setUint16(26,nm.length,true);h.setUint16(28,0,true);
+    parts.push(new Uint8Array(h.buffer),nm,f.data);const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(10,0,true);c.setUint16(12,tm,true);c.setUint16(14,dt,true);c.setUint32(16,crc,true);c.setUint32(20,f.data.length,true);c.setUint32(24,f.data.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);cd.push(new Uint8Array(c.buffer),nm);off+=30+nm.length+f.data.length;}
+  const cdSize=cd.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdSize,true);e.setUint32(16,off,true);return new Blob([...parts,...cd,new Uint8Array(e.buffer)],{type:'application/zip'});}
+async function exportImages(o){const idx=pagesOf(o.pages||'all'),fmt=o.format==='jpg'?'jpg':'png',dpi=clamp(+o.dpi||150,36,600),nm=($('#outName').value.trim()||'raby-pdf');if(!idx.length)throw new Error('沒有頁面');
+  const blob=await buildPDF(idx.map(i=>A.items[i]),A),doc=await PDFDoc.load(await blob.arrayBuffer(),'out'),files=[];const prog=o.onProgress||(()=>{});
+  for(let k=0;k<doc.pages.length;k++){prog(k,doc.pages.length);const r=await renderPage(doc.pages[k],dpi/72,{});const b=await new Promise(res=>r.canvas.toBlob(res,fmt==='jpg'?'image/jpeg':'image/png',.92));files.push({name:`${nm}-第${String(idx[k]+1).padStart(2,'0')}頁.${fmt}`,data:new Uint8Array(await b.arrayBuffer())});r.canvas.width=1;}
+  prog(doc.pages.length,doc.pages.length);if(files.length===1)download(new Blob([files[0].data],{type:fmt==='jpg'?'image/jpeg':'image/png'}),files[0].name);else download(zipStore(files),`${nm}-圖片-${stamp()}.zip`);return files.length;}
+/* ---------- 簽名、印章視窗 ---------- */
+function tabs(dlg){const bs=dlg.querySelectorAll('.tabs button');bs.forEach(b=>b.onclick=()=>{bs.forEach(x=>x.classList.toggle('on',x===b));dlg.querySelectorAll('.tp').forEach(p=>p.hidden=p.dataset.t!==b.dataset.t);dlg.dataset.tab=b.dataset.t;if(b.dataset.t==='saved')fillLib(dlg);});dlg.dataset.tab=bs[0].dataset.t;}
+function fillLib(dlg){const kind=dlg.id==='dSig'?'sig':'stamp',box=dlg.querySelector('.lib'),list=libGet().map((x,i)=>[x,i]).filter(([x])=>x.kind===kind).reverse();box.textContent='';
+  if(!list.length){box.append(el('div','hint',kind==='sig'?'還沒有存過簽名。':'還沒有存過印章。'));return;}
+  for(const[x,i]of list){const c=el('div','libIt'),th=x.type==='ink'?inkThumb(x):Object.assign(el('img'),{src:x.url});const del=el('button','','✕');del.title='從這台電腦刪掉';del.onclick=e=>{e.stopPropagation();const l=libGet();l.splice(i,1);libSave(l);fillLib(dlg);};
+    c.append(th,del);c.title='點一下放到頁面上';c.onclick=()=>{dlg.close();placeLib(x);};box.append(c);}}
+function inkThumb(x){const c=mkCanvas(240,Math.max(20,240*x.h/x.w)),g=c.getContext('2d');g.strokeStyle=x.color;g.lineWidth=Math.max(1.5,(x.lwRel||.012)*240);g.lineCap=g.lineJoin='round';for(const st of x.strokes){g.beginPath();for(let i=0;i<st.length;i+=2)i?g.lineTo(st[i]*c.width,st[i+1]*c.height):g.moveTo(st[i]*c.width,st[i+1]*c.height);g.stroke();}return c;}
+const PAD={strokes:[],color:'#111111',lw:5};
+function padDraw(){const c=$('#sigPad'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);g.strokeStyle='#dfe3ea';g.lineWidth=2;g.setLineDash([10,8]);g.beginPath();g.moveTo(40,c.height*.72);g.lineTo(c.width-40,c.height*.72);g.stroke();g.setLineDash([]);
+  g.strokeStyle=PAD.color;g.lineWidth=PAD.lw;g.lineCap=g.lineJoin='round';for(const st of PAD.strokes){g.beginPath();for(let i=0;i<st.length;i+=2)i?g.lineTo(st[i],st[i+1]):g.moveTo(st[i],st[i+1]);if(st.length===2)g.lineTo(st[0]+.5,st[1]);g.stroke();}}
+function padInit(){const c=$('#sigPad');let cur=null;const pt=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*c.width/r.width,(e.clientY-r.top)*c.height/r.height];};
+  c.onpointerdown=e=>{e.preventDefault();c.setPointerCapture(e.pointerId);cur=pt(e);PAD.strokes.push(cur);padDraw();};
+  c.onpointermove=e=>{if(!cur)return;const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];for(const ev of evs){const p=pt(ev),l=cur.length;if(Math.hypot(p[0]-cur[l-2],p[1]-cur[l-1])>1.2)cur.push(p[0],p[1]);}padDraw();};
+  c.onpointerup=c.onpointercancel=()=>{cur=null;};
+  $('#sigClr').onclick=()=>{PAD.strokes=[];padDraw();};$('#sigUndo').onclick=()=>{PAD.strokes.pop();padDraw();};
+  document.querySelectorAll('#sigColors button').forEach(b=>b.onclick=()=>{PAD.color=b.dataset.c;document.querySelectorAll('#sigColors button').forEach(x=>x.classList.toggle('on',x===b));padDraw();});
+  $('#sigLw').oninput=()=>{PAD.lw=+$('#sigLw').value;padDraw();};}
+function padItem(){const pts=PAD.strokes.flat();if(!pts.length)return null;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<pts.length;i+=2){x0=Math.min(x0,pts[i]);x1=Math.max(x1,pts[i]);y0=Math.min(y0,pts[i+1]);y1=Math.max(y1,pts[i+1]);}
+  const pad=PAD.lw,w=Math.max(10,x1-x0+pad*2),h=Math.max(10,y1-y0+pad*2);return{id:'s'+Date.now().toString(36),kind:'sig',type:'ink',w,h,color:PAD.color,lwRel:PAD.lw/w,strokes:PAD.strokes.map(st=>st.map((v,i)=>i%2?(v-y0+pad)/h:(v-x0+pad)/w).map(v=>Math.round(v*10000)/10000)),t:Date.now()};}
+let sigPhoto=null,stPhoto=null;
+async function pickImage(){return new Promise(res=>{const f=el('input');f.type='file';f.accept='image/*';f.onchange=()=>{const file=f.files[0];if(!file)return res(null);const im=new Image();im.onload=()=>res(im);im.onerror=()=>{toast('這張圖片打不開');res(null);};im.src=URL.createObjectURL(file);};f.click();});}
+function showPrev(cv,src){const g=cv.getContext('2d');if(!src){cv.width=600;cv.height=200;g.fillStyle='#f3f4f6';g.fillRect(0,0,600,200);g.fillStyle='#999';g.font='20px sans-serif';g.textAlign='center';g.fillText('還沒有選照片',300,105);return;}const k=Math.min(600/src.width,260/src.height,3);cv.width=Math.max(1,src.width*k);cv.height=Math.max(1,src.height*k);g.clearRect(0,0,cv.width,cv.height);
+  for(let y=0;y<cv.height;y+=12)for(let x=0;x<cv.width;x+=12){g.fillStyle=((x+y)/12)%2?'#eee':'#fff';g.fillRect(x,y,12,12);}g.drawImage(src,0,0,cv.width,cv.height);}
+function sigPhotoCut(){if(!sigPhoto)return null;const v=$('#sigCol').value,col=v?[parseInt(v.slice(1,3),16),parseInt(v.slice(3,5),16),parseInt(v.slice(5,7),16)]:null;return cutout(sigPhoto,{strength:+$('#sigStr').value,color:col});}
+function stPhotoCut(){if(!stPhoto)return null;return cutout(stPhoto,{strength:+$('#stStr').value,red:$('#stRed').checked});}
+function stampDraw(){const c=makeStamp({text:$('#stText').value,sub:$('#stSub').value,shape:$('#stShape').value,color:$('#stColor').value});const t=trimCanvas(c);showPrev($('#stMk'),t);return t;}
+function openSig(){if(!A.items.length)return toast('請先加入 PDF 或圖片');if(!E.on)openEditor(A.sel.size?A.items.findIndex(x=>A.sel.has(x.id)):0);const d=$('#dSig');padDraw();showPrev($('#sigPrev'),sigPhoto?sigPhotoCut():null);d.showModal();if(d.dataset.tab==='saved')fillLib(d);}
+function openStamp(){if(!A.items.length)return toast('請先加入 PDF 或圖片');if(!E.on)openEditor(A.sel.size?A.items.findIndex(x=>A.sel.has(x.id)):0);const d=$('#dStamp');stampDraw();showPrev($('#stPrev'),stPhoto?stPhotoCut():null);d.showModal();if(d.dataset.tab==='saved')fillLib(d);}
+function canvasItem(c,kind){const url=c.toDataURL('image/png');return{id:kind[0]+Date.now().toString(36),kind,type:'img',url,w:c.width,h:c.height,t:Date.now()};}
+function sigOk(){const d=$('#dSig'),tab=d.dataset.tab;let item=null;
+  if(tab==='draw'){item=padItem();if(!item)return toast('先在框裡簽名');}else if(tab==='photo'){const c=sigPhotoCut();if(!c)return toast(sigPhoto?'照片裡找不到筆跡，試著把去背強度調低':'先選一張簽名的照片');item=canvasItem(c,'sig');}else return;
+  if($('#sigKeep').checked)libAdd(item);d.close();placeLib(item);if(tab==='draw'){PAD.strokes=[];}}
+function stOk(){const d=$('#dStamp'),tab=d.dataset.tab;let item=null;
+  if(tab==='make'){const c=stampDraw();item=canvasItem(c,'stamp');item.wpt=$('#stShape').value==='oval'?110:$('#stShape').value==='round'?100:70;}else if(tab==='photo'){const c=stPhotoCut();if(!c)return toast(stPhoto?'照片裡找不到印泥的顏色，試著取消「只留紅色」':'先選一張印章的照片');item=canvasItem(c,'stamp');}else return;
+  if($('#stKeep').checked)libAdd(item);d.close();placeLib(item);}
+/* ---------- 轉成圖片視窗 ---------- */
+function openImgDlg(){if(!A.items.length)return toast('還沒有加入任何檔案');$('#imgRange').value=A.sel.size?'selected':'all';$('#imgProg').textContent='';$('#dImg').showModal();}
+async function imgGo(){const b=$('#imgOk');b.disabled=true;try{const n=await exportImages({format:$('#imgFmt').value,dpi:+$('#imgDpi').value,pages:$('#imgRange').value==='range'?($('#imgPages').value.trim()||'all'):$('#imgRange').value,onProgress:(k,t)=>{$('#imgProg').textContent=k<t?`正在轉第 ${k+1} / ${t} 頁…`:'完成';}});
+    $('#dImg').close();toast(n>1?`已轉成 ${n} 張圖片（打包成一個壓縮檔）`:'已轉成圖片');}catch(e){toast('轉換失敗：'+e.message);}b.disabled=false;}
+/* ---------- 指令（畫面按鈕、AI、外部程式共用） ---------- */
+function itemAt(page){const i=pagesOf([page||1])[0];return[i,A.items[i]];}
+async function viewToPage(it,x,y){const pg=await itemPage(it),pb=pageBase(pg,1,it.rot);return mapp(minv(pb.base),+x||0,+y||0);}
+/* 取一個點的顏色：先複製到 1×1 小畫布再讀，不拖慢大畫布 */
+let PIX=null;function pixAt(c,x,y){if(!PIX)PIX=mkCanvas(1,1).getContext('2d',{willReadFrequently:true});x=clamp(Math.round(x),0,c.width-1);y=clamp(Math.round(y),0,c.height-1);PIX.clearRect(0,0,1,1);PIX.drawImage(c,x,y,1,1,0,0,1,1);return PIX.getImageData(0,0,1,1).data;}
+function makeEditMark(l,canvas,base){const fsz=l.fs||1,cover=!l.top||l.inv;let bg=null;if(cover&&canvas){const x=canvas.getContext('2d'),pts=[];for(const[u,v]of[[-.4,-.35],[l.len+.4*l.size,-.35],[-.4,1.05*l.size],[l.len/2,-.38*l.size],[l.len/2,1.08*l.size],[l.len+.4*l.size,1.05*l.size]]){const d=mapp(base,l.x+l.cos*u-l.sin*v,l.y+l.sin*u+l.cos*v);try{pts.push(pixAt(canvas,d[0],d[1]));}catch(e){}}
+    const md=i=>pts.map(p=>p[i]).sort((a,b)=>a-b)[pts.length>>1];bg=pts.length?'#'+[md(0),md(1),md(2)].map(v=>v.toString(16).padStart(2,'0')).join(''):'#ffffff';}
+  return{k:'edit',key:lineKey(l),ids:cover?[]:l.runs.map(r=>({id:r.id,op:r.op,adv:r.adv,fs:r.fs,th:r.th})),orig:l.text,text:l.text,x:l.x,y:l.y,cos:l.cos,sin:l.sin,size:l.size,len:l.len,th:l.th||1,tcPage:(l.tc||0)*l.size/fsz,
+    color:l.color,fref:plainRef(l.fref),frefs:lineFrefs(l),fname:l.fname,top:!cover,cover,bg,align:'l'};}
+async function pageLines(it){const r=await renderPage(it.src.page,1,{rot:it.rot,annots:false});return{r,lines:textLines(r.runs)};}
+reg('page.edit','打開某一頁來改字、簽名、蓋章','page（頁碼）',a=>{openEditor((+a.page||1)-1);return'nocommit';});
+reg('text.replace','把文件裡的字換掉（新字用原本的字型、放在原本的位置）','find（原本的字）, replace（新的字）, pages（可省略＝全部）, align（"l" 靠左、"c" 置中、"r" 靠右，可省略）',async a=>{const find=String(a.find||'');if(!find)throw new Error('要告訴我原本的字');const rep=String(a.replace??'');let n=0;
+  for(const i of pagesOf(a.pages||'all')){const it=A.items[i];if(it.src.type!=='pdf')continue;const{r,lines}=await pageLines(it);
+    for(const l of lines){const key=lineKey(l),ex=(it.marks||[]).find(m=>m.k==='edit'&&m.key===key),cur=ex?ex.text:l.text;if(!cur.includes(find))continue;const nt=cur.split(find).join(rep);
+      if(ex)it.marks=it.marks.map(m=>m===ex?Object.assign({},m,{text:nt}):m);else{const m=makeEditMark(l,r.canvas,r.base);m.text=nt;if(['l','c','r'].includes(a.align))m.align=a.align;else if(l.vert)continue;it.marks=[...(it.marks||[]),m];}n++;}}
+  if(!n)throw new Error('找不到「'+find+'」（只能找同一行裡的字）');toast(`已換掉 ${n} 處`);});
+reg('text.lines','列出某一頁可以改的每一行字（結果在 raby.lastResult）','page（頁碼）',async a=>{const[,it]=itemAt(a.page);if(it.src.type!=='pdf')throw new Error('這頁是圖片，沒有文字');const{lines}=await pageLines(it);window.raby.lastResult=lines.map((l,k)=>({line:k+1,text:l.text,size:Math.round(l.size*10)/10}));return'nocommit';});
+reg('text.edit','改某一頁的第幾行字','page（頁碼）, line（第幾行，見 text.lines）, text（新的字）, align（"l"／"c"／"r"）',async a=>{const[,it]=itemAt(a.page);if(it.src.type!=='pdf')throw new Error('這頁是圖片，沒有文字');const{r,lines}=await pageLines(it),l=lines[(+a.line||1)-1];if(!l)throw new Error('沒有這一行');
+  const key=lineKey(l),ex=(it.marks||[]).find(m=>m.k==='edit'&&m.key===key);if(ex)it.marks=it.marks.map(m=>m===ex?Object.assign({},m,{text:String(a.text??''),align:a.align||m.align}):m);else{const m=makeEditMark(l,r.canvas,r.base);m.text=String(a.text??'');if(['l','c','r'].includes(a.align))m.align=a.align;it.marks=[...(it.marks||[]),m];}});
+reg('text.add','在頁面上加一行字','page（頁碼）, x, y（從頁面左上角算起的位置，單位 pt，1 pt≈0.35 mm；A4 寬 595、高 842）, text, size（字大小 pt，預設 12）, color（#RRGGBB）, font（"sans" 黑體、"serif" 明體）, bold（true／false）',async a=>{const[,it]=itemAt(a.page),size=clamp(+a.size||12,3,300),p=await viewToPage(it,a.x,(+a.y||0)+size*.85),t=(-totalRot(it)+360)%360;
+  it.marks=[...(it.marks||[]),{k:'text',x:p[0],y:p[1],size,color:/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:'#000000',text:String(a.text??''),font:a.font==='serif'?'serif':'sans',bold:!!a.bold,a:t}];});
+async function placeCmd(a,kind){const[i,it]=itemAt(a.page),lib=libGet().filter(x=>x.kind===kind);if(!lib.length)throw new Error(kind==='sig'?'還沒有存過簽名，請先按「簽名」寫一個並勾選存起來':'還沒有存過印章，請先按「蓋章」做一個');
+  const pick=a.which?lib[clamp((+a.which|0)-1,0,lib.length-1)]:lib[lib.length-1],pg=await itemPage(it),pb=pageBase(pg,1,it.rot),c=a.x!=null?await viewToPage(it,a.x,a.y):mapp(minv(pb.base),pb.W/2,pb.H*.8);
+  placeLib(pick,c,i);const w=+a.width||0;if(w){const L=it.marks.length-1,m=it.marks[L],k=w/m.w;it.marks=it.marks.map((x,j)=>j===L?Object.assign({},x,{w:x.w*k,h:x.h*k,lw:x.lw?x.lw*k:x.lw}):x);}}
+reg('sign.place','把之前存的簽名放到頁面上','page（頁碼）, x, y（簽名中心，從左上角算起 pt）, width（寬度 pt，可省略）, which（第幾個存的簽名，可省略＝最新）',a=>placeCmd(a,'sig'));
+reg('stamp.place','把之前存的印章蓋到頁面上','page, x, y, width, which（同上）',a=>placeCmd(a,'stamp'));
+reg('stamp.make','自己做一個印章並存起來','text（印章上的字，例如公司名稱或姓名）, sub（小字，可省略）, shape（"square" 方形名字章、"round" 圓形公司章、"oval" 橢圓日期章）, color（#RRGGBB，預設紅色）',a=>{const c=trimCanvas(makeStamp({text:a.text,sub:a.sub,shape:['square','round','oval'].includes(a.shape)?a.shape:'round',color:/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:'#d01c1c'}));const it=canvasItem(c,'stamp');it.wpt=a.shape==='square'?70:a.shape==='oval'?110:100;libAdd(it);toast('印章做好了，已存起來');return'nocommit';});
+reg('whiteout.add','用白色（或指定顏色）蓋掉一塊地方','page, x, y（左上角，pt）, w, h（寬高 pt）, color（#RRGGBB，預設白色）',async a=>{const[,it]=itemAt(a.page),p0=await viewToPage(it,a.x,a.y),p1=await viewToPage(it,(+a.x||0)+(+a.w||0),(+a.y||0)+(+a.h||0));
+  it.marks=[...(it.marks||[]),{k:'box',cx:(p0[0]+p1[0])/2,cy:(p0[1]+p1[1])/2,w:Math.abs(p1[0]-p0[0]),h:Math.abs(p1[1]-p0[1]),a:0,color:/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:'#ffffff'}];});
+reg('mark.delete','刪掉頁面上放的第幾個東西（簽名、印章、文字、遮蓋、改過的字）','page, index（第幾個，從 1 開始）',a=>{const[,it]=itemAt(a.page),k=(+a.index||1)-1;if(!it.marks||!it.marks[k])throw new Error('沒有這個');it.marks=it.marks.filter((_,j)=>j!==k);});
+reg('mark.clear','把某幾頁上放的東西全部拿掉（改過的字會變回原本的）','pages',a=>{for(const i of pagesOf(a.pages||'all'))A.items[i].marks=[];});
+reg('export.images','把頁面轉成圖片下載','format（"png"／"jpg"）, dpi（清晰度：96 螢幕、150 一般、300 印刷）, pages（可省略＝全部）',async a=>{await exportImages(a);return'nocommit';});
 
 /* ============ 畫面 ============ */
 function refresh(){const g=$('#grid');g.textContent='';$('#count').textContent=A.items.length?`共 ${A.items.length} 頁`:'';$('#welcome').style.display=(!A.items.length&&!A.noWelcome)?'grid':'none';
   A.items.forEach((it,i)=>{const v=viewSize(it),t=el('div','tile'+(A.sel.has(it.id)?' on':''));t.draggable=true;t.dataset.i=i;
     const paper=el('div','paper');const k=Math.min(120/v.w,150/v.h);paper.style.width=Math.max(30,v.w*k)+'px';paper.style.height=Math.max(30,v.h*k)+'px';
-    if(it.src.type==='img'){const im=el('img');im.src=it.src.thumb;im.style.transform=`rotate(${it.rot}deg)`;im.draggable=false;paper.append(im);}else paper.append(el('span','pno',String(i+1)));
+    if(it.src.type==='img'&&!(it.marks&&it.marks.length)){const im=el('img');im.src=it.src.thumb;im.style.transform=`rotate(${it.rot}deg)`;im.draggable=false;paper.append(im);}else{paper.append(el('span','pno',String(i+1)));queueThumb(it,paper);}
     const cap=el('div','cap',(it.src.type==='pdf'?`${it.src.name}・原第 ${it.src.idx+1} 頁`:it.src.name));cap.title=cap.textContent;
-    const bar=el('div','tbar');const b1=el('button','','↻');b1.title='順時針轉 90°';b1.onclick=e=>{e.stopPropagation();act('pages.rotate',{pages:[i+1],deg:90});};const b2=el('button','','✕');b2.title='刪除這一頁';b2.onclick=e=>{e.stopPropagation();act('pages.delete',{pages:[i+1]});};bar.append(el('span','idx','第 '+(i+1)+' 頁'),b1,b2);
+    const bar=el('div','tbar');const b1=el('button','','↻');b1.title='順時針轉 90°';b1.onclick=e=>{e.stopPropagation();act('pages.rotate',{pages:[i+1],deg:90});};const b2=el('button','','✕');b2.title='刪除這一頁';b2.onclick=e=>{e.stopPropagation();act('pages.delete',{pages:[i+1]});};const b0=el('button','','✎');b0.title='打開這一頁：改字、簽名、蓋章（也可以在頁面上點兩下）';b0.onclick=e=>{e.stopPropagation();openEditor(i);};bar.append(el('span','idx','第 '+(i+1)+' 頁'+(it.marks&&it.marks.length?' ✎':'')),b0,b1,b2);
     t.append(paper,cap,bar);
     t.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey){A.sel.has(it.id)?A.sel.delete(it.id):A.sel.add(it.id);}else{A.sel.clear();A.sel.add(it.id);}document.querySelectorAll('.tile').forEach((x,j)=>x.classList.toggle('on',A.sel.has(A.items[j].id)));showPage(i+1);};
-    t.ondragstart=e=>e.dataTransfer.setData('text/raby-page',String(i));t.ondragover=e=>{if([...e.dataTransfer.types].includes('text/raby-page')){e.preventDefault();t.classList.add('over');}};t.ondragleave=()=>t.classList.remove('over');
+    t.ondblclick=e=>{e.preventDefault();openEditor(i);};t.ondragstart=e=>e.dataTransfer.setData('text/raby-page',String(i));t.ondragover=e=>{if([...e.dataTransfer.types].includes('text/raby-page')){e.preventDefault();t.classList.add('over');}};t.ondragleave=()=>t.classList.remove('over');
     t.ondrop=e=>{t.classList.remove('over');const f=e.dataTransfer.getData('text/raby-page');if(f==='')return;e.preventDefault();e.stopPropagation();if(+f!==i)act('pages.move',{from:+f+1,to:i+1});};
     g.append(t);});
-  schedulePreview();}
+  schedulePreview();if(E.on){if(!A.items.length)closeEditor();else{E.i=Math.min(E.i,A.items.length-1);drawEditor();}}}
 let lastBlob=null,lastPage=1;
 function showPage(n){lastPage=n;if(prevURL)$('#preview').src=prevURL+'#page='+n+'&toolbar=0&navpanes=0';}
 function schedulePreview(){clearTimeout(prevT);const box=$('#prevWrap');if(!A.items.length){$('#preview').removeAttribute('src');box.classList.add('empty');return;}box.classList.remove('empty');
@@ -797,6 +1139,17 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   const pick=()=>$('#fIn').click();$('#bAdd').onclick=pick;$('#wOpen').onclick=pick;$('#fIn').onchange=e=>{addFiles([...e.target.files]);e.target.value='';};
   $('#bExport').onclick=exportPDF;$('#bSplit').onclick=exportSplit;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
+  $('#bEdit').onclick=()=>openEditor(A.sel.size?Math.max(0,A.items.findIndex(x=>A.sel.has(x.id))):0);$('#bImg').onclick=openImgDlg;$('#imgOk').onclick=imgGo;$('#imgRange').onchange=()=>{$('#imgPages').hidden=$('#imgRange').value!=='range';};
+  $('#edBack').onclick=closeEditor;$('#edPrev').onclick=()=>{if(E.i>0){E.i--;E.sel=-1;closePop();drawEditor(true);}};$('#edNext').onclick=()=>{if(E.i<A.items.length-1){E.i++;E.sel=-1;closePop();drawEditor(true);}};
+  document.querySelectorAll('#edTools [data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('#edSig').onclick=openSig;$('#edStamp').onclick=openStamp;
+  $('#edZi').onclick=()=>{E.zoom=Math.min(6,E.zoom*1.25);drawEditor();};$('#edZo').onclick=()=>{E.zoom=Math.max(.25,E.zoom/1.25);drawEditor();};$('#edFit').onclick=()=>{E.zoom=1;drawEditor();};
+  const ep=$('#edPage');ep.addEventListener('pointerdown',edDown);ep.addEventListener('pointermove',edMove);ep.addEventListener('pointerup',edUp);ep.addEventListener('pointercancel',edUp);ep.addEventListener('pointerleave',()=>{if(!drag)hideHl();});
+  $('#edScroll').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();E.zoom=clamp(E.zoom*(e.deltaY<0?1.1:1/1.1),.25,6);clearTimeout(E.wt);E.wt=setTimeout(()=>drawEditor(),120);}},{passive:false});
+  addEventListener('resize',()=>{if(E.on){clearTimeout(E.rt);E.rt=setTimeout(()=>drawEditor(),200);}});
+  tabs($('#dSig'));tabs($('#dStamp'));padInit();$('#sigOk').onclick=sigOk;$('#stOk').onclick=stOk;
+  $('#sigPick').onclick=async()=>{const im=await pickImage();if(im){sigPhoto=im;showPrev($('#sigPrev'),sigPhotoCut());}};$('#sigStr').oninput=$('#sigCol').onchange=()=>showPrev($('#sigPrev'),sigPhotoCut());
+  $('#stPick').onclick=async()=>{const im=await pickImage();if(im){stPhoto=im;showPrev($('#stPrev'),stPhotoCut());}};$('#stStr').oninput=$('#stRed').onchange=()=>showPrev($('#stPrev'),stPhotoCut());
+  ['stText','stSub','stShape','stColor'].forEach(id=>$('#'+id).addEventListener('input',stampDraw));
   $('#bClear').onclick=()=>{if(!A.items.length)return;A.items=[];A.sel.clear();A.noWelcome=false;commit();};
   const rng=()=>$('#range').value.trim();$('#bKeep').onclick=()=>rng()?act('pages.keep',{pages:rng()}):toast('先填頁碼，例如 1-3,5');$('#bDel').onclick=()=>rng()?act('pages.delete',{pages:rng()}):toast('先填頁碼，例如 1-3,5');
   $('#bRotAll').onclick=()=>act('pages.rotate',{pages:A.sel.size?'selected':'all',deg:90});$('#bRev').onclick=()=>act('pages.reverse',{});
@@ -807,19 +1160,26 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   const go=()=>{const v=$('#aiCmd').value.trim();if(!v)return toast('先打你想怎麼整理');if(!A.items.length)return toast('請先加入 PDF');aiRun($('#aiCmdGo'),async()=>{await aiCommand(v);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();addFiles([...e.dataTransfer.files]);}});
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='checkbox'&&ae.type!=='range')return;if(document.querySelector('dialog[open]'))return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
+    if(E.on&&!mod){const it=A.items[E.i],m=it&&it.marks&&it.marks[E.sel];
+      if((e.key==='Delete'||e.key==='Backspace')){e.preventDefault();if(m)removeMark(E.sel);return;}
+      if(e.key==='Escape'){if(E.pop)closePop(true);else if(E.sel>=0){E.sel=-1;renderMarksDom();}else closeEditor();return;}
+      if(e.key==='PageDown'){e.preventDefault();$('#edNext').click();return;}if(e.key==='PageUp'){e.preventDefault();$('#edPrev').click();return;}
+      if(m&&/^Arrow/.test(e.key)){e.preventDefault();const st=e.shiftKey?10:1,d={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,-st],ArrowDown:[0,st]}[e.key],iv=minv(E.cssBase),p0=mapp(iv,0,0),p1=mapp(iv,d[0],d[1]),dx=(p1[0]-p0[0])/E.scale*1,dy=(p1[1]-p0[1])/E.scale*1;
+        const k2=E.scale;if(m.k==='text')updMark(E.sel,{x:m.x+dx*k2,y:m.y+dy*k2});else if(m.k!=='edit')updMark(E.sel,{cx:m.cx+dx*k2,cy:m.cy+dy*k2});renderMarksDom();if(m.k==='text')compose();clearTimeout(E.kt);E.kt=setTimeout(commit,500);return;}
+      const mm={v:'move',e:'edit',t:'text',w:'box'}[k];if(mm&&!e.shiftKey){setMode(mm);return;}}
     if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(mod&&k==='a'){e.preventDefault();A.items.forEach(i=>A.sel.add(i.id));refresh();}
     else if((e.key==='Delete'||e.key==='Backspace')&&A.sel.size){e.preventDefault();act('pages.delete',{pages:'selected'});}});
   window.RABY_BTNKEYS=[['#bAdd','Ctrl+Shift+I','ctrl+shift+i'],['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+S','ctrl+s'],['#bExport','Ctrl+Shift+S','ctrl+shift+s'],['#bSplit','Shift+S','shift+s'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bKeep','K','k'],['#bDel','Ctrl+Shift+D','ctrl+shift+d'],['#bRotAll','Ctrl+Shift+＋','ctrl+shift+='],['#bRotAll','Ctrl+Shift+＋','ctrl+shift++'],['#aiCmdGo','/']];
-  window.RABY_KEYS=[['Ctrl+O／Ctrl+Shift+I','開啟／插入 PDF 或圖片'],['Ctrl+S／Ctrl+Shift+S','存成 PDF（匯出）'],['Ctrl+Shift+＋','頁面順時針轉 90 度（有選取就轉選取的，沒選就全部）'],['Ctrl+Shift+D／Delete','刪掉選取的頁面'],['Ctrl+A','全選頁面'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Shift+S','拆成單頁（我們自己定的）'],['K','只保留選取的頁（我們自己定的）'],['/','跳到「叫 AI 整理」輸入框（我們獨有）'],['不能一樣的','Ctrl+Shift+－ 逆時針轉、Ctrl+Shift+R 被瀏覽器佔用']];
+  window.RABY_KEYS=[['Ctrl+O／Ctrl+Shift+I','開啟／插入 PDF 或圖片'],['Ctrl+S／Ctrl+Shift+S','存成 PDF（匯出）'],['Ctrl+Shift+＋','頁面順時針轉 90 度（有選取就轉選取的，沒選就全部）'],['Ctrl+Shift+D／Delete','刪掉選取的頁面'],['Ctrl+A','全選頁面'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Shift+S','拆成單頁（我們自己定的）'],['K','只保留選取的頁（我們自己定的）'],['/','跳到「叫 AI 整理」輸入框（我們獨有）'],['兩下點頁面','打開那一頁：改字、簽名、蓋章'],['E／T／W／V','編輯頁面時：改字／加文字／白色遮蓋／選取'],['Delete','編輯頁面時：刪掉選取的簽名、印章、文字'],['PageUp／PageDown','編輯頁面時：上一頁／下一頁'],['不能一樣的','Ctrl+Shift+－ 逆時針轉、Ctrl+Shift+R 被瀏覽器佔用']];
   syncForm();commit();
 })();
 window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
-window.__pdf={A,PDFDoc,buildPDF,addFiles};
+window.__pdf={A,E,PDFDoc,buildPDF,addFiles,renderPage,textLines,openEditor,exportImages,libGet};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot})),wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
-  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));A.items=s.data.items.map(x=>{const b=map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot}:null;}).filter(Boolean);
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[]})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[]}:null;}).filter(Boolean);
     Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;

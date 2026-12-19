@@ -16,6 +16,7 @@
     <button id="bAdd" class="pri">加入 PDF／圖片</button>
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
+    <button id="bImg" title="每一頁轉成 PNG 或 JPG 圖片">轉成圖片</button>
     <span class="sep"></span>
     <button id="bUndo" title="Ctrl+Z">復原</button>
     <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
@@ -25,6 +26,7 @@
   </div>
   <div id="main">
     <div id="bar2">
+      <button id="bEdit" class="pri" title="打開頁面：改原本的字、加字、簽名、蓋章、遮蓋（也可以在頁面上點兩下）">改字・簽名・蓋章</button>
       <span id="count"></span>
       <span class="grow"></span>
       <label>頁碼 <input id="range" placeholder="例如 1-3,5"></label>
@@ -44,11 +46,32 @@
           <div><b>拆分</b>按「拆成單頁」，或填頁碼後按「只保留」。</div>
           <div><b>浮水印、頁碼</b>在右邊打字就會加到每一頁。</div>
           <div><b>圖片轉 PDF</b>直接把 JPG、PNG 拖進來。</div>
-          <div><b>叫 AI 整理</b>在上方打一句話，例如「把奇數頁刪掉」。</div>
+          <div><b>改字、簽名、蓋章</b>按「改字・簽名・蓋章」，或在頁面上點兩下。改的字會用原本的字型、對齊原本的位置。</div>
+          <div><b>轉成圖片</b>每一頁存成 PNG 或 JPG。</div>
+          <div><b>叫 AI 整理</b>在上方打一句話，例如「把奇數頁刪掉」、「把王小明換成李大同」。</div>
         </div>
         <div class="wrow"><button class="pri" id="wOpen">選擇檔案</button></div>
-        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。目前不能壓縮、轉成 Word、辨識掃描文字，也不能開有密碼的 PDF。</div>
+        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。有密碼的 PDF 也能開。目前不能壓縮、轉成 Word、辨識掃描圖裡的文字。</div>
       </div></div>
+    </div>
+    <div id="editor" hidden>
+      <div id="edBar">
+        <button id="edBack" title="回到全部頁面（Esc）">← 全部頁面</button>
+        <button id="edPrev" title="上一頁（PageUp）">‹</button><span id="edPno"></span><button id="edNext" title="下一頁（PageDown）">›</button>
+        <span class="sep"></span>
+        <span id="edTools" class="seg">
+          <button data-mode="edit" title="點原本的字直接改（E）">改字</button>
+          <button data-mode="text" title="在頁面上點一下加新的字（T）">加文字</button>
+          <button data-mode="box" title="拖一個框，蓋掉不要的地方（W）">白色遮蓋</button>
+          <button data-mode="move" title="拖曳、改大小、刪除放上去的東西（V）">選取</button>
+        </span>
+        <button id="edSig" class="pri2">簽名</button><button id="edStamp" class="pri2">蓋章</button>
+        <span class="sep"></span>
+        <button id="edZo" title="縮小（Ctrl＋滾輪）">－</button><span id="edZoom"></span><button id="edZi" title="放大（Ctrl＋滾輪）">＋</button><button id="edFit">符合寬度</button>
+        <span id="edBusy" class="hint" hidden>畫面處理中…</span>
+      </div>
+      <div id="edHintRow"><span id="edHint" class="hint"></span><span id="edNote" class="hint warn" hidden></span></div>
+      <div id="edScroll"><div id="edPage"><canvas id="edCv"></canvas><div id="edOv"></div><div id="edHl" hidden></div></div></div>
     </div>
   </div>
   <div id="side">
@@ -69,6 +92,35 @@
   </div>
 </div>
 <div id="toast"></div>
+<dialog id="dSig">
+  <h3>簽名</h3>
+  <div class="tabs"><button data-t="draw" class="on">用滑鼠／觸控筆寫</button><button data-t="photo">用照片</button><button data-t="saved">之前存的</button></div>
+  <div class="tp" data-t="draw"><canvas id="sigPad" width="1200" height="400"></canvas>
+    <div class="row"><span id="sigColors" class="btns"><button data-c="#111111" class="on">黑</button><button data-c="#1a3fb0">藍</button><button data-c="#c0161b">紅</button></span><label style="width:auto">粗細</label><input type="range" id="sigLw" min="2" max="12" step="0.5" value="5"><span class="grow"></span><button id="sigUndo">退一筆</button><button id="sigClr">清除重寫</button></div></div>
+  <div class="tp" data-t="photo" hidden><div class="row"><button id="sigPick" class="pri">選一張簽名的照片</button><span class="hint">在白紙上簽名、拍照就可以，紙會自動變透明</span></div><canvas id="sigPrev"></canvas>
+    <div class="row"><label style="width:auto">去背強度</label><input type="range" id="sigStr" min="0" max="1" step="0.05" value="0.5"><label style="width:auto">顏色</label><select id="sigCol"><option value="">照片原色</option><option value="#111111">黑</option><option value="#1a3fb0">藍</option></select></div></div>
+  <div class="tp" data-t="saved" hidden><div class="lib"></div></div>
+  <div class="foot"><label class="chk"><input type="checkbox" id="sigKeep" checked> 存起來下次直接用（只存在這台電腦）</label><span class="grow"></span><button data-close>取消</button><button class="pri" id="sigOk">放到頁面上</button></div>
+</dialog>
+<dialog id="dStamp">
+  <h3>蓋章</h3>
+  <div class="tabs"><button data-t="make" class="on">自己做一個</button><button data-t="photo">用印章照片</button><button data-t="saved">之前存的</button></div>
+  <div class="tp" data-t="make"><div class="row"><label>樣式</label><select id="stShape"><option value="round">圓形（公司章）</option><option value="square">方形（名字章）</option><option value="oval">橢圓（日期章）</option></select><label style="width:auto">顏色</label><input type="color" id="stColor" value="#d01c1c"></div>
+    <div class="row"><label>字</label><input id="stText" value="芮比創作有限公司" style="flex:1"></div><div class="row"><label>小字</label><input id="stSub" placeholder="可不填，例如：統一編號、收文、已付款" style="flex:1"></div><canvas id="stMk"></canvas>
+    <div class="hint">這是幫你畫的樣子，不是正式登記的印鑑。正式文件請用真的印章拍照。</div></div>
+  <div class="tp" data-t="photo" hidden><div class="row"><button id="stPick" class="pri">選一張印章的照片</button><span class="hint">在白紙上蓋一下拍照，紙會自動變透明</span></div><canvas id="stPrev"></canvas>
+    <div class="row"><label style="width:auto">去背強度</label><input type="range" id="stStr" min="0" max="1" step="0.05" value="0.5"><label class="chk"><input type="checkbox" id="stRed" checked> 只留紅色印泥</label></div></div>
+  <div class="tp" data-t="saved" hidden><div class="lib"></div></div>
+  <div class="foot"><label class="chk"><input type="checkbox" id="stKeep" checked> 存起來下次直接用（只存在這台電腦）</label><span class="grow"></span><button data-close>取消</button><button class="pri" id="stOk">蓋到頁面上</button></div>
+</dialog>
+<dialog id="dImg">
+  <h3>轉成圖片</h3>
+  <div class="row"><label>格式</label><select id="imgFmt"><option value="png">PNG（清楚，檔案大）</option><option value="jpg">JPG（檔案小）</option></select></div>
+  <div class="row"><label>清晰度</label><select id="imgDpi"><option value="96">螢幕看（96）</option><option value="150" selected>一般（150）</option><option value="300">印刷（300）</option></select></div>
+  <div class="row"><label>頁面</label><select id="imgRange"><option value="all">全部</option><option value="selected">選取的頁</option><option value="range">指定頁碼</option></select><input id="imgPages" placeholder="例如 1-3,5" hidden></div>
+  <div class="hint">簽名、印章、改過的字、浮水印、頁碼都會一起轉進圖片。多頁會打包成一個壓縮檔。</div><div id="imgProg" class="hint"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="imgOk">開始轉換</button></div>
+</dialog>
 <input type="file" id="fIn" accept=".pdf,application/pdf,image/*" multiple hidden>
 <dialog id="dAI">
   <h3>AI 設定</h3>

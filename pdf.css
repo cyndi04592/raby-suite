@@ -64,12 +64,44 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#000d;color:#fff;padding:8px 16px;border-radius:20px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:99;max-width:80%}
 #toast.on{opacity:1}
 
+/* ---------- 頁面編輯 ---------- */
+#bar2[hidden],#gridWrap[hidden]{display:none}
+#editor{flex:1;display:flex;flex-direction:column;min-height:0}#editor[hidden]{display:none}
+#edBar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--panel2);border-bottom:1px solid var(--line);flex-wrap:wrap}
+#edPno{min-width:84px;text-align:center}#edZoom{min-width:44px;text-align:center;color:var(--mut)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}.seg button:last-child{border-right:0}
+.seg button.on{background:var(--acc2);color:#fff}button.pri2{border-color:var(--acc);color:var(--acc)}
+#edHintRow{padding:4px 12px;background:#1f2026;border-bottom:1px solid var(--line);min-height:24px;display:flex;gap:14px;flex-wrap:wrap}.hint.warn{color:#f0b35a}
+#edScroll{flex:1;overflow:auto;background:#131417;padding:24px;position:relative}
+#edPage{position:relative;margin:0 auto;box-shadow:0 4px 24px #000a;background:#fff;touch-action:none}
+#edCv{display:block}#edOv{position:absolute;inset:0;pointer-events:none}
+#edPage[data-mode=text]{cursor:text}#edPage[data-mode=box]{cursor:crosshair}
+.mk{position:absolute;pointer-events:auto;cursor:move;box-sizing:border-box}.mk img,.mk canvas{width:100%;height:100%;display:block;pointer-events:none}
+.mk:hover{outline:1px dashed #4da3ffaa}.mk.sel{outline:2px solid var(--acc2)}.mk-box{box-shadow:0 0 0 1px #0001}.mk-text{background:transparent}
+.mkdel{position:absolute;right:-14px;top:-14px;width:24px;height:24px;padding:0;border-radius:50%;background:#e5484d;border-color:#e5484d;color:#fff;font-size:12px;line-height:1}
+.mkrz{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:#fff;border:2px solid var(--acc2);border-radius:3px;cursor:nwse-resize}
+#edHl{position:absolute;pointer-events:none;background:#4da3ff22;outline:1px solid #4da3ff;border-radius:2px;transform-origin:0 0}
+#edPop{position:absolute;inset:0;pointer-events:none;z-index:5}.popIn{position:absolute;pointer-events:auto}
+.popIn>input{background:#fffffff2;color:#000;border:2px solid var(--acc2);border-radius:3px;padding:0 4px;box-sizing:border-box;line-height:1;user-select:text}
+.popPane{position:absolute;left:0;top:calc(100% + 6px);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 6px 20px #0008;min-width:280px;font-size:13px;line-height:1.4;transform-origin:0 0}
+.popBar{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.popBar button{padding:3px 8px}.popBar button.on{background:var(--acc2);color:#fff}.popBar input[type=color]{width:28px;height:24px}
+.popSt{color:var(--mut);font-size:12px;margin-top:5px;max-width:420px}
+.tabs{display:flex;gap:4px;margin-bottom:10px}.tabs button.on{background:var(--acc2);color:#fff;border-color:var(--acc2)}
+#sigPad{width:100%;max-width:640px;aspect-ratio:3/1;background:#fff;border-radius:8px;display:block;touch-action:none;cursor:crosshair}
+#sigPrev,#stPrev,#stMk{display:block;max-width:100%;margin:8px auto;border-radius:6px;background:#fff}
+#sigColors button.on{outline:2px solid var(--acc2)}
+.lib{display:flex;flex-wrap:wrap;gap:10px;max-height:340px;overflow:auto;min-height:60px}
+.libIt{position:relative;width:180px;height:96px;background:#fff;border-radius:8px;display:grid;place-items:center;cursor:pointer;border:2px solid transparent}.libIt:hover{border-color:var(--acc2)}
+.libIt img,.libIt canvas{max-width:92%;max-height:88%}.libIt button{position:absolute;right:4px;top:4px;padding:0 6px;font-size:11px}
+#dSig,#dStamp{width:min(700px,94vw)}#dImg .row>label{width:56px}
+.tile .paper img{max-width:100%;max-height:100%;display:block}
+
 /* ---------- 手機直拿 ---------- */
 @media (max-width:820px){
 html,body{overflow:auto;height:auto}
 #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;height:auto;min-height:100dvh}
 #top{grid-column:1;grid-row:1;flex-wrap:wrap;padding:6px 8px;gap:5px}#top .sep{display:none}#top #aiCmd{flex:1 1 100%;min-width:0;margin:0;order:9}#top #aiCmdGo{order:10}
-#main{grid-row:2;grid-column:1;overflow:hidden}#bar2{flex-wrap:wrap;white-space:normal;padding:6px 8px}#range{flex:1;min-width:90px;width:auto}#side{min-width:0;overflow:hidden}#gridWrap{min-height:46vh;max-height:60vh}#grid{gap:10px;padding:10px}
+#main{grid-row:2;grid-column:1;overflow:hidden}#edScroll{padding:8px;min-height:60vh}#edBar{gap:4px}#bar2{flex-wrap:wrap;white-space:normal;padding:6px 8px}#range{flex:1;min-width:90px;width:auto}#side{min-width:0;overflow:hidden}#gridWrap{min-height:46vh;max-height:60vh}#grid{gap:10px;padding:10px}
 #side{grid-row:3;grid-column:1;border-left:0;border-top:1px solid var(--line)}#prevWrap{flex:none;height:56vh}#opts{max-height:none;overflow:visible}
 button,select{min-height:34px}
 .wbox{width:auto;margin:10px;padding:16px}.steps{grid-template-columns:1fr}
