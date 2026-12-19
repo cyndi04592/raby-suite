@@ -1,0 +1,145 @@
+'use strict';
+/* 首頁：左側選單、上方一排工具、選了工具顯示它的新功能和教學、右邊最近作品和品牌產品。
+   工具清單來自 shared/nav.js 的 RABY_APPS 寫法（這裡另外抄一份，首頁不載 nav.js）；
+   自家產品清單在 shared/products.js；使用者自己加的連結存在 localStorage「raby-home-links」。 */
+(function(){
+const $=s=>document.querySelector(s);
+const h=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
+const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
+/* 自己畫的工具圖示 */
+const ICON={
+  ps:svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/>'),
+  lr:svg('<circle cx="12" cy="12" r="8"/><path d="M12 4v16M5 8h14M5 16h14" opacity=".55"/><circle cx="12" cy="12" r="3" fill="#fff"/>'),
+  ai:svg('<path d="M4 20c4-1 6-5 8-9s5-7 8-7"/><circle cx="4" cy="20" r="1.6" fill="#fff"/><circle cx="20" cy="4" r="1.6" fill="#fff"/><path d="M12 11l-4-4M12 11l4 4"/>'),
+  pr:svg('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>'),
+  ae:svg('<path d="M5 19L12 5l7 14"/><path d="M8 13h8"/><circle cx="19" cy="6" r="1.5" fill="#fff"/>'),
+  pdf:svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>')
+};
+const RAIL=[['home','首頁','<path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/>'],['tools','全部工具','<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>'],['works','我的作品','<path d="M4 6h6l2 2h8v11H4z"/>'],['prods','品牌產品','<path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>'],['move','搬家','<path d="M4 8h12l-3-3M20 16H8l3 3"/>']];
+/* 每個工具的介紹：新功能（最新的放前面）、怎麼開始、快捷鍵 */
+const T={
+  ps:{name:'修圖與廣告圖',desc:'做貼文、限動、橫幅，修照片、去背，也能開 PSD。',c:'#ff4d8d',
+    news:[['新','開 PSD 檔','圖層、遮罩、群組、調整圖層都讀得進來，讀不到的會照實告訴你。'],['新','圖層樣式','外光暈、內陰影、斜角浮雕、漸層疊加。'],['','放大不糊','畫面依螢幕重新繪製，文字放大也清楚。'],['','一次匯出多種尺寸','正方、直式、限動、橫幅一次給你。']],
+    steps:[['開圖或選範本','把照片拖進畫面，或從範本開始。'],['加字、加形狀','左邊工具列選文字或形狀，在畫面上拖一下。'],['匯出','右上角「匯出」，選尺寸和格式。']],
+    keys:[['V','移動'],['T','文字'],['Ctrl+Z','復原'],['Ctrl+J','複製圖層'],['空白鍵','拖曳畫面']]},
+  lr:{name:'照片調色',desc:'一批照片調成同一個風格，像專業修圖師的調法。',c:'#31a8ff',
+    news:[['新','大師風格 20 款','日系清新、電影感、底片、人像、風景、黑白，有縮圖預覽、可調強度。'],['新','曲線','拉一條線調明暗，也能只調紅、綠、藍。'],['新','顏色混合','8 個顏色各自調色相、飽和度、明亮度，可直接在照片上拖。'],['新','分區上色','暗部、中間調、亮部各自加顏色。'],['新','原色校正','把綠、藍原色推一推，做出日系薄荷藍。']],
+    steps:[['放照片進來','一次可以放很多張。'],['選一個風格','點縮圖就套用，強度拉低一點更自然。'],['套用到全部、整批匯出','調好一張，其他張一鍵同步。']],
+    keys:[['←／→','換照片'],['\\','看調色前'],['Ctrl+Z','復原']]},
+  ai:{name:'向量圖示與 Logo',desc:'畫圖示、Logo、插圖，匯出 SVG，放大不失真。',c:'#ff9a3d',
+    news:[['新','打色碼選顏色','可以打 #322130 或品牌色票名稱。'],['','形狀運算','聯集、減去、交集，做 Logo 很方便。'],['','一句話畫圖','跟 AI 說你要什麼，它幫你畫成向量。']],
+    steps:[['選形狀或鋼筆','左邊工具列。'],['調顏色和線條','右邊屬性面板。'],['匯出 SVG 或 PNG','右上角「匯出」。']],
+    keys:[['V','選取'],['P','鋼筆'],['Ctrl+G','組合'],['Ctrl+Z','復原'],['Delete','刪除']]},
+  pr:{name:'影片剪輯',desc:'把素材丟進來，剪成短影音，單眼大檔也順。',c:'#9b6bff',
+    news:[['新','工作區','剪接、調色、聲音、字幕、直式，一鍵換版面。'],['新','混音台','每條軌道有音量推桿和音量表。'],['新','轉場和特效一大批','故障、光暈、旋轉、推拉，也能當單一片段的進場出場。'],['','多軌疊圖','最多 20 條影片軌，圓形子母畫面、LOGO 疊在最上面。'],['','預覽小檔','4K、高位元率影片自動做小檔，播放不卡。']],
+    steps:[['把影片、音樂拖進素材區','單眼的 4K 檔也可以。'],['拖到時間軸','一段一軌疊上去也行。'],['加轉場、字幕，匯出','右上角「匯出」，MP4 或 GIF。']],
+    keys:[['空白鍵','播放／暫停'],['Ctrl+K','切割'],['J／K／L','倒退／暫停／播放'],['Delete','刪除片段'],['Ctrl+Z','復原']]},
+  ae:{name:'動態圖像',desc:'做片頭、人名條、促銷動畫。',c:'#d291ff',
+    news:[['新','打色碼選顏色','品牌色票所有工具共用。'],['','粒子和重複排列','下雪、彩帶、一排排重複的圖形。'],['','現成動畫','進場、出場、循環動畫用選的。']],
+    steps:[['加文字或圖片','左邊「加入」。'],['選一個動畫','右邊動畫清單點一下。'],['匯出影片','MP4、WebM 或 GIF。']],
+    keys:[['空白鍵','播放'],['←／→','前後一格'],['[ ／ ]','圖層從這裡開始／結束'],['Ctrl+Z','復原']]},
+  pdf:{name:'PDF 整理',desc:'改別人的字、簽名、蓋章、填表單、比對兩版。',c:'#2fbf8f',
+    news:[['新','填表單','保留可填欄位，或壓平成不能改。'],['新','比對兩份 PDF','改了哪些字、圖片哪裡變了，一次標出來。'],['新','壓縮、加密碼、塗黑','塗黑是真的把字刪掉，不只蓋住。'],['','改原本的字','用原本的字型，位置對得剛好。'],['','簽名、蓋章','畫的、拍照去背、存起來下次用。']],
+    steps:[['把 PDF 拖進來','有密碼的也能開。'],['點「編輯」','點字就能改，或加簽名、印章。'],['匯出','PDF 或轉成圖片。']],
+    keys:[['E','改原本的字'],['T','加新的字'],['F','填表單'],['R','塗黑'],['Ctrl+Z','復原']]}
+};
+const APPS=(window.RABY_APPS||[['ps.html','PS','修圖與廣告圖','#ff4d8d'],['lr.html','LR','照片調色','#31a8ff'],['ai.html','AI','向量圖示與 Logo','#ff9a3d'],['pr.html','PR','影片剪輯','#9b6bff'],['ae.html','AE','動態圖像','#d291ff'],['pdf.html','PDF','PDF 整理','#2fbf8f']]).map(([href,tag,name,c])=>{const id=href.replace('.html','');return{id,href,tag,name,c,...(T[id]||{desc:name,news:[],steps:[],keys:[]}),name};});
+const PRODS=(window.RABY_PRODUCTS||[]);
+const mark=p=>p.mark||p.name.replace(/\s/g,'').slice(0,1);
+const LINKS_KEY='raby-home-links';
+const links=()=>{try{return JSON.parse(localStorage.getItem(LINKS_KEY)||'[]');}catch(e){return[];}};
+const setLinks=a=>localStorage.setItem(LINKS_KEY,JSON.stringify(a));
+let toastT=0;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2200);};
+const H={sel:'feat',q:''};
+
+/* ---- 左邊選單 ---- */
+function buildRail(){const r=$('#rail');r.innerHTML='';for(const[id,label,d]of RAIL){const b=h('button');b.dataset.id=id;b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';b.append(h('span','',label));b.title=label;
+  b.onclick=()=>{if(id==='move'){window.rabyBackup?rabyBackup.openUI():toast('搬家功能沒載入');return;}if(id==='home')select('feat');else if(id==='tools')select('all');else if(id==='works')select('works');else if(id==='prods')select('prods');};r.append(b);}}
+function railOn(){const m={feat:'home',all:'tools',works:'works',prods:'prods'};document.querySelectorAll('#rail button').forEach(b=>b.classList.toggle('on',b.dataset.id===(m[H.sel]||(APPS.some(a=>a.id===H.sel)?'tools':''))));}
+
+/* ---- 上方一排工具 ---- */
+function buildStrip(){const s=$('#strip');s.innerHTML='';
+  for(const a of APPS){const b=h('button','tile');b.style.setProperty('--c',a.c);b.dataset.id=a.id;b.title=a.name+'：點一下看介紹，點兩下直接開';const ic=h('span','ic');ic.innerHTML=ICON[a.id]||'';b.append(ic,h('span','',a.tag));b.onclick=()=>select(a.id);b.ondblclick=()=>location.href=a.href;s.append(b);}
+  if(PRODS.length){s.append(h('span','sep'));for(const p of PRODS){const b=h('button','tile'+(p.url?'':' soon'));b.style.setProperty('--c',p.color||'#666');b.title=p.name+(p.url?'':'（即將串接）');const ic=h('span','ic');const mk=h('b','',mark(p));mk.style.fontSize=mark(p).length>2?'14px':'18px';ic.append(mk);ic.style.color='#fff';b.append(ic,h('span','',p.name));b.onclick=()=>openProd(p);s.append(b);}}}
+function stripOn(){document.querySelectorAll('#strip .tile').forEach(b=>b.classList.toggle('on',b.dataset.id===H.sel));}
+
+/* ---- 分類標籤 ---- */
+function buildChips(){const c=$('#chips');c.innerHTML='';const add=(id,label)=>{const b=h('button','',label);b.dataset.id=id;b.onclick=()=>select(id);c.append(b);};add('feat','精選');for(const a of APPS)add(a.id,a.name.startsWith(a.tag)?a.name:a.tag+' '+a.name);}
+function chipsOn(){document.querySelectorAll('#chips button').forEach(b=>b.classList.toggle('on',b.dataset.id===H.sel));}
+
+function select(id){H.sel=id;H.q='';$('#q').value='';render();}
+function panel(title,extra){const p=h('section','panel');const t=h('h3','',title);if(extra)t.append(extra);p.append(t);return p;}
+function newsCards(a,list){const g=h('div','cards');for(const[tag,t,d]of list){const c=h('a','card');c.href=a.href;c.style.setProperty('--c',a.c);if(tag)c.append(h('span','tag',tag+'功能'));c.append(h('b','',t),h('span','',d));g.append(c);}return g;}
+
+function toolView(a){const v=$('#view');v.style.setProperty('--c',a.c);
+  const hero=h('section','panel hero');hero.style.setProperty('--c',a.c);const who=h('div','who');const ic=h('div','');ic.innerHTML=ICON[a.id]||'';ic.style.cssText='width:64px;height:64px;border-radius:16px;display:grid;place-items:center;background:'+a.c+';margin-bottom:12px';ic.firstChild&&(ic.firstChild.style.cssText='width:36px;height:36px');
+  const open=h('a','open','開啟 '+a.tag);open.href=a.href;who.append(ic,h('h2','',a.name),h('p','',a.desc),open);
+  const nw=h('div','');nw.append(h('h3','','最近加了什麼'),newsCards(a,a.news));hero.append(who,nw);v.append(hero);
+  if(a.steps.length){const p=panel('怎麼開始（三步驟）');const g=h('div','steps');for(const[t,d]of a.steps){const c=h('div','card');c.style.setProperty('--c',a.c);c.append(h('b','',t),h('span','',d));g.append(c);}p.append(g);v.append(p);}
+  if(a.keys.length){const p=panel('常用快捷鍵');const k=h('div','keys');for(const[key,d]of a.keys){const s=h('span');s.append(h('kbd','',key),document.createTextNode(d));k.append(s);}p.append(k);v.append(p);}}
+
+function featView(){const v=$('#view');
+  const p=panel('今天想做什麼？');const g=h('div','cards');
+  const QS=[['ps','做一張社群貼文','選範本、換字換圖，一次匯出多種尺寸。'],['lr','照片調成日系或電影感','20 款大師風格，點一下就套用。'],['pr','把影片剪成短影音','拖進來、排一排，加轉場字幕。'],['pdf','改 PDF 上的字、簽名','用原本的字型，位置對得剛好。'],['ai','畫一個 Logo','形狀組合、打色碼，匯出 SVG。'],['ae','做片頭動畫','文字進場、粒子、匯出影片。']];
+  for(const[id,t,d]of QS){const a=APPS.find(x=>x.id===id);if(!a)continue;const c=h('a','card');c.href=a.href;c.style.setProperty('--c',a.c);c.append(h('span','tag',a.tag),h('b','',t),h('span','',d));g.append(c);}p.append(g);v.append(p);
+  const p2=panel('最近加了什麼');const all=[];for(const a of APPS)for(const n of a.news)if(n[0])all.push([a,n]);const g2=h('div','cards');for(const[a,[,t,d]]of all.slice(0,9)){const c=h('a','card');c.href=a.href;c.style.setProperty('--c',a.c);c.append(h('span','tag',a.tag),h('b','',t),h('span','',d));g2.append(c);}p2.append(g2);v.append(p2);}
+
+function allView(){const v=$('#view');const p=panel('全部工具');const g=h('div','cards');for(const a of APPS){const c=h('a','card');c.href=a.href;c.style.setProperty('--c',a.c);c.append(h('span','tag',a.tag),h('b','',a.name),h('span','',a.desc));g.append(c);}p.append(g);v.append(p);
+  if(PRODS.length){const p2=panel('品牌產品');p2.append(prodCards());v.append(p2);}}
+function prodCards(){const g=h('div','cards');for(const pr of PRODS){const c=h('a','card');c.style.setProperty('--c',pr.color||'#888');c.href=pr.url||'#';c.onclick=e=>{if(!pr.url){e.preventDefault();toast(pr.name+' 即將串接');}};c.append(h('span','tag',pr.url?'開啟':'即將串接'),h('b','',pr.name),h('span','',pr.desc||''));g.append(c);}
+  for(const l of links()){const c=h('a','card');c.href=l.url;c.target='_blank';c.rel='noopener';c.append(h('span','tag','我的連結'),h('b','',l.name),h('span','',l.url));g.append(c);}return g;}
+function prodView(){const v=$('#view');const b=h('button','ghost','＋ 加連結');b.onclick=addLink;const p=panel('品牌產品',b);p.append(prodCards());v.append(p);}
+function worksView(){const v=$('#view');const p=panel('我的作品（存在這台電腦的瀏覽器）');const g=h('div','recent');g.style.gridTemplateColumns='repeat(auto-fill,minmax(160px,1fr))';p.append(g);v.append(p);fillRecent(g,true);
+  const n=h('p','empty','作品存在這台電腦的瀏覽器裡。換電腦或換網址前，請先按左邊「搬家」存成備份檔。');p.append(n);}
+
+function searchView(q){const v=$('#view');q=q.toLowerCase();const hits=[];
+  for(const a of APPS){const txt=[a.tag,a.name,a.desc,...a.news.map(n=>n[1]+n[2]),...a.steps.map(s=>s.join(''))].join(' ').toLowerCase();if(txt.includes(q)){hits.push([a,a.tag+' '+a.name,a.desc]);for(const n of a.news)if((n[1]+n[2]).toLowerCase().includes(q))hits.push([a,n[1],n[2]]);}}
+  for(const p of PRODS)if((p.name+(p.desc||'')).toLowerCase().includes(q))hits.push([{href:p.url||'#',c:p.color,tag:'產品',_p:p},p.name,p.desc||'']);
+  const p=panel(hits.length?'找到 '+hits.length+' 個結果':'找不到「'+q+'」，換個說法試試');const g=h('div','cards');
+  for(const[a,t,d]of hits){const c=h('a','card');c.href=a.href;c.style.setProperty('--c',a.c);if(a._p&&!a._p.url)c.onclick=e=>{e.preventDefault();toast(a._p.name+' 即將串接');};c.append(h('span','tag',a.tag),h('b','',t),h('span','',d));g.append(c);}p.append(g);v.append(p);}
+
+function render(){const v=$('#view');v.innerHTML='';v.style.removeProperty('--c');
+  if(H.q)searchView(H.q);else if(H.sel==='feat')featView();else if(H.sel==='all')allView();else if(H.sel==='works')worksView();else if(H.sel==='prods')prodView();else{const a=APPS.find(x=>x.id===H.sel);a?toolView(a):featView();}
+  railOn();stripOn();chipsOn();}
+
+/* ---- 最近的作品：讀各工具的自動存檔 ---- */
+const idbGet=(db,keys)=>new Promise(res=>{try{const r=indexedDB.open(db);r.onupgradeneeded=()=>{r.transaction.abort();};r.onerror=()=>res([]);r.onsuccess=()=>{const d=r.result;if(!d.objectStoreNames.contains('kv')){d.close();return res([]);}const t=d.transaction('kv'),st=t.objectStore('kv'),out=[];keys.forEach((k,i)=>{const g=st.get(k);g.onsuccess=()=>{out[i]=g.result;};});t.oncomplete=()=>{d.close();res(out);};t.onerror=()=>{d.close();res([]);};};}catch(e){res([]);}});
+const ago=ts=>{if(!ts)return'';const m=Math.round((Date.now()-ts)/60000);if(m<1)return'剛剛';if(m<60)return m+' 分鐘前';const hh=Math.round(m/60);if(hh<24)return hh+' 小時前';return Math.round(hh/24)+' 天前';};
+let urls=[];
+async function recentItems(){const out=[];const ap=id=>APPS.find(a=>a.id===id);
+  const [pr,lr,ae,pdf]=await idbGet('raby-auto',['pr','lr','ae','pdf']);
+  const add=(id,v,sub,thumbKey)=>{const a=ap(id);if(!a||!v)return;out.push({a,ts:v.ts,sub,thumbKey});};
+  if(lr)add('lr',lr,(lr.data&&lr.data.s?lr.data.s.length:0)+' 張照片',(lr.keys||[])[(lr.data&&lr.data.cur>0)?lr.data.cur:0]);
+  if(pr){let n=0;try{const d=typeof pr.data==='string'?JSON.parse(pr.data):pr.data;n=(d.clips||[]).length;}catch(e){}add('pr',pr,n+' 個片段');}
+  if(pdf)add('pdf',pdf,(pdf.data&&pdf.data.items?pdf.data.items.length:0)+' 頁');
+  if(ae)add('ae',ae,(ae.data&&ae.data.layers?ae.data.layers.length:0)+' 個圖層');
+  const [ps]=await idbGet('raby-ps',['auto']);if(ps&&ap('ps')){let n=0,thumb=null;try{const d=JSON.parse(ps);n=d.layers.length;const im=d.layers.find(l=>l.src&&l.visible!==false);thumb=im&&im.src;}catch(e){}out.push({a:ap('ps'),ts:0,sub:n+' 個圖層',thumbUrl:thumb});}
+  try{const a=localStorage.getItem('raby_ai_auto');if(a&&ap('ai')){const d=JSON.parse(a);const n=(d.objs||[]).length;if(n)out.push({a:ap('ai'),ts:0,sub:n+' 個圖形'});}}catch(e){}
+  out.sort((x,y)=>(y.ts||0)-(x.ts||0));
+  /* LR 縮圖：存的原始照片 */
+  const ks=out.filter(o=>o.thumbKey).map(o=>o.thumbKey);if(ks.length){const fs=await idbGet('raby-auto',ks);let i=0;for(const o of out)if(o.thumbKey){const f=fs[i++];if(f instanceof Blob&&/^image\//.test(f.type)){const u=URL.createObjectURL(f);urls.push(u);o.thumbUrl=u;}}}
+  return out;}
+async function fillRecent(box,big){const items=await recentItems();box.innerHTML='';
+  if(!items.length){box.replaceWith(Object.assign(h('p','empty','還沒有作品。打開任何一個工具開始做，這裡會自動出現。'),{id:box.id}));return;}
+  for(const it of items){const c=h('a','rc');c.href=it.a.href;c.style.setProperty('--c',it.a.c);c.title='打開 '+it.a.tag+'，按「接著上次沒做完的」';const th=h('div','th');if(it.thumbUrl)th.style.backgroundImage='url("'+it.thumbUrl+'")';else th.innerHTML=ICON[it.a.id]||'';if(big)th.style.height='110px';const t=h('div','t',it.a.tag+' '+it.a.name);t.append(h('small','',it.sub+(it.ts?' · '+ago(it.ts):'')));c.append(th,t);box.append(c);}}
+
+/* ---- 右邊品牌產品 ---- */
+function openProd(p){if(p.url)window.open(p.url,'_blank','noopener');else toast(p.name+' 即將串接');}
+function buildProds(){const box=$('#prods');box.innerHTML='';
+  for(const p of PRODS){const r=h('div','prod');r.style.setProperty('--c',p.color||'#666');r.append(h('i','',mark(p)));const t=h('div','');t.append(h('b','',p.name),h('small','',p.desc||''));r.append(t);if(!p.url)r.append(h('em','','即將串接'));r.onclick=()=>openProd(p);box.append(r);}
+  links().forEach((l,i)=>{const r=h('div','prod');r.style.setProperty('--c','#3a3d4a');r.append(h('i','',l.name.slice(0,1)));const t=h('div','');t.append(h('b','',l.name),h('small','',l.url.replace(/^https?:\/\//,'').slice(0,28)));const x=h('button','x','✕');x.title='從清單拿掉';x.onclick=e=>{e.stopPropagation();const a=links();a.splice(i,1);setLinks(a);buildProds();if(H.sel==='prods'||H.sel==='all')render();toast('已拿掉');};r.append(t,x);r.onclick=()=>window.open(l.url,'_blank','noopener');box.append(r);});}
+function addLink(){const d=$('#dLink');$('#lkName').value='';$('#lkUrl').value='';d.showModal();$('#lkName').focus();}
+function bindLink(){$('#bAddLink').onclick=addLink;$('#lkCancel').onclick=()=>$('#dLink').close();
+  $('#lkOk').onclick=()=>{const name=$('#lkName').value.trim();let url=$('#lkUrl').value.trim();if(!name||!url)return toast('名稱和網址都要填');if(!/^https?:\/\//i.test(url))url='https://'+url;try{new URL(url);}catch(e){return toast('網址看起來不對');}const a=links();a.push({name,url});setLinks(a);$('#dLink').close();buildProds();if(H.sel==='prods'||H.sel==='all')render();toast('已加入');};
+  $('#lkUrl').onkeydown=e=>{if(e.key==='Enter')$('#lkOk').click();};}
+
+/* ---- 打字操作：raby.run('home.select',{id}) 等 ---- */
+window.rabyHome={select,addLink:(name,url)=>{const a=links();a.push({name,url});setLinks(a);buildProds();},links,apps:APPS,products:PRODS};
+
+buildRail();buildStrip();buildChips();buildProds();bindLink();render();fillRecent($('#recent'));
+$('#bMove').onclick=()=>window.rabyBackup?rabyBackup.openUI():toast('搬家功能沒載入');
+$('#q').oninput=e=>{H.q=e.target.value.trim();render();};
+$('#q').onkeydown=e=>{if(e.key==='Escape'){e.target.value='';H.q='';render();}if(e.key==='Enter'){const c=$('#view .card[href]');if(c&&c.getAttribute('href')!=='#')location.href=c.href;}};
+document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement.tagName!=='INPUT'){e.preventDefault();$('#q').focus();}});
+addEventListener('pagehide',()=>urls.forEach(u=>URL.revokeObjectURL(u)));
+})();

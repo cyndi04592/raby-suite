@@ -1,0 +1,10 @@
+'use strict';
+/* 首頁「品牌產品」清單：之後要串自家產品，在這裡加一行就好。
+   url 留空＝還沒串接，首頁會顯示「即將串接」。color 是卡片顏色，mark 是圖示上的字（1-3 個字）。 */
+window.RABY_PRODUCTS=[
+  {id:'kol',mark:'KOL',name:'KOL 數字人',desc:'做出會說話的品牌代言人',color:'#ff6a88',url:''},
+  {id:'brandos',mark:'OS',name:'Brand OS',desc:'品牌資料、色票、素材集中管理',color:'#6a8cff',url:''},
+  {id:'voice',mark:'音',name:'芮音',desc:'配音、旁白、聲音素材',color:'#2ec4b6',url:''},
+  {id:'font',mark:'字',name:'芮字',desc:'字體與標題字設計',color:'#f4b740',url:''},
+  {id:'site',mark:'網',name:'套版網站',desc:'選版型、換文字圖片就能上線',color:'#9b6bff',url:''}
+];
