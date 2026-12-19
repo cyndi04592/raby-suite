@@ -111,30 +111,33 @@ async function exportAll(all){const list=all?L.photos:[cur()].filter(Boolean);if
 const PRE_BASIC=[['原圖',{}],['鮮豔',{vib:45,sat:10,con:15,clar:15}],['淡雅清新',{exp:35,con:-20,hi:-25,sh:35,temp:-8,tint:4,sat:-12,fade:35}],['電影青橘',{con:22,hi:-20,sh:15,temp:10,vib:20,vig:22,hs:[0,35,0,-25,30,25,0,0],hl:[0,10,0,-10,-10,-15,0,0]}],['復古底片',{con:-10,fade:55,temp:18,sat:-18,grain:45,vig:20}],['黑白高對比',{bw:true,con:45,clar:30,bl:-20,wh:15,grain:18}],['暖陽',{temp:32,exp:12,vib:20,hi:-12,sh:12}],['冷調',{temp:-30,con:12,sat:-8,clar:12}],['美食',{exp:12,con:18,vib:40,temp:8,clar:22,sharp:25,hs:[15,25,15,0,0,0,0,0]}],['人像柔和',{exp:15,con:-8,hi:-18,sh:18,clar:-25,vib:12,temp:5,hl:[5,12,0,0,0,0,0,0]}],['夜景',{exp:25,hi:-45,sh:45,clar:20,vib:25,temp:-6,sharp:20}],['霧面',{fade:60,con:-18,sat:-22,sh:20}]];
 /* 大師風格：學專業攝影師的調法（白平衡→亮度→曲線→顏色混合→原色校正→分區上色），名字是自己取的 */
 const B8=o=>{const r=[0,0,0,0,0,0,0,0];for(const k in o)r['紅橙黃綠青藍紫洋'.indexOf(k)]=o[k];return r;};
+/* 大師風格（v29 重做）：學高質感商業攝影（品牌棚拍、時尚雜誌、自然光人像）的調法。
+   原則：白要乾淨不偏色、膚色先保護（橙色降飽和、提亮）、對比用曲線做柔和的「底部微抬」、分區上色只加一點點。 */
+const PZ={sh:[0,0,0],mid:[0,0,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50};
+const CG=o=>({...PZ,...o});
 const PRE_MASTER=[
- ['日系清新','薄荷清新',{exp:25,con:-12,hi:-40,wh:-20,sh:35,bl:10,temp:-10,tint:-6,vib:15,sat:-15,hh:B8({黃:8,綠:35,青:10,藍:-25}),hs:B8({橙:-10,黃:-15,綠:-25,青:-5,藍:-20}),hl:B8({橙:15,黃:10,綠:10,青:15,藍:15}),cal:{gh:22,bh:-22,bs:-10},cg:{sh:[195,10,0],mid:[0,0,0],hi:[170,8,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,24],[64,78],[190,200],[255,245]]}}],
- ['日系清新','奶油日光',{exp:30,con:-20,hi:-30,sh:30,temp:18,tint:4,vib:10,sat:-10,fade:20,hh:B8({綠:15}),hs:B8({橙:-10,綠:-30}),hl:B8({橙:15}),cg:{sh:[30,10,5],mid:[0,0,0],hi:[40,22,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,20],[128,138],[255,248]]}}],
- ['日系清新','空氣感白',{exp:45,con:-30,hi:-50,wh:-10,sh:45,bl:25,temp:-6,sat:-25,vib:5,clar:-10,hl:B8({紅:5,橙:15,黃:10,綠:10,青:15,藍:15}),cv:{rgb:[[0,30],[128,150],[255,250]]}}],
- ['日系清新','夏日青藍',{exp:15,con:10,hi:-30,sh:20,temp:-15,vib:30,hh:B8({青:10,藍:-25}),hs:B8({青:25,藍:20}),hl:B8({藍:-15}),cg:{sh:[210,20,0],mid:[0,0,0],hi:[50,10,0],gl:[0,0,0],bal:0,blend:50}}],
- ['電影感','青橙大片',{con:20,hi:-25,sh:10,bl:-10,vib:15,vig:20,hh:B8({橙:-8,黃:-35,綠:40,青:10,藍:-45}),hs:B8({橙:20,黃:10,綠:-40,青:10,藍:-5}),hl:B8({藍:-15}),cal:{bh:-20,bs:5},cg:{sh:[195,35,-5],mid:[0,0,0],hi:[35,28,0],gl:[0,0,0],bal:-10,blend:50},cv:{rgb:[[0,12],[60,50],[190,205],[255,245]]}}],
- ['電影感','冷調懸疑',{exp:-15,con:25,temp:-25,tint:-5,sat:-30,vib:-5,clar:15,vig:30,grain:15,cg:{sh:[200,30,-5],mid:[190,12,0],hi:[60,6,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,8],[70,55],[200,210],[255,240]]}}],
- ['電影感','黃昏電影',{temp:25,tint:8,con:15,hi:-35,sh:20,vib:15,vig:25,hh:B8({橙:-10}),hs:B8({紅:10,橙:15}),cg:{sh:[250,20,-5],mid:[0,0,0],hi:[30,35,5],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,15],[128,130],[255,240]]}}],
- ['電影感','霓虹舊夢',{con:20,temp:10,tint:-15,sat:10,vib:10,fade:25,grain:30,vig:25,clar:-15,hh:B8({紅:-15,綠:-20}),hs:B8({綠:15}),cg:{sh:[150,35,-5],mid:[0,0,0],hi:[40,25,0],gl:[0,0,0],bal:0,blend:50}}],
- ['電影感','夜城霓虹',{exp:10,hi:-45,sh:30,temp:-20,tint:15,vib:35,clar:20,hh:B8({藍:20,紫:15,洋:-10}),hs:B8({橙:-20,藍:25,紫:30,洋:25}),cg:{sh:[235,30,0],mid:[0,0,0],hi:[320,15,0],gl:[0,0,0],bal:0,blend:50}}],
- ['電影感','灰調大片',{con:35,sat:-60,clar:25,sh:-5,bl:-15,wh:10,grain:12,vig:20,cg:{sh:[0,0,0],mid:[30,8,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,5],[64,48],[192,212],[255,250]]}}],
- ['底片','暖調底片',{con:-10,temp:15,fade:30,sat:-10,grain:35,vig:15,hh:B8({綠:15}),hs:B8({綠:-20}),cg:{sh:[30,12,0],mid:[0,0,0],hi:[45,20,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,28],[128,132],[255,235]]}}],
- ['底片','綠調底片',{con:5,temp:-5,tint:-12,fade:25,grain:30,hh:B8({綠:25,青:-10}),hs:B8({綠:-15}),cal:{rh:10,gh:-15},cg:{sh:[160,20,0],mid:[0,0,0],hi:[55,15,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,26],[128,130],[255,240]]}}],
- ['底片','拍立得',{exp:10,con:-15,temp:10,tint:6,sat:-20,fade:45,vig:25,grain:20,cg:{sh:[190,15,5],mid:[0,0,0],hi:[50,22,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,40],[128,135],[255,225]]}}],
- ['人像','透亮膚色',{exp:20,con:-5,hi:-20,sh:25,wh:10,temp:5,vib:15,sat:-5,clar:-15,hh:B8({橙:-5}),hs:B8({紅:-8,橙:-12}),hl:B8({紅:10,橙:25}),cg:{sh:[0,0,0],mid:[0,0,0],hi:[40,8,0],gl:[0,0,0],bal:0,blend:50}}],
- ['人像','奶茶色',{temp:14,tint:4,sat:-30,vib:5,con:-10,fade:20,hl:B8({橙:15}),cg:{sh:[30,18,0],mid:[35,12,0],hi:[45,15,0],gl:[0,0,0],bal:0,blend:50},cv:{rgb:[[0,22],[128,134],[255,242]]}}],
- ['人像','柔焦韓系',{exp:30,con:-20,hi:-30,sh:30,clar:-30,sat:-10,temp:-4,tint:6,hs:B8({橙:-10}),hl:B8({紅:10,橙:20,洋:10}),cv:{rgb:[[0,18],[128,140],[255,250]]}}],
- ['風景','濃郁山海',{con:20,hi:-40,sh:30,clar:30,vib:40,sat:5,vig:15,sharp:20,hh:B8({綠:10,藍:-10}),hs:B8({綠:10,青:20,藍:20}),hl:B8({青:-10,藍:-25}),cg:{sh:[215,12,0],mid:[0,0,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50}}],
- ['風景','黃金時刻',{temp:30,tint:5,exp:5,hi:-30,sh:20,vib:30,vig:20,hh:B8({橙:-5,黃:-15}),hs:B8({橙:20,黃:15}),cg:{sh:[20,12,0],mid:[0,0,0],hi:[35,30,5],gl:[0,0,0],bal:0,blend:50}}],
- ['黑白','柔和黑白',{bw:true,con:-10,fade:20,hi:-20,sh:20,grain:15,cv:{rgb:[[0,20],[128,130],[255,245]]}}],
- ['黑白','銀鹽黑白',{bw:true,con:40,clar:25,bl:-20,wh:15,grain:25,vig:20,hl:B8({橙:15,藍:-30,青:-15})}]
+ ['商業棚拍','純淨白棚',{exp:10,con:-5,hi:-30,wh:15,sh:15,bl:-5,temp:-3,vib:8,sat:-6,clar:5,hs:B8({橙:-8}),hl:B8({紅:5,橙:12}),cv:{rgb:[[0,6],[64,62],[192,198],[255,255]]}}],
+ ['商業棚拍','奶油膚光',{exp:8,con:-8,hi:-25,sh:18,temp:8,tint:3,vib:5,sat:-10,hs:B8({橙:-12,黃:-15}),hl:B8({橙:15}),cg:CG({sh:[30,6,0],hi:[40,10,0]}),cv:{rgb:[[0,14],[128,132],[255,250]]}}],
+ ['商業棚拍','鮮明撞色',{con:18,hi:-20,sh:10,bl:-12,vib:25,sat:5,clar:10,hs:B8({紅:5,橙:-8,綠:10,藍:8}),hl:B8({紅:-4,橙:6}),cv:{rgb:[[0,0],[64,56],[192,202],[255,255]]}}],
+ ['商業棚拍','清透商品',{exp:5,con:10,hi:-35,wh:20,sh:20,bl:-15,temp:-4,vib:12,clar:15,sharp:25,cv:{rgb:[[0,2],[64,60],[192,200],[255,255]]}}],
+ ['時尚雜誌','灰調高級',{con:10,sat:-35,vib:-5,temp:-2,tint:-3,clar:10,fade:10,hl:B8({橙:10}),cg:CG({sh:[200,8,0],hi:[40,6,0]}),cv:{rgb:[[0,16],[70,62],[190,196],[255,246]]}}],
+ ['時尚雜誌','冷白極簡',{exp:12,con:-5,hi:-30,sh:20,temp:-12,tint:-2,sat:-15,hh:B8({綠:15}),hs:B8({黃:-25,綠:-30}),hl:B8({橙:12}),cg:CG({sh:[210,10,0],hi:[200,4,0]}),cv:{rgb:[[0,10],[128,134],[255,252]]}}],
+ ['時尚雜誌','復古暖棕',{con:8,temp:12,tint:4,sat:-15,hh:B8({黃:-10,綠:-20}),hs:B8({綠:-30,藍:-35}),hl:B8({橙:8}),cg:CG({sh:[25,14,0],mid:[35,8,0],hi:[45,12,0]}),cv:{rgb:[[0,18],[64,60],[192,196],[255,240]]}}],
+ ['時尚雜誌','濃郁時裝',{exp:-8,con:25,hi:-20,bl:-15,sat:5,vib:10,vig:15,hs:B8({紅:6,橙:-8}),hl:B8({紅:-6,橙:6,藍:-15}),cg:CG({sh:[220,12,-3],hi:[30,8,0]}),cv:{rgb:[[0,4],[64,50],[192,200],[255,250]]}}],
+ ['自然光','午後窗光',{con:15,hi:-30,sh:5,bl:-8,temp:14,tint:2,vib:10,sat:-5,vig:10,hh:B8({綠:-15}),hs:B8({橙:5,綠:-20}),cg:CG({sh:[200,8,-2],hi:[40,18,2]})}],
+ ['自然光','晨光透亮',{exp:18,con:-10,hi:-35,sh:30,temp:-4,tint:4,vib:6,sat:-8,clar:-8,hl:B8({橙:15}),cg:CG({hi:[35,6,0]}),cv:{rgb:[[0,12],[128,140],[255,252]]}}],
+ ['自然光','綠意自然',{con:5,hi:-30,sh:20,temp:4,tint:-4,vib:10,hh:B8({黃:-8,綠:-12}),hs:B8({黃:-10,綠:-20}),hl:B8({綠:10}),cg:CG({sh:[160,8,0],hi:[45,8,0]})}],
+ ['膠片質感','柔和膠片',{con:-5,temp:6,sat:-8,fade:15,grain:18,hh:B8({綠:-10,藍:-10}),hs:B8({綠:-18,藍:-15}),hl:B8({橙:8}),cg:CG({sh:[190,10,0],hi:[40,12,0]}),cv:{rgb:[[0,22],[64,70],[192,192],[255,242]]}}],
+ ['膠片質感','清新綠調',{con:8,temp:-2,tint:-6,fade:10,grain:15,hh:B8({黃:10,綠:15}),hs:B8({紅:-5,綠:-10}),cal:{gh:-10},cg:CG({sh:[170,14,0],hi:[50,8,0]}),cv:{rgb:[[0,18],[128,128],[255,244]]}}],
+ ['膠片質感','復古拍立得',{exp:8,con:-12,temp:8,sat:-18,fade:30,grain:18,vig:15,cg:CG({sh:[190,14,4],hi:[50,18,0]}),cv:{rgb:[[0,34],[128,134],[255,232]]}}],
+ ['氛圍電影','青橙電影',{con:15,hi:-25,sh:10,bl:-8,vib:10,hh:B8({黃:-25,綠:30,藍:-30}),hs:B8({橙:10,綠:-30}),cal:{bh:-15},cg:CG({sh:[195,22,-3],hi:[35,18,0],bal:-10}),cv:{rgb:[[0,10],[60,52],[190,200],[255,246]]}}],
+ ['氛圍電影','暗調情緒',{exp:-15,con:20,hi:-25,sh:-5,bl:-10,temp:-6,sat:-20,clar:10,vig:25,grain:10,cg:CG({sh:[205,18,-4],mid:[200,6,0],hi:[40,8,0]}),cv:{rgb:[[0,10],[64,52],[200,206],[255,236]]}}],
+ ['氛圍電影','夜色霓虹',{exp:8,hi:-40,sh:25,temp:-15,tint:10,vib:25,clar:15,hh:B8({藍:15,紫:10}),hs:B8({橙:-15,藍:20,紫:20,洋:15}),cg:CG({sh:[235,22,0],hi:[320,10,0]})}],
+ ['黑白','時裝黑白',{bw:true,con:30,clar:15,bl:-15,wh:10,grain:10,hl:B8({紅:10,橙:15}),cv:{rgb:[[0,4],[64,52],[192,204],[255,255]]}}],
+ ['黑白','柔霧黑白',{bw:true,con:-10,hi:-20,sh:15,fade:18,grain:12,cv:{rgb:[[0,22],[128,132],[255,246]]}}]
 ];
 const PRESETS=[...PRE_BASIC.map(p=>[p[0],p[1],'基本']),...PRE_MASTER.map(p=>[p[1],p[2],p[0]])];
-const PGROUPS=['日系清新','電影感','底片','人像','風景','黑白','基本'];
+const PGROUPS=['商業棚拍','時尚雜誌','自然光','膠片質感','氛圍電影','黑白','基本'];
 /* 套風格（k＝強度 0～1）：數值照比例縮，曲線往直線靠，分區上色濃度跟亮暗縮 */
 function presetState(pr,keep,k){const v=pr[1],o=Object.assign(cps(D),keep);for(const key in NUM)if(typeof v[key]==='number')o[key]=Math.round(v[key]*k);if(v.bw)o.bw=true;
   for(const a of['hs','hl','hh'])if(v[a])o[a]=v[a].map(x=>Math.round(x*k));
@@ -241,7 +244,7 @@ function buildColorUI(P){
   const calD=el('details','calBox');calD.append(el('summary','','原色校正（進階）'));[['rh','紅 色相'],['rs','紅 濃度'],['gh','綠 色相'],['gs','綠 濃度'],['bh','藍 色相'],['bs','藍 濃度']].forEach(([k,t])=>{const sl=slider(t,-100,100,()=>(cur().s.cal||{})[k]||0,v=>{const s=cur().s;s.cal={...(s.cal||{}),[k]:v};});ctl['_cal'+k]=sl;calD.append(sl.r);});
   ctl._cbl=slider('混合',0,100,()=>cur().s.cg.blend,v=>cur().s.cg.blend=v);ctl._cbal=slider('平衡',-100,100,()=>cur().s.cg.bal,v=>cur().s.cg.bal=v);P.append(ctl._cbl.r,ctl._cbal.r,calD);
   bindPick();setTimeout(()=>{buildMix();buildPC();});}
-let pGroup='日系清新',thumbFor='',thumbJob=0;
+let pGroup='商業棚拍',thumbFor='',thumbJob=0;
 function presetUI(){const w=el('div','pre');const tb=el('div','preTabs');PGROUPS.forEach(g=>{const b=el('button','',g);b.dataset.g=g;b.onclick=()=>{pGroup=g;buildPresetGrid();};tb.append(b);});
   const grid=el('div','preGrid');grid.id='preGrid';const st=el('div');st.id='preStr';w.append(tb,grid,st);setTimeout(buildPresetGrid);return w;}
 function buildPresetGrid(){const g=$('#preGrid');if(!g)return;document.querySelectorAll('.preTabs button').forEach(b=>b.classList.toggle('on',b.dataset.g===pGroup));g.textContent='';const p=cur();
@@ -251,7 +254,7 @@ async function drawThumbs(){const p=cur(),job=++thumbJob;const cvs=[...document.
   if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,{...cps(D),asp:p.s.asp,rot:p.s.rot,flip:p.s.flip,str:p.s.str,zoom:p.s.zoom,cx:p.s.cx,cy:p.s.cy},200);GX.upload(src);
   const glc=GX.canvas;for(const c of cvs){if(job!==thumbJob)return;const pr=PRESETS.find(x=>x[0]===c.parentNode.dataset.n);GX.draw(presetState(pr,{},1),false);const x=c.getContext('2d'),r=Math.max(c.width/src.width,c.height/src.height),w=src.width*r,h=src.height*r;x.drawImage(glc,(c.width-w)/2,(c.height-h)/2,w,h);await new Promise(r=>setTimeout(r));}}
 function syncPreStr(){const box=$('#preStr');if(!box)return;const p=cur(),pre=p&&p.s.pre;document.querySelectorAll('#preGrid .pt').forEach(b=>b.classList.toggle('on',!!(pre&&pre.name===b.dataset.n)));
-  if(!pre){box.textContent='';delete ctl._pstr;return;}if(!ctl._pstr||!box.firstChild){box.textContent='';const sl=slider('強度',0,150,()=>(cur().s.pre||{k:100}).k,v=>{const q=cur(),pr=PRESETS.find(x=>x[0]===q.s.pre.name);const s=q.s;q.s=presetState(pr,{asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy},v/100);});sl.r.title='風格套多重：100 是原本的樣子，往左淡一點，往右更重';ctl._pstr=sl;box.append(el('div','preName'),sl.r);}
+  if(!pre||!PRESETS.some(x=>x[0]===pre.name)){box.textContent='';delete ctl._pstr;return;}if(!ctl._pstr||!box.firstChild){box.textContent='';const sl=slider('強度',0,150,()=>(cur().s.pre||{k:100}).k,v=>{const q=cur(),pr=PRESETS.find(x=>x[0]===q.s.pre.name);const s=q.s;q.s=presetState(pr,{asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy},v/100);});sl.r.title='風格套多重：100 是原本的樣子，往左淡一點，往右更重';ctl._pstr=sl;box.append(el('div','preName'),sl.r);}
   box.querySelector('.preName').textContent='目前風格：'+pre.name+'（之後手動調的滑桿，拉強度時會重算）';}
 let cvCh='rgb';
 function curveUI(){const w=el('div','curve');const top=el('div','cvTop');const tabs=el('div','cvTabs');[['rgb','全部','#ddd'],['r','紅','#ff6b6b'],['g','綠','#5fd068'],['b','藍','#5b9bff']].forEach(([k,t,c])=>{const b=el('button','',t);b.dataset.ch=k;b.style.setProperty('--c',c);b.onclick=()=>{cvCh=k;drawCurve();};tabs.append(b);});
