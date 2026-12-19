@@ -17,6 +17,7 @@
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
     <button id="bImg" title="每一頁轉成 PNG 或 JPG 圖片">轉成圖片</button>
+    <button id="bCmp" title="比對兩個 PDF，找出改了哪些字、哪些圖">比對兩個檔案</button>
     <span class="sep"></span>
     <button id="bUndo" title="Ctrl+Z">復原</button>
     <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
@@ -48,10 +49,12 @@
           <div><b>圖片轉 PDF</b>直接把 JPG、PNG 拖進來。</div>
           <div><b>改字、簽名、蓋章</b>按「改字・簽名・蓋章」，或在頁面上點兩下。改的字會用原本的字型、對齊原本的位置。</div>
           <div><b>轉成圖片</b>每一頁存成 PNG 或 JPG。</div>
+          <div><b>填表單</b>打開有欄位的 PDF，點兩下頁面、選「填表單」就能直接打字、勾選。</div>
+          <div><b>比對兩個檔案</b>按上面「比對兩個檔案」，找出新舊版改了哪些字、哪些圖。</div>
           <div><b>叫 AI 整理</b>在上方打一句話，例如「把奇數頁刪掉」、「把王小明換成李大同」。</div>
         </div>
         <div class="wrow"><button class="pri" id="wOpen">選擇檔案</button></div>
-        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。有密碼的 PDF 也能開，匯出時也能壓縮、加密碼。目前不能轉成 Word、辨識掃描圖裡的文字、填表格。</div>
+        <div class="hint" style="margin-top:12px">檔案只在你的電腦裡處理，不會上傳。有密碼的 PDF 也能開，匯出時也能壓縮、加密碼。目前不能轉成 Word、辨識掃描圖裡的文字。</div>
       </div></div>
     </div>
     <div id="editor" hidden>
@@ -66,6 +69,7 @@
           <button data-mode="redact" title="塗黑要保密的地方，匯出時底下的字會真的刪掉（R）">塗黑</button>
           <button data-mode="hl" title="在字上畫螢光筆、底線、刪除線（H）">螢光筆</button>
           <button data-mode="note" title="貼一張便利貼留言（N）">便利貼</button>
+          <button data-mode="form" title="在表單的框框裡直接打字、勾選（F）">填表單</button>
           <button data-mode="move" title="拖曳、改大小、刪除放上去的東西（V）">選取</button>
         </span>
         <button id="edSig" class="pri2">簽名</button><button id="edStamp" class="pri2">蓋章</button>
@@ -85,6 +89,7 @@
       <div class="row"><label>壓縮</label><select id="cmp" style="flex:1"><option value="none">不壓縮（畫質最好）</option><option value="normal">一般（照片縮小，列印還是清楚）</option><option value="small">最小（適合用 Email 寄，照片會比較糊）</option></select></div>
       <div class="row"><label>密碼</label><input id="pwOpen" type="password" autocomplete="new-password" placeholder="可不填；填了，打開檔案要輸入密碼" style="flex:1;user-select:text"></div>
       <div class="row"><label class="chk"><input type="checkbox" id="pwLock"> 只能看和列印（不准複製文字、不准修改）</label></div>
+      <div class="row"><label class="chk" title="填好的表單內容直接變成頁面上的字，別人就不能再改欄位"><input type="checkbox" id="formFlat"> 表單填完固定（別人不能再改欄位）</label></div>
       <div class="hint" id="pwHint" hidden>密碼只用在這次匯出，不會存起來。忘記密碼就打不開，請自己記好。</div>
       <h4>浮水印</h4>
       <div class="row"><label>文字</label><input id="wmText" placeholder="打字就會出現在每一頁" style="flex:1"></div>
@@ -97,6 +102,13 @@
       <div class="row"><select id="imgSize" style="flex:1"><option value="a4m">A4，四周留白</option><option value="a4">A4，貼滿</option><option value="orig">跟圖片一樣大</option></select></div>
     </div>
   </div>
+</div>
+<div id="cmpView" hidden>
+  <div id="cmpTop"><button id="cmpClose">← 回去</button><b>比對兩個檔案</b>
+    <label>舊版 <select id="cmpA"></select></label><span class="hint">→</span><label>新版 <select id="cmpB"></select></label>
+    <button id="cmpGo" class="pri">開始比對</button><span class="sep"></span><button id="cmpPrev" title="上一處">↑ 上一處</button><button id="cmpNext" title="下一處">↓ 下一處</button>
+    <button id="cmpExp" title="把新版存成 PDF，改過的地方加上螢光筆和便利貼，寄給別人看">匯出標好差異的新版</button><span id="cmpSum" class="hint"></span></div>
+  <div id="cmpMain"><div id="cmpList"></div><div id="cmpBody"></div></div>
 </div>
 <div id="toast"></div>
 <dialog id="dSig">
