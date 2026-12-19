@@ -101,3 +101,14 @@ button,select{min-height:34px}input[type=range]{min-height:28px}
 .cvTabs button.on{background:var(--c);color:#111;border-color:var(--c)}
 .cvTop select{flex:1;min-width:0;font-size:12px}
 #cvCanvas{width:100%;aspect-ratio:1;display:block;border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair}
+/* 風格縮圖 */
+.preTabs{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}
+.preTabs button{padding:3px 8px;font-size:12px}
+.preTabs button.on{background:#31a8ff;color:#fff;border-color:#31a8ff}
+.preGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pt{display:flex;flex-direction:column;gap:3px;padding:3px;border-radius:8px;background:none;border:2px solid transparent;cursor:pointer}
+.pt canvas{width:100%;aspect-ratio:4/3;border-radius:5px;display:block;background:#2a2b33}
+.pt span{font-size:12px;color:var(--mut);text-align:center}
+.pt:hover{border-color:#ffffff33}.pt.on{border-color:#31a8ff}.pt.on span{color:#fff}
+#preStr{margin-top:6px}.preName{font-size:12px;color:var(--mut);line-height:1.5}
+.calBox{margin-top:8px}.calBox summary{cursor:pointer;font-size:12px;color:var(--mut);padding:4px 0}
