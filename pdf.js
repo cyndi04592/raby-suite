@@ -1480,7 +1480,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   const redGo=()=>{const q=$('#edRedQ').value.trim();if(!q)return toast('先打要塗黑的字');act('redact.find',{text:q,regex:$('#edRedRe').checked});};$('#edRedGo').onclick=redGo;$('#edRedQ').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();redGo();}e.stopPropagation();};$('#edSig').onclick=openSig;$('#edStamp').onclick=openStamp;
   $('#edZi').onclick=()=>{E.zoom=Math.min(6,E.zoom*1.25);drawEditor();};$('#edZo').onclick=()=>{E.zoom=Math.max(.25,E.zoom/1.25);drawEditor();};$('#edFit').onclick=()=>{E.zoom=1;drawEditor();};
   const ep=$('#edPage');ep.addEventListener('pointerdown',edDown);ep.addEventListener('pointermove',edMove);ep.addEventListener('pointerup',edUp);ep.addEventListener('pointercancel',edUp);ep.addEventListener('pointerleave',()=>{if(!drag)hideHl();});
-  $('#edScroll').addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();E.zoom=clamp(E.zoom*(e.deltaY<0?1.1:1/1.1),.25,6);clearTimeout(E.wt);E.wt=setTimeout(()=>drawEditor(),120);}},{passive:false});
+  $('#edScroll').addEventListener('wheel',e=>{if(e.ctrlKey||e.altKey){e.preventDefault();E.zoom=clamp(E.zoom*(e.deltaY<0?1.1:1/1.1),.25,6);clearTimeout(E.wt);E.wt=setTimeout(()=>drawEditor(),120);}},{passive:false});
   addEventListener('resize',()=>{if(E.on){clearTimeout(E.rt);E.rt=setTimeout(()=>drawEditor(),200);}});
   tabs($('#dSig'));tabs($('#dStamp'));padInit();$('#sigOk').onclick=sigOk;$('#stOk').onclick=stOk;
   $('#sigPick').onclick=async()=>{const im=await pickImage();if(im){sigPhoto=im;showPrev($('#sigPrev'),sigPhotoCut());}};$('#sigStr').oninput=$('#sigCol').onchange=()=>showPrev($('#sigPrev'),sigPhotoCut());
@@ -1523,3 +1523,9 @@ const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.ma
 window.__pdf.auto=auto;
 /* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
 if('launchQueue' in window)launchQueue.setConsumer(async p=>{if(!p.files||!p.files.length)return;const fs=[];for(const h of p.files){try{fs.push(await h.getFile());}catch(e){}}if(fs.length){A.noWelcome=true;addFiles(fs);}});
+/* v33：編輯頁面時按住空白鍵拖曳＝移動畫面（跟 Acrobat 一樣） */
+(function(){let sp=false;const sc=()=>document.getElementById('edScroll');
+  addEventListener('keydown',e=>{if(e.code!=='Space'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.activeElement.isContentEditable)return;const s=sc();if(!s||!s.offsetParent)return;e.preventDefault();if(!sp){sp=true;s.style.cursor='grab';}},true);
+  addEventListener('keyup',e=>{if(e.code==='Space'&&sp){sp=false;const s=sc();if(s)s.style.cursor='';}});
+  addEventListener('pointerdown',e=>{const s=sc();if(!sp||!s||!s.contains(e.target))return;e.preventDefault();e.stopImmediatePropagation();const x0=e.clientX,y0=e.clientY,l=s.scrollLeft,t=s.scrollTop;s.style.cursor='grabbing';
+    const mv=ev=>{s.scrollLeft=l-(ev.clientX-x0);s.scrollTop=t-(ev.clientY-y0);},up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);s.style.cursor=sp?'grab':'';};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);})();

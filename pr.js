@@ -422,7 +422,9 @@ function clipDrag(e,c,mode){e.stopPropagation();if(e.button!==0)return;if(P.selT
   const snap=v=>{let b=v,bd=th();for(const s of snaps){const d=Math.abs(s-v);if(d<bd){bd=d;b=s;}}return b;};
   const prevEnd=same.filter(k=>k.start+k.dur<=o.start+1e-4).reduce((a,k)=>Math.max(a,k.start+k.dur),0),nextStart=same.filter(k=>k.start>=o.start+o.dur-1e-4).reduce((a,k)=>Math.min(a,k.start),Infinity);
   let moved=false;const div=()=>document.querySelector(`.clip[data-id="${c.id}"]`);
-  const mv=ev=>{const dt=(ev.clientX-x0)/P.pps;if(!moved&&Math.abs(ev.clientX-x0)<3)return;moved=true;
+  const alt=e.altKey&&mode==='move';
+  const mv=ev=>{const dt=(ev.clientX-x0)/P.pps;if(!moved&&Math.abs(ev.clientX-x0)<3&&Math.abs(ev.clientY-e.clientY)<3)return;
+    if(!moved&&alt){const n=cpClip(o);n.id=uid++;P.clips.push(n);}moved=true;
     if(mode==='move'){const s=Math.max(0,o.start+dt),s1=snap(s),e1=snap(s+o.dur)-o.dur;c.start=Math.max(0,s1!==s?s1:e1);
       const row=(document.elementFromPoint(ev.clientX,ev.clientY)||{}).closest&&document.elementFromPoint(ev.clientX,ev.clientY).closest('.trow');
       if(row&&trackKind(row.dataset.track)===kindOf(c)&&row.dataset.track!==c.track&&!(trackOf(row.dataset.track)||{}).lock){c.track=row.dataset.track;row.append(div());}}
@@ -722,7 +724,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
   $('#bShot').onclick=()=>{drawFull();cv.toBlob(b=>b&&download(b,'raby-pr-截圖-'+stamp()+'.png'),'image/png');};
   $('#zoom').oninput=()=>setPps(+$('#zoom').value);$('#bFitTL').onclick=()=>{const T=total()||10;setPps(($('#tlScroll').clientWidth-40)/T,0);$('#tlScroll').scrollLeft=0;};
   ruler.onpointerdown=scrub;$('#tlScroll').onscroll=drawRuler;
-  $('#tlScroll').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();setPps(P.pps*Math.exp(-e.deltaY*.002));}},{passive:false});
+  $('#tlScroll').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey||e.altKey){e.preventDefault();setPps(P.pps*Math.exp(-e.deltaY*.002));}},{passive:false});
 })();
 /* 特效庫 */
 let _sc=null;function fxScene(){if(_sc)return _sc;const c=document.createElement('canvas');c.width=176;c.height=99;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,99);g.addColorStop(0,'#5aa9ff');g.addColorStop(.58,'#ffd9a0');g.addColorStop(.6,'#2fbf5b');g.addColorStop(1,'#1d9a3a');x.fillStyle=g;x.fillRect(0,0,176,99);x.fillStyle='#ffe066';x.beginPath();x.arc(135,26,12,0,7);x.fill();x.fillStyle='#e8503a';x.fillRect(26,48,36,30);x.fillStyle='#3a4fe8';x.beginPath();x.arc(98,62,15,0,7);x.fill();x.fillStyle='#fff';x.font='bold 16px sans-serif';x.fillText('Aa',8,26);return _sc=c;}
@@ -800,7 +802,7 @@ addEventListener('beforeunload',e=>{if(P.clips.length){e.preventDefault();e.retu
 new ResizeObserver(()=>{buildTL();}).observe($('#tlScroll'));
 commit();buildBin();requestAnimationFrame(loop);
 window.RABY_BTNKEYS=[['#bImport','Ctrl+I','ctrl+i'],['#bAuto','Shift+A','shift+a'],['#bLoad','Ctrl+O','ctrl+o'],['#bMagnet','S'],['#bSave','Ctrl+S'],['#bExport','Ctrl+M','ctrl+m'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bHelp','?'],['#aiCmdGo','/'],['#bStart','Home'],['#bPlay','Space'],['#bEnd','End'],['#bSplit','Ctrl+K'],['#bDel','Delete'],['#bRipple','Shift+Del'],['#bDup','Ctrl+C／V'],['#bFx','F'],['#bText','T'],['#bShot','Ctrl+Shift+E','ctrl+shift+e'],['#bFitTL','\\','\\']];
-window.RABY_KEYS=[['空白鍵／J K L','播放暫停／倒退／暫停／播放（跟 Premiere 一樣）'],['Ctrl+K／Ctrl+Shift+K','在播放頭切一刀／所有軌道都切'],['Q／W','剪掉播放頭前面／後面並補位'],['S','自動靠攏開關（Premiere 的 S 是「吸附」）'],['Shift+D／Ctrl+D','貼上預設轉場（溶解）'],['F／Shift+7','特效庫'],['T','新增字幕'],['Delete／Shift+Delete／Alt+Backspace','刪除片段／刪除並補位'],['Ctrl+C／Ctrl+V','複製片段／貼在播放頭'],['← →／Shift+← →','前後一格／前後五格'],['↑ ↓','跳到上一個／下一個剪接點'],['Home／End','開頭／結尾'],['＝ －','時間軸放大縮小'],['\\','看全部（時間軸縮到剛好）'],['Ctrl+I／Ctrl+O','匯入素材／開啟專案'],['Ctrl+M／Ctrl+Shift+E','匯出影片／匯出目前這一格（存成圖片）'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['/','跳到「叫 AI 剪」輸入框（我們獨有）'],['Shift+A','一鍵成片（我們獨有）'],['拖曳片段邊緣','修剪長度'],['預覽畫面上拖曳','移動畫面或字幕'],['預覽畫面上滾輪','縮放畫面'],['沒有做','V／C／B／A 等工具鍵（我們沒有工具列切換）、I／O 標記']];
+window.RABY_KEYS=[['空白鍵／J K L','播放暫停／倒退／暫停／播放（跟 Premiere 一樣）'],['Ctrl+K／Ctrl+Shift+K','在播放頭切一刀／所有軌道都切'],['Q／W','剪掉播放頭前面／後面並補位'],['S','自動靠攏開關（Premiere 的 S 是「吸附」）'],['Shift+D／Ctrl+D','貼上預設轉場（溶解）'],['F／Shift+7','特效庫'],['T','新增字幕'],['Delete／Shift+Delete／Alt+Backspace','刪除片段／刪除並補位'],['Ctrl+C／Ctrl+V','複製片段／貼在播放頭'],['← →／Shift+← →','前後一格／前後五格'],['↑ ↓','跳到上一個／下一個剪接點'],['Home／End','開頭／結尾'],['＝ －','時間軸放大縮小'],['\\','看全部（時間軸縮到剛好）'],['Ctrl+I／Ctrl+O','匯入素材／開啟專案'],['Ctrl+M／Ctrl+Shift+E','匯出影片／匯出目前這一格（存成圖片）'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['/','跳到「叫 AI 剪」輸入框（我們獨有）'],['Shift+A','一鍵成片（我們獨有）'],['拖曳片段邊緣','修剪長度'],['預覽畫面上拖曳','移動畫面或字幕'],['預覽畫面上滾輪','縮放畫面'],['沒有做','V／C／B／A 等工具鍵（我們沒有工具列切換）、I／O 標記'],['Alt＋拖曳片段','複製一份（原本的留在原地）'],['Ctrl 或 Alt＋滾輪（時間軸）','時間軸放大縮小']];
 window.__pr={autoCut,aiCaptions,P,elMap,commit,importMedia,split,del,play,pause,seek,total,parseSRT,importSRT,addText,serialize};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
