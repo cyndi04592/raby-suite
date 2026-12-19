@@ -97,8 +97,11 @@ function makeProxy(m,onProg){return new Promise(async(res,rej)=>{
     if(enc.encodeQueueSize>20||(t>1&&n/t<26&&v.playbackRate>1))v.playbackRate=1;
     v.requestVideoFrameCallback(onFrame);};
   /* 卡住保護：太久沒有新畫面就收尾 */
-  const wd=setInterval(()=>{if(performance.now()-lastSeen>8000)finish();},1000);
-  v.onended=finish;v.onerror=()=>{done=true;clearInterval(wd);rej(new Error('原檔讀不了'));};
+  /* 你按播放（或在匯出）時先停下來做小檔，讓電腦專心播放；停下來後再接著做 */
+  let held=false;const wd=setInterval(()=>{if(done)return;const busy=P.playing||exporting;
+    if(busy&&!held){held=true;v.pause();}else if(!busy&&held){held=false;v.play().catch(()=>{});}
+    if(held){lastSeen=performance.now();return;}if(performance.now()-lastSeen>8000)finish();},250);
+  v.onended=()=>{if(!held)finish();};v.onerror=()=>{done=true;clearInterval(wd);rej(new Error('原檔讀不了'));};
   if(!v.requestVideoFrameCallback){clearInterval(wd);return rej(new Error('這個瀏覽器不支援逐格讀影片'));}
   v.requestVideoFrameCallback(onFrame);v.playbackRate=1.5;try{await v.play();}catch(e){clearInterval(wd);rej(new Error('不能播放原檔'));}});}
 function setProxyOn(v){proxyOn=!!v;try{localStorage.setItem('raby_pr_proxy',proxyOn?'1':'0');}catch(e){}for(const c of P.clips)dropEl(c.id);draw.ok=false;buildBin();}
