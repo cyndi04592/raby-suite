@@ -487,9 +487,9 @@ function openApi(){let c={};try{c=JSON.parse(localStorage.getItem('raby_ps_api')
     S.doc={w,h,bg:$('#nBg').value,bgOn:!$('#nTrans').checked};$('#dNew').close();commit();buildProps();fit();};
   $('#aOk').onclick=()=>{localStorage.setItem('raby_ps_api',JSON.stringify({url:$('#aUrl').value.trim(),field:$('#aField').value.trim()||'image',hName:$('#aHName').value.trim(),hVal:$('#aHVal').value}));$('#dApi').close();toast('已儲存');};
   $('#eQ').oninput=()=>$('#eQV').textContent=$('#eQ').value;$('#eOk').onclick=exportImage;
-  const tb=$('#tools');TOOLS.forEach(([t,g,tip])=>{const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(ICON[t]||'')+'</svg><span>'+(LABEL[t]||'')+'</span>';b.setAttribute('aria-label',tip);b.dataset.t=t;b.title=tip;b.onclick=()=>setTool(t);tb.append(b);});
+  const tb=$('#tools');TOOLS.forEach(([t,g,tip])=>{const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(ICON[t]||'')+'</svg><span>'+(LABEL[t]||'')+'</span>';b.setAttribute('aria-label',tip);b.dataset.t=t;b.title=tip;{const mk=/\(([^)]+)\)\s*$/.exec(tip);if(mk){const i=el('i','kb',mk[1]);b.append(i);}}b.onclick=()=>setTool(t);tb.append(b);});
   $('#bNew').onclick=()=>openNew(false);$('#bOpen').onclick=()=>$('#fImg').click();$('#bLoad').onclick=()=>$('#fPrj').click();$('#bSave').onclick=saveProject;$('#bExport').onclick=()=>$('#dExp').showModal();
-  $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#b100').onclick=()=>setZoom(1);$('#bApi').onclick=openApi;$('#bHelp').onclick=()=>$('#dHelp').showModal();
+  $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#b100').onclick=()=>setZoom(1);$('#bApi').onclick=openApi;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
   $('#fImg').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
   $('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await deserialize(await f.text());toast('專案已開啟');}catch(err){toast('開啟失敗：'+err.message);}};
   $('#lAdd').onclick=()=>{const l=newLayer('image',{bmp:mk(S.doc.w,S.doc.h),w:S.doc.w,h:S.doc.h,name:'空白圖層'});addLayer(l,sel()?idxOf(sel())+1:null);commit();buildProps();};
@@ -528,7 +528,8 @@ addEventListener('keydown',e=>{
   const l=sel();if(l&&!l.locked&&e.key.startsWith('Arrow')){e.preventDefault();const s=e.shiftKey?10:1;if(e.key==='ArrowLeft')l.x-=s;if(e.key==='ArrowRight')l.x+=s;if(e.key==='ArrowUp')l.y-=s;if(e.key==='ArrowDown')l.y+=s;dirty();refreshProps();clearTimeout(addEventListener.t);addEventListener.t=setTimeout(commit,400);}
 });
 addEventListener('keyup',e=>{if(e.code==='Space')spaceDown=false;});
-window.RABY_KEYS=[['V B E T U O','移動、筆刷、橡皮擦、文字、方形、圓形'],['C I W H','裁切、吸管、魔術棒、手形'],['M L G D','選取框、套索、油漆桶、漸層'],['[ ]','筆刷變小、變大'],['空白鍵＋拖曳','移動畫面'],['Delete','刪除圖層或選取範圍的內容'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A','取消選取／全選'],['Ctrl+E','向下合併圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S','儲存專案']];
+window.RABY_BTNKEYS=[['#bOpen','Ctrl+O','ctrl+o'],['#bLoad','Ctrl+Alt+O','ctrl+alt+o'],['#bNew','Ctrl+Alt+N','ctrl+alt+n'],['#bSave','Ctrl+S'],['#bExport','Ctrl+Shift+E'],['#bGen','Ctrl+Shift+G','ctrl+shift+g'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bFit','Ctrl+0'],['#b100','Ctrl+1'],['#bHelp','?'],['#aiCmdGo','/'],['#lAdd','N','n'],['#lDup','Ctrl+J'],['#lUp','Ctrl+]'],['#lDown','Ctrl+['],['#lMerge','Ctrl+E'],['#lRas','R','r'],['#lDel','Delete'],['#bCropOk','Enter'],['#bCropNo','Esc']];
+window.RABY_KEYS=[['V B E T U O','移動、筆刷、橡皮擦、文字、方形、圓形'],['/','跳到「叫 AI 改」輸入框'],['Ctrl+O／Ctrl+Alt+O','匯入圖片／開啟專案'],['Ctrl+Alt+N','新增畫布'],['Ctrl+Shift+G','AI 生圖'],['N／R','新增空白圖層／點陣化圖層'],['C I W H','裁切、吸管、魔術棒、手形'],['M L G D','選取框、套索、油漆桶、漸層'],['[ ]','筆刷變小、變大'],['空白鍵＋拖曳','移動畫面'],['Delete','刪除圖層或選取範圍的內容'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A','取消選取／全選'],['Ctrl+E','向下合併圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S','儲存專案']];
 addEventListener('beforeunload',e=>{if(S.layers.length&&!db){e.preventDefault();e.returnValue='';}});
 new ResizeObserver(resizeView).observe($('#stage'));
 /* 啟動 */

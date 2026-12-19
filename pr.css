@@ -102,3 +102,7 @@ button,select{min-height:34px}
 .wbox{width:auto;margin:10px;padding:16px}.steps,.wgrid{grid-template-columns:1fr}
 }
 .clip .trm{position:absolute;left:9px;top:1px;font-size:11px;line-height:12px;color:#ffe66d;text-shadow:0 0 3px #000;pointer-events:none;z-index:3}
+.trg{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
+.trc{display:flex;flex-direction:column;gap:5px;align-items:center;padding:6px;border-radius:8px;background:#2b2d36;border:1px solid #3b3d47;cursor:pointer;color:inherit;font-size:12px}
+.trc canvas{width:100%;height:auto;border-radius:5px;background:#222}
+.trc:hover{border-color:#9b6bff;background:#33354a}.trc.on{border-color:#ffd36b}

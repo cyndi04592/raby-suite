@@ -47,3 +47,23 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
   document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))return;if(e.key==='F1'||(e.key==='?')||(e.code==='Slash'&&e.shiftKey)){if(window.RABY_KEYS){e.preventDefault();show();}}});
   addEventListener('load',()=>{if(!window.RABY_KEYS||document.getElementById('rabyKeysBtn')||document.getElementById('bHelp'))return;const nb=document.getElementById('navBtn');if(!nb)return;const b=document.createElement('button');b.id='rabyKeysBtn';b.textContent='快捷鍵';b.title='看這個工具有哪些快捷鍵（也可以按 ?）';b.style.cssText='margin-left:6px;padding:3px 8px;white-space:nowrap';b.onclick=show;nb.after(b);});
 })();
+
+/* ---- 按鈕上直接寫出快捷鍵，並讓還沒有快捷鍵的按鈕也能用鍵盤按 ----
+   各工具定義 window.RABY_BTNKEYS=[[按鈕選擇器,'顯示的按鍵',可選的組合鍵],...]
+   有第三個參數的會由這裡負責按下按鈕；沒有的只是把工具自己已經支援的快捷鍵標出來 */
+(function(){
+  const st=document.createElement('style');st.textContent='.kk{font-size:10px;line-height:1;opacity:.72;margin-left:6px;padding:2px 4px;border:1px solid currentColor;border-radius:4px;font-weight:400;font-style:normal;white-space:nowrap;vertical-align:middle}';document.head.append(st);
+  const vis=e=>e&&e.offsetParent!==null&&!e.disabled;
+  function annotate(){(window.RABY_BTNKEYS||[]).forEach(([sel,label])=>{document.querySelectorAll(sel).forEach(b=>{if(b.dataset.kk)return;b.dataset.kk='1';const t=(b.textContent||'').trim(),orig=b.title||'';
+    if(b.tagName==='BUTTON'&&t){const k=document.createElement('span');k.className='kk';k.textContent=label;b.append(k);}
+    const pure=/^[A-Za-z0-9+\-\\\[\]\/ ,.]+$/.test(orig);b.title=(orig&&!pure?orig+'（'+label+'）':((t||orig)+'（'+label+'）'));});});}
+  addEventListener('load',()=>setTimeout(annotate,0));
+  window.rabyAnnotateKeys=annotate;
+  document.addEventListener('keydown',e=>{
+    const ae=document.activeElement,typing=ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox';if(typing||e.repeat||e.isComposing)return;
+    if(document.querySelector('dialog[open]'))return;const L=window.RABY_BTNKEYS;if(!L)return;
+    const k=rabyKey(e),mod=e.ctrlKey||e.metaKey,combo=(mod?'ctrl+':'')+(e.altKey?'alt+':'')+(e.shiftKey&&k.length&&!(k==='?')?'shift+':'')+k;
+    if(!mod&&!e.altKey&&k==='/'&&!e.shiftKey){const i=document.getElementById('aiCmd');if(i&&vis(i)){e.preventDefault();i.focus();i.select&&i.select();return;}}
+    for(const [sel,label,cb] of L){if(!cb||cb!==combo)continue;const b=document.querySelector(sel);if(vis(b)){e.preventDefault();b.click();return;}}
+  });
+})();

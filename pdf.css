@@ -74,3 +74,5 @@ html,body{overflow:auto;height:auto}
 button,select{min-height:34px}
 .wbox{width:auto;margin:10px;padding:16px}.steps{grid-template-columns:1fr}
 }
+
+@media (min-width:821px){#app{grid-template-rows:auto 1fr}#top{flex-wrap:wrap;min-height:44px;padding-top:4px;padding-bottom:4px;row-gap:4px;white-space:normal}#top button{white-space:nowrap}}

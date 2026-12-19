@@ -73,3 +73,5 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 #expBox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px;width:380px;text-align:center}
 #expBar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:14px 0}
 #expBar i{display:block;height:100%;width:0;background:var(--acc)}
+
+@media (min-width:821px){#app{grid-template-rows:auto 1fr 230px}#top{flex-wrap:wrap;min-height:44px;padding-top:4px;padding-bottom:4px;row-gap:4px;white-space:normal}#top button{white-space:nowrap}}

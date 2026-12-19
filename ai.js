@@ -501,14 +501,14 @@ window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
 /* ---------- 介面 ---------- */
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 (function initUI(){
-  const tb=$('#tools');TOOLS.forEach(([t,g,tip])=>{const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(ICON[t]||'')+'</svg><span>'+(LABEL[t]||'')+'</span>';b.setAttribute('aria-label',tip);b.dataset.t=t;b.title=tip;b.onclick=()=>setTool(t);tb.append(b);});
+  const tb=$('#tools');TOOLS.forEach(([t,g,tip])=>{const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(ICON[t]||'')+'</svg><span>'+(LABEL[t]||'')+'</span>';b.setAttribute('aria-label',tip);b.dataset.t=t;b.title=tip;{const mk=/\(([^)]+)\)\s*$/.exec(tip);if(mk){const i=el('i','kb',mk[1]);b.append(i);}}b.onclick=()=>setTool(t);tb.append(b);});
   const ps=$('#nPreset');ps.append(new Option('自訂',''));PRESETS.forEach(([n,w,h])=>ps.append(new Option(n,w+'x'+h)));ps.onchange=()=>{if(ps.value){const[w,h]=ps.value.split('x');$('#nW').value=w;$('#nH').value=h;}};
   $('#bNew').onclick=()=>{$('#nW').value=S.doc.w;$('#nH').value=S.doc.h;$('#dNew').showModal();};
   $('#nOk').onclick=()=>{S.noWelcome=false;S.doc={w:clamp(parseInt($('#nW').value)||1080,1,20000),h:clamp(parseInt($('#nH').value)||1080,1,20000),bg:$('#nBg').value,bgOn:!$('#nTrans').checked};S.objs=[];S.sel=[];S.edit=S.node=S.pen=null;$('#dNew').close();commit();fit();};
   $('#bImport').onclick=()=>$('#fImp').click();$('#fImp').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
   $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());toast('專案已開啟');}catch(err){toast('開啟失敗：'+err.message);}};
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),`raby-ai-${stamp()}.json`);toast('專案已下載');};
-  $('#bSvg').onclick=exportSVG;$('#bPng').onclick=exportPNG;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#bHelp').onclick=()=>$('#dHelp').showModal();
+  $('#bSvg').onclick=exportSVG;$('#bPng').onclick=exportPNG;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
   $('#lTop').onclick=()=>order('top');$('#lUp').onclick=()=>order('up');$('#lDown').onclick=()=>order('down');$('#lBot').onclick=()=>order('bot');$('#lDup').onclick=()=>duplicate(selObjs());$('#lDel').onclick=delSel;
   $('#oFill').oninput=()=>S.style.fill=$('#oFill').value;$('#oStroke').oninput=()=>S.style.stroke=$('#oStroke').value;$('#oSw').oninput=()=>S.style.sw=Math.max(0,parseFloat($('#oSw').value)||0);
   $('#oSides').oninput=()=>S.sides=clamp(parseInt($('#oSides').value)||5,3,40);$('#oStar').onchange=()=>S.star=$('#oStar').checked;
@@ -540,7 +540,8 @@ addEventListener('keydown',e=>{
   if(e.key.startsWith('Arrow')){const list=selObjs().filter(o=>!o.locked);if(!list.length)return;e.preventDefault();const s=e.shiftKey?10:1,dx=e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0,dy=e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0;list.forEach(o=>translate(o,clone(o),dx,dy));render();refreshProps();clearTimeout(addEventListener.t);addEventListener.t=setTimeout(commit,400);}
 });
 addEventListener('keyup',e=>{if(e.code==='Space')spaceDown=false;});
-window.RABY_KEYS=[['V A','選取、直接選取（調整節點）'],['P N','鋼筆、鉛筆'],['M L G T','方形、圓形、多邊形、文字'],['\\','直線'],['I H','吸管、手形'],['空白鍵＋拖曳','移動畫面'],['Delete','刪除選取的東西'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+D／Ctrl+G','複製／群組（Shift 取消群組）'],['Ctrl+A／Ctrl+C','全選／複製'],['Ctrl+] ／Ctrl+[','往上、往下一層（加 Shift 到最上、最下）'],['Ctrl+0','符合視窗'],['方向鍵','微調位置（Shift 一次 10 格）'],['Ctrl+S','儲存專案']];
+window.RABY_BTNKEYS=[['#bImport','Ctrl+O','ctrl+o'],['#bLoad','Ctrl+Alt+O','ctrl+alt+o'],['#bNew','Ctrl+Alt+N','ctrl+alt+n'],['#bSave','Ctrl+S'],['#bSvg','Ctrl+Shift+E','ctrl+shift+e'],['#bPng','Ctrl+Alt+E','ctrl+alt+e'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bFit','Ctrl+0'],['#bHelp','?'],['#aiCmdGo','/'],['#lTop','Ctrl+Shift+]'],['#lUp','Ctrl+]'],['#lDown','Ctrl+['],['#lBot','Ctrl+Shift+['],['#lDup','Ctrl+D'],['#lDel','Delete']];
+window.RABY_KEYS=[['V A','選取、直接選取（調整節點）'],['/','跳到「叫 AI 畫」輸入框'],['Ctrl+O／Ctrl+Alt+O','匯入 SVG 或圖片／開啟專案'],['Ctrl+Shift+E／Ctrl+Alt+E','匯出 SVG／匯出 PNG'],['Ctrl+Alt+N','新增畫布'],['P N','鋼筆、鉛筆'],['M L G T','方形、圓形、多邊形、文字'],['\\','直線'],['I H','吸管、手形'],['空白鍵＋拖曳','移動畫面'],['Delete','刪除選取的東西'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Ctrl+D／Ctrl+G','複製／群組（Shift 取消群組）'],['Ctrl+A／Ctrl+C','全選／複製'],['Ctrl+] ／Ctrl+[','往上、往下一層（加 Shift 到最上、最下）'],['Ctrl+0','符合視窗'],['方向鍵','微調位置（Shift 一次 10 格）'],['Ctrl+S','儲存專案']];
 new ResizeObserver(()=>render()).observe($('#stage'));
 const _commit=commit;commit=function(){_commit();autosave();showWelcome();};const _restore=restore;restore=function(i){_restore(i);showWelcome();};
 (function start(){setTool('select');let ok=false;try{const a=localStorage.getItem('raby_ai_auto');if(a){deserialize(a);ok=true;if(S.objs.length)toast('已還原上次的工作（按「新增」可重新開始）');}}catch(e){}

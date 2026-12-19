@@ -179,7 +179,8 @@ function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;$
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'){if(e.key==='Escape')ae.blur();return;}if(document.querySelector('dialog[open]')||exporting)return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
     if(e.code==='Space'){e.preventDefault();C.playing?pause():play();}else if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}
     else if((e.key==='Delete'||e.key==='Backspace')&&sel()){e.preventDefault();act('layer.delete',{});}else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();pause();C.t=clamp(C.t+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?1:1/C.fps),0,C.dur);syncProps();}else if(e.key==='Home'){C.t=0;syncProps();}else if(e.key==='End'){pause();C.t=C.dur;syncProps();}else if(e.key==='Escape'){C.sel=null;refresh();}});
-  window.RABY_KEYS=[['空白鍵','播放／暫停'],['← →','前後一格（Shift 一秒）'],['Home／End','回到開頭／跳到結尾'],['Delete','刪除選取的圖層'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Esc','取消選取']];
+  window.RABY_BTNKEYS=[['#bText','T','t'],['#bRect','R','r'],['#bEll','E','e'],['#bImg','I','i'],['#bPart','P','p'],['#bExport','Ctrl+Shift+E','ctrl+shift+e'],['#bShot','Shift+P','shift+p'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bStart','Home'],['#bPlay','Space'],['#aiCmdGo','/']];
+  window.RABY_KEYS=[['/','跳到「叫 AI 改」輸入框'],['T R E I P','加文字、矩形、圓形、圖片、特效粒子'],['Ctrl+Shift+E','匯出影片'],['Shift+P','截圖'],['空白鍵','播放／暫停'],['← →','前後一格（Shift 一秒）'],['Home／End','回到開頭／跳到結尾'],['Delete','刪除選取的圖層'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Esc','取消選取']];
   new ResizeObserver(()=>buildTL()).observe($('#tracks'));
   cv.width=C.w;cv.height=C.h;commit();requestAnimationFrame(loop);
 })();

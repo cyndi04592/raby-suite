@@ -131,7 +131,8 @@ function buildStrip(){const s=$('#strip');s.textContent='';L.photos.forEach(p=>{
     if(!mod&&k==='a'&&!e.repeat){const b=$('#bAutoFix');if(b&&cur())b.click();}else if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(k==='\\'&&!e.repeat){L.before=true;render();}
     else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(ae.type==='range')return;const i=L.photos.findIndex(p=>p.id===L.cur),j=clamp(i+(e.key==='ArrowRight'?1:-1),0,L.photos.length-1);if(L.photos[j]){L.cur=L.photos[j].id;buildStrip();syncUI();render();}}});
   addEventListener('keyup',e=>{if(rabyKey(e)==='\\'){L.before=false;render();}});
-  window.RABY_KEYS=[['A','一鍵變好看'],['按住 \\','看修改前（放開回來）'],['← →','上一張／下一張'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做']];
+  window.RABY_BTNKEYS=[['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+Shift+E','ctrl+shift+e'],['#bExportAll','Ctrl+Alt+E','ctrl+alt+e'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bAutoFix','A'],['#bBefore','\\'],['#bReset','Shift+R','shift+r'],['#bCopy','Ctrl+Alt+C','ctrl+alt+c'],['#bPaste','Ctrl+Alt+V','ctrl+alt+v'],['#bSync','Ctrl+Alt+S','ctrl+alt+s'],['#aiCmdGo','/']];
+  window.RABY_KEYS=[['/','跳到「叫 AI 調」輸入框'],['Ctrl+O','加入照片'],['Ctrl+Shift+E／Ctrl+Alt+E','匯出這張／匯出全部'],['Shift+R','還原這張'],['Ctrl+Alt+C／Ctrl+Alt+V','複製調色／貼上調色'],['Ctrl+Alt+S','套用到全部照片'],['A','一鍵變好看'],['按住 \\','看修改前（放開回來）'],['← →','上一張／下一張'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做']];
   commit();buildStrip();syncUI();render();
 })();
 window.RABY_EXPORT=async()=>{const p=cur();if(!p){toast('還沒有加入照片');return null;}return renderBlob(p);};

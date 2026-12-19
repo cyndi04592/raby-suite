@@ -75,3 +75,6 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 button:disabled{opacity:.6;cursor:wait}
 .wgrid.shapes{grid-template-columns:repeat(6,1fr)}.wgrid.shapes button{height:58px;display:grid;place-items:center;color:var(--acc)}
 @media (max-height:700px){#app{grid-template-columns:128px 1fr 300px}}
+#tools button{position:relative}.kb{position:absolute;right:2px;top:2px;font-size:9px;font-style:normal;line-height:1;color:#ffd36b;opacity:.9;pointer-events:none}
+
+@media (min-width:821px){#app{grid-template-rows:auto 38px 1fr 24px}#top{flex-wrap:wrap;min-height:44px;padding-top:4px;padding-bottom:4px;row-gap:4px;white-space:normal}#top button{white-space:nowrap}}
