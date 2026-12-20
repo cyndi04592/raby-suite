@@ -1,0 +1,94 @@
+/* SVG 轉 PDF（v44，自己寫的，不用套件）：rabySvgPdf.make(svg文字,{dpi}) → Promise<Blob>
+   - 形狀（path、rect、circle、ellipse、line、polyline、polygon）用「向量」寫進 PDF：純色填色、外框、透明度、虛線、端點樣式都照原本。
+   - 做不到向量的（文字、圖片、漸層、模糊陰影、剪裁遮色片裡的東西）會把那一個物件轉成高解析圖片（預設 300dpi）放在原位，
+     印刷看起來一樣，但文字不能在 PDF 裡改。回傳的 blob 有 rasterCount（幾個物件變成圖片）。
+   - 1 個 SVG 單位＝1 像素＝0.75pt（96dpi）。 */
+(function(){
+  const enc=new TextEncoder();
+  const num=v=>{const r=Math.round(v*1000)/1000;return Object.is(r,-0)?'0':String(r);};
+  const cvs=document.createElement('canvas').getContext('2d');
+  function color(c){if(!c||c==='none'||c==='transparent')return null;if(/^url\(/.test(c))return'url';cvs.fillStyle='#000';cvs.fillStyle=c;const v=cvs.fillStyle;
+    if(v[0]==='#')return{r:parseInt(v.slice(1,3),16)/255,g:parseInt(v.slice(3,5),16)/255,b:parseInt(v.slice(5,7),16)/255,a:1};
+    const m=v.match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(',').map(Number);return{r:p[0]/255,g:p[1]/255,b:p[2]/255,a:p[3]==null?1:p[3]};}
+  /* 路徑：全部變成絕對座標的 M L C Z */
+  function parseD(d){const t=(d||'').match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)||[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,cx=0,cy=0,pc='';const out=[],n=()=>parseFloat(t[i++]);
+    while(i<t.length){if(/[a-zA-Z]/.test(t[i]))cmd=t[i++];const rel=cmd===cmd.toLowerCase(),C=cmd.toUpperCase(),ox=rel?x:0,oy=rel?y:0;
+      if(C==='M'){x=ox+n();y=oy+n();sx=x;sy=y;out.push(['M',x,y]);cmd=rel?'l':'L';}
+      else if(C==='L'){x=ox+n();y=oy+n();out.push(['L',x,y]);}
+      else if(C==='H'){x=ox+n();out.push(['L',x,y]);}
+      else if(C==='V'){y=oy+n();out.push(['L',x,y]);}
+      else if(C==='C'){const a=[ox+n(),oy+n(),ox+n(),oy+n(),ox+n(),oy+n()];out.push(['C',...a]);cx=a[2];cy=a[3];x=a[4];y=a[5];}
+      else if(C==='S'){const r1=/[CS]/.test(pc)?2*x-cx:x,r2=/[CS]/.test(pc)?2*y-cy:y,a=[ox+n(),oy+n(),ox+n(),oy+n()];out.push(['C',r1,r2,...a]);cx=a[0];cy=a[1];x=a[2];y=a[3];}
+      else if(C==='Q'||C==='T'){let qx,qy;if(C==='Q'){qx=ox+n();qy=oy+n();}else{qx=/[QT]/.test(pc)?2*x-cx:x;qy=/[QT]/.test(pc)?2*y-cy:y;}const ex=ox+n(),ey=oy+n();
+        out.push(['C',x+2/3*(qx-x),y+2/3*(qy-y),ex+2/3*(qx-ex),ey+2/3*(qy-ey),ex,ey]);cx=qx;cy=qy;x=ex;y=ey;}
+      else if(C==='A'){const rx=n(),ry=n(),rot=n(),la=n(),sw=n(),ex=ox+n(),ey=oy+n();arc(out,x,y,rx,ry,rot,la,sw,ex,ey);x=ex;y=ey;}
+      else if(C==='Z'){out.push(['Z']);x=sx;y=sy;}
+      else{i++;continue;}
+      pc=C;}
+    return out;}
+  function arc(out,x1,y1,rx,ry,phi,fa,fs,x2,y2){if(!rx||!ry){out.push(['L',x2,y2]);return;}rx=Math.abs(rx);ry=Math.abs(ry);const p=phi*Math.PI/180,c=Math.cos(p),s=Math.sin(p),dx=(x1-x2)/2,dy=(y1-y2)/2,x1p=c*dx+s*dy,y1p=-s*dx+c*dy;
+    let l=x1p*x1p/(rx*rx)+y1p*y1p/(ry*ry);if(l>1){rx*=Math.sqrt(l);ry*=Math.sqrt(l);}const sg=(fa!=fs)?1:-1,num2=rx*rx*ry*ry-rx*rx*y1p*y1p-ry*ry*x1p*x1p,co=sg*Math.sqrt(Math.max(0,num2/(rx*rx*y1p*y1p+ry*ry*x1p*x1p))),
+      cxp=co*rx*y1p/ry,cyp=-co*ry*x1p/rx,cxx=c*cxp-s*cyp+(x1+x2)/2,cyy=s*cxp+c*cyp+(y1+y2)/2,ang=(ux,uy,vx,vy)=>Math.atan2(ux*vy-uy*vx,ux*vx+uy*vy);
+    let t1=ang(1,0,(x1p-cxp)/rx,(y1p-cyp)/ry),dt=ang((x1p-cxp)/rx,(y1p-cyp)/ry,(-x1p-cxp)/rx,(-y1p-cyp)/ry);if(!fs&&dt>0)dt-=2*Math.PI;if(fs&&dt<0)dt+=2*Math.PI;
+    const segs=Math.ceil(Math.abs(dt)/(Math.PI/2)),d=dt/segs,k=4/3*Math.tan(d/4),P=t=>[cxx+rx*Math.cos(t)*c-ry*Math.sin(t)*s,cyy+rx*Math.cos(t)*s+ry*Math.sin(t)*c],D=t=>[-rx*Math.sin(t)*c-ry*Math.cos(t)*s,-rx*Math.sin(t)*s+ry*Math.cos(t)*c];
+    for(let i=0;i<segs;i++){const a=t1+i*d,b=a+d,pa=P(a),pb=P(b),da=D(a),db=D(b);out.push(['C',pa[0]+k*da[0],pa[1]+k*da[1],pb[0]-k*db[0],pb[1]-k*db[1],pb[0],pb[1]]);}}
+  function shapeD(e){const g=k=>parseFloat(e.getAttribute(k))||0,t=e.tagName.toLowerCase();
+    if(t==='path')return parseD(e.getAttribute('d'));
+    if(t==='rect'){const x=g('x'),y=g('y'),w=g('width'),h=g('height');let rx=e.hasAttribute('rx')?g('rx'):g('ry'),ry=e.hasAttribute('ry')?g('ry'):rx;rx=Math.min(rx,w/2);ry=Math.min(ry,h/2);
+      if(!rx||!ry)return[['M',x,y],['L',x+w,y],['L',x+w,y+h],['L',x,y+h],['Z']];const o=[['M',x+rx,y],['L',x+w-rx,y]];arc(o,x+w-rx,y,rx,ry,0,0,1,x+w,y+ry);o.push(['L',x+w,y+h-ry]);arc(o,x+w,y+h-ry,rx,ry,0,0,1,x+w-rx,y+h);o.push(['L',x+rx,y+h]);arc(o,x+rx,y+h,rx,ry,0,0,1,x,y+h-ry);o.push(['L',x,y+ry]);arc(o,x,y+ry,rx,ry,0,0,1,x+rx,y);o.push(['Z']);return o;}
+    if(t==='circle'||t==='ellipse'){const cx=g('cx'),cy=g('cy'),rx=t==='circle'?g('r'):g('rx'),ry=t==='circle'?g('r'):g('ry'),o=[['M',cx+rx,cy]];arc(o,cx+rx,cy,rx,ry,0,0,1,cx-rx,cy);arc(o,cx-rx,cy,rx,ry,0,0,1,cx+rx,cy);o.push(['Z']);return o;}
+    if(t==='line')return[['M',g('x1'),g('y1')],['L',g('x2'),g('y2')]];
+    if(t==='polyline'||t==='polygon'){const p=(e.getAttribute('points')||'').trim().split(/[\s,]+/).map(Number),o=[];for(let i=0;i+1<p.length;i+=2)o.push([i?'L':'M',p[i],p[i+1]]);if(t==='polygon')o.push(['Z']);return o;}
+    return null;}
+  const VEC=new Set(['path','rect','circle','ellipse','line','polyline','polygon']);
+  function blobToBytes(b){return b.arrayBuffer().then(x=>new Uint8Array(x));}
+  async function deflate(u8){const cs=new CompressionStream('deflate'),w=cs.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer());}
+  function loadImg(svgText){return new Promise((res,rej)=>{const u=URL.createObjectURL(new Blob([svgText],{type:'image/svg+xml'})),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im);};im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('有物件畫不出來'));};im.src=u;});}
+  async function page(svgText,opt){opt=opt||{};const dpi=opt.dpi||300,host=document.createElement('div');host.style.cssText='position:fixed;left:-99999px;top:0;opacity:0;pointer-events:none';
+    host.innerHTML=svgText.replace(/^<\?xml[^>]*>/,'');document.body.append(host);const svg=host.querySelector('svg');
+    try{const vb=(svg.getAttribute('viewBox')||`0 0 ${svg.getAttribute('width')} ${svg.getAttribute('height')}`).split(/[\s,]+/).map(Number),[bx,by,bw,bh]=vb;
+      svg.setAttribute('width',bw);svg.setAttribute('height',bh);const rootM=svg.getScreenCTM().inverse(),defs=[...svg.querySelectorAll('defs')].map(d=>d.outerHTML).join('');
+      const ops=[],gs=[],imgs=[];let rasterCount=0;const gsOf=(ca,CA)=>{const k=num(ca)+'/'+num(CA);let i=gs.findIndex(g=>g.k===k);if(i<0){gs.push({k,ca,CA});i=gs.length-1;}return'/G'+i+' gs ';};
+      const mOf=el=>{const m=rootM.multiply(el.getScreenCTM());return[m.a,m.b,m.c,m.d,m.e-bx,m.f-by];};
+      async function raster(el,op){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;const pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);
+        const p1=new DOMPoint(r.left,r.top).matrixTransform(inv),p2=new DOMPoint(r.right,r.bottom).matrixTransform(inv);let x=Math.min(p1.x,p2.x)-pad,y=Math.min(p1.y,p2.y)-pad,w=Math.abs(p2.x-p1.x)+pad*2,h=Math.abs(p2.y-p1.y)+pad*2;
+        x=Math.max(x,bx);y=Math.max(y,by);w=Math.min(w,bx+bw-x);h=Math.min(h,by+bh-y);if(w<=0||h<=0)return;
+        const k=dpi/96,W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
+        const one=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="${x} ${y} ${w} ${h}">${defs}${el.outerHTML}</svg>`;
+        const im=await loadImg(one),cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.drawImage(im,0,0,W,H);const d=c.getImageData(0,0,W,H).data,rgb=new Uint8Array(W*H*3),al=new Uint8Array(W*H);let anyA=false;
+        for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
+        imgs.push({W,H,rgb:await deflate(rgb),al:anyA?await deflate(al):null});ops.push(`q ${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
+      async function walk(el,op){for(const ch of el.children){const t=ch.tagName.toLowerCase();if(t==='defs'||t==='title'||t==='desc'||t==='clippath'||t==='lineargradient'||t==='radialgradient'||t==='filter'||t==='mask'||t==='symbol')continue;
+          const cs=getComputedStyle(ch);if(cs.display==='none'||cs.visibility==='hidden')continue;const o=op*(parseFloat(cs.opacity)||(cs.opacity==='0'?0:1));if(o<=0)continue;
+          const hasClip=cs.clipPath&&cs.clipPath!=='none',hasFx=cs.filter&&cs.filter!=='none',hasMask=cs.mask&&cs.mask!=='none'&&cs.maskImage!=='none';
+          if(t==='g'||t==='a'){if(hasClip||hasFx||hasMask)await raster(ch,o);else await walk(ch,o);continue;}
+          if(!VEC.has(t)||hasClip||hasFx||hasMask){await raster(ch,o);continue;}
+          const fc=color(cs.fill),sc=color(cs.stroke),sw=parseFloat(cs.strokeWidth)||0;if(fc==='url'||sc==='url'){await raster(ch,o);continue;}
+          const segs=shapeD(ch);if(!segs||!segs.length)continue;const fo=(parseFloat(cs.fillOpacity)||(cs.fillOpacity==='0'?0:1))*o*(fc?fc.a:1),so=(parseFloat(cs.strokeOpacity)||(cs.strokeOpacity==='0'?0:1))*o*(sc?sc.a:1);
+          const doF=fc&&fo>0&&t!=='line'&&t!=='polyline'||(t==='polyline'&&fc&&fo>0),doS=sc&&so>0&&sw>0;if(!doF&&!doS)continue;
+          const m=mOf(ch);let s='q '+m.map(num).join(' ')+' cm '+gsOf(doF?fo:1,doS?so:1);
+          if(doF)s+=`${num(fc.r)} ${num(fc.g)} ${num(fc.b)} rg `;
+          if(doS){s+=`${num(sc.r)} ${num(sc.g)} ${num(sc.b)} RG ${num(sw)} w ${({butt:0,round:1,square:2})[cs.strokeLinecap]||0} J ${({miter:0,round:1,bevel:2})[cs.strokeLinejoin]||0} j ${num(parseFloat(cs.strokeMiterlimit)||4)} M `;
+            const da=cs.strokeDasharray;if(da&&da!=='none'){const a=da.split(/[\s,]+/).map(parseFloat).filter(v=>!isNaN(v));if(a.length)s+=`[${a.map(num).join(' ')}] ${num(parseFloat(cs.strokeDashoffset)||0)} d `;}}
+          for(const g of segs)s+=g[0]==='Z'?'h ':g[0]==='C'?`${g.slice(1).map(num).join(' ')} c `:`${num(g[1])} ${num(g[2])} ${g[0]==='M'?'m':'l'} `;
+          const eo=cs.fillRule==='evenodd';s+=doF&&doS?(eo?'B*':'B'):doF?(eo?'f*':'f'):'S';ops.push(s+' Q');}}
+      await walk(svg,1);
+      return{bw,bh,ops,gs,imgs,rasterCount};
+    }finally{host.remove();}}
+
+  async function make(svgs,opt){if(!Array.isArray(svgs))svgs=[svgs];const P=[];for(const t of svgs)P.push(await page(t,opt));
+    const objs=[];const add=s=>{objs.push(s);return objs.length;};const cat=add(null),pages=add(null),kids=[];let rasterCount=0,vectorCount=0;
+    for(const pg of P){rasterCount+=pg.rasterCount;vectorCount+=pg.ops.length-pg.rasterCount;const W=pg.bw*.75,H=pg.bh*.75,cz=await deflate(enc.encode(`0.75 0 0 -0.75 0 ${num(H)} cm\n`+pg.ops.join('\n')));
+      const gsRefs=pg.gs.map((g,i)=>[i,add(enc.encode(`<< /Type /ExtGState /ca ${num(g.ca)} /CA ${num(g.CA)} >>`))]),imRefs=[];
+      for(let i=0;i<pg.imgs.length;i++){const im=pg.imgs[i];let sm=null;if(im.al)sm=add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${im.al.length} >>\nstream\n`),im.al,enc.encode('\nendstream')]);
+        imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${sm?` /SMask ${sm} 0 R`:''} /Length ${im.rgb.length} >>\nstream\n`),im.rgb,enc.encode('\nendstream')])]);}
+      const cont=add([enc.encode(`<< /Length ${cz.length} /Filter /FlateDecode >>\nstream\n`),cz,enc.encode('\nendstream')]);
+      const res=`<< /ExtGState << ${gsRefs.map(([i,r])=>`/G${i} ${r} 0 R`).join(' ')} >> /XObject << ${imRefs.map(([i,r])=>`/I${i} ${r} 0 R`).join(' ')} >> >>`;
+      kids.push(add(enc.encode(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${num(W)} ${num(H)}] /Resources ${res} /Contents ${cont} 0 R >>`)));}
+    objs[cat-1]=enc.encode(`<< /Type /Catalog /Pages ${pages} 0 R >>`);objs[pages-1]=enc.encode(`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`);
+    const parts=[enc.encode('%PDF-1.4\n%\u00e2\u00e3\n')];let off=parts[0].length;const xref=[];
+    objs.forEach((o,i)=>{xref.push(off);const head=enc.encode(`${i+1} 0 obj\n`),tail=enc.encode('\nendobj\n'),body=Array.isArray(o)?o:[o];parts.push(head,...body,tail);off+=head.length+body.reduce((a,b)=>a+b.length,0)+tail.length;});
+    parts.push(enc.encode(`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root ${cat} 0 R /Info << /Producer (raby studio) >> >>\nstartxref\n${off}\n%%EOF\n`));
+    const blob=new Blob(parts,{type:'application/pdf'});blob.rasterCount=rasterCount;blob.vectorCount=vectorCount;return blob;}
+  window.rabySvgPdf={make,parseD};
+})();

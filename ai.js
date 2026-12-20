@@ -568,6 +568,7 @@ function placeObj(o,a){render();const W=S.doc.w,H=S.doc.h;let b=aabb([o]);
   if(a.rot!=null){render();const bb=boxOf(o);rotateAbout(o,clone(o),bb,bb.cx,bb.cy,numv(a.rot,-360,360,0)-(o.type==='path'?0:o.rot));}
   if(a.name)o.name=String(a.name).slice(0,30);}
 reg('example.open','開啟範例作品（會取代目前畫板，可復原）','name（'+EXAMPLES.map(x=>x[0]).join('、')+'）',a=>{const i=EXAMPLES.findIndex(x=>x[0]===a.name);if(i<0)throw new Error('沒有這個範例：'+a.name);applyExample(i);});
+reg('export.pdf','匯出 PDF（形狀是向量，文字圖片轉 300dpi）','all（true＝每個畫板一頁）',a=>exportPDF(a&&a.all?'all':undefined));
 reg('shape.add','新增形狀','kind（rect、ellipse、line、polygon、star，或圖形庫：'+SHAPES.map(x=>x[0]).join('、')+'）, x, y（中心點，畫板百分比）, w（寬度佔畫板百分比）, h（只有 rect 和 ellipse 會用到，高度佔畫板百分比）, fill, stroke, strokeW（線寬佔畫板寬度百分比）, radius（矩形圓角 0-50）, sides（多邊形或星形的角數）, rot, opacity',a=>{let o;const k=a.kind||'rect',lib=SHAPES.find(x=>x[0]===k),hr=(a.h&&a.w)?(a.h*S.doc.h)/(a.w*S.doc.w):1;
   if(lib)o=newObj('path',{subs:parseD(lib[1])});else if(k==='ellipse')o=newObj('ellipse',{cx:50,cy:50,rx:50,ry:50*hr});else if(k==='line'){o=newObj('path',{subs:[{closed:false,nodes:[N(0,50),N(100,50)]}]});o.fill.t='none';o.stroke.on=true;}
   else if(k==='polygon'||k==='star'){const s0=S.sides,st=S.star;S.sides=clamp(Math.round(+a.sides||5),3,40);S.star=k==='star';o=newObj('path',{subs:[{closed:true,nodes:polyNodes(50,50,50,-Math.PI/2)}]});S.sides=s0;S.star=st;}
@@ -883,6 +884,11 @@ function addBoard(o={}){const all=boardsAll(),c=curBoard(),right=Math.max(...all
 function setBoard(id,o){if(id===0){if(o.w)S.doc.w=Math.round(clamp(+o.w,16,20000));if(o.h)S.doc.h=Math.round(clamp(+o.h,16,20000));if(o.name)S.doc.name0=String(o.name).slice(0,30);return;}
   const b=S.doc.boards.find(x=>x.id===id);if(!b)throw new Error('找不到畫板');['x','y','w','h'].forEach(k=>{if(o[k]!=null&&isFinite(+o[k]))b[k]=k==='w'||k==='h'?Math.round(clamp(+o[k],16,20000)):Math.round(+o[k]);});if(o.name)b.name=String(o.name).slice(0,30);}
 function delBoard(id){if(id===0)throw new Error('第一個畫板不能刪');S.doc.boards=S.doc.boards.filter(b=>b.id!==id);if(S.curB===id)S.curB=0;}
+/* 匯出 PDF（v44）：shared/svg2pdf.js。形狀是向量；文字、圖片、漸層、陰影模糊、剪裁的東西變 300dpi 圖片（照實告訴使用者） */
+async function exportPDF(bd){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd:curBoard()];if(!window.rabySvgPdf)return toast('PDF 元件還在載入，請再按一次');toast('正在做 PDF…');
+  const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map(b=>toSVG(b)),{dpi:300});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
+  const b0=list[0];download(blob,`raby-ai-${list.length>1?'all':(b0.name?b0.name.replace(/[\\/:*?"<>|]/g,'')+'-':'')}${stamp()}.pdf`);
+  toast(blob.rasterCount?`PDF 已下載（${list.length} 頁）。形狀是向量；有 ${blob.rasterCount} 個物件（文字、圖片、漸層或特效）轉成 300dpi 圖片，印刷沒問題，但在 PDF 裡不能改字`:`PDF 已下載（${list.length} 頁），全部是向量`);return blob;}
 async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();
   all.forEach(b=>{const r=el('div','brow'+(b.id===cb.id?' cur':''));const nm=el('input');nm.value=b.name;nm.onchange=()=>{setBoard(b.id,{name:nm.value});commit();};
@@ -891,7 +897,7 @@ function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=c
   const num=(k,lo)=>uiNum(()=>curBoard()[k],v=>{setBoard(cb.id,{[k]:v});},{min:lo});
   P.append(uiRow('尺寸',num('w',16),num('h',16)));if(cb.id)P.append(uiRow('位置 X/Y',num('x'),num('y')));
   P.append(uiRow('背景',uiColor(()=>S.doc.bg,v=>S.doc.bg=v),uiCheck(()=>!S.doc.bgOn,v=>S.doc.bgOn=!v,'透明')));
-  const bb=el('div','btns');bb.append(uiBtn('＋新增畫板',()=>{addBoard();commit();fit();},'在右邊加一個一樣大的畫板'),uiBtn('全部匯出 PNG',()=>exportAllBoards('png')),uiBtn('全部匯出 SVG',()=>exportAllBoards('svg')));P.append(bb);
+  const bb=el('div','btns');bb.append(uiBtn('＋新增畫板',()=>{addBoard();commit();fit();},'在右邊加一個一樣大的畫板'),uiBtn('全部匯出 PNG',()=>exportAllBoards('png')),uiBtn('全部匯出 SVG',()=>exportAllBoards('svg')),uiBtn('全部匯出 PDF（多頁）',()=>exportPDF('all')));P.append(bb);
   const t=el('p','',all.length>1?'上方的「匯出」會匯出目前的畫板。':'沒有選取物件。用左邊的工具開始畫，或匯入 SVG。');t.style.color='var(--mut)';P.append(t);}
 
 /* --- 多色漸層：fill.st = [[位置0-1, 顏色, 不透明 0-1], …] --- */
@@ -1063,7 +1069,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
   $('#bImport').onclick=()=>$('#fImp').click();$('#fImp').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
   $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());toast('專案已開啟');}catch(err){toast('開啟失敗：'+err.message);}};
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),`raby-ai-${stamp()}.json`);toast('專案已下載');};
-  $('#bSvg').onclick=exportSVG;$('#bPng').onclick=exportPNG;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
+  $('#bSvg').onclick=exportSVG;$('#bPng').onclick=exportPNG;if($('#bPdf'))$('#bPdf').onclick=()=>exportPDF();$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
   $('#lTop').onclick=()=>order('top');$('#lUp').onclick=()=>order('up');$('#lDown').onclick=()=>order('down');$('#lBot').onclick=()=>order('bot');$('#lDup').onclick=()=>duplicate(selObjs());$('#lDel').onclick=delSel;
   $('#oFill').oninput=()=>S.style.fill=$('#oFill').value;$('#oStroke').oninput=()=>S.style.stroke=$('#oStroke').value;$('#oSw').oninput=()=>S.style.sw=Math.max(0,parseFloat($('#oSw').value)||0);
   $('#oSides').oninput=()=>S.sides=clamp(parseInt($('#oSides').value)||5,3,40);$('#oStar').onchange=()=>S.star=$('#oStar').checked;
