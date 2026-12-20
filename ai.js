@@ -25,7 +25,7 @@ const HINTS={select:'點選物件；拖曳空白處框選；Shift 加選',direct
 
 const byId=id=>S.objs.find(o=>o.id===id);
 const layerOf=o=>(S.doc.layers||[]).find(l=>l.id===o.L)||{vis:true,lock:false};
-const V=o=>o.visible&&layerOf(o).vis!==false,Lk=o=>o.locked||!!layerOf(o).lock;
+const V=o=>o.visible&&(o.L==null||!S.doc.layers||lvis(layerOf(o))),Lk=o=>o.locked||(!!S.doc.layers&&llock(layerOf(o)));
 const selObjs=()=>S.objs.filter(o=>S.sel.includes(o.id));
 const cloneNode=n=>({...n});
 const clone=o=>({...o,fill:{...o.fill,st:o.fill&&o.fill.st?o.fill.st.map(q=>[...q]):undefined},stroke:{...o.stroke},sh:o.sh?{...o.sh}:SH0(),fx:o.fx?{...o.fx}:undefined,blend:o.blend||'normal',subs:o.subs?o.subs.map(s=>({closed:s.closed,nodes:s.nodes.map(cloneNode)})):undefined});
@@ -781,40 +781,81 @@ Object.assign(window.__ai=window.__ai||{},{pathfinder,makeClip,releaseClip,blend
 
 
 /* ====== v32：圖層、多個畫板、多色漸層、文字轉外框、文字沿路徑、筆刷、形狀建立、橡皮擦、剪刀 ====== */
-/* --- 圖層：物件的 L 指向 S.doc.layers 的 id；commit 時依圖層排序（下面的圖層在前） --- */
+/* --- 圖層：物件的 L 指向 S.doc.layers 的 id；commit 時依圖層排序（下面的圖層在前） ---
+   v40 子圖層：圖層可有 parent（上一層圖層 id）。疊放順序＝圖層自己的物件在下、子圖層在上（layerOrder()）；
+   顯示／鎖定會往上看所有上層（lvis／llock）。物件群組（o.g）在面板顯示成可收合的「群組」列。 */
+function layerKids(pid){return S.doc.layers.filter(l=>(l.parent??null)===pid);}
+function layerOrder(){const out=[],walk=pid=>layerKids(pid).forEach(l=>{out.push(l);walk(l.id);});walk(null);return out;}
+function layerDepth(L){let d=0,p=L;while(p&&p.parent!=null&&d<8){p=layerById(p.parent);d++;}return d;}
+function lvis(L){let p=L,n=0;while(p&&n++<10){if(p.vis===false)return false;p=p.parent!=null?layerById(p.parent):null;}return true;}
+function llock(L){let p=L,n=0;while(p&&n++<10){if(p.lock)return true;p=p.parent!=null?layerById(p.parent):null;}return false;}
+function layerDesc(id){const out=[],walk=pid=>layerKids(pid).forEach(l=>{out.push(l.id);walk(l.id);});walk(id);return out;}
 function normLayers(){const d=S.doc;if(!Array.isArray(d.layers)||!d.layers.length)d.layers=[{id:uid++,name:'圖層 1',vis:true,lock:false}];if(!Array.isArray(d.boards))d.boards=[];
-  const ids=d.layers.map(l=>l.id);if(!ids.includes(S.curL))S.curL=ids[ids.length-1];S.objs.forEach(o=>{if(!ids.includes(o.L))o.L=S.curL;});
-  const ix=new Map(ids.map((id,i)=>[id,i])),ord=S.objs.map((o,i)=>[o,i]);ord.sort((a,b)=>ix.get(a[0].L)-ix.get(b[0].L)||a[1]-b[1]);S.objs=ord.map(x=>x[0]);
+  const all=new Set(d.layers.map(l=>l.id));d.layers.forEach(l=>{if(l.parent!=null&&(!all.has(l.parent)||l.parent===l.id))l.parent=null;});
+  const ord=layerOrder();if(ord.length!==d.layers.length){d.layers.forEach(l=>l.parent=null);}
+  const ids=layerOrder().map(l=>l.id);if(!ids.includes(S.curL))S.curL=ids[ids.length-1];S.objs.forEach(o=>{if(!ids.includes(o.L))o.L=S.curL;});
+  const ix=new Map(ids.map((id,i)=>[id,i])),os=S.objs.map((o,i)=>[o,i]);os.sort((a,b)=>ix.get(a[0].L)-ix.get(b[0].L)||a[1]-b[1]);S.objs=os.map(x=>x[0]);
   if(!boardsAll().some(b=>b.id===S.curB))S.curB=0;}
 const layerById=id=>S.doc.layers.find(l=>l.id===id);
-function addLayer(name){normLayers();const l={id:uid++,name:String(name||'圖層 '+(S.doc.layers.length+1)).slice(0,30),vis:true,lock:false};S.doc.layers.push(l);S.curL=l.id;return l;}
-function delLayer(id){normLayers();if(S.doc.layers.length<2)throw new Error('至少要留一個圖層');const l=layerById(id);if(!l)throw new Error('找不到圖層');
-  S.objs=S.objs.filter(o=>o.L!==id);S.doc.layers=S.doc.layers.filter(x=>x!==l);S.sel=S.sel.filter(i=>byId(i));S.curL=S.doc.layers.at(-1).id;}
-function moveLayer(id,dir){const a=S.doc.layers,i=a.findIndex(l=>l.id===id),j=i+dir;if(i<0||j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];}
+function addLayer(name,parent){normLayers();const pl=parent!=null?layerById(parent):null;if(parent!=null&&!pl)throw new Error('找不到上層圖層');
+  if(pl&&layerDepth(pl)>=4)throw new Error('子圖層最多 5 層');
+  const l={id:uid++,name:String(name||(pl?pl.name+' 子圖層 '+(layerKids(pl.id).length+1):'圖層 '+(layerKids(null).length+1))).slice(0,30),vis:true,lock:false,parent:pl?pl.id:null};
+  S.doc.layers.push(l);S.curL=l.id;if(pl&&S.lcol)S.lcol.delete(pl.id);return l;}
+function delLayer(id){normLayers();const l=layerById(id);if(!l)throw new Error('找不到圖層');if(l.parent==null&&layerKids(null).length<2)throw new Error('至少要留一個圖層');
+  const gone=new Set([id,...layerDesc(id)]);S.objs=S.objs.filter(o=>!gone.has(o.L));S.doc.layers=S.doc.layers.filter(x=>!gone.has(x.id));S.sel=S.sel.filter(i=>byId(i));S.curL=l.parent??layerOrder().at(-1).id;}
+/* 上下移：只跟同一層的兄弟交換 */
+function moveLayer(id,dir){const a=S.doc.layers,L=layerById(id);if(!L)return;const sib=layerKids(L.parent??null),k=sib.indexOf(L),o=sib[k+dir];if(!o)return;const i=a.indexOf(L),j=a.indexOf(o);[a[i],a[j]]=[a[j],a[i]];}
+/* 放進別的圖層變成子圖層（to＝null 變回最上層） */
+function nestLayer(id,to){const L=layerById(id);if(!L)throw new Error('找不到圖層');if(to!=null){if(to===id||layerDesc(id).includes(to))throw new Error('不能放進自己裡面');const T=layerById(to);if(!T)throw new Error('找不到圖層');if(layerDepth(T)>=4)throw new Error('子圖層最多 5 層');}
+  L.parent=to??null;const a=S.doc.layers;a.splice(a.indexOf(L),1);a.push(L);}
 function toLayer(id,list){list=list||selObjs();if(!layerById(id))throw new Error('找不到圖層');list.forEach(o=>o.L=id);}
+function rowPick(e,ids){if(e.ctrlKey||e.metaKey||e.shiftKey){const has=ids.every(i=>S.sel.includes(i));setSel(has?S.sel.filter(x=>!ids.includes(x)):[...new Set([...S.sel,...ids])]);}else setSel(ids);}
 function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$('#lcount').textContent=S.objs.length+' 個';
   let bar=$('#lyrbar');if(!bar){bar=el('div','');bar.id='lyrbar';box.before(bar);
     const B=(t,tip,f)=>{const b=uiBtn(t,()=>{try{f();commit();}catch(e){toast(e.message);}},tip);bar.append(b);};
-    B('＋圖層','新增圖層，新畫的東西會放在這層',()=>addLayer());bar.append(uiBtn('刪圖層',async()=>{const l=layerById(S.curL),n=S.objs.filter(o=>o.L===S.curL).length;if(n&&!await rabyConfirm(`圖層「${l.name}」裡有 ${n} 個物件，會一起刪掉（可以復原），要繼續嗎？`,{ok:'刪除',danger:true}))return;try{delLayer(S.curL);commit();}catch(e){toast(e.message);}},'刪掉目前的圖層和裡面的東西'));
-    B('↑','圖層往上',()=>moveLayer(S.curL,1));B('↓','圖層往下',()=>moveLayer(S.curL,-1));B('移到這層','把選取的物件移到目前的圖層',()=>{if(!S.sel.length)throw new Error('先選物件');toLayer(S.curL);});}
-  S.lcol=S.lcol||new Set();
-  for(let li=S.doc.layers.length-1;li>=0;li--){const L=S.doc.layers[li],objs=S.objs.filter(o=>o.L===L.id),h=el('div','lhead'+(L.id===S.curL?' cur':'')+(L.vis===false?' off':''));
+    B('＋圖層','新增圖層，新畫的東西會放在這層',()=>addLayer());B('＋子圖層','在目前的圖層裡面再加一層',()=>addLayer(null,S.curL));
+    bar.append(uiBtn('刪圖層',async()=>{const l=layerById(S.curL),gone=new Set([S.curL,...layerDesc(S.curL)]),n=S.objs.filter(o=>gone.has(o.L)).length;if(n&&!await rabyConfirm(`圖層「${l.name}」（含子圖層）裡有 ${n} 個物件，會一起刪掉（可以復原），要繼續嗎？`,{ok:'刪除',danger:true}))return;try{delLayer(S.curL);commit();}catch(e){toast(e.message);}},'刪掉目前的圖層、子圖層和裡面的東西'));
+    B('↑','圖層往上',()=>moveLayer(S.curL,1));B('↓','圖層往下',()=>moveLayer(S.curL,-1));
+    B('移出','子圖層移到外面一層',()=>{const L=layerById(S.curL);if(!L||L.parent==null)throw new Error('這已經是最上層的圖層');const P=layerById(L.parent);nestLayer(L.id,P.parent??null);});
+    B('移到這層','把選取的物件移到目前的圖層',()=>{if(!S.sel.length)throw new Error('先選物件');toLayer(S.curL);});}
+  S.lcol=S.lcol||new Set();S.gcol=S.gcol||new Set();
+  const objRow=(o,L,pad)=>{const r=el('div','layer sub'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;r.style.paddingLeft=pad+'px';
+    const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
+    const tp=el('span','tp',o.isMask?'遮':o.tp?'沿':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
+    const nm=el('span','nm',o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
+    const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
+    r.append(eye,objThumb(o)||tp,nm,lk);r.onclick=e=>{if(llock(L))return toast('這個圖層鎖住了');S.curL=L.id;rowPick(e,[o.id]);};
+    r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
+    r.ondrop=e=>{e.preventDefault();e.stopPropagation();const d=e.dataTransfer.getData('text/plain');if(d[0]==='L')return;const src=byId(+d);if(!src||src===o)return;const mv=(S.sel.includes(src.id)?selObjs():[src]).filter(x=>x!==o);mv.forEach(x=>{x.L=o.L;S.objs.splice(S.objs.indexOf(x),1);});S.objs.splice(S.objs.indexOf(o)+1,0,...mv);commit();};
+    return r;};
+  const groupRow=(g,mem,L,pad)=>{const k=L.id+':'+g,r=el('div','layer sub grp'+(mem.every(o=>S.sel.includes(o.id))?' on':'')+(mem.some(o=>o.visible)?'':' off'));r.style.paddingLeft=pad+'px';
+    const tw=el('span','tw',S.gcol.has(k)?'▸':'▾');tw.title='展開／收合群組';tw.onclick=e=>{e.stopPropagation();S.gcol.has(k)?S.gcol.delete(k):S.gcol.add(k);buildLayers();};
+    const eye=el('span','eye',mem.some(o=>o.visible)?'●':'○');eye.onclick=e=>{e.stopPropagation();const v=!mem.some(o=>o.visible);mem.forEach(o=>o.visible=v);commit();};
+    const nm=el('span','nm','群組（'+mem.length+'）');const lk=el('span','lock',mem.every(o=>o.locked)?'鎖':'·');lk.onclick=e=>{e.stopPropagation();const v=!mem.every(o=>o.locked);mem.forEach(o=>o.locked=v);commit();};
+    r.append(tw,eye,nm,lk);r.onclick=e=>{if(llock(L))return toast('這個圖層鎖住了');S.curL=L.id;rowPick(e,mem.map(o=>o.id));};r.draggable=true;r.ondragstart=e=>{setSel(mem.map(o=>o.id));e.dataTransfer.setData('text/plain',String(mem[0].id));};return r;};
+  const drawLayer=L=>{const dep=layerDepth(L),objs=S.objs.filter(o=>o.L===L.id),h=el('div','lhead'+(L.id===S.curL?' cur':'')+(lvis(L)?'':' off'));h.style.paddingLeft=(4+dep*14)+'px';h.draggable=true;
     const tw=el('span','tw',S.lcol.has(L.id)?'▸':'▾');tw.onclick=e=>{e.stopPropagation();S.lcol.has(L.id)?S.lcol.delete(L.id):S.lcol.add(L.id);buildLayers();};
-    const eye=el('span','eye',L.vis===false?'○':'●');eye.title='顯示／隱藏整個圖層';eye.onclick=e=>{e.stopPropagation();L.vis=L.vis===false;commit();};
-    const nm=el('span','nm',L.name);nm.title='點兩下改名';nm.dataset.rid='L'+L.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,L.name,v=>{L.name=v.slice(0,30);commit();}),0);};
-    const lk=el('span','lock',L.lock?'鎖':'·');lk.title='鎖定整個圖層';lk.onclick=e=>{e.stopPropagation();L.lock=!L.lock;if(L.lock)S.sel=S.sel.filter(i=>byId(i).L!==L.id);commit();};
-    h.append(tw,eye,nm,el('span','cnt',String(objs.length)),lk);h.onclick=()=>{S.curL=L.id;buildLayers();};
-    h.ondragover=e=>{e.preventDefault();h.classList.add('over');};h.ondragleave=()=>h.classList.remove('over');h.ondrop=e=>{e.preventDefault();const src=byId(+e.dataTransfer.getData('text/plain'));if(!src)return;const ids=S.sel.includes(src.id)?S.sel:[src.id];ids.forEach(i=>{const o=byId(i);if(o){o.L=L.id;S.objs.splice(S.objs.indexOf(o),1);S.objs.push(o);}});commit();};
-    box.append(h);if(S.lcol.has(L.id))continue;
-    for(let i=objs.length-1;i>=0;i--){const o=objs[i],r=el('div','layer sub'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;
-      const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
-      const tp=el('span','tp',o.isMask?'遮':o.tp?'沿':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-      const nm=el('span','nm',o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
-      const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
-      r.append(eye,objThumb(o)||tp,nm,lk);r.onclick=e=>{if(L.lock)return toast('這個圖層鎖住了');S.curL=L.id;setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);};
-      r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
-      r.ondrop=e=>{e.preventDefault();e.stopPropagation();const src=byId(+e.dataTransfer.getData('text/plain'));if(!src||src===o)return;src.L=o.L;S.objs.splice(S.objs.indexOf(src),1);S.objs.splice(S.objs.indexOf(o)+1,0,src);commit();};
-      box.append(r);}}}
+    const eye=el('span','eye',L.vis===false?'○':'●');eye.title='顯示／隱藏整個圖層（Alt 點＝只顯示這一層）';eye.onclick=e=>{e.stopPropagation();if(e.altKey){const keep=new Set([L.id,...layerDesc(L.id)]);let p=L;while(p&&p.parent!=null){keep.add(p.parent);p=layerById(p.parent);}const others=S.doc.layers.filter(x=>!keep.has(x.id));const anyOn=others.some(x=>x.vis!==false);others.forEach(x=>x.vis=!anyOn);keep.forEach(id=>layerById(id).vis=true);commit();return;}L.vis=L.vis===false;commit();};
+    const nm=el('span','nm',(dep?'└ ':'')+L.name);nm.title='點兩下改名；把圖層拖到別的圖層上＝變成它的子圖層';nm.dataset.rid='L'+L.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,L.name,v=>{L.name=v.slice(0,30);commit();}),0);};
+    const lk=el('span','lock',L.lock?'鎖':'·');lk.title='鎖定整個圖層';lk.onclick=e=>{e.stopPropagation();L.lock=!L.lock;if(L.lock){const g=new Set([L.id,...layerDesc(L.id)]);S.sel=S.sel.filter(i=>!g.has(byId(i).L));}commit();};
+    const sub=layerDesc(L.id),cnt=S.objs.filter(o=>o.L===L.id||sub.includes(o.L)).length;
+    h.append(tw,eye,nm,el('span','cnt',String(cnt)),lk);h.onclick=e=>{S.curL=L.id;if(e.altKey||e.ctrlKey||e.metaKey){if(llock(L))return toast('這個圖層鎖住了');setSel(S.objs.filter(o=>(o.L===L.id||sub.includes(o.L))&&V(o)&&!o.locked).map(o=>o.id));return;}buildLayers();};
+    h.title='點＝設成目前圖層；Ctrl 點＝選取這層所有物件';
+    h.ondragstart=e=>e.dataTransfer.setData('text/plain','L'+L.id);
+    h.ondragover=e=>{e.preventDefault();h.classList.add('over');};h.ondragleave=()=>h.classList.remove('over');
+    h.ondrop=e=>{e.preventDefault();h.classList.remove('over');const d=e.dataTransfer.getData('text/plain');
+      if(d[0]==='L'){try{nestLayer(+d.slice(1),L.id);commit();toast('已變成「'+L.name+'」的子圖層');}catch(er){toast(er.message);}return;}
+      const src=byId(+d);if(!src)return;const ids=S.sel.includes(src.id)?S.sel:[src.id];ids.forEach(i=>{const o=byId(i);if(o){o.L=L.id;S.objs.splice(S.objs.indexOf(o),1);S.objs.push(o);}});commit();};
+    box.append(h);if(S.lcol.has(L.id))return;
+    layerKids(L.id).slice().reverse().forEach(drawLayer);
+    const pad=10+dep*14,done=new Set();
+    for(let i=objs.length-1;i>=0;i--){const o=objs[i];if(done.has(o.id))continue;
+      if(o.g){const mem=objs.filter(x=>x.g===o.g).reverse();if(mem.length>1){mem.forEach(x=>done.add(x.id));box.append(groupRow(o.g,mem,L,pad));if(!S.gcol.has(L.id+':'+o.g))mem.forEach(x=>box.append(objRow(x,L,pad+16)));continue;}}
+      box.append(objRow(o,L,pad));}};
+  layerKids(null).slice().reverse().forEach(drawLayer);
+  const tail=el('div','ltail','把圖層拖到這裡＝移到最外層');tail.ondragover=e=>{e.preventDefault();tail.classList.add('over');};tail.ondragleave=()=>tail.classList.remove('over');
+  tail.ondrop=e=>{e.preventDefault();tail.classList.remove('over');const d=e.dataTransfer.getData('text/plain');if(d[0]!=='L')return;try{nestLayer(+d.slice(1),null);commit();}catch(er){toast(er.message);}};
+  if(S.doc.layers.some(l=>l.parent!=null))box.append(tail);}
 
 /* --- 多個畫板：第 1 個是 S.doc（0,0），其他在 S.doc.boards --- */
 function boardsAll(){return[{id:0,name:S.doc.name0||'畫板 1',x:0,y:0,w:S.doc.w,h:S.doc.h},...(S.doc.boards||[])];}
@@ -977,7 +1018,8 @@ addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTARE
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&rabyKey(e)==='o'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();e.stopImmediatePropagation();try{const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(outlineText);commit();toast('已轉成外框');}catch(er){toast(er.message);}}},true);
 
 /* --- 指令 --- */
-reg('layer.add','新增圖層（之後新畫的東西放這層）','name',a=>{addLayer(a.name);});
+reg('layer.add','新增圖層（之後新畫的東西放這層）','name, parent（給圖層 id 或名稱＝做成它的子圖層）',a=>{let pid=null;if(a.parent!=null){const P=S.doc.layers.find(x=>x.id===+a.parent||x.name===a.parent);if(!P)throw new Error('找不到上層圖層');pid=P.id;}return addLayer(a.name,pid).id;});
+reg('layer.nest','把圖層放進另一個圖層（變子圖層）','layer, into（圖層 id 或名稱；null＝移到最外層）',a=>{const f=v=>S.doc.layers.find(x=>x.id===+v||x.name===v);const l=f(a.layer);if(!l)throw new Error('找不到圖層');let to=null;if(a.into!=null){const T=f(a.into);if(!T)throw new Error('找不到目標圖層');to=T.id;}nestLayer(l.id,to);});
 reg('layer.set','設定圖層','layer（id 或名稱）, name, visible, locked, current（true＝設成目前圖層）, move（up/down）',a=>{const l=S.doc.layers.find(x=>x.id===+a.layer||x.name===a.layer);if(!l)throw new Error('找不到圖層');if(a.name)l.name=String(a.name).slice(0,30);if(a.visible!=null)l.vis=!!a.visible;if(a.locked!=null)l.lock=!!a.locked;if(a.current)S.curL=l.id;if(a.move)moveLayer(l.id,a.move==='up'?1:-1);});
 reg('layer.delete','刪除圖層和裡面的東西','layer',a=>{const l=S.doc.layers.find(x=>x.id===+a.layer||x.name===a.layer);if(!l)throw new Error('找不到圖層');delLayer(l.id);});
 reg('layer.moveObjects','把物件移到某個圖層','layer, objects（id 陣列，不給用選取的）',a=>{selFrom(a);const l=S.doc.layers.find(x=>x.id===+a.layer||x.name===a.layer);if(!l)throw new Error('找不到圖層');toLayer(l.id);});
