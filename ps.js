@@ -317,6 +317,8 @@ function frame(){
 /* ---------- 圖層操作 ---------- */
 function select(id){if(S.sel===id)return;S.sel=id;dirtyView=true;buildLayers();buildProps();}
 const hiddenByGroup=l=>{if(!l.parent)return false;const g=S.layers.find(x=>x.id===l.parent);return !!g&&!g.visible;};
+/* 文字工具點下去：就算文字被別的圖層（照片、形狀）蓋住，也找得到下面的文字來改（以前會變成多一個新文字） */
+function textHit(p){for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if(l.type!=='text'||!l.visible||hiddenByGroup(l))continue;const q=rot({x:p.x-l.x,y:p.y-l.y},-(l.rot||0)),m=l.size*.15;if(Math.abs(q.x)<=l.w/2+m&&Math.abs(q.y)<=l.h/2+m)return l;}return null;}
 function hitLayer(p){for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if(!l.visible||!boxy(l)||hiddenByGroup(l))continue;const q=rot({x:p.x-l.x,y:p.y-l.y},-l.rot);if(Math.abs(q.x)<=l.w/2&&Math.abs(q.y)<=l.h/2)return l;}return null;}
 function addLayer(l,i){if(!l.name)l.name=({image:'圖片',text:'文字',shape:'形狀',adjust:'調整',group:'群組'})[l.type]+' '+l.id;if(i==null)S.layers.push(l);else S.layers.splice(i,0,l);S.sel=l.id;return l;}
 function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const k=Math.min(1,4096/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
@@ -621,7 +623,7 @@ view.addEventListener('pointerdown',e=>{
   if(t==='brush'||t==='eraser'){let l=pixelTarget(t==='brush');if(!l)return;
     if(t==='brush'&&!(S.maskEdit&&l.mask)){const q=docToBmp(l,p);if(q.x<0||q.y<0||q.x>l.bmp.width||q.y>l.bmp.height){l=newLayer('image',{bmp:mk(S.doc.w,S.doc.h),w:S.doc.w,h:S.doc.h,name:'筆刷'});addLayer(l,idxOf(sel())+1);buildLayers();buildProps();}}
     const key=(S.maskEdit&&l.mask)?'mask':'bmp',base=l[key];l[key]=cloneCv(base);const lp=S.lastPaint,pts=(e.shiftKey&&lp&&lp.l===l&&lp.key===key)?[lp.q,docToBmp(l,p)]:[docToBmp(l,p)];drag={mode:'paint',st:{l,key,base,erase:t==='eraser',pts}};paintStroke(drag.st);return;}
-  if(t==='text'){const hit=hitLayer(p);if(hit&&hit.type==='text'&&!hit.locked){select(hit.id);setTimeout(()=>inlineEdit(hit,false),0);return;}const l=newLayer('text',{text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/12),weight:'700',italic:false,color:S.brush.color,stroke:'#ffffff',strokeW:0,align:'left',lh:1.25,ls:0,x:p.x,y:p.y});
+  if(t==='text'){const hit=textHit(p);if(hit&&hit.locked){select(hit.id);toast('這個文字圖層鎖住了，先在圖層面板解鎖（點「鎖」）才能改字');return;}if(hit){select(hit.id);setTimeout(()=>inlineEdit(hit,false),0);return;}const l=newLayer('text',{text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/12),weight:'700',italic:false,color:S.brush.color,stroke:'#ffffff',strokeW:0,align:'left',lh:1.25,ls:0,x:p.x,y:p.y});
     measureText(l);l.x=p.x+l.w/2;addLayer(l);setTool('move');commit();buildProps();setTimeout(()=>inlineEdit(l,true),0);return;}
   if(t==='rect'||t==='ellipse'){const l=newLayer('shape',{kind:t,fill:S.brush.color,fillOn:true,stroke:'#000000',strokeW:0,radius:0,x:p.x,y:p.y,w:1,h:1});addLayer(l);drag={mode:'shape',p0:p,l};buildLayers();return;}
   if(t==='crop'){drag={mode:'crop',p0:p};S.crop={x:p.x,y:p.y,w:0,h:0};return;}
@@ -693,7 +695,7 @@ function inlinePlace(){if(!inl)return;const{l,ta}=inl;if(!S.layers.includes(l)){
   Object.assign(ta.style,{left:left+'px',top:(cy-h/2)+'px',width:w+'px',height:h+'px',font:`${l.italic?'italic ':''}${l.weight} ${l.size*z}px ${l.font}`,lineHeight:(l.size*l.lh*z)+'px',letterSpacing:((l.ls||0)*z)+'px',textAlign:l.align,transform:`rotate(${l.rot||0}rad)`,transformOrigin:`${cx-left}px ${h/2}px`});}
 function inlineEnd(){if(!inl)return;const{l,ta,orig}=inl;inl=null;ta.remove();if(l.text!==orig){if(!l.text.trim()&&S.layers.includes(l)){S.layers.splice(S.layers.indexOf(l),1);if(S.sel===l.id)S.sel=null;}commit();buildLayers();buildProps();}dirty();}
 window.addEventListener('pointerdown',e=>{if(inl&&e.target!==inl.ta)inlineEnd();},true);
-view.addEventListener('dblclick',e=>{const l=hitLayer(toDoc(e));if(l&&l.ph){select(l.id);$('#fImg').click();return;}if(l&&l.type==='text'){select(l.id);inlineEdit(l,true);}});
+view.addEventListener('dblclick',e=>{const dp=toDoc(e),l0=hitLayer(dp),tl=textHit(dp),l=(l0&&l0.ph)?l0:(tl&&(l0===tl||S.sel===tl.id||!l0))?tl:l0;if(l&&l.ph){select(l.id);$('#fImg').click();return;}if(l&&l.type==='text'){select(l.id);if(l.locked)return toast('這個文字圖層鎖住了，先解鎖才能改字');inlineEdit(l,true);}});
 view.addEventListener('wheel',e=>{e.preventDefault();const k=e.deltaMode===1?16:e.deltaMode===2?400:1,dy=e.deltaY*k,dx=e.deltaX*k;
   if(e.ctrlKey||e.metaKey||e.altKey){const r=view.getBoundingClientRect();setZoom(S.zoom*Math.exp(-dy*.0015),e.clientX-r.left,e.clientY-r.top);}
   else if(e.shiftKey){S.panX-=dy||dx;dirtyView=true;}else{S.panX-=dx;S.panY-=dy;dirtyView=true;}},{passive:false});

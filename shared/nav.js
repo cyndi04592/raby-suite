@@ -69,3 +69,7 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
     for(const [sel,label,cb] of L){if(!cb||cb!==combo)continue;const b=document.querySelector(sel);if(vis(b)){e.preventDefault();b.click();return;}}
   });
 })();
+
+/* v39：面板裡的數字欄改完（Enter 或離開）就把焦點還給畫面，不然接著按 T、V 這些快捷鍵會打進欄位裡（看起來像快捷鍵壞掉） */
+(function(){document.addEventListener('change',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='range'))setTimeout(()=>{if(document.activeElement===t)t.blur();},0);},true);
+  document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&!e.isComposing&&t&&t.tagName==='INPUT'&&t.type==='number'){t.blur();}},true);})();
