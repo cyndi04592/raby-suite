@@ -1178,7 +1178,10 @@ function renderMarksDom(){const ov=$('#edOv'),it=A.items[E.i];ov.textContent='';
 function removeMark(idx){const it=A.items[E.i];if(!it||!it.marks||!it.marks[idx])return;const m=it.marks[idx];setMarks(it.marks.filter((_,j)=>j!==idx));E.sel=-1;closePop();commit();if(m.k==='edit')drawEditor(true);else{compose();renderMarksDom();}}
 /* 滑鼠：拖曳框、點字、畫遮蓋 */
 let drag=null;
-function edDown(e){if(e.button!==0||!E.cssBase)return;if(E.mode==='form'&&!e.target.closest('.mk'))return;if(e.target.closest('#edPop'))return;const it=A.items[E.i],mkEl=e.target.closest('.mk');const p=toPage(e);
+function edDown(e){if(e.button!==0||!E.cssBase)return;if(E.mode==='form'&&!e.target.closest('.mk'))return;if(e.target.closest('#edPop'))return;
+  /* 正在打字時點到別的地方：先把打好的字存起來（以前會整段不見）；沒改過的「在這裡打字」直接拿掉 */
+  if(E.pop&&E.pop.inp){const pp=E.pop,mm=A.items[E.i].marks[pp.idx];if(pp.isNew&&mm&&mm.k==='text'&&pp.inp.value===mm.text&&mm.text==='在這裡打字'){closePop(true);compose();renderMarksDom();}else finishPop();if(E.mode==='text'&&!e.target.closest('.mk')){e.preventDefault();return;}}
+  const it=A.items[E.i],mkEl=e.target.closest('.mk');const p=toPage(e);
   if(mkEl){const idx=+mkEl.dataset.i,m=it.marks[idx];if(E.sel!==idx){E.sel=idx;renderMarksDom();}e.preventDefault();if(m.k==='hl')return;const rz=!!e.target.dataset.rz;drag={idx,start:p,orig:{...m},rz,moved:false};$('#edPage').setPointerCapture(e.pointerId);
     if(m.k==='text'&&e.detail>=2){drag=null;openPop(idx);}return;}
   if(E.mode==='edit'){const ln=hitLine(p);if(ln){e.preventDefault();openEditLine(ln);}else{E.sel=-1;closePop();renderMarksDom();}return;}

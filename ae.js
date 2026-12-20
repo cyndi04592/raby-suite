@@ -30,6 +30,8 @@ const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi
 function ez(e,p){p=clamp(p,0,1);if(e==='linear')return p;if(e==='in')return p*p*p;if(e==='out')return 1-Math.pow(1-p,3);if(e==='hold')return 0;if(e==='back'){const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(p-1,3)+c1*Math.pow(p-1,2);}return p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;}
 function val(l,k,t){const a=l.kf[k];if(!a||!a.length)return l[k];if(t<=a[0].t)return a[0].v;const z=a[a.length-1];if(t>=z.t)return z.v;for(let i=0;i<a.length-1;i++){const p=a[i],q=a[i+1];if(t>=p.t&&t<q.t)return p.v+(q.v-p.v)*ez(p.e||'inout',(t-p.t)/(q.t-p.t));}return z.v;}
 function setProp(l,k,v){const a=l.kf[k];if(a&&a.length){const i=a.findIndex(x=>Math.abs(x.t-C.t)<.5/C.fps);if(i>=0)a[i].v=v;else{a.push({t:R(C.t),v,e:'inout'});a.sort((p,q)=>p.t-q.t);}}else l[k]=v;}
+/* 圖片單色：把 Logo 等去背圖整張換成一個顏色（深色 Logo 放在深色背景時用），有快取 */
+const MONO=new WeakMap();function monoImg(im,c){let m=MONO.get(im);if(!m)MONO.set(im,m={});if(m[c])return m[c];const cv=document.createElement('canvas');cv.width=im.naturalWidth;cv.height=im.naturalHeight;const x=cv.getContext('2d');x.drawImage(im,0,0);x.globalCompositeOperation='source-in';x.fillStyle=c;x.fillRect(0,0,cv.width,cv.height);return m[c]=cv;}
 function state(l,t){let x=val(l,'x',t),y=val(l,'y',t),sc=val(l,'scale',t)/100,rot=val(l,'rot',t),op=val(l,'op',t)/100,chars=1,blur=0,seq=1;
   const fx=(type,p,out)=>{if(type==='none'||p>=1)return;const e=ez('out',p),k=1-e;
     if(type==='fade')op*=e;else if(type==='up'){y+=k*14*(out?-1:1);op*=e;}else if(type==='down'){y-=k*14*(out?-1:1);op*=e;}else if(type==='left'){x+=k*30*(out?-1:1);op*=e;}else if(type==='right'){x-=k*30*(out?-1:1);op*=e;}
@@ -52,7 +54,7 @@ function drawLayer(l,t0,ri){ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.
       if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(show,x,y);}ctx.fillStyle=l.color;ctx.fillText(show,x,y);});bh=lines.length*lh;}
   else if(l.type==='shape'){bw=l.w/100*W;bh=l.h/100*H;ctx.fillStyle=l.fill;ctx.beginPath();if(l.kind==='ellipse')ctx.ellipse(0,0,bw/2,bh/2,0,0,7);else ctx.roundRect(-bw/2,-bh/2,bw,bh,Math.min(l.radius/100*W,bw/2,bh/2));ctx.fill();}
   else if(l.type==='particles'){bw=l.w/100*W;bh=l.h/100*H;drawParticles(l,t-l.in,bw,bh,W,s.op);}
-  else if(l.img){bw=l.w/100*W;bh=bw*l.img.naturalHeight/l.img.naturalWidth;ctx.drawImage(l.img,-bw/2,-bh/2,bw,bh);}
+  else if(l.img){bw=l.w/100*W;bh=bw*l.img.naturalHeight/l.img.naturalWidth;ctx.drawImage(l.mono?monoImg(l.img,l.mono):l.img,-bw/2,-bh/2,bw,bh);}
   ctx.restore();if(!ri)l._bb=(l.type==='particles'&&C.sel!==l.id)?null:{x:s.x/100*W,y:s.y/100*H,w:bw*s.sc,h:bh*s.sc,rot:s.rot};}
 function draw(){const W=C.w,H=C.h;if(C.bg2){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,C.bg);g.addColorStop(1,C.bg2);ctx.fillStyle=g;}else ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
   C.layers.forEach(l=>{l._bb=null;const n=clamp(Math.round(l.rn)||1,1,40);for(let i=n-1;i>=0;i--)drawLayer(l,C.t,i);});
@@ -65,8 +67,8 @@ function loop(now){if(C.playing){C.t+=(now-lastNow)/1000;if(C.t>=C.dur){if(expor
 const CMDS={};function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
 function cmdLayer(a){const v=a&&a.layer;if(v==null||v==='selected'){const l=sel();if(!l)throw new Error('沒有選取圖層');return l;}const l=C.layers.find(x=>x.id===+v)||C.layers.find(x=>x.name===v);if(!l)throw new Error('找不到圖層 '+v);return l;}
 const num=(v,lo,hi,d)=>{v=+v;return isFinite(v)?clamp(v,lo,hi):d;};
-const pick=(v,list,d)=>list.some(x=>x[0]===v)?v:d;
-function applyCommon(l,a){if(a.x!=null)setProp(l,'x',num(a.x,-100,200,50));if(a.y!=null)setProp(l,'y',num(a.y,-100,200,50));if(a.scale!=null)setProp(l,'scale',num(a.scale,0,800,100));if(a.rot!=null)setProp(l,'rot',num(a.rot,-3600,3600,0));if(a.opacity!=null)setProp(l,'op',num(a.opacity,0,100,100));
+const pick=(v,list,d)=>{if(list.some(x=>x[0]===v))return v;const m=list.find(x=>x[1]===v);return m?m[0]:d;};// 也接受中文名稱（打字、AI 常用中文）
+function applyCommon(l,a){if(a.mono!=null&&l.type==='image')l.mono=a.mono?hexOk(a.mono,'#ffffff'):'';if(a.x!=null)setProp(l,'x',num(a.x,-100,200,50));if(a.y!=null)setProp(l,'y',num(a.y,-100,200,50));if(a.scale!=null)setProp(l,'scale',num(a.scale,0,800,100));if(a.rot!=null)setProp(l,'rot',num(a.rot,-3600,3600,0));if(a.opacity!=null)setProp(l,'op',num(a.opacity,0,100,100));
   if(a.start!=null)l.in=num(a.start,0,C.dur-.1,0);if(a.end!=null)l.out=num(a.end,l.in+.1,C.dur,C.dur);if(l.out<=l.in)l.out=Math.min(C.dur,l.in+.5);if(a.name)l.name=String(a.name).slice(0,30);
   if(a.text!=null)l.text=String(a.text).slice(0,200);if(a.size!=null)l.size=num(a.size,1,60,9);if(a.color)l.color=hexOk(a.color,l.color);if(a.weight!=null)l.weight=+a.weight>=800?'900':+a.weight===400?'400':'700';if(a.stroke)l.stroke=hexOk(a.stroke,l.stroke);if(a.strokeW!=null)l.strokeW=num(a.strokeW,0,3,0);
   if(a.kind)l.kind=a.kind==='ellipse'?'ellipse':'rect';if(a.fill)l.fill=hexOk(a.fill,l.fill);if(a.w!=null)l.w=num(a.w,.5,300,40);if(a.h!=null)l.h=num(a.h,.2,300,10);if(a.radius!=null)l.radius=num(a.radius,0,50,0);
@@ -77,7 +79,7 @@ const LP='layer（圖層 id）, x, y（中心點，畫面百分比）, scale（1
 reg('layer.addText','新增文字圖層','text（可用\\n換行）, size（字高佔畫面寬度百分比，標題 8-14）, color, weight（400、700、900）, stroke, strokeW，其餘同 layer.set',a=>{const l=newLayer('text',{});C.layers.push(l);applyCommon(l,a);C.sel=l.id;});
 reg('layer.addShape','新增形狀圖層','kind（rect、ellipse）, fill, w（佔畫面寬度百分比）, h（佔畫面高度百分比）, radius，其餘同 layer.set',a=>{const l=newLayer('shape',{anIn:'fade'});C.layers.push(l);applyCommon(l,a);C.sel=l.id;});
 reg('layer.addParticles','新增特效粒子圖層（紙花、雪、火花等會一直動的小東西）','effect（'+PART_T.map(x=>x[0]+'＝'+x[1]).join('、')+'）, count（數量 1-400）, color, dot（每顆大小，佔畫面寬度百分比）, w, h（粒子出現的範圍，佔畫面百分比，預設 100），其餘同 layer.set',a=>{const l=newLayer('particles',{w:100,h:100,anIn:'fade',color:a.effect==='snow'||a.effect==='bubble'?'#ffffff':'#ffd23f'});C.layers.push(l);applyCommon(l,a);C.sel=l.id;});
-reg('layer.set','修改圖層的內容、位置、時間、進出場動畫',LP+'；文字另有 text, size, color, weight；形狀另有 fill, w, h, radius；粒子另有 effect, count, dot；重複排列：repeat（個數 1-40，1＝不重複）, repDx, repDy（每個往右、往下錯開多少，畫面百分比）, repRot（每個多轉幾度）, repScale（每個的大小是前一個的百分之幾）, repDelay（每個晚幾秒開始動）',a=>applyCommon(cmdLayer(a),a));
+reg('layer.set','修改圖層的內容、位置、時間、進出場動畫',LP+'；文字另有 text, size, color, weight；形狀另有 fill, w, h, radius；粒子另有 effect, count, dot；圖片另有 w、mono（換成單色的色碼，空字串＝原色）；重複排列：repeat（個數 1-40，1＝不重複）, repDx, repDy（每個往右、往下錯開多少，畫面百分比）, repRot（每個多轉幾度）, repScale（每個的大小是前一個的百分之幾）, repDelay（每個晚幾秒開始動）',a=>applyCommon(cmdLayer(a),a));
 reg('layer.delete','刪除圖層','layer',a=>{const l=cmdLayer(a);C.layers=C.layers.filter(x=>x!==l);if(C.sel===l.id)C.sel=null;});
 reg('layer.duplicate','複製圖層（原地多一份）','layer',a=>{const l=cmdLayer(a),n=cpL(l);n.id=uid++;n.name=l.name+' 複本';C.layers.push(n);C.sel=n.id;});
 reg('layer.split','在播放頭把圖層切成兩段','layer',a=>{const l=cmdLayer(a),t=R(C.t);if(!(t>l.in+.05&&t<l.out-.05))throw new Error('播放頭要在這個圖層的時間範圍裡面才能切');const n=cpL(l);n.id=uid++;n.name=l.name+' 後段';n.in=t;l.out=t;C.layers.push(n);C.sel=n.id;});
@@ -89,7 +91,9 @@ reg('comp.set','設定整支動畫','dur（總長度秒數 1-60）, bg（背景�
   if(a.size){const m={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'4:5':[1080,1350]}[a.size];if(m){C.w=m[0];C.h=m[1];cv.width=C.w;cv.height=C.h;}}});
 function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,60)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){C.noWelcome=true;commit();}return{ok,fail};}
-function act(id,args){try{runCmd(id,args);C.noWelcome=true;commit();}catch(e){toast(e.message);}}
+/* 剛加的圖層如果有進場動畫、播放頭又停在它開頭，畫面會是空的（新手以為沒加成功）：把播放頭移到進場做完那一刻 */
+function showNew(){if(C.playing)return;const l=C.layers.find(x=>x.id===C.sel);if(!l)return;const e=Math.min(l.out,l.in+(l.anIn&&l.anIn!=='none'?l.inDur:0));if(C.t>=l.in-1e-6&&C.t<e)C.t=R(e);}
+function act(id,args){try{runCmd(id,args);C.noWelcome=true;if(/^layer\.add/.test(id))showNew();commit();}catch(e){toast(e.message);}}
 function summary(){return{size:C.w+'x'+C.h,dur:C.dur,bg:C.bg,currentTime:R(C.t),selected:C.sel,layers:C.layers.map((l,i)=>Object.assign({id:l.id,order:i,name:l.name,type:l.type,x:R(l.x),y:R(l.y),scale:l.scale,start:l.in,end:l.out,animIn:l.anIn,animOut:l.anOut,loop:l.loop},l.type==='text'?{text:l.text,size:l.size,color:l.color}:l.type==='shape'?{kind:l.kind,fill:l.fill,w:l.w,h:l.h}:{},Object.keys(l.kf).length?{keyframes:l.kf}:{}))};}
 const AI_RULE='輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。座標 x、y 是中心點，單位是畫面寬高的百分比；顏色用 #RRGGBB；文字用繁體中文、簡短有力，每行的「字數 × size」不可超過 86。讓元素依序出現：用 start 錯開時間（例如每個差 0.3 到 0.6 秒），並善用 animIn、animOut、loop。圖層清單裡 order 越大越上層；背景色塊要先加。';
 async function aiCommand(text,fresh){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
@@ -131,7 +135,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
   P.append(el('h4','',l.name));
   if(l.type==='text'){const ta=el('textarea');ta.id='pText';ta.value=l.text;ta.oninput=()=>{l.text=ta.value;};ta.onchange=()=>commit();P.append(ta);P.append(row('字級',uiRange(()=>l.size,v=>l.size=v,1,40,.2),uiSel(()=>l.weight,v=>l.weight=v,[['400','一般'],['700','粗'],['900','特粗']])));P.append(row('顏色',uiColor(()=>l.color,v=>l.color=v),el('span','hint','描邊'),uiColor(()=>l.stroke,v=>l.stroke=v),uiRange(()=>l.strokeW,v=>l.strokeW=v,0,2,.05)));}
   if(l.type==='shape'){P.append(row('形狀',uiSel(()=>l.kind,v=>l.kind=v,[['rect','矩形'],['ellipse','橢圓']]),uiColor(()=>l.fill,v=>l.fill=v)));P.append(row('寬',uiRange(()=>l.w,v=>l.w=v,.5,150,.5)));P.append(row('高',uiRange(()=>l.h,v=>l.h=v,.2,150,.2)));if(l.kind==='rect')P.append(row('圓角',uiRange(()=>l.radius,v=>l.radius=v,0,30,.5)));}
-  if(l.type==='image')P.append(row('寬',uiRange(()=>l.w,v=>l.w=v,2,200,.5)));
+  if(l.type==='image'){P.append(row('寬',uiRange(()=>l.w,v=>l.w=v,2,200,.5)));const ck=el('input');ck.type='checkbox';ck.checked=!!l.mono;ck.title='把整張去背圖換成一個顏色，深色 Logo 放在深色背景時很好用';const cc=uiColor(()=>l.mono||'#ffffff',v=>{l.mono=v;ck.checked=true;});ck.onchange=()=>{l.mono=ck.checked?(l.mono||'#ffffff'):'';commit();};const lb=el('span','','換成單色');lb.style.cssText='font-size:12px;opacity:.8';P.append(row('顏色',ck,lb,cc));}
   if(l.type==='particles'){P.append(row('效果',uiSel(()=>l.pk,v=>l.pk=v,PART_T),uiColor(()=>l.color,v=>l.color=v)));P.append(row('數量',uiRange(()=>l.count,v=>l.count=v,5,300,1)));P.append(row('大小',uiRange(()=>l.psize,v=>l.psize=v,.3,8,.1)));P.append(row('範圍寬',uiRange(()=>l.w,v=>l.w=v,10,150,1)));P.append(row('範圍高',uiRange(()=>l.h,v=>l.h=v,10,150,1)));}
   P.append(el('h4','','現成動畫'));P.append(row('進場',uiSel(()=>l.anIn,v=>{l.anIn=v;C.t=l.in;play();},IN_T),uiNum(()=>l.inDur,v=>l.inDur=clamp(v,0,5),.1),el('span','hint','秒')));P.append(row('出場',uiSel(()=>l.anOut,v=>{l.anOut=v;C.t=Math.max(l.in,l.out-l.outDur-.6);play();},OUT_T),uiNum(()=>l.outDur,v=>l.outDur=clamp(v,0,5),.1),el('span','hint','秒')));P.append(row('循環',uiSel(()=>l.loop,v=>l.loop=v,LOOP_T)));
   if(l.type!=='particles'){P.append(el('h4','','重複排列（一個變一排）'));P.append(row('個數',uiSel(()=>String(l.rn||1),v=>l.rn=+v,[['1','不重複'],...[2,3,4,5,6,8,10,12,16,20].map(n=>[String(n),n+' 個'])])));
@@ -195,7 +199,7 @@ function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;$
   cv.width=C.w;cv.height=C.h;commit();requestAnimationFrame(loop);
 })();
 async function addImages(files){let n=0;for(const f of files){if(!f.type.startsWith('image/'))continue;try{const url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);}),im=new Image();await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=url;});
-      const l=newLayer('image',{img:im,w:50,name:f.name.replace(/\.[^.]+$/,'').slice(0,20),in:R(Math.min(C.t,C.dur-1))});C.layers.push(l);C.sel=l.id;n++;}catch(e){toast('無法讀取：'+f.name);}}if(n){C.noWelcome=true;commit();}}
+      const l=newLayer('image',{img:im,w:50,name:f.name.replace(/\.[^.]+$/,'').slice(0,20),in:R(Math.min(C.t,C.dur-1))});C.layers.push(l);C.sel=l.id;n++;}catch(e){toast('無法讀取：'+f.name);}}if(n){C.noWelcome=true;showNew();commit();}}
 window.RABY_EXPORT=async()=>{if(window.__aeLast){toast('送出的是剛剛匯出的動畫影片');return window.__aeLast;}if(!C.layers.length){toast('畫面上還沒有東西');return null;}toast('還沒匯出過影片，所以送出的是目前畫面的截圖');return{blob:await new Promise(r=>cv.toBlob(r,'image/png')),name:'raby-ae-畫面.png'};};
 window.RABY_IMPORT=f=>addImages([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};

@@ -139,7 +139,7 @@ const PRE_MASTER=[
 const PRESETS=[...PRE_BASIC.map(p=>[p[0],p[1],'基本']),...PRE_MASTER.map(p=>[p[1],p[2],p[0]])];
 const PGROUPS=['商業棚拍','時尚雜誌','自然光','膠片質感','氛圍電影','黑白','基本'];
 /* 套風格（k＝強度 0～1）：數值照比例縮，曲線往直線靠，分區上色濃度跟亮暗縮 */
-function presetState(pr,keep,k){const v=pr[1],o=Object.assign(cps(D),keep);for(const key in NUM)if(typeof v[key]==='number')o[key]=Math.round(v[key]*k);if(v.bw)o.bw=true;
+function presetState(pr,keep,k){const v=pr[1],o=Object.assign(cps(D),keep),bs=keep.base||{};for(const key in bs)if(NUM[key])o[key]=bs[key];for(const key in NUM)if(typeof v[key]==='number')o[key]=clamp(Math.round(v[key]*k)+(bs[key]||0),NUM[key][0],NUM[key][1]);if(v.bw)o.bw=true;
   for(const a of['hs','hl','hh'])if(v[a])o[a]=v[a].map(x=>Math.round(x*k));
   if(v.cg){const g=cpCg(v.cg);for(const z of['sh','mid','hi','gl']){g[z][1]=Math.round(g[z][1]*k);g[z][2]=Math.round(g[z][2]*k);}g.bal=Math.round(g.bal*k);o.cg=g;}
   if(v.cv){o.cv={};for(const ch in v.cv)o.cv[ch]=v.cv[ch].map(([x,y])=>[x,Math.round(x+(y-x)*k)]);}
@@ -165,13 +165,18 @@ reg('develop.curve','曲線：調整從暗到亮每一段的亮度（也能分�
 function pickAt(fx,fy,raw){if(!G)throw new Error('這個瀏覽器不支援調色');const cv=$('#view'),x=clamp(Math.round(fx*(cv.width-1)),0,cv.width-1),y=clamp(Math.round(fy*(cv.height-1)),0,cv.height-1);const p=cur();
   if(raw){const s=p.s,tmp={...cps(D),exp:s.exp,con:s.con,hi:s.hi,sh:s.sh,wh:s.wh,bl:s.bl,temp:s.temp,tint:s.tint,fade:s.fade};G.draw(tmp,false);const c=G.pixel(x,y);G.draw(s,L.before);return c;}
   return G.pixel(x,y);}
-reg('develop.preset','套用風格（大師風格或基本風格）','name（'+PRESETS.map(p=>p[0]).join('、')+'）, strength（強度 0 到 100，預設 100）',a=>{const pr=PRESETS.find(p=>p[0]===a.name);if(!pr)throw new Error('沒有這個風格');const p=need(),s=p.s,g={asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy};p.s=presetState(pr,g,clamp(a.strength==null?100:+a.strength,0,150)/100);});
+reg('develop.preset','套用風格（大師風格或基本風格）','name（'+PRESETS.map(p=>p[0]).join('、')+'）, strength（強度 0 到 100，預設 100）',a=>{const pr=PRESETS.find(p=>p[0]===a.name);if(!pr)throw new Error('沒有這個風格');const p=need(),s=p.s,g={asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy,base:s.base};p.s=presetState(pr,g,clamp(a.strength==null?100:+a.strength,0,150)/100);});
 reg('develop.calibrate','原色校正（進階）：把照片裡的紅、綠、藍三個原色整體轉色相或改濃度，日系藍綠調常用（綠往藍推、藍往綠推）','redHue, redSat, greenHue, greenSat, blueHue, blueSat（都是 -100 到 100）',a=>{const s=need().s,c={...(s.cal||{})};const m={redHue:'rh',redSat:'rs',greenHue:'gh',greenSat:'gs',blueHue:'bh',blueSat:'bs'};for(const k in m)if(a[k]!=null)c[m[k]]=clamp(Math.round(+a[k]),-100,100);s.cal=Object.values(c).some(v=>v)?c:null;});
 function autoEnhance(p){if(!G)throw new Error('這個瀏覽器不支援調色');const keep=p.s;p.s=Object.assign(cps(D),{asp:keep.asp,rot:keep.rot,flip:keep.flip,str:keep.str,zoom:keep.zoom,cx:keep.cx,cy:keep.cy});geoKey='';render();G.draw(p.s,false);
   const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/80000)*4);let n=0,sr=0,sg=0,sb=0;for(let i=0;i<b.length;i+=step){const l=Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722);h[l]++;n++;if(l>40&&l<215){sr+=b[i];sg+=b[i+1];sb+=b[i+2];}}
   const pct=q=>{let a=0;for(let i=0;i<256;i++){a+=h[i];if(a>=n*q)return i/255;}return 1;},lo=pct(.02),mid=pct(.5),hi=pct(.98),s=p.s,r=v=>Math.round(v);
   s.exp=r(clamp(Math.log2(.46/Math.max(.04,mid))*55,-90,110));s.wh=r(clamp((.95-hi)*130,-25,45));s.bl=r(clamp((.04-lo)*160,-45,25));s.con=r(clamp((.82-(hi-lo))*70,0,30));s.sh=mid<.36?r(clamp((.36-mid)*150,0,35)):0;s.hi=hi>.97?-15:0;s.vib=8;s.clar=8;
-  if(sg>0){const rb=(sb-sr)/(sr+sb+1),gm=(sg-(sr+sb)/2)/(sg+1);s.temp=r(clamp(rb*300,-30,30));s.tint=r(clamp(gm*200,-15,15));}}
+  if(sg>0){const rb=(sb-sr)/(sr+sb+1),gm=(sg-(sr+sb)/2)/(sg+1);s.temp=r(clamp(rb*300,-30,30));s.tint=r(clamp(gm*200,-15,15));}
+  s.base={};for(const k of['exp','wh','bl','con','sh','hi','temp','tint'])if(s[k])s.base[k]=s[k];}
+reg('develop.whiteBalance','白平衡吸管：用照片上應該是白／灰色的那一點，自動算出色溫和色調','x, y（0 到 1，照片上的位置）',a=>{const p=need(),s=p.s,fx=clamp(+a.x,0,1),fy=clamp(+a.y,0,1);
+  const c0=pickAt(fx,fy,true),hr=rgbHue(c0[0]/255,c0[1]/255,c0[2]/255);if(hr.s>.45)throw new Error('這一點顏色太鮮豔，請點本來應該是白色或灰色的地方');
+  const keepT=s.temp,keepN=s.tint;let t=s.temp,n=s.tint;for(let i=0;i<8;i++){s.temp=t;s.tint=n;const c=pickAt(fx,fy,true),r=c[0],g=c[1],b=c[2],rb=(b-r)/(r+b+1),gm=(g-(r+b)/2)/(g+1);if(Math.abs(rb)<.004&&Math.abs(gm)<.004)break;t=clamp(t+rb*240,-100,100);n=clamp(n+gm*160,-100,100);}
+  s.temp=Math.round(t);s.tint=Math.round(n);if(s.base){s.base.temp=s.temp;s.base.tint=s.tint;}if(!isFinite(s.temp)){s.temp=keepT;s.tint=keepN;}});
 reg('develop.auto','一鍵自動調整目前這張的亮度、對比和顏色（會蓋掉原本的調色，構圖不變）','無',()=>{autoEnhance(need());});
 reg('develop.reset','把目前這張的調色全部還原','無',()=>{const p=need();p.s=cps(D);});
 reg('crop.set','裁切與轉正','aspect（orig、1:1、4:5、5:4、9:16、16:9、3:2、2:3）, rotate（順時針轉幾度，90 的倍數）, straighten（拉正 -15 到 15 度）, flip（左右翻轉 true/false）, zoom（1 到 4）',a=>{const s=need().s;if(a.aspect in ASPECTS)s.asp=a.aspect;if(a.rotate!=null)s.rot=((s.rot+Math.round(+a.rotate/90)*90)%360+360)%360;if(a.straighten!=null)s.str=clamp(+a.straighten||0,-15,15);if(a.flip!=null)s.flip=!!a.flip;if(a.zoom!=null)s.zoom=clamp(+a.zoom||1,1,4);});
@@ -223,11 +228,12 @@ function buildPC(){const box=$('#pcBox');box.textContent='';const p=cur(),pc=p&&
   const S=(lab,k,mn,mx)=>{const sl=slider(lab,mn,mx,()=>cur().s.pc?cur().s.pc[k]||0:0,v=>{if(cur().s.pc)cur().s.pc[k]=v;});ctl['_p'+k]=sl;box.append(sl.r);};
   S('色相','dh',-100,100);S('飽和度','ds',-100,100);S('明亮度','dl',-100,100);S('範圍','r',10,90);
   const r=el('div','srow'),lb=el('label','chk'),c=el('input');c.type='checkbox';c.checked=L.pcVis;c.onchange=()=>{L.pcVis=c.checked;render();};lb.append(c,' 只顯示會改到的地方');r.append(el('label','',''),lb);box.append(r);syncUI();}
-function startPick(kind){if(!cur())return toast('請先加入照片');if(L.pick===kind){stopPick();return;}L.pick=kind;$('#view').classList.add('picking');document.querySelectorAll('.pickBtn,#bPcPick').forEach(b=>b.classList.toggle('on',(kind==='pc'&&b.id==='bPcPick')||(kind==='mix'&&b.classList.contains('pickBtn'))));
-  toast(kind==='pc'?'點照片上想改的顏色':'在照片上按住想調的顏色，往上拖變多、往下拖變少（Esc 結束）');}
-function stopPick(){L.pick=null;$('#view').classList.remove('picking');document.querySelectorAll('.pickBtn,#bPcPick').forEach(b=>b.classList.remove('on'));}
+function startPick(kind){if(!cur())return toast('請先加入照片');if(L.pick===kind){stopPick();return;}L.pick=kind;$('#view').classList.add('picking');document.querySelectorAll('.pickBtn,#bPcPick,#bWb').forEach(b=>b.classList.toggle('on',(kind==='pc'&&b.id==='bPcPick')||(kind==='wb'&&b.id==='bWb')||(kind==='mix'&&b.classList.contains('pickBtn'))));
+  toast(kind==='pc'?'點照片上想改的顏色':kind==='wb'?'點照片上本來應該是白色或灰色的地方（例如白杯子、灰牆）':'在照片上按住想調的顏色，往上拖變多、往下拖變少（Esc 結束）');}
+function stopPick(){L.pick=null;$('#view').classList.remove('picking');document.querySelectorAll('.pickBtn,#bPcPick,#bWb').forEach(b=>b.classList.remove('on'));}
 function viewXY(e){const r=$('#view').getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)];}
 function bindPick(){const v=$('#view');v.addEventListener('pointerdown',e=>{if(!L.pick||!cur())return;e.preventDefault();const [fx,fy]=viewXY(e);
+    if(L.pick==='wb'){try{runCmd('develop.whiteBalance',{x:fx,y:fy});commit();render();syncUI();stopPick();toast('已用這一點校正白平衡，不滿意可以再點一次或按復原');}catch(er){toast(er.message);}return;}
     if(L.pick==='pc'){try{act('develop.pointColor',{x:fx,y:fy});buildPC();stopPick();toast('挑好了，用下面的滑桿改這個顏色');}catch(er){toast(er.message);}return;}
     const c=pickAt(fx,fy,true),hr=rgbHue(c[0]/255,c[1]/255,c[2]/255);if(hr.s<.04){toast('這裡幾乎是灰色，挑有顏色的地方');return;}
     const w=bandW(hr.h),main=w.indexOf(Math.max(...w)),key=L.mixMode==='one'?'hs':MIXK[L.mixMode][0];if(L.mixMode==='one'&&L.band!==main){L.band=main;buildMix();}
@@ -252,9 +258,9 @@ function buildPresetGrid(){const g=$('#preGrid');if(!g)return;document.querySele
   drawThumbs();syncPreStr();}
 async function drawThumbs(){const p=cur(),job=++thumbJob;const cvs=[...document.querySelectorAll('#preGrid .pt canvas')];if(!p){cvs.forEach(c=>{const x=c.getContext('2d');x.fillStyle='#2a2b33';x.fillRect(0,0,c.width,c.height);});return;}
   if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,{...cps(D),asp:p.s.asp,rot:p.s.rot,flip:p.s.flip,str:p.s.str,zoom:p.s.zoom,cx:p.s.cx,cy:p.s.cy},200);GX.upload(src);
-  const glc=GX.canvas;for(const c of cvs){if(job!==thumbJob)return;const pr=PRESETS.find(x=>x[0]===c.parentNode.dataset.n);GX.draw(presetState(pr,{},1),false);const x=c.getContext('2d'),r=Math.max(c.width/src.width,c.height/src.height),w=src.width*r,h=src.height*r;x.drawImage(glc,(c.width-w)/2,(c.height-h)/2,w,h);await new Promise(r=>setTimeout(r));}}
+  const glc=GX.canvas;for(const c of cvs){if(job!==thumbJob)return;const pr=PRESETS.find(x=>x[0]===c.parentNode.dataset.n);GX.draw(presetState(pr,{base:cur()&&cur().s.base},1),false);const x=c.getContext('2d'),r=Math.max(c.width/src.width,c.height/src.height),w=src.width*r,h=src.height*r;x.drawImage(glc,(c.width-w)/2,(c.height-h)/2,w,h);await new Promise(r=>setTimeout(r));}}
 function syncPreStr(){const box=$('#preStr');if(!box)return;const p=cur(),pre=p&&p.s.pre;document.querySelectorAll('#preGrid .pt').forEach(b=>b.classList.toggle('on',!!(pre&&pre.name===b.dataset.n)));
-  if(!pre||!PRESETS.some(x=>x[0]===pre.name)){box.textContent='';delete ctl._pstr;return;}if(!ctl._pstr||!box.firstChild){box.textContent='';const sl=slider('強度',0,150,()=>(cur().s.pre||{k:100}).k,v=>{const q=cur(),pr=PRESETS.find(x=>x[0]===q.s.pre.name);const s=q.s;q.s=presetState(pr,{asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy},v/100);});sl.r.title='風格套多重：100 是原本的樣子，往左淡一點，往右更重';ctl._pstr=sl;box.append(el('div','preName'),sl.r);}
+  if(!pre||!PRESETS.some(x=>x[0]===pre.name)){box.textContent='';delete ctl._pstr;return;}if(!ctl._pstr||!box.firstChild){box.textContent='';const sl=slider('強度',0,150,()=>(cur().s.pre||{k:100}).k,v=>{const q=cur(),pr=PRESETS.find(x=>x[0]===q.s.pre.name);const s=q.s;q.s=presetState(pr,{asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy,base:s.base},v/100);});sl.r.title='風格套多重：100 是原本的樣子，往左淡一點，往右更重';ctl._pstr=sl;box.append(el('div','preName'),sl.r);}
   box.querySelector('.preName').textContent='目前風格：'+pre.name+'（之後手動調的滑桿，拉強度時會重算）';}
 let cvCh='rgb';
 function curveUI(){const w=el('div','curve');const top=el('div','cvTop');const tabs=el('div','cvTabs');[['rgb','全部','#ddd'],['r','紅','#ff6b6b'],['g','綠','#5fd068'],['b','藍','#5b9bff']].forEach(([k,t,c])=>{const b=el('button','',t);b.dataset.ch=k;b.style.setProperty('--c',c);b.onclick=()=>{cvCh=k;drawCurve();};tabs.append(b);});
@@ -283,7 +289,7 @@ function syncColorUI(){document.querySelectorAll('.mixTabs button[data-m]').forE
 (function init(){
   try{G=makeGL($('#view'));}catch(e){G=null;}if(!G)toast('這個瀏覽器沒有開啟 WebGL，無法調色。請用 Chrome 或 Edge');
   const P=$('#panel');P.append(el('h4','','風格'),presetUI());
-  SL.forEach(([title,list])=>{P.append(el('h4','',title));list.forEach(([k,label,mn,mx])=>{ctl[k]=slider(label,mn,mx,()=>cur().s[k],v=>cur().s[k]=v);P.append(ctl[k].r);});
+  SL.forEach(([title,list])=>{P.append(el('h4','',title));if(title==='色彩'){const b=el('button','','白平衡吸管：點照片上本來應該是白色或灰色的地方');b.id='bWb';b.style.cssText='width:100%;margin:2px 0 6px';b.onclick=()=>startPick('wb');P.append(b);}list.forEach(([k,label,mn,mx])=>{ctl[k]=slider(label,mn,mx,()=>cur().s[k],v=>cur().s[k]=v);P.append(ctl[k].r);});
     if(title==='光線')P.append(curveUI());
     if(title==='色彩'){const r=el('div','srow');const lb=el('label','chk');const c=el('input');c.type='checkbox';c.id='bw';c.onchange=()=>{if(cur()){cur().s.bw=c.checked;commit();render();}};lb.append(c,' 黑白');r.append(el('label','',''),lb);P.append(r);}});
   buildColorUI(P);

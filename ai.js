@@ -167,7 +167,7 @@ function buildLayersOld(){const box=$('#layers');box.textContent='';$('#lcount')
   for(let i=S.objs.length-1;i>=0;i--){const o=S.objs[i],r=el('div','layer'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;
     const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
     const tp=el('span','tp',o.isMask?'遮':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-    const nm=el('span','nm',o.name);nm.ondblclick=()=>{const v=prompt('物件名稱',o.name);if(v){o.name=v;commit();}};
+    const nm=el('span','nm',o.name);nm.ondblclick=async()=>{const v=await rabyAsk('物件名稱',o.name);if(v){o.name=v;commit();}};
     const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
     r.append(eye,tp,nm,lk);r.onclick=e=>setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);
     r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
@@ -380,7 +380,7 @@ function endDrag(){const d=drag;drag=null;guides=[];if(!d)return;
   if(d.mode==='pen'){hist=hist.slice(0,hi+1);hist.push({doc:docCopy(),sel:[...S.sel],objs:S.objs.map(clone)});hi=hist.length-1;render();return;}
   if(d.mode==='pencil'){if(d.pts.length>2){const pts=simplify(d.pts,2/S.zoom),o=newObj('path',{subs:[{closed:false,nodes:smoothNodes(pts)}]});o.fill.t='none';o.stroke.on=true;if(!S.style.sw)o.stroke.w=2;S.objs.push(o);S.sel=[o.id];}commit();return;}
   if(d.mode==='create'){const o=d.o,b=boxOf(o);if(b.w<2&&b.h<2){const s=Math.round(S.doc.w/6);if(o.type==='rect'){o.w=o.h=s;}else if(o.type==='ellipse'){o.rx=o.ry=s/2;o.cx+=s/2;o.cy+=s/2;}else if(S.tool==='line'){o.subs[0].nodes[1]=N(d.p0.x+s,d.p0.y);}else o.subs[0].nodes=polyNodes(d.p0.x,d.p0.y,s/2,-Math.PI/2);}
-    S.sel=[o.id];setTool('select');commit();return;}
+    S.sel=[o.id];commit();return;}
   if(d.mode==='move'&&d.moved&&d.copied&&d.orig[0]){const o=byId(d.orig[0].id);if(o){const a=aabb([o]),b=aabb([d.orig[0]]);S.lastTf={dx:a.x-b.x,dy:a.y-b.y};}}
   if(d.moved)commit();}
 svg.addEventListener('pointerup',endDrag);svg.addEventListener('pointercancel',endDrag);
@@ -454,8 +454,9 @@ function toSVG(bd){bd=bd||curBoard();const body=S.objs.filter(o=>V(o)&&!o.isMask
   const g=gradDefs();return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bd.w}" height="${bd.h}" viewBox="${bd.x} ${bd.y} ${bd.w} ${bd.h}">\n${g?'  <defs>'+g+'</defs>\n':''}${S.doc.bgOn?`  <rect x="${bd.x}" y="${bd.y}" width="${bd.w}" height="${bd.h}" fill="${S.doc.bg}"/>\n`:''}  ${body}\n</svg>\n`;}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
-function exportSVG(bd){bd=bd||curBoard();download(new Blob([toSVG(bd)],{type:'image/svg+xml'}),`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.svg`);}
-function exportPNG(bd,k){bd=bd||curBoard();if(k==null)k=parseFloat(prompt('輸出倍率（1＝原尺寸，2＝兩倍）','2'))||0;if(!k)return;const u=URL.createObjectURL(new Blob([toSVG(bd)],{type:'image/svg+xml'})),im=new Image();
+function exportSVG(bd){if(!bd||!bd.w)bd=curBoard();download(new Blob([toSVG(bd)],{type:'image/svg+xml'}),`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.svg`);}
+function askScale(bd){return rabyChoose('匯出 PNG',[[1,'原尺寸',`${bd.w} × ${bd.h} 像素`],[2,'兩倍（推薦）',`${bd.w*2} × ${bd.h*2} 像素，印刷、高解析螢幕用`],[4,'四倍',`${bd.w*4} × ${bd.h*4} 像素，大圖輸出`]],{def:1,check:['透明背景（Logo、去背圖用，畫板底色不會輸出）',!S.doc.bgOn]}).then(r=>{if(!r)return null;S.pngClear=r.checked;return r.value;});}
+async function exportPNG(bd,k){if(!bd||!bd.w)bd=curBoard();if(k==null)k=await askScale(bd);if(!k)return;const bgKeep=S.doc.bgOn;if(S.pngClear)S.doc.bgOn=false;let svgTxt;try{svgTxt=toSVG(bd);}finally{S.doc.bgOn=bgKeep;}const u=URL.createObjectURL(new Blob([svgTxt],{type:'image/svg+xml'})),im=new Image();
   im.onload=()=>{const c=document.createElement('canvas');c.width=Math.round(bd.w*k);c.height=Math.round(bd.h*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?download(b,`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.png`):toast('匯出失敗，尺寸可能太大'),'image/png');};
   im.onerror=()=>{URL.revokeObjectURL(u);toast('匯出 PNG 失敗');};im.src=u;}
 const serialize=()=>JSON.stringify({app:'raby-ai',v:1,doc:S.doc,objs:S.objs});
@@ -523,7 +524,7 @@ const exCache=new Map();function exSpec(i){if(!exCache.has(i))exCache.set(i,EXAM
 function applyExample(i){const e=exSpec(i);S.objs=[];S.sel=[];S.doc={w:e.w,h:e.h,bg:e.bg,bgOn:true};S.noWelcome=true;showWelcome();importSVG(svgWrap(e.w,e.h,e.body),false);S.doc.bg=e.bg;S.doc.bgOn=true;commit();fit();toast('已開啟範例「'+EXAMPLES[i][0]+'」。每一塊都可以點選改顏色、拉形狀');}
 function showWelcome(force){const w=$('#welcome');if(!w)return;w.style.display=(force||(!S.objs.length&&!S.noWelcome))?'grid':'none';}
 (function initAIUI(){
-  const ex=$('#wEx');if(ex)EXAMPLES.forEach(([n],i)=>{const b=el('button','exB');b.title='開啟範例「'+n+'」（會取代目前畫板，可復原）';const im=el('img');im.alt=n;b.append(im,el('span','tn',n));b.onclick=()=>{if(S.objs.length&&!confirm('會取代目前畫板上的東西（可以按復原找回來），要繼續嗎？'))return;applyExample(i);};ex.append(b);
+  const ex=$('#wEx');if(ex)EXAMPLES.forEach(([n],i)=>{const b=el('button','exB');b.title='開啟範例「'+n+'」（會取代目前畫板，可復原）';const im=el('img');im.alt=n;b.append(im,el('span','tn',n));b.onclick=()=>{if(S.objs.length){rabyConfirm('會取代目前畫板上的東西（可以按復原找回來），要繼續嗎？',{ok:'開啟範例'}).then(y=>{if(y)applyExample(i);});return;}applyExample(i);};ex.append(b);
     setTimeout(()=>{const e=exSpec(i);im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgWrap(e.w,e.h,`<rect width="${e.w}" height="${e.h}" fill="${e.bg}"/>`+e.body));},20+i*20);});
   const g=$('#wTpl');SHAPES.forEach(([n,d])=>{const b=el('button');b.title=n;b.innerHTML='<svg viewBox="0 0 100 100" width="34" height="34"><path d="'+d+'" fill="currentColor" fill-rule="evenodd"/></svg>';b.onclick=()=>{addShape(d,n);};g.append(b);});
   const go=()=>{const p=$('#wPrompt').value.trim();if(!p)return toast('請先描述你要畫什麼');aiRun($('#wGo'),()=>aiDraw(p));};
@@ -584,7 +585,7 @@ const shapesOf=list=>list.filter(o=>o.type!=='text'&&o.type!=='image');
 
 /* --- 形狀運算（路徑管理）：聯集、減去上層、減去下層、交集、差集、分割 --- */
 function polysToObj(src,polys,label){const b=toPath(clone(src));b.id=uid++;b.rot=0;delete b.g;delete b.clipBy;delete b.isMask;b.name=label+' '+b.id;
-  b.subs=polys.map(pts=>({closed:true,nodes:simplifyClosed(pts,.02).map(p=>N(p.x,p.y))})).filter(x=>x.nodes.length>2);return b;}
+  b.subs=polys.map(pts=>({closed:true,nodes:curveNodes(simplifyClosed(pts,.02))})).filter(x=>x.nodes.length>2);return b;}
 const PF={or:'聯集',sub:'減去上層',back:'減去下層',and:'交集',xor:'差集',divide:'分割'};
 function pathfinder(op){if(!PF[op])throw new Error('沒有這種運算：'+op);const list=shapesOf(selObjs());
   if(list.length<2)throw new Error('請選 2 個以上的形狀（文字、圖片不能運算）');
@@ -725,8 +726,8 @@ function extraProps(P,list,o){const shp=shapesOf(list);
     P.append(uiRow('間距',mk('gap',-2000,2000),uiBtn('左右鏡像',run('mirror',()=>({gap:R0.gap})),'複製一份左右翻轉放在右邊')));}
   if(list.length>=2){const d=el('div','btns');d.append(uiBtn('水平間距一樣',()=>{try{spaceEven('h');commit();}catch(e){toast(e.message);}}),uiBtn('垂直間距一樣',()=>{try{spaceEven('v');commit();}catch(e){toast(e.message);}}));P.append(uiRow('間距',d));}
   {P.append(el('h4','','樣式庫'));const g=el('div','gsty');allStyles().forEach(([n,st],i)=>{const b=el('button','gbtn');b.title=n+(i>=GSTY.length?'（右鍵刪除）':'');b.append(styleChip(st),el('span','',n));b.onclick=()=>{applyStyle(st,selObjs());commit();};
-      if(i>=GSTY.length)b.oncontextmenu=e=>{e.preventDefault();if(confirm('刪除樣式「'+n+'」？')){delStyle(n);buildProps();}};g.append(b);});
-    const sb=uiBtn('＋把目前的樣子存成樣式',()=>{const n=prompt('樣式名稱',`我的樣式 ${userStyles().length+1}`);if(n==null)return;try{saveStyle(n,o);buildProps();toast('已存成樣式，所有作品都能用');}catch(e){toast(e.message);}});P.append(g,uiRow('',sb));}
+      if(i>=GSTY.length)b.oncontextmenu=async e=>{e.preventDefault();if(await rabyConfirm('刪除樣式「'+n+'」？',{ok:'刪除',danger:true})){delStyle(n);buildProps();}};g.append(b);});
+    const sb=uiBtn('＋把目前的樣子存成樣式',async()=>{const n=await rabyAsk('樣式名稱',`我的樣式 ${userStyles().length+1}`);if(n==null)return;try{saveStyle(n,o);buildProps();toast('已存成樣式，所有作品都能用');}catch(e){toast(e.message);}});P.append(g,uiRow('',sb));}
   if(o.type!=='image'){const sb=el('div','btns');sb.append(uiBtn('相同填色',()=>{try{toast('選了 '+selectSame('fill')+' 個');render();buildLayers();buildProps();}catch(e){toast(e.message);}}),uiBtn('相同外框',()=>{try{toast('選了 '+selectSame('stroke')+' 個');render();buildLayers();buildProps();}catch(e){toast(e.message);}}),uiBtn('同類物件',()=>{try{toast('選了 '+selectSame('type')+' 個');render();buildLayers();buildProps();}catch(e){toast(e.message);}}));P.append(uiRow('選取',sb));}}
 
 /* --- 上方選單：所有功能都找得到 --- */
@@ -790,13 +791,13 @@ function toLayer(id,list){list=list||selObjs();if(!layerById(id))throw new Error
 function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$('#lcount').textContent=S.objs.length+' 個';
   let bar=$('#lyrbar');if(!bar){bar=el('div','');bar.id='lyrbar';box.before(bar);
     const B=(t,tip,f)=>{const b=uiBtn(t,()=>{try{f();commit();}catch(e){toast(e.message);}},tip);bar.append(b);};
-    B('＋圖層','新增圖層，新畫的東西會放在這層',()=>addLayer());B('刪圖層','刪掉目前的圖層和裡面的東西',()=>{const l=layerById(S.curL),n=S.objs.filter(o=>o.L===S.curL).length;if(n&&!confirm(`圖層「${l.name}」裡有 ${n} 個物件，會一起刪掉（可以復原），要繼續嗎？`))throw new Error('已取消');delLayer(S.curL);});
+    B('＋圖層','新增圖層，新畫的東西會放在這層',()=>addLayer());bar.append(uiBtn('刪圖層',async()=>{const l=layerById(S.curL),n=S.objs.filter(o=>o.L===S.curL).length;if(n&&!await rabyConfirm(`圖層「${l.name}」裡有 ${n} 個物件，會一起刪掉（可以復原），要繼續嗎？`,{ok:'刪除',danger:true}))return;try{delLayer(S.curL);commit();}catch(e){toast(e.message);}},'刪掉目前的圖層和裡面的東西'));
     B('↑','圖層往上',()=>moveLayer(S.curL,1));B('↓','圖層往下',()=>moveLayer(S.curL,-1));B('移到這層','把選取的物件移到目前的圖層',()=>{if(!S.sel.length)throw new Error('先選物件');toLayer(S.curL);});}
   S.lcol=S.lcol||new Set();
   for(let li=S.doc.layers.length-1;li>=0;li--){const L=S.doc.layers[li],objs=S.objs.filter(o=>o.L===L.id),h=el('div','lhead'+(L.id===S.curL?' cur':'')+(L.vis===false?' off':''));
     const tw=el('span','tw',S.lcol.has(L.id)?'▸':'▾');tw.onclick=e=>{e.stopPropagation();S.lcol.has(L.id)?S.lcol.delete(L.id):S.lcol.add(L.id);buildLayers();};
     const eye=el('span','eye',L.vis===false?'○':'●');eye.title='顯示／隱藏整個圖層';eye.onclick=e=>{e.stopPropagation();L.vis=L.vis===false;commit();};
-    const nm=el('span','nm',L.name);nm.ondblclick=()=>{const v=prompt('圖層名稱',L.name);if(v){L.name=v.slice(0,30);commit();}};
+    const nm=el('span','nm',L.name);nm.ondblclick=async()=>{const v=await rabyAsk('圖層名稱',L.name);if(v){L.name=v.slice(0,30);commit();}};
     const lk=el('span','lock',L.lock?'鎖':'·');lk.title='鎖定整個圖層';lk.onclick=e=>{e.stopPropagation();L.lock=!L.lock;if(L.lock)S.sel=S.sel.filter(i=>byId(i).L!==L.id);commit();};
     h.append(tw,eye,nm,el('span','cnt',String(objs.length)),lk);h.onclick=()=>{S.curL=L.id;buildLayers();};
     h.ondragover=e=>{e.preventDefault();h.classList.add('over');};h.ondragleave=()=>h.classList.remove('over');h.ondrop=e=>{e.preventDefault();const src=byId(+e.dataTransfer.getData('text/plain'));if(!src)return;const ids=S.sel.includes(src.id)?S.sel:[src.id];ids.forEach(i=>{const o=byId(i);if(o){o.L=L.id;S.objs.splice(S.objs.indexOf(o),1);S.objs.push(o);}});commit();};
@@ -804,7 +805,7 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
     for(let i=objs.length-1;i>=0;i--){const o=objs[i],r=el('div','layer sub'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;
       const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
       const tp=el('span','tp',o.isMask?'遮':o.tp?'沿':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-      const nm=el('span','nm',o.name);nm.ondblclick=()=>{const v=prompt('物件名稱',o.name);if(v){o.name=v;commit();}};
+      const nm=el('span','nm',o.name);nm.ondblclick=async()=>{const v=await rabyAsk('物件名稱',o.name);if(v){o.name=v;commit();}};
       const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
       r.append(eye,tp,nm,lk);r.onclick=e=>{if(L.lock)return toast('這個圖層鎖住了');S.curL=L.id;setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);};
       r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
@@ -821,11 +822,11 @@ function addBoard(o={}){const all=boardsAll(),c=curBoard(),right=Math.max(...all
 function setBoard(id,o){if(id===0){if(o.w)S.doc.w=Math.round(clamp(+o.w,16,20000));if(o.h)S.doc.h=Math.round(clamp(+o.h,16,20000));if(o.name)S.doc.name0=String(o.name).slice(0,30);return;}
   const b=S.doc.boards.find(x=>x.id===id);if(!b)throw new Error('找不到畫板');['x','y','w','h'].forEach(k=>{if(o[k]!=null&&isFinite(+o[k]))b[k]=k==='w'||k==='h'?Math.round(clamp(+o[k],16,20000)):Math.round(+o[k]);});if(o.name)b.name=String(o.name).slice(0,30);}
 function delBoard(id){if(id===0)throw new Error('第一個畫板不能刪');S.doc.boards=S.doc.boards.filter(b=>b.id!==id);if(S.curB===id)S.curB=0;}
-function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=parseFloat(prompt('輸出倍率（1＝原尺寸，2＝兩倍）','2'))||0;if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
+async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();
   all.forEach(b=>{const r=el('div','brow'+(b.id===cb.id?' cur':''));const nm=el('input');nm.value=b.name;nm.onchange=()=>{setBoard(b.id,{name:nm.value});commit();};
     const go=uiBtn('看',()=>{S.curB=b.id;fit();buildProps();},'切到這個畫板（匯出、符合視窗都以它為準）');r.append(go,nm);
-    if(b.id)r.append(uiBtn('✕',()=>{if(S.objs.length&&!confirm('刪掉畫板「'+b.name+'」？上面的物件會留著'))return;delBoard(b.id);commit();fit();},'刪除畫板'));P.append(r);});
+    if(b.id)r.append(uiBtn('✕',async()=>{if(S.objs.length&&!await rabyConfirm('刪掉畫板「'+b.name+'」？上面的物件會留著',{ok:'刪除',danger:true}))return;delBoard(b.id);commit();fit();},'刪除畫板'));P.append(r);});
   const num=(k,lo)=>uiNum(()=>curBoard()[k],v=>{setBoard(cb.id,{[k]:v});},{min:lo});
   P.append(uiRow('尺寸',num('w',16),num('h',16)));if(cb.id)P.append(uiRow('位置 X/Y',num('x'),num('y')));
   P.append(uiRow('背景',uiColor(()=>S.doc.bg,v=>S.doc.bg=v),uiCheck(()=>!S.doc.bgOn,v=>S.doc.bgOn=!v,'透明')));
