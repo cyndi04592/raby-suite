@@ -122,3 +122,4 @@ button,select{min-height:34px}input[type=range]{min-height:28px}
 .mkChips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.mkChip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px!important}.mkChip.on{outline:2px solid var(--acc,#e0a040)}.mkChip .x{opacity:.6;font-size:11px}.mkChip .x:hover{opacity:1}
 .mkSep{font-size:11px;color:var(--mut,#999);margin:8px 0 2px;border-top:1px solid var(--line,#333);padding-top:6px}
 .mkQuick{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 4px}.mkQuick button{font-size:12px;padding:3px 8px}
+#brCur{position:absolute;display:none;border:1.5px solid #fff;border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0006;z-index:5}

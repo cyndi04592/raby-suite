@@ -12,6 +12,10 @@ async function callLLM(system,user,max=4096){const c=aiCfg();if(!aiReady()){open
   const h={'content-type':'application/json'};if(c.key)h.authorization='Bearer '+c.key;
   res=await fetch((c.base||'https://api.openai.com/v1').replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify({model:c.model||'gpt-4o-mini',messages:[{role:'system',content:system},{role:'user',content:user}]})});
   j=await res.json().catch(()=>({}));if(!res.ok)throw new Error((j.error&&(j.error.message||String(j.error)))||('連線失敗 '+res.status));return(j.choices&&j.choices[0]&&j.choices[0].message.content)||'';}
+/* 傳一張圖給 AI（看得到圖的模型才行）：dataUrl 是 data:image/jpeg;base64,… */
+async function callLLMImg(system,text,dataUrl,max=4096){const c=aiCfg(),m=/^data:([^;]+);base64,(.*)$/.exec(dataUrl||'');if(!m)throw new Error('圖片格式不對');
+  const content=(c.provider||'anthropic')==='anthropic'?[{type:'image',source:{type:'base64',media_type:m[1],data:m[2]}},{type:'text',text}]:[{type:'text',text},{type:'image_url',image_url:{url:dataUrl}}];
+  return callLLM(system,content,max);}
 function openAI(){const c=aiCfg();$('#aiProv').value=c.provider||'anthropic';$('#aiKey').value=c.key||'';$('#aiModel').value=c.model||'';$('#aiBase').value=c.base||'';
   if($('#aiSttBase')){$('#aiSttBase').value=c.sttBase||'';$('#aiSttKey').value=c.sttKey||'';$('#aiSttModel').value=c.sttModel||'';}
   if($('#aiImgBase')){$('#aiImgBase').value=c.imgBase||'';$('#aiImgKey').value=c.imgKey||'';$('#aiImgModel').value=c.imgModel||'';}else{window.__aiKeep={imgBase:c.imgBase,imgKey:c.imgKey,imgModel:c.imgModel};}$('#dAI').showModal();}
