@@ -753,10 +753,10 @@ function measureCss(css,ch){textCtx.font=css;return textCtx.measureText(ch).widt
 function layoutText(text,Fs,size,o){const th=o.th||1,tcPage=o.tcPage||0,segs=[];let x=0;const fb=fbCss(o.serif,o.bold,o.italic,o.latin),miss=new Set();
   for(const ch of text){let e=null,fi=-1,w;for(let k=0;k<Fs.length&&!e;k++){e=canUse(Fs[k],ch);if(e)fi=k;}
     if(e){const F=Fs[fi];let w0=F.w(e[0]);if(w0==null)w0=fbWidth(F,ch)*1000;w=(w0/1000*size+tcPage+(ch===' '&&e[1]===1?(o.twPage||0):0))*th;}
-    else{w=measureCss(fb,ch)*size*th;if(!/\s/.test(ch))miss.add(ch);}
+    else{w=measureCss(fb,ch)*size*th+(o.tcF||0);if(!/\s/.test(ch))miss.add(ch);}
     const kind=e?'o'+fi:'f',last=segs[segs.length-1];if(!last||last.kind!==kind)segs.push({kind,fi,x,gl:[]});segs[segs.length-1].gl.push({ch,e,x,w});x+=w;}
   return{segs,width:x,miss:[...miss],fb,off:0};}
-const styleOf=(m,Fs)=>m.k==='edit'?{serif:!!(Fs[0]&&Fs[0].serif),bold:!!(Fs[0]&&Fs[0].bold),italic:!!(Fs[0]&&Fs[0].italic),latin:!!(Fs[0]&&!Fs[0].cjk)}:{serif:m.font==='serif',bold:!!m.bold};
+const styleOf=(m,Fs)=>m.k==='edit'?{serif:!!(Fs[0]&&Fs[0].serif),bold:!!(Fs[0]&&Fs[0].bold),italic:!!(Fs[0]&&Fs[0].italic),latin:!!(Fs[0]&&!Fs[0].cjk)}:{serif:m.font==='serif',bold:!!m.bold,italic:!!m.italic,latin:!!m.latin,tcF:m.tc||0};
 function editLayout(m,Fs){const st=styleOf(m,Fs),lay=layoutText(m.text,Fs,m.size,{th:m.th,tcPage:m.tcPage,serif:st.serif,bold:st.bold,italic:st.italic,latin:st.latin});lay.off=m.align==='c'?(m.len-lay.width)/2:m.align==='r'?m.len-lay.width:0;return lay;}
 const markLayout=(m,Fs)=>m.k==='edit'?editLayout(m,Fs):layoutText(m.text,[],m.size,styleOf(m,Fs));
 const markCS=m=>{if(m.k==='edit')return[m.cos,m.sin];const t=-(m.a||0)*Math.PI/180;return[Math.cos(t),Math.sin(t)];};
@@ -780,7 +780,7 @@ const cssRgb=c=>{if(!c)return[0,0,0];let m=c.match(/^#([0-9a-f]{6})$/i);if(m){co
 function textOps(m,lay,names,t3){const[cos,sin]=markCS(m),th=m.th||1,col=cssRgb(m.color);let s=`BT ${col.map(fx).join(' ')} rg ${fx(th*100)} Tz 0 Tw\n`;
   const tm=d=>[m.size*cos,m.size*sin,-m.size*sin,m.size*cos,m.x+d*cos,m.y+d*sin].map(fx).join(' ');
   for(const sg of lay.segs){if(sg.kind!=='f'){s+=`/${names[sg.fi]} 1 Tf ${fx((m.tcPage||0)/m.size)} Tc ${tm(lay.off+sg.x)} Tm ${codesHex(sg.gl)} Tj\n`;continue;}
-    let cur=null,buf='',x0=0;const flush=()=>{if(cur&&buf)s+=`/${cur} 1 Tf 0 Tc ${tm(lay.off+x0)} Tm <${buf}> Tj\n`;buf='';};
+    let cur=null,buf='',x0=0;const flush=()=>{if(cur&&buf)s+=`/${cur} 1 Tf ${fx(m.k==='text'&&m.tc?m.tc/m.size:0)} Tc ${tm(lay.off+x0)} Tm <${buf}> Tj\n`;buf='';};
     for(const g of sg.gl){const[fn,code]=t3(g.ch,lay.fb,m.color);if(fn!==cur){flush();cur=fn;x0=g.x;}buf+=hex2(code);}flush();}
   return s+'ET\n';}
 /* 補字字型（Type3）：等所有頁面都寫完，再把用到的字一次畫好放進檔案 */
@@ -790,7 +790,7 @@ async function t3Finish(W,S){const PX=256;for(const f of S.t3){const procs=[],xo
     for(let i=0;i<f.list.length;i++){const ch=f.list[i],code=i+1,adv=measureCss(f.css,ch)*1000;widths.push(fx(adv));let proc=`${fx(adv)} 0 d0\n`;
       if(!/\s/.test(ch)){textCtx.font=css;const mt=textCtx.measureText(ch),L=Math.ceil(mt.actualBoundingBoxLeft||0)+3,Rr=Math.ceil(mt.actualBoundingBoxRight||PX*.6)+3,As=Math.ceil(mt.actualBoundingBoxAscent||PX*.8)+3,De=Math.ceil(mt.actualBoundingBoxDescent||PX*.2)+3,w=Math.max(1,L+Rr),h=Math.max(1,As+De);
         const c=mkCanvas(w,h),x=c.getContext('2d');x.font=css;x.fillStyle='#000';x.fillText(ch,L,As);const d=x.getImageData(0,0,w,h).data,al=new Uint8Array(w*h),rgb=new Uint8Array(w*h*3);for(let p=0;p<w*h;p++){al[p]=d[p*4+3];rgb[p*3]=col[0];rgb[p*3+1]=col[1];rgb[p*3+2]=col[2];}
-        const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al)),im=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${sm} 0 R`,await deflate(rgb));
+        const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Interpolate true /Filter /FlateDecode`,await deflate(al)),im=W.stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true /Filter /FlateDecode /SMask ${sm} 0 R`,await deflate(rgb));
         const k=1000/PX;xo.push(`/I${code} ${im} 0 R`);proc+=`q ${fx(w*k)} 0 0 ${fx(h*k)} ${fx(-L*k)} ${fx(-De*k)} cm /I${code} Do Q`;}
       procs.push(`/g${code} ${W.stream('',enc(proc))} 0 R`);}
     let tu='/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /RabyT3 def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange\n'+f.list.length+' beginbfchar\n';
@@ -882,6 +882,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
       if(plan&&plan.B){const an=doc.res(dict.get('Annots'));if(Array.isArray(an))dict.set('Annots',an.filter(ar=>{const ad=doc.res(ar),rc=ad instanceof Map?narr(doc,ad.get('Rect')):null;return!(rc&&plan.B.some(b=>quadHitsBox(b,[[rc[0],rc[1]],[rc[2],rc[1]],[rc[0],rc[3]],[rc[2],rc[3]]])));}));}
       if(it.marks&&(it.marks.some(m=>m.k==='edit'&&m.top)||(plan&&plan.rep.size))){const nb=await rewriteContent(pg,it.marks,plan&&plan.rep);if(nb)contents=[new NewRef(W.stream('/Filter /FlateDecode',await deflate(nb)))];}
       for(const k of['XObject','Font','ExtGState']){const sub=doc.res(resources.get(k));resources.set(k,sub instanceof Map?new Map(sub):new Map());}
+    }else if(it.src.blank){box=[0,0,it.src.w,it.src.h];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map()],['Font',new Map()],['ExtGState',new Map()]]);contents=[];
     }else{const im=it.src;let num=imgObj.get(im);if(!num){let jd=im.jpeg,jw=im.w,jh=im.h;if(cmp){try{const bm=await createImageBitmap(new Blob([im.jpeg],{type:'image/jpeg'})),j=await jpegOf(bm,im.w,im.h,cmp);if(j.data.length<jd.length*.9){jd=j.data;jw=j.w;jh=j.h;}}catch(e){}}num=W.stream(`/Type /XObject /Subtype /Image /Width ${jw} /Height ${jh} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,jd);imgObj.set(im,num);}
       const g=imgGeom(im,opt.img);box=[0,0,g.PW,g.PH];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()],['ExtGState',new Map()]]);
       contents=[new NewRef(W.stream('',enc(`q ${fx(g.dw)} 0 0 ${fx(g.dh)} ${fx((g.PW-g.dw)/2)} ${fx((g.PH-g.dh)/2)} cm /RabyIm Do Q\n`)))];}
@@ -1094,6 +1095,10 @@ async function addFiles(files){let pages=0;const bad=[];
         if(pw)PWS.set(pk,pw);if(doc.wasEncrypted)setTimeout(()=>toast(f.name+' 原本有密碼保護，已解開加入；匯出的新檔不會再有密碼'),3400);doc.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'pdf',page:pg,name:f.name,idx:i},rot:0,fi,pi:i});pages++;});
         {const F=formOf(doc),n=F?F.fields.filter(x=>x.kind!=='push').length:0;if(n)setTimeout(()=>toast(`${f.name} 有 ${n} 個可以填的欄位：點兩下頁面，選「填表單」就能直接填`+(F.xfa?'（這是動態表單，只能填固定版的欄位）':'')),1800);}}
       else if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)){A.items.push({id:uid++,src:await toJpeg(f),rot:0,fi,pi:0});pages++;}
+      else if(/\.docx$/i.test(f.name)){const r=await docxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
+        r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
+        setTimeout(()=>toast(`${f.name} 轉成 ${r.pages.length} 頁。字型用電腦裡相近的字，換行可能跟 Word 有一點不同；點兩下頁面可以改字`+(r.notes.length?'。注意：'+r.notes.join('；'):''),),1200);A.lastDocxNotes=r.notes;}
+      else if(/\.(doc|xls|xlsx|ppt|pptx|odt)$/i.test(f.name))bad.push(f.name+(/\.doc$/i.test(f.name)?'（舊版 .doc 請先在 Word「另存新檔」成 .docx）':'（試算表、簡報還不能直接轉，請先在 Office 裡「匯出 PDF」）'));
       else bad.push(f.name+'（不支援這種檔案）');
     }catch(e){bad.push(f.name+'：'+e.message);}}
   if(pages){A.noWelcome=true;commit();toast(`已加入 ${pages} 頁`+(bad.length?`；${bad.length} 個檔案沒成功`:''));}
@@ -1658,3 +1663,239 @@ if('launchQueue' in window)launchQueue.setConsumer(async p=>{if(!p.files||!p.fil
   addEventListener('keyup',e=>{if(e.code==='Space'&&sp){sp=false;const s=sc();if(s)s.style.cursor='';}});
   addEventListener('pointerdown',e=>{const s=sc();if(!sp||!s||!s.contains(e.target))return;e.preventDefault();e.stopImmediatePropagation();const x0=e.clientX,y0=e.clientY,l=s.scrollLeft,t=s.scrollTop;s.style.cursor='grabbing';
     const mv=ev=>{s.scrollLeft=l-(ev.clientX-x0);s.scrollTop=t-(ev.clientY-y0);},up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);s.style.cursor=sp?'grab':'';};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);})();
+
+/* ---------- v47：Word 檔（.docx）轉 PDF ----------
+   自己解壓（DecompressionStream deflate-raw）、自己讀 XML、自己排版。每一頁是空白頁＋記號：
+   字＝text 記號（之後還能在編輯畫面改）、表格框線／底色／底線＝box 記號、圖片＝img 記號。
+   字型用電腦裡相近的字（Word 的字型拿不到），所以換行位置、頁數可能跟 Word 有一點不同。 */
+async function unzipFiles(buf){const u=new Uint8Array(buf),dv=new DataView(u.buffer,u.byteOffset,u.byteLength);let e=-1;
+  for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break;}
+  if(e<0)throw new Error('檔案壞掉了（不是正確的 Word 檔）');const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out=new Map(),td=new TextDecoder();
+  for(let k=0;k<n&&p+46<=u.length;k++){if(dv.getUint32(p,true)!==0x02014b50)break;const meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    const name=td.decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true);out.set(name.replace(/^\//,''),{meth,data:u.subarray(ds,ds+csz)});}
+  const bytes=async nm=>{const f=out.get(String(nm||'').replace(/^\//,''));if(!f)return null;return f.meth===0?f.data:f.meth===8?await pipe(f.data,new DecompressionStream('deflate-raw')):null;};
+  return{names:[...out.keys()],bytes,text:async nm=>{const b=await bytes(nm);return b?td.decode(b):null;}};}
+const DX_W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const dxKids=(e,n)=>e?[...e.children].filter(c=>!n||c.localName===n):[];
+const dxKid=(e,n)=>e?[...e.children].find(c=>c.localName===n)||null:null;
+const dxA=(e,a)=>{if(!e)return null;let v=e.getAttributeNS(DX_W,a);if(v==null)v=e.getAttribute('w:'+a);if(v==null)v=e.getAttribute(a);return v;};
+const dxOn=e=>{const v=dxA(e,'val');return!(v==='0'||v==='false'||v==='off');};
+const dxXml=s=>s?new DOMParser().parseFromString(s,'application/xml'):null;
+const dxDesc=(e,n)=>e?[...e.getElementsByTagName('*')].filter(c=>c.localName===n):[];
+const DX_HL={yellow:'#ffff00',green:'#00ff00',cyan:'#00ffff',magenta:'#ff00ff',blue:'#0000ff',red:'#ff0000',darkBlue:'#000080',darkCyan:'#008080',darkGreen:'#008000',darkMagenta:'#800080',darkRed:'#800000',darkYellow:'#808000',darkGray:'#808080',lightGray:'#c0c0c0',black:'#000000',white:'#ffffff'};
+const DX_CJK=/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/;
+const DX_NOHEAD=new Set('，。、；：？！）」』〉》】〕…—,.;:?!)]}%');
+function dxSerif(n){n=n||'';return/times|georgia|cambria|garamond|minion|serif|book antiqua|palatino|century|明|宋|song|ming|mincho|楷|kai|仿宋|batang|myungjo/i.test(n)&&!/sans|gothic|黑|hei/i.test(n);}
+function dxNum(n,f){const cn='〇一二三四五六七八九',cnN=k=>{if(k<10)return cn[k];if(k<20)return'十'+(k%10?cn[k%10]:'');if(k<100)return cn[Math.floor(k/10)]+'十'+(k%10?cn[k%10]:'');return String(k);};
+  const rom=k=>{const v=[[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']];let s='';for(const[a,b]of v)while(k>=a){s+=b;k-=a;}return s;},let_=k=>{let s='';k--;const r=Math.floor(k/26);return String.fromCharCode(97+k%26).repeat(r+1);};
+  switch(f){case'lowerLetter':return let_(n);case'upperLetter':return let_(n).toUpperCase();case'lowerRoman':return rom(n);case'upperRoman':return rom(n).toUpperCase();
+    case'decimalZero':return String(n).padStart(2,'0');case'decimalFullWidth':case'decimalFullWidth2':return String(n).replace(/\d/g,d=>String.fromCharCode(0xff10+ +d));case'decimalEnclosedCircle':case'decimalEnclosedCircleChinese':return n<=20?String.fromCharCode(0x245f+n):String(n);
+    case'ideographTraditional':return'甲乙丙丁戊己庚辛壬癸'[(n-1)%10];case'ideographZodiac':return'子丑寅卯辰巳午未申酉戌亥'[(n-1)%12];
+    case'taiwaneseCountingThousand':case'taiwaneseCounting':case'chineseCounting':case'chineseCountingThousand':case'ideographDigital':case'japaneseCounting':case'koreanCounting':return cnN(n);
+    case'none':return'';default:return String(n);}}
+function dxBullet(t,font){return[...t].map(c=>{const k=c.codePointAt(0);if(k>=0xf000&&k<=0xf0ff){const m={0xf0a7:'▪',0xf0d8:'▸',0xf0fc:'✓',0xf076:'❖',0xf06e:'■',0xf0a8:'◆',0xf0b2:'◇'};return m[k]||'•';}if(/symbol|wingdings/i.test(font||'')&&k<256)return k===0xa7?'▪':'•';if(c==='o'&&/courier/i.test(font||''))return'◦';return c;}).join('');}
+
+async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
+  const doc=dxXml(await z.text('word/document.xml'));if(!doc)throw new Error('找不到 Word 內容（可能不是 .docx）');
+  const rels=async part=>{const i=part.lastIndexOf('/'),dir=part.slice(0,i+1),x=dxXml(await z.text(dir+'_rels/'+part.slice(i+1)+'.rels')),m=new Map();if(!x)return m;
+    for(const r of x.getElementsByTagName('Relationship')){let t=r.getAttribute('Target')||'';if(r.getAttribute('TargetMode')==='External'){m.set(r.getAttribute('Id'),{ext:t});continue;}
+      const parts=(t.startsWith('/')?t.slice(1):dir+t).split('/'),o=[];for(const s of parts){if(s==='..')o.pop();else if(s&&s!=='.')o.push(s);}m.set(r.getAttribute('Id'),{path:o.join('/')});}return m;};
+  /* 佈景主題字型 */
+  const th=dxXml(await z.text('word/theme/theme1.xml')),thF={};if(th){for(const k of['majorFont','minorFont']){const e=dxDesc(th,k)[0];if(!e)continue;const L=dxKid(e,'latin'),E=dxKid(e,'ea');thF[k==='majorFont'?'major':'minor']={l:L&&L.getAttribute('typeface'),e:E&&E.getAttribute('typeface')};}}
+  /* 樣式 */
+  const sx=dxXml(await z.text('word/styles.xml')),ST=new Map();let defP=null,defT=null;
+  const rpr=(e,o)=>{if(!e)return o;o={...o};for(const c of e.children){const v=dxA(c,'val');switch(c.localName){
+      case'b':o.b=dxOn(c);break;case'i':o.i=dxOn(c);break;case'sz':o.sz=+v/2;break;case'color':o.color=v&&v!=='auto'?'#'+v.toLowerCase():null;break;
+      case'u':o.u=!!v&&v!=='none';break;case'strike':case'dstrike':o.st=dxOn(c);break;case'highlight':o.hl=DX_HL[v]||null;break;
+      case'shd':{const f=dxA(c,'fill');if(f&&f!=='auto')o.hl='#'+f.toLowerCase();break;}
+      case'rFonts':{let a=dxA(c,'ascii')||dxA(c,'hAnsi'),ea=dxA(c,'eastAsia');const at=dxA(c,'asciiTheme')||dxA(c,'hAnsiTheme'),et=dxA(c,'eastAsiaTheme');
+        if(!a&&at)a=(thF[/major/.test(at)?'major':'minor']||{}).l;if(!ea&&et)ea=(thF[/major/.test(et)?'major':'minor']||{}).e;if(a)o.fa=a;if(ea)o.fe=ea;break;}
+      case'vertAlign':o.va=v==='baseline'?null:v;break;case'caps':o.caps=dxOn(c);break;case'vanish':o.hide=dxOn(c);break;}}return o;};
+  const ppr=(e,o)=>{if(!e)return o;o={...o};for(const c of e.children){const v=dxA(c,'val');switch(c.localName){
+      case'jc':o.jc=v;break;case'pageBreakBefore':o.pbb=dxOn(c);break;case'contextualSpacing':o.cs=dxOn(c);break;
+      case'spacing':{const b=dxA(c,'before'),a=dxA(c,'after'),l=dxA(c,'line'),lr=dxA(c,'lineRule');if(b!=null)o.before=+b/20;if(a!=null)o.after=+a/20;if(dxA(c,'beforeAutospacing')==='1')o.before=14;if(dxA(c,'afterAutospacing')==='1')o.after=14;if(l!=null){o.line=+l;o.lr=lr||'auto';}break;}
+      case'ind':{const g=k=>{const x=dxA(c,k);return x==null?null:+x/20;};const l=g('left')??g('start'),r=g('right')??g('end'),f=g('firstLine'),h=g('hanging'),fc=dxA(c,'firstLineChars');if(l!=null)o.left=l;if(r!=null)o.right=r;if(f!=null){o.first=f;}if(h!=null)o.first=-h;if(fc!=null)o.firstCh=+fc/100;break;}
+      case'numPr':{const il=dxKid(c,'ilvl'),ni=dxKid(c,'numId');if(ni)o.numId=dxA(ni,'val');if(il)o.ilvl=+dxA(il,'val');break;}
+      case'shd':{const f=dxA(c,'fill');if(f&&f!=='auto')o.shd='#'+f.toLowerCase();break;}
+      case'tabs':{o.tabs=dxKids(c,'tab').filter(t=>dxA(t,'val')!=='clear').map(t=>({pos:+dxA(t,'pos')/20,al:dxA(t,'val'),ld:dxA(t,'leader')})).sort((p,q)=>p.pos-q.pos);break;}
+      case'pBdr':{const b=dxKid(c,'bottom'),t=dxKid(c,'top');const bd=e=>e&&dxA(e,'val')&&!/none|nil/.test(dxA(e,'val'))?{w:Math.max(.25,(+dxA(e,'sz')||4)/8),c:dxA(e,'color')&&dxA(e,'color')!=='auto'?'#'+dxA(e,'color').toLowerCase():'#000000',sp:(+dxA(e,'space')||1)}:null;o.bb=bd(b);o.bt=bd(t);break;}
+      case'pStyle':break;}}return o;};
+  let dP={},dR={sz:10};
+  if(sx){const dd=dxDesc(sx,'docDefaults')[0];if(dd){dR=rpr(dxKid(dxDesc(dd,'rPrDefault')[0],'rPr'),dR);dP=ppr(dxKid(dxDesc(dd,'pPrDefault')[0],'pPr'),dP);}
+    for(const s of dxKids(sx.documentElement,'style')){const id=dxA(s,'styleId'),ty=dxA(s,'type');const b=dxKid(s,'basedOn');ST.set(id,{ty,base:b&&dxA(b,'val'),p:dxKid(s,'pPr'),r:dxKid(s,'rPr'),tbl:dxKid(s,'tblPr'),name:(dxA(dxKid(s,'name'),'val')||'')});if(dxA(s,'default')==='1'){if(ty==='paragraph')defP=id;if(ty==='table')defT=id;}}}
+  const SC=new Map();const sty=id=>{if(!id||!ST.has(id))return{p:{},r:{}};if(SC.has(id))return SC.get(id);SC.set(id,{p:{},r:{}});const s=ST.get(id),b=s.base?sty(s.base):{p:{},r:{}},o={p:ppr(s.p,b.p),r:rpr(s.r,b.r),tbl:s.tbl||b.tbl,name:s.name};SC.set(id,o);return o;};
+  /* 編號 */
+  const nx=dxXml(await z.text('word/numbering.xml')),ABS=new Map(),NUM=new Map(),CNT=new Map();
+  if(nx){for(const a of dxKids(nx.documentElement,'abstractNum')){const L=[];for(const l of dxKids(a,'lvl')){const g=n=>dxA(dxKid(l,n),'val');const rp=rpr(dxKid(l,'rPr'),{});L[+dxA(l,'ilvl')]={fmt:g('numFmt')||'decimal',txt:g('lvlText')??'',start:+(g('start')||1),p:ppr(dxKid(l,'pPr'),{}),r:rp,suff:g('suff')||'tab'};}ABS.set(dxA(a,'abstractNumId'),L);}
+    for(const n of dxKids(nx.documentElement,'num')){const ov=new Map();for(const o of dxKids(n,'lvlOverride')){const so=dxKid(o,'startOverride');if(so)ov.set(+dxA(o,'ilvl'),+dxA(so,'val'));}NUM.set(dxA(n,'numId'),{abs:dxA(dxKid(n,'abstractNumId'),'val'),ov});}}
+  const numText=(numId,il)=>{const N=NUM.get(numId);if(!N)return null;const L=ABS.get(N.abs);if(!L||!L[il])return null;const key=N.abs;let c=CNT.get(key);if(!c){c=[];CNT.set(key,c);}
+    for(let k=0;k<=il;k++)if(c[k]==null)c[k]=(N.ov.get(k)??(L[k]?L[k].start:1))-(k===il?1:0);c[il]++;c.length=il+1;
+    const lv=L[il];let t=lv.fmt==='bullet'?dxBullet(lv.txt,lv.r.fa):lv.txt.replace(/%(\d)/g,(_,d)=>{const k=+d-1;return dxNum(c[k]??1,(L[k]||lv).fmt);});return{t,lv};};
+  /* 圖片 */
+  const imgCache=new Map();
+  const loadImg=async(part,rid,rmap)=>{const r=rmap.get(rid);if(!r||!r.path){if(r&&r.ext)notes.add('連到網路上的圖片沒有轉進來');return null;}const key=file.name+':'+r.path;if(imgCache.has(key))return imgCache.get(key);
+    const ext=(r.path.split('.').pop()||'').toLowerCase(),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',bmp:'image/bmp',webp:'image/webp',svg:'image/svg+xml'}[ext];
+    let res=null;if(!mime){notes.add(`有 ${ext.toUpperCase()} 格式的圖（Office 向量圖）沒辦法轉，那裡會是灰色方框`);}else{const b=await z.bytes(r.path);if(b){try{const bm=await createImageBitmap(new Blob([b],{type:mime})),k=Math.min(1,2400/Math.max(bm.width,bm.height)),c=mkCanvas(Math.max(1,Math.round(bm.width*k)),Math.max(1,Math.round(bm.height*k)));c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+          const url=c.toDataURL(mime==='image/jpeg'?'image/jpeg':'image/png',.9);res='docx:'+key;assetsOut.set(res,{url,w:c.width,h:c.height,kind:'img'});}catch(e){notes.add('有圖片讀不出來');}}}
+    imgCache.set(key,res);return res;};
+  /* 版面設定 */
+  const body=dxKid(doc.documentElement,'body');if(!body)throw new Error('Word 檔裡沒有內容');
+  const secOf=sp=>{const g=(n,a,d)=>{const e=dxKid(sp,n),v=dxA(e,a);return v==null?d:+v/20;};const W=g('pgSz','w',595.3),H=g('pgSz','h',841.9),ty=dxA(dxKid(sp,'type'),'val')||'nextPage';
+    const hd={},ft={};for(const r of dxKids(sp,'headerReference'))hd[dxA(r,'type')]=r.getAttribute('r:id');for(const r of dxKids(sp,'footerReference'))ft[dxA(r,'type')]=r.getAttribute('r:id');
+    const cols=dxKid(sp,'cols');if(cols&&+dxA(cols,'num')>1)notes.add('分欄排版會變成一欄');
+    return{W,H,mt:g('pgMar','top',72),mb:g('pgMar','bottom',72),ml:g('pgMar','left',90),mr:g('pgMar','right',90),mh:g('pgMar','header',36),mf:g('pgMar','footer',36),ty,hd,ft,titlePg:!!dxKid(sp,'titlePg')};};
+  const docRels=await rels('word/document.xml'),dts=dxXml(await z.text('word/settings.xml')),defTab=(()=>{const e=dts&&dxDesc(dts,'defaultTabStop')[0];return e?+dxA(e,'val')/20:36;})();
+  const pages=[];let S=null,page=null,y=0;
+  const newPage=()=>{page={w:S.W,h:S.H,marks:[],sec:S};pages.push(page);y=S.mt;};
+  /* ---- 一段字：先切成一行一行（還不知道放哪一頁），之後再放 ---- */
+  function runStyle(pst,rp){const r={...pst.r,...rp};const sz=r.sz||10;return{sz,b:!!r.b,i:!!r.i,color:r.color||'#000000',u:!!r.u,st:!!r.st,hl:r.hl||null,va:r.va||null,caps:!!r.caps,hide:!!r.hide,fa:r.fa||'',fe:r.fe||r.fa||''};}
+  async function pieces(pEl,pst,part,rmap,out,ctx){/* 把一段裡的字、Tab、換行、圖片按順序列出來 */
+    for(const c of pEl.children){const ln=c.localName;
+      if(ln==='r'){const rp=dxKid(c,'rPr'),rs=rp&&dxKid(rp,'rStyle'),base=rs?sty(dxA(rs,'val')).r:{},st=runStyle(pst,rpr(rp,base));
+        for(const k of c.children){const kl=k.localName;
+          if(kl==='fldChar'){const t=dxA(k,'fldCharType');if(t==='begin'){ctx.fld={code:'',stage:'code'};}else if(t==='separate'&&ctx.fld){const m=/^\s*(PAGE|NUMPAGES|SECTIONPAGES)\b/i.exec(ctx.fld.code);if(m){out.push({f:m[1].toUpperCase(),r:st});ctx.fld.stage='skip';}else ctx.fld.stage='res';}else if(t==='end'){ctx.fld=null;}continue;}
+          if(kl==='instrText'){if(ctx.fld)ctx.fld.code+=k.textContent;continue;}
+          if(ctx.fld&&ctx.fld.stage!=='res')continue;if(st.hide)continue;
+          if(kl==='t'){let s=k.textContent;if(st.caps)s=s.toUpperCase();if(s)out.push({s,r:st});}
+          else if(kl==='tab'||kl==='ptab')out.push({tab:1,r:st});
+          else if(kl==='br'||kl==='cr'){const t=dxA(k,'type');out.push(t==='page'?{pb:1,r:st}:t==='column'?{br:1,r:st}:{br:1,r:st});}
+          else if(kl==='sym'){const ch=dxA(k,'char');if(ch)out.push({s:dxBullet(String.fromCharCode(parseInt(ch,16)),dxA(k,'font')),r:st});}
+          else if(kl==='noBreakHyphen')out.push({s:'-',r:st});
+          else if(kl==='drawing')await drawing(k,st,part,rmap,out,ctx);
+          else if(kl==='pict'||kl==='object'){const im=dxDesc(k,'imagedata')[0],sh=dxDesc(k,'shape')[0],tb=dxDesc(k,'txbxContent')[0];
+            if(tb){notes.add('舊式文字方塊裡的字會放在段落裡');for(const p of dxKids(tb,'p'))await pieces(p,pst,part,rmap,out,ctx);}
+            else if(im&&sh){const css=sh.getAttribute('style')||'',num=n=>{const m=new RegExp(n+':\\s*([\\d.]+)(pt|in|px)?').exec(css);return m?(+m[1])*(m[2]==='in'?72:m[2]==='px'?.75:1):0;};const id=await loadImg(part,im.getAttribute('r:id'),rmap),w=num('width'),h=num('height');if(w&&h)out.push({img:id,w,h,r:st});}}
+          else if(kl==='footnoteReference'||kl==='endnoteReference'){ctx.fn=(ctx.fn||0)+1;out.push({s:String(dxA(k,'id')||ctx.fn),r:{...st,va:'superscript'}});notes.add('註腳只保留編號，註腳內容沒有轉進來');}}}
+      else if(ln==='hyperlink'||ln==='ins'||ln==='smartTag'||ln==='customXml'||ln==='fldSimple'||ln==='moveTo'){if(ln==='fldSimple'){const m=/^\s*(PAGE|NUMPAGES)\b/i.exec(dxA(c,'instr')||'');if(m){out.push({f:m[1].toUpperCase(),r:runStyle(pst,{})});continue;}}await pieces(c,pst,part,rmap,out,ctx);}
+      else if(ln==='sdt'){const sc=dxKid(c,'sdtContent');if(sc)await pieces(sc,pst,part,rmap,out,ctx);}
+      else if(ln==='AlternateContent'){const ch=dxKid(c,'Choice')||dxKid(c,'Fallback');if(ch)await pieces(ch,pst,part,rmap,out,ctx);}
+      else if(ln==='oMath'||ln==='oMathPara'){const s=dxDesc(c,'t').map(t=>t.textContent).join('');if(s)out.push({s,r:runStyle(pst,{})});notes.add('數學公式只轉成一般文字');}}}
+  async function drawing(k,st,part,rmap,out,ctx){const box=dxKid(k,'inline')||dxKid(k,'anchor');if(!box)return;const ex=dxKid(box,'extent'),w=(+ex.getAttribute('cx')||0)/12700,h=(+ex.getAttribute('cy')||0)/12700;
+    const gd=dxDesc(box,'graphicData')[0],uri=gd?gd.getAttribute('uri')||'':'';const blip=dxDesc(box,'blip')[0],tb=dxDesc(box,'txbxContent')[0];
+    let item=null;if(blip){item={img:await loadImg(part,blip.getAttribute('r:embed'),rmap),w,h};}
+    else if(tb){item={tbx:tb,w,h,fill:(()=>{const sp=dxDesc(box,'spPr')[0],sf=sp&&dxKid(sp,'solidFill'),c=sf&&dxKid(sf,'srgbClr');return c?'#'+c.getAttribute('val').toLowerCase():null;})()};}
+    else if(/chart|diagram/.test(uri)){notes.add('圖表、SmartArt 沒辦法轉，那裡會是灰色方框');item={img:null,w,h};}
+    else{const sp=dxDesc(box,'spPr')[0],sf=sp&&dxKid(sp,'solidFill'),c=sf&&dxKid(sf,'srgbClr');if(c&&w&&h)item={rect:'#'+c.getAttribute('val').toLowerCase(),w,h};else return;}
+    item.r=st;
+    if(box.localName==='anchor'){const ph=dxKid(box,'positionH'),pv=dxKid(box,'positionV'),off=e=>{const o=dxKid(e,'posOffset');return o?+o.textContent/12700:null;};
+      item.anchor={hf:ph&&ph.getAttribute('relativeFrom'),vf:pv&&pv.getAttribute('relativeFrom'),x:off(ph),y:off(pv),ha:(dxKid(ph,'align')||{}).textContent,va:(dxKid(pv,'align')||{}).textContent,behind:box.getAttribute('behindDoc')==='1'};
+      if(!dxKid(box,'wrapNone')&&!item.anchor.behind)notes.add('文繞圖的字不會繞開圖片（可能會重疊，用編輯畫面調整）');}
+    out.push(item);}
+  const fontOf=(r,latin)=>({serif:dxSerif(latin?r.fa:r.fe)});
+  const segW=(s,r,latin,size)=>layoutText(s,[],size,{serif:fontOf(r,latin).serif,bold:r.b,italic:r.i,latin}).width;
+  /* 一段 → 行 */
+  async function paraLines(pEl,width,part,rmap,ctx,tst){const pp=dxKid(pEl,'pPr'),ps=pp&&dxKid(pp,'pStyle'),sid=ps?dxA(ps,'val'):defP,base=sty(sid);let p=ppr(pp,tst&&(!ps||sid===defP)?{...dP,...base.p,...tst.p}:{...dP,...base.p});
+    const rb=tst&&(!ps||sid===defP)?{...dR,...base.r,...tst.r}:{...dR,...base.r};const markR=rpr(pp&&dxKid(pp,'rPr'),rb);const pst={p,r:rb};
+    let prefix=null;if(p.numId&&p.numId!=='0'){const n=numText(p.numId,p.ilvl||0);if(n){p={...p,...Object.fromEntries(Object.entries(n.lv.p).filter(([k])=>['left','first','right','tabs'].includes(k)&&!(pp&&dxKid(pp,'ind')&&k!=='tabs'))),};if(n.t)prefix={s:n.t,r:runStyle(pst,n.lv.r),suff:n.lv.suff};}}
+    const items=[];if(prefix){items.push({s:prefix.s,r:prefix.r});if(prefix.suff==='tab')items.push({tab:1,r:prefix.r,num:1});else if(prefix.suff==='space')items.push({s:' ',r:prefix.r});}
+    await pieces(pEl,pst,part,rmap,items,ctx);
+    const L=p.left||0,R=p.right||0,defSz=runStyle(pst,markR).sz;let first=p.first||0;if(p.firstCh)first=p.firstCh*defSz;
+    /* 切成單位：中日韓一字一個，英文一個字＋後面空白一個 */
+    const units=[],anchors=[];for(const it of items){if(it.anchor){anchors.push(it);continue;}if(it.s==null){units.push(it);continue;}
+      const sz=it.r.va?it.r.sz*.65:it.r.sz,re=/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[^\s\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+\s*|\s+/g;let m;
+      while((m=re.exec(it.s))){const s=m[0],latin=!DX_CJK.test(s);units.push({s,r:it.r,latin,sz,w:segW(s,it.r,latin,sz),wn:segW(s.replace(/\s+$/,''),it.r,latin,sz)});}}
+    for(const u of units){if(u.f){u.s=u.f==='PAGE'?'99':'99';u.latin=true;u.sz=u.r.sz;u.w=u.wn=segW('99',u.r,true,u.sz);}if(u.img!==undefined||u.rect||u.tbx){u.w=u.wn=u.w;}}
+    const lines=[];let cur=null;const startLine=()=>{const fl=!lines.length;cur={u:[],x0:L+(fl?first:0),x:0,fl};cur.avail=width-R-cur.x0;lines.push(cur);};startLine();
+    const tabStop=absX=>{for(const t of p.tabs||[])if(t.pos>absX+.5)return t;const hang=L;if(first<0&&absX<hang-.5)return{pos:hang,al:'left'};return{pos:Math.floor(absX/defTab+1)*defTab,al:'left'};};
+    for(let i=0;i<units.length;i++){const u=units[i];
+      if(u.br){cur.end=true;startLine();continue;}if(u.pb){cur.pbAfter=true;startLine();continue;}
+      if(u.tab){const abs=cur.x0+cur.x,t=tabStop(abs);const nx=Math.min(t.pos,width)-cur.x0;cur.u.push({tab:1,x:cur.x,w:Math.max(0,nx-cur.x),t,r:u.r});cur.x=Math.max(cur.x,nx);continue;}
+      const w=u.w;if(cur.x+u.wn>cur.avail+.01&&cur.u.length&&!(u.s&&DX_NOHEAD.has(u.s[0])&&cur.x+u.wn<=cur.avail+u.sz*.6)){
+        /* 標點不放行首：把上一個字一起帶到下一行 */
+        let carry=null;if(u.s&&DX_NOHEAD.has(u.s[0])&&cur.u.length>1){const lu=cur.u[cur.u.length-1];if(lu.s&&!lu.latin&&lu.s.length===1&&!DX_NOHEAD.has(lu.s)){carry=cur.u.pop();cur.x=carry.x;}}
+        startLine();if(carry){cur.u.push({...carry,x:0});cur.x=carry.w;}}
+      if(u.s&&u.wn>cur.avail&&u.s.length>1&&!cur.u.length){let part='';for(const ch of u.s){const nw=segW(part+ch,u.r,u.latin,u.sz);if(nw>cur.avail&&part){cur.u.push({...u,s:part,x:cur.x,w:segW(part,u.r,u.latin,u.sz)});startLine();part=ch;}else part+=ch;}
+        if(part){const pw=segW(part,u.r,u.latin,u.sz);cur.u.push({...u,s:part,x:cur.x,w:pw});cur.x+=pw;}continue;}
+      cur.u.push({...u,x:cur.x});cur.x+=w;}
+    /* 行高、對齊 */
+    const out=[];for(const ln of lines){let mx=0,imgH=0;for(const u of ln.u){if(u.s!=null)mx=Math.max(mx,u.r.sz);else if(u.img!==undefined||u.rect||u.tbx)imgH=Math.max(imgH,u.h);}if(!mx&&!imgH)mx=defSz;
+      const cjk=ln.u.some(u=>u.s&&!u.latin),nat=mx*(cjk?1.25:1.17),mult=p.lr==='auto'||!p.lr?(p.line||240)/240:1;let h=Math.max(nat*mult,imgH+mx*.25*(mx?1:0));
+      if(p.lr==='exact')h=p.line/20;else if(p.lr==='atLeast')h=Math.max(nat,imgH,p.line/20);
+      const base=p.lr==='exact'?h*.8:Math.max(imgH,h-mx*(cjk?.3:.25)*Math.min(mult,1.2)-(mult>1?nat*(mult-1)*.0:0));
+      /* 右／置中 Tab：後面那一組往右推 */
+      for(let k=0;k<ln.u.length;k++){const tb=ln.u[k];if(!tb.tab||!tb.t||!/right|end|center|decimal/.test(tb.t.al))continue;let e=k+1;while(e<ln.u.length&&!ln.u[e].tab)e++;const grp=ln.u.slice(k+1,e);if(!grp.length)continue;
+        const gw=grp[grp.length-1].x+(grp[grp.length-1].wn??grp[grp.length-1].w)-grp[0].x,target=(tb.t.pos-ln.x0)-(tb.t.al==='center'?gw/2:gw),d=target-grp[0].x;if(d>0||target>=tb.x){grp.forEach(g=>g.x+=d);tb.w=Math.max(0,target-tb.x);}}
+      for(const tb of ln.u)if(tb.tab&&tb.t&&tb.t.ld&&tb.t.ld!=='none'&&tb.w>4){const ch=tb.t.ld==='hyphen'?'-':tb.t.ld==='underscore'?'_':'.',cw=segW(ch,tb.r,true,tb.r.sz),n=Math.max(0,Math.floor((tb.w-cw*.5)/cw)-1);if(n)tb.lead={s:ch.repeat(n),x:tb.x+tb.w-n*cw-cw*.5};}
+      let last=ln.u.length-1;while(last>=0&&ln.u[last].s!=null&&!ln.u[last].s.trim())last--;const lw=last>=0?ln.u[last].x+(ln.u[last].wn??ln.u[last].w):0;
+      const jc=p.jc||'left',extra=ln.avail-lw;let shift=0,tc=0;if(jc==='center')shift=extra/2;else if(jc==='right'||jc==='end')shift=extra;
+      else if((jc==='both'||jc==='distribute')&&(ln!==lines[lines.length-1]||jc==='distribute')&&!ln.end&&extra>0&&!ln.u.some(u=>u.tab)){const n=ln.u.slice(0,last+1).reduce((a,u)=>a+(u.s?[...u.s.replace(/\s+$/,'')].length:0),0)-1;if(n>0)tc=Math.min(extra/n,mx*.5);}
+      out.push({h,base,ln,shift,tc,last});}
+    return{lines:out,before:p.before||0,after:p.after||0,pbb:!!p.pbb,shd:p.shd,bb:p.bb,bt:p.bt,anchors,cs:p.cs,sid,L,R,width};}
+  /* 把一行畫到頁面上（x0、top 是這行左上角） */
+  function emitLine(pg,o,x0,top,pageNo,nPages){const ln=o.ln,H=pg.h,marks=pg.marks,base=top+o.base;let off=o.shift,ci=0;
+    const pend=[];for(let k=0;k<=o.last;k++){const u=ln.u[k];const X=x0+ln.x0+u.x+off+ci*o.tc;
+      if(u.tab){if(u.lead)pend.push({s:u.lead.s,r:u.r,latin:true,sz:u.r.sz,x:x0+ln.x0+u.lead.x+off+ci*o.tc,tc:0});continue;}
+      if(u.img!==undefined){if(u.img)marks.push({k:'img',asset:u.img,cx:X+u.w/2,cy:H-(base-u.h/2),w:u.w,h:u.h,a:0,blend:'normal'});else marks.push({k:'box',cx:X+u.w/2,cy:H-(base-u.h/2),w:u.w,h:u.h,a:0,color:'#e6e6e6'});continue;}
+      if(u.rect){marks.push({k:'box',cx:X+u.w/2,cy:H-(base-u.h/2),w:u.w,h:u.h,a:0,color:u.rect});continue;}
+      if(u.tbx){continue;}
+      let s=u.s;if(u.f)s=String(u.f==='PAGE'?pageNo:nPages);if(k===o.last)s=s.replace(/\s+$/,'');if(!s)continue;
+      const n=[...s].length;pend.push({s,r:u.r,latin:u.latin,sz:u.sz,x:X,tc:o.tc,va:u.r.va});ci+=[...u.s].length;}
+    /* 同樣式連在一起的併成一個記號 */
+    const segs=[];for(const q of pend){const l=segs[segs.length-1];if(l&&l.r===q.r&&l.latin===q.latin&&l.va===q.va&&Math.abs(l.x+l.w+l.tc-q.x)<.6){l.s+=q.s;l.w=layoutText(l.s,[],l.sz,{serif:fontOf(l.r,l.latin).serif,bold:l.r.b,italic:l.r.i,latin:l.latin,tcF:l.tc}).width;continue;}
+      segs.push({...q,w:layoutText(q.s,[],q.sz,{serif:fontOf(q.r,q.latin).serif,bold:q.r.b,italic:q.r.i,latin:q.latin,tcF:q.tc}).width});}
+    for(const g of segs){const r=g.r,bl=base+(g.va==='superscript'?-r.sz*.33:g.va==='subscript'?r.sz*.14:0),wt=Math.max(.1,g.w-(g.tc||0));
+      if(r.hl)marks.push({k:'box',cx:g.x+wt/2,cy:H-(bl-g.sz*.33),w:wt,h:g.sz*1.2,a:0,color:r.hl});
+      marks.push({k:'text',x:g.x,y:H-bl,size:g.sz,color:r.color,text:g.s,font:fontOf(r,g.latin).serif?'serif':'sans',bold:r.b,italic:r.i,latin:g.latin,tc:g.tc||0,a:0});
+      if(r.u)marks.push({k:'box',cx:g.x+wt/2,cy:H-(bl+g.sz*.12),w:wt,h:Math.max(.5,g.sz*.06),a:0,color:r.color});
+      if(r.st)marks.push({k:'box',cx:g.x+wt/2,cy:H-(bl-g.sz*.3),w:wt,h:Math.max(.5,g.sz*.06),a:0,color:r.color});}}
+  /* 浮動的圖／文字方塊 */
+  async function placeAnchor(pg,a,paraTop,part,rmap,ctx){const s=pg.sec,an=a.anchor;let x,yy;
+    const hb=an.hf==='page'?[0,s.W]:[s.ml,s.W-s.mr];x=an.x!=null?(an.hf==='page'?0:an.hf==='character'?s.ml:s.ml)+an.x:an.ha==='center'?(hb[0]+hb[1]-a.w)/2:an.ha==='right'?hb[1]-a.w:hb[0];
+    const vb=an.vf==='page'?[0,s.H]:an.vf==='margin'?[s.mt,s.H-s.mb]:[paraTop,paraTop];yy=an.y!=null?vb[0]+an.y:an.va==='center'?(vb[0]+vb[1]-a.h)/2:an.va==='bottom'?vb[1]-a.h:vb[0];
+    const H=pg.h,list=[];if(a.img!==undefined){if(a.img)list.push({k:'img',asset:a.img,cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,blend:'normal'});else list.push({k:'box',cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,color:'#e6e6e6'});}
+    else if(a.rect)list.push({k:'box',cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,color:a.rect});
+    else if(a.tbx){if(a.fill)list.push({k:'box',cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,color:a.fill});const tmp={...pg,marks:[]};let ty=yy+3.6;for(const p of dxKids(a.tbx,'p')){const pl=await paraLines(p,a.w-14.4,part,rmap,ctx);ty+=pl.before;for(const o of pl.lines){emitLine(tmp,o,x+7.2,ty,pages.indexOf(pg)+1,0);ty+=o.h;}ty+=pl.after;}list.push(...tmp.marks);}
+    if(an.behind)pg.marks.unshift(...list);else pg.marks.push(...list);}
+  /* 表格 */
+  async function tableRows(tbl,width,part,rmap,ctx){const tp=dxKid(tbl,'tblPr'),ts=tp&&dxKid(tp,'tblStyle'),tsty=sty(ts?dxA(ts,'val'):defT);
+    const bord=e=>{if(!e)return null;const o={};for(const s of['top','left','bottom','right','insideH','insideV','start','end']){const b=dxKid(e,s);if(b){const v=dxA(b,'val');o[s==='start'?'left':s==='end'?'right':s]=v&&v!=='none'&&v!=='nil'?{w:Math.max(.25,(+dxA(b,'sz')||4)/8),c:(dxA(b,'color')&&dxA(b,'color')!=='auto')?'#'+dxA(b,'color'):'#000000'}:null;}}return o;};
+    const B={...(bord(tsty.tbl&&dxKid(tsty.tbl,'tblBorders'))||{}),...(bord(tp&&dxKid(tp,'tblBorders'))||{})};
+    const grid=dxKids(dxKid(tbl,'tblGrid'),'gridCol').map(g=>+dxA(g,'w')/20||0);const tot=grid.reduce((a,b)=>a+b,0)||width;const k=tot>width?width/tot:1;const G=grid.map(g=>g*k);
+    const jc=dxA(tp&&dxKid(tp,'jc'),'val'),ind=+(dxA(tp&&dxKid(tp,'tblInd'),'w')||0)/20;const tw=G.reduce((a,b)=>a+b,0);const tx=jc==='center'?(width-tw)/2:jc==='right'||jc==='end'?width-tw:ind;
+    const rows=[],vm=[];const trs=dxKids(tbl,'tr');
+    for(let ri=0;ri<trs.length;ri++){const tr=trs[ri],trp=dxKid(tr,'trPr'),hh=trp&&dxKid(trp,'trHeight'),hdr=!!(trp&&dxKid(trp,'tblHeader'));let col=+(dxA(trp&&dxKid(trp,'gridBefore'),'val')||0);const cells=[];
+      for(const tc of dxKids(tr,'tc')){const cp=dxKid(tc,'tcPr'),span=+(dxA(cp&&dxKid(cp,'gridSpan'),'val')||1),v=cp&&dxKid(cp,'vMerge'),vmv=v?(dxA(v,'val')||'continue'):null;
+        const x=G.slice(0,col).reduce((a,b)=>a+b,0),w=G.slice(col,col+span).reduce((a,b)=>a+b,0)||40;const sh=cp&&dxKid(cp,'shd'),fill=sh&&dxA(sh,'fill')&&dxA(sh,'fill')!=='auto'?'#'+dxA(sh,'fill').toLowerCase():null;
+        const cb=bord(cp&&dxKid(cp,'tcBorders'))||{};const blocks=[];let h=0;
+        if(vmv!=='continue'){for(const b of tc.children){if(b.localName==='p'){const pl=await paraLines(b,w-10.8,part,rmap,ctx,tsty);blocks.push(pl);h+=(blocks.length>1?pl.before:0)+pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}
+          else if(b.localName==='tbl'){notes.add('表格裡的表格會攤平成文字');for(const p of dxDesc(b,'p')){const pl=await paraLines(p,w-10.8,part,rmap,ctx,tsty);blocks.push(pl);h+=pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}}}}
+        cells.push({x,w,col,span,vm:vmv,fill,cb,blocks,h:h+3});col+=span;}
+      let rh=Math.max(14,...cells.map(c=>c.vm==='continue'?0:c.h));if(hh){const v=+dxA(hh,'val')/20,r=dxA(hh,'hRule');if(r==='exact')rh=v;else rh=Math.max(rh,v);}
+      rows.push({cells,h:rh,hdr});}
+    return{rows,tx,B,tw};}
+  function emitRow(pg,T,row,ri,x0,top,first,lastR,pageNo,nPages){const H=pg.h,M=pg.marks,B=T.B;
+    for(const c of row.cells){const X=x0+T.tx+c.x;if(c.fill)M.push({k:'box',cx:X+c.w/2,cy:H-(top+row.h/2),w:c.w,h:row.h,a:0,color:c.fill});}
+    for(const c of row.cells){if(c.vm==='continue')continue;const X=x0+T.tx+c.x;let ty=top+1.5;for(let bi=0;bi<c.blocks.length;bi++){const pl=c.blocks[bi];if(bi)ty+=pl.before;if(pl.shd)M.push({k:'box',cx:X+c.w/2,cy:H-(ty+pl.lines.reduce((a,o)=>a+o.h,0)/2),w:c.w,h:pl.lines.reduce((a,o)=>a+o.h,0),a:0,color:pl.shd});for(const o of pl.lines){emitLine(pg,o,X+5.4,ty,pageNo,nPages);ty+=o.h;}ty+=pl.after;}}
+    const line=(x1,y1,x2,y2,b)=>{if(!b)return;if(y1===y2)M.push({k:'box',cx:(x1+x2)/2,cy:H-y1,w:x2-x1+b.w,h:b.w,a:0,color:b.c});else M.push({k:'box',cx:x1,cy:H-(y1+y2)/2,w:b.w,h:y2-y1,a:0,color:b.c});};
+    for(let ci=0;ci<row.cells.length;ci++){const c=row.cells[ci],X=x0+T.tx+c.x,cb=c.cb;const lastC=ci===row.cells.length-1;
+      const tB=cb.top!==undefined?cb.top:(first?B.top:B.insideH),bB=cb.bottom!==undefined?cb.bottom:(lastR?B.bottom:B.insideH),lB=cb.left!==undefined?cb.left:(ci===0?B.left:B.insideV),rB=cb.right!==undefined?cb.right:(lastC?B.right:B.insideV);
+      if(c.vm!=='continue')line(X,top,X+c.w,top,tB);if(lastR||!(T.rows[ri+1]&&T.rows[ri+1].cells.find(k=>k.col===c.col&&k.vm==='continue')))line(X,top+row.h,X+c.w,top+row.h,bB);line(X,top,X,top+row.h,lB);line(X+c.w,top,X+c.w,top+row.h,rB);}}
+  /* ---- 主排版：一段一段往下放，放不下就換頁 ---- */
+  const blocksAll=[...body.children];let si=0;const secs=[];{let cur=[];for(const b of blocksAll){if(b.localName==='sectPr')continue;cur.push(b);const sp=b.localName==='p'&&dxKid(dxKid(b,'pPr'),'sectPr');if(sp){secs.push({blocks:cur,sp});cur=[];}}secs.push({blocks:cur,sp:dxKid(body,'sectPr')});}
+  const ctx={};const posts=[];let prevAfter=0,prevSid=null;
+  for(const sec of secs){const nS=secOf(sec.sp);if(!S||nS.ty!=='continuous'||!page){S=nS;newPage();}else{S=nS;page.sec=S;}S.first=pages.length-1;
+    for(const b of sec.blocks){const cw=S.W-S.ml-S.mr;
+      if(b.localName==='p'){const pl=await paraLines(b,cw,'word/document.xml',docRels,ctx);if(pl.pbb&&y>S.mt+1)newPage();
+        let gap=pl.before;if(pl.cs&&pl.sid===prevSid){gap=0;y-=Math.min(prevAfter,y-S.mt);}if(y<=S.mt+.01)gap=page===pages[0]||pages.length?Math.min(gap,pl.before):gap;y+=Math.max(0,gap-(pl.cs&&pl.sid===prevSid?0:0));
+        const top0=y;let placedAnch=false;
+        const LN=pl.lines,nL=LN.length;for(let li=0;li<nL;li++){const o=LN[li];let need=o.h;if(nL>1&&li===0)need+=LN[1].h;else if(nL>2&&li===nL-2)need+=LN[nL-1].h;if(y+need>S.H-S.mb+.5&&y>S.mt+.5)newPage();
+          if(li===0&&pl.bt){const pg=page;pg.marks.push({k:'box',cx:S.ml+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(y-pl.bt.sp),w:cw-pl.L-pl.R,h:pl.bt.w,a:0,color:pl.bt.c});}const pg=page,yy=y;if(pl.shd)pg.marks.push({k:'box',cx:S.ml+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(yy+o.h/2),w:cw-pl.L-pl.R,h:o.h,a:0,color:pl.shd});posts.push(()=>emitLine(pg,o,S.ml,yy,pages.indexOf(pg)+1,pages.length));
+          for(const u of o.ln.u)if(u.tbx)await placeAnchor(pg,{...u,anchor:{hf:'column',vf:'paragraph',x:u.x+o.ln.x0,y:o.base-u.h,behind:false}},yy,'word/document.xml',docRels,ctx);
+          if(!placedAnch){placedAnch=true;for(const a of pl.anchors)await placeAnchor(pg,a,yy,'word/document.xml',docRels,ctx);}
+          y+=o.h;if(li===nL-1&&pl.bb){const pg=page;pg.marks.push({k:'box',cx:S.ml+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(y+pl.bb.sp+pl.bb.w/2),w:cw-pl.L-pl.R,h:pl.bb.w,a:0,color:pl.bb.c});y+=pl.bb.sp+pl.bb.w;}if(o.ln.pbAfter)newPage();}
+        y+=pl.after;prevAfter=pl.after;prevSid=pl.sid;}
+      else if(b.localName==='tbl'){const T=await tableRows(b,cw,'word/document.xml',docRels,ctx);const hdrs=T.rows.filter((r,i)=>r.hdr&&T.rows.slice(0,i).every(q=>q.hdr));
+        for(let ri=0;ri<T.rows.length;ri++){const row=T.rows[ri];let first=ri===0;if(y+row.h>S.H-S.mb+.5&&y>S.mt+.5){newPage();first=true;if(ri>=hdrs.length&&hdrs.length){for(let hi=0;hi<hdrs.length;hi++){const pg=page,yy=y,hr=hdrs[hi];posts.push(()=>emitRow(pg,T,hr,hi,S.ml,yy,hi===0,false,pages.indexOf(pg)+1,pages.length));y+=hr.h;}first=false;}}
+          const pg=page,yy=y,f=first,lr=ri===T.rows.length-1,R0=row,ri0=ri,SS=S;posts.push(()=>emitRow(pg,T,R0,ri0,SS.ml,yy,f,lr,pages.indexOf(pg)+1,pages.length));y+=row.h;}
+        y+=4;prevSid=null;}}}
+  /* 頁首頁尾（每頁重排，因為有頁碼） */
+  const hfCache=new Map();const hfDoc=async rid=>{if(!rid)return null;if(hfCache.has(rid))return hfCache.get(rid);const r=docRels.get(rid),x=r&&r.path?dxXml(await z.text(r.path)):null;const v=x?{x,part:r.path,rels:await rels(r.path)}:null;hfCache.set(rid,v);return v;};
+  for(let i=0;i<pages.length;i++){const pg=pages[i],s=pg.sec,firstOfSec=i===s.first,cw=s.W-s.ml-s.mr;
+    for(const kind of['hd','ft']){const ref=s[kind],rid=s.titlePg&&firstOfSec?ref.first:(ref.even&&i%2===1?ref.even:ref.default)||ref.default;if(s.titlePg&&firstOfSec&&!ref.first)continue;const H=await hfDoc(rid);if(!H)continue;
+      const all=[];for(const b of dxKids(H.x.documentElement)){if(b.localName==='p'){all.push({pl:await paraLines(b,cw,H.part,H.rels,{})});}else if(b.localName==='tbl'){all.push({T:await tableRows(b,cw,H.part,H.rels,{})});}}
+      const tH=all.reduce((a,q)=>a+(q.pl?q.pl.before+q.pl.lines.reduce((x,o)=>x+o.h,0)+q.pl.after:q.T.rows.reduce((x,r)=>x+r.h,0)),0);let yy=kind==='hd'?s.mh:s.H-s.mf-tH;
+      for(const q of all){if(q.pl){yy+=q.pl.before;for(const a of q.pl.anchors)await placeAnchor(pg,a,yy,H.part,H.rels,{});for(const o of q.pl.lines){emitLine(pg,o,s.ml,yy,i+1,pages.length);yy+=o.h;}yy+=q.pl.after;}
+        else{q.T.rows.forEach((r,ri)=>{emitRow(pg,q.T,r,ri,s.ml,yy,ri===0,ri===q.T.rows.length-1,i+1,pages.length);yy+=r.h;});}}}}
+  posts.forEach(f=>f());
+  return{pages:pages.map(p=>({w:p.w,h:p.h,marks:p.marks})),notes:[...notes]};}
+reg('office.open','開 Word 檔（.docx）轉成 PDF 頁面（字之後還能在編輯畫面改）','url（docx 網址）或 file（File 物件）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔');f=new File([await r.blob()],decodeURIComponent(String(a.url).split('/').pop().split('?')[0])||'word.docx');}await addFiles([f]);});

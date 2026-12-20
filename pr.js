@@ -41,7 +41,8 @@ const mediaOf=c=>P.media.find(m=>m.id===c.mid);
 const kindOf=c=>c.kind==='text'?'t':(mediaOf(c)||{}).kind==='audio'?'a':'v';
 const trackKind=id=>(trackOf(id)||{kind:id[0]==='A'?'a':id[0]==='T'?'t':'v'}).kind;
 const hasSrc=c=>c.kind!=='text'&&(mediaOf(c)||{}).kind!=='image';
-var nestDraw=null;const nestVis=c=>(!c.nest||P.openNest===c.nest)&&P.openNest!==c.id;
+var nestDraw=null;const nestWin=c=>{if(!c.nest)return null;const n=P.clips.find(k=>k.id===c.nest);return n?[n.start,n.start+n.dur]:null;};
+const nestVis=c=>(!c.nest||P.openNest===c.nest)&&P.openNest!==c.id;
 const total=()=>P.clips.reduce((a,c)=>Math.max(a,c.start+c.dur),0);
 const sel=()=>P.clips.find(c=>c.id===P.sel)||null;
 const cpClip=c=>({...c,f:c.f?{...c.f}:undefined,tr:c.tr?{...c.tr}:undefined,fx:c.fx?c.fx.map(q=>({...q})):undefined});
@@ -220,7 +221,7 @@ function drive(e,c,active,want){let rate=c.speed;const now=performance.now();
 function sync(){const gh=ghostSet();for(const c of P.clips){if(c.kind==='text')continue;const m=mediaOf(c);if(!m||m.kind==='image'||m.missing)continue;
     const r=ensureEl(c),e=r.el;
     if(gh.has(c.id)){const w=Math.max(0,Math.min(c.in+c.dur*c.speed-.03,m.dur-.05));if(r.gain)r.gain.gain.value=0;else e.volume=0;for(const x of[e,r.au])if(x){if(!x.paused)x.pause();if(!x.seeking&&Math.abs(x.currentTime-w)>.15)seekTo(x,w);}continue;}
-    const active=P.t>=c.start&&P.t<c.start+c.dur,want=c.in+(P.t-c.start)*c.speed,vol=active&&trackAudible(c)?(c.mute?0:c.vol*trackVol(c))*fadeK(c,P.t):0;
+    const nw=c.nest?nestWin(c):null,active=P.t>=c.start&&P.t<c.start+c.dur&&(!nw||(P.t>=nw[0]&&P.t<nw[1])),want=c.in+(P.t-c.start)*c.speed,vol=active&&trackAudible(c)?(c.mute?0:c.vol*trackVol(c))*fadeK(c,P.t):0;
     if(r.gain&&r.bus!==c.track){const b=busFor(c.track);if(b){try{r.gain.disconnect();}catch(e){}r.gain.connect(b);r.bus=c.track;}}
     if(r.gain)r.gain.gain.value=vol;else (r.au||e).volume=clamp(vol,0,1);
     drive(e,c,active,want);if(r.au)drive(r.au,c,active,want);}}
@@ -416,9 +417,9 @@ function overlaps(c,list){return list.some(k=>c.start<k.start+k.dur-1e-4&&k.star
 function place(c,old){const others=P.clips.filter(k=>k.id!==c.id&&k.track===c.track&&(k.nest||0)===(c.nest||0));if(!overlaps(c,others))return;
   const cand=[0,...others.map(k=>k.start+k.dur),...others.map(k=>k.start-c.dur).filter(v=>v>=0)].filter(s=>!overlaps({start:s,dur:c.dur},others)).sort((a,b)=>Math.abs(a-c.start)-Math.abs(b-c.start));
   if(cand.length)c.start=cand[0];else if(old){c.start=old.start;c.track=old.track;}}
-function clipDrag(e,c,mode){e.stopPropagation();if(e.button!==0)return;if(c.kind==='nest'&&mode!=='move'){toast('巢狀片段的長度跟著裡面的片段走：點兩下打開來改');return;}if(P.selTrack){P.selTrack=null;buildHead();}if(P.sel!==c.id){P.sel=c.id;markSel();buildProps();}
+function clipDrag(e,c,mode){e.stopPropagation();if(e.button!==0)return;if(P.selTrack){P.selTrack=null;buildHead();}if(P.sel!==c.id){P.sel=c.id;markSel();buildProps();}
   if(trackLocked(c)){toast('「'+trackOf(c.track).name+'」鎖住了，要先按軌道前面的「鎖」解開才能移動');return;}
-  const x0=e.clientX,o=cpClip(c),m=c.kind==='text'?null:mediaOf(c),src=hasSrc(c),others=P.clips.filter(k=>k.id!==c.id),same=others.filter(k=>k.track===o.track);
+  const x0=e.clientX,o=cpClip(c),m=c.kind==='text'?null:mediaOf(c),src=hasSrc(c)&&c.kind!=='nest',isN=c.kind==='nest',others=P.clips.filter(k=>k.id!==c.id),same=others.filter(k=>k.track===o.track&&k.nest===c.nest&&!(isN&&k.nest===c.id));
   const snaps=[0,P.t,...others.flatMap(k=>[k.start,k.start+k.dur])],th=()=>8/P.pps;
   const snap=v=>{let b=v,bd=th();for(const s of snaps){const d=Math.abs(s-v);if(d<bd){bd=d;b=s;}}return b;};
   const prevEnd=same.filter(k=>k.start+k.dur<=o.start+1e-4).reduce((a,k)=>Math.max(a,k.start+k.dur),0),nextStart=same.filter(k=>k.start>=o.start+o.dur-1e-4).reduce((a,k)=>Math.min(a,k.start),Infinity);
@@ -429,8 +430,8 @@ function clipDrag(e,c,mode){e.stopPropagation();if(e.button!==0)return;if(c.kind
     if(mode==='move'){const s=Math.max(0,o.start+dt),s1=snap(s),e1=snap(s+o.dur)-o.dur;c.start=Math.max(0,s1!==s?s1:e1);
       const row=(document.elementFromPoint(ev.clientX,ev.clientY)||{}).closest&&document.elementFromPoint(ev.clientX,ev.clientY).closest('.trow');
       if(row&&trackKind(row.dataset.track)===kindOf(c)&&row.dataset.track!==c.track&&!(trackOf(row.dataset.track)||{}).lock){c.track=row.dataset.track;row.append(div());}}
-    else if(mode==='l'){let s=snap(o.start+dt);s=Math.max(s,prevEnd,src?o.start-o.in/o.speed:0);s=Math.min(s,o.start+o.dur-.1);c.start=s;c.dur=o.dur-(s-o.start);if(src)c.in=o.in+(s-o.start)*o.speed;}
-    else{let en=snap(o.start+o.dur+dt);en=Math.min(en,nextStart,src?o.start+(m.dur-o.in)/o.speed:Infinity);en=Math.max(en,o.start+.1);c.dur=en-o.start;}
+    else if(mode==='l'){let s=snap(o.start+dt);s=Math.max(s,prevEnd,src?o.start-o.in/o.speed:isN?o.start-(o.trimL||0):0);s=Math.min(s,o.start+o.dur-.1);c.start=s;c.dur=o.dur-(s-o.start);if(src)c.in=o.in+(s-o.start)*o.speed;}
+    else{let en=snap(o.start+o.dur+dt);en=Math.min(en,nextStart,src?o.start+(m.dur-o.in)/o.speed:isN?o.start+o.dur+(o.trimR||0):Infinity);en=Math.max(en,o.start+.1);c.dur=en-o.start;}
     const d=div();if(d){d.style.left=(c.start*P.pps)+'px';d.style.width=Math.max(4,c.dur*P.pps)+'px';}};
   const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(!moved)return;if(mode==='move')place(c,o);commit();};
   addEventListener('pointermove',mv);addEventListener('pointerup',up);}
@@ -443,8 +444,8 @@ function scrub(e){const sc=$('#tlScroll'),r=sc.getBoundingClientRect();const set
 function setPps(v,keep){const sc=$('#tlScroll'),t=keep!=null?keep:P.t,off=t*P.pps-sc.scrollLeft;P.pps=clamp(v,5,400);$('#zoom').value=P.pps;buildTL();sc.scrollLeft=t*P.pps-off;drawRuler();}
 
 /* ---------- 編輯動作 ---------- */
-function split(){const t=P.t,targets=(sel()&&t>sel().start+.03&&t<sel().start+sel().dur-.03)?[sel()]:P.clips.filter(c=>t>c.start+.03&&t<c.start+c.dur-.03&&!trackLocked(c));if(targets.some(trackLocked))return toast('這條軌道鎖住了，先解開才能切');if(!targets.length)return toast('播放頭沒有壓在片段上');
-  for(const c of targets){const n=cpClip(c);n.id=uid++;n.start=t;n.dur=c.start+c.dur-t;if(hasSrc(c))n.in=c.in+(t-c.start)*c.speed;n.fadeIn=0;c.dur=t-c.start;c.fadeOut=0;P.clips.push(n);P.sel=n.id;}commit();}
+function split(){const t=P.t,inG=c=>P.openNest?(c.nest===P.openNest):!c.nest,targets=(sel()&&t>sel().start+.03&&t<sel().start+sel().dur-.03)?[sel()]:P.clips.filter(c=>inG(c)&&t>c.start+.03&&t<c.start+c.dur-.03&&!trackLocked(c));if(targets.some(trackLocked))return toast('這條軌道鎖住了，先解開才能切');if(!targets.length)return toast('播放頭沒有壓在片段上');
+  for(const c of targets){if(c.kind==='nest'){CMDS['clip.split'].run({clip:c.id,at:t});continue;}const n=cpClip(c);n.id=uid++;n.start=t;n.dur=c.start+c.dur-t;if(hasSrc(c))n.in=c.in+(t-c.start)*c.speed;n.fadeIn=0;c.dur=t-c.start;c.fadeOut=0;P.clips.push(n);P.sel=n.id;}commit();}
 function del(ripple){const c=sel();if(!c)return;if(trackLocked(c))return toast('這條軌道鎖住了，先解開才能刪');P.clips=P.clips.filter(k=>k!==c);if(ripple)P.clips.forEach(k=>{if(k.track===c.track&&k.start>=c.start+c.dur-1e-4)k.start=Math.max(0,k.start-c.dur);});P.sel=null;commit();}
 function dup(){const c=sel();if(!c)return;const n=cpClip(c);n.id=uid++;n.start=c.start+c.dur;P.clips.push(n);place(n,null);P.sel=n.id;commit();}
 
@@ -530,7 +531,7 @@ async function decodeAudioOf(m){if(_abufCache.has(m.id))return _abufCache.get(m.
 async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>0.01&&(mediaOf(c)||{}).kind!=='image');if(!cl.length)return null;
   const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){bufs.set(m.id,await decodeAudioOf(m));}if(bufs.get(m.id))any=true;}if(!any)return null;
   const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
-  for(const c of cl){const b=bufs.get(c.mid&&mediaOf(c)?mediaOf(c).id:-1);if(!b)continue;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
+  for(const c0 of cl){const b=bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
     g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
     src.connect(g);g.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
   return await oc.startRendering();}
@@ -880,14 +881,18 @@ reg('bin.view','素材庫顯示方式','mode（grid＝大縮圖、list＝清單�
   const members=n=>P.clips.filter(c=>c.nest===n.id);
   nestDraw=(n,sp)=>{const ms=members(n);if(!ms.length)return;const cw=Math.max(2,Math.round(P.w*RK)),ch=Math.max(2,Math.round(P.h*RK));if(N.width!==cw||N.height!==ch){N.width=cw;N.height=ch;}
     const x=N.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,cw,ch);x.setTransform(RK,0,0,RK,0,0);
-    const s0=Math.min(...ms.map(m=>m.start)),t=P.t-(n.start-s0);/* 拖曳中還沒存檔時，裡面跟著位移 */
+    const s0=Math.min(...ms.map(m=>m.start)),t=P.t-(n.start-(n._s!=null&&Math.abs(n.dur-(n._d||n.dur))<1e-6?s0+(n.trimL||0):n.start));/* 拖曳中還沒存檔時，裡面跟著位移 */
     for(const tr of vTracksUp().filter(q=>!q.hide).map(q=>q.id))for(const m of ms){if(m.track!==tr||m.kind==='text'||t<m.start||t>=m.start+m.dur)continue;const md=mediaOf(m);if(!md||md.missing)continue;let src,sw,sh;
       if(md.kind==='image'){src=md.img;sw=md.w;sh=md.h;}else{const r=elMap.get(m.id);if(!r||r.el.readyState<2)continue;src=r.el;sw=r.el.videoWidth;sh=r.el.videoHeight;}if(sw&&sh)renderClip(x,P.w,P.h,m,src,sw,sh,t);}
     for(const m of ms)if(m.kind==='text'&&t>=m.start&&t<m.start+m.dur)drawText(m,x,t);
     renderClip(ctx,P.w,P.h,n,N,cw,ch,P.t,sp);};
   function fix(){let dead=false;{const ids=new Set(P.clips.filter(c=>c.kind==='nest').map(c=>c.id)),n0=P.clips.length;P.clips=P.clips.filter(c=>!c.nest||ids.has(c.nest));if(P.clips.length!==n0&&P.sel&&!P.clips.some(c=>c.id===P.sel))P.sel=null;}for(const n of P.clips.filter(c=>c.kind==='nest')){const ms=members(n);if(!ms.length){n._dead=dead=true;continue;}let s0=Math.min(...ms.map(m=>m.start));
-      if(n._s!=null&&Math.abs(n.start-n._s)>1e-6){const d=n.start-s0;if(Math.abs(d)>1e-6)ms.forEach(m=>m.start=Math.max(0,m.start+d));s0=Math.min(...ms.map(m=>m.start));}
-      const e0=Math.max(...ms.map(m=>m.start+m.dur));n.start=s0;n.dur=Math.max(.05,e0-s0);n._s=s0;}
+      let tl=n.trimL||0,tr=n.trimR||0;const e00=Math.max(...ms.map(m=>m.start+m.dur));
+      if(n._s!=null&&n._d!=null&&P.openNest!==n.id){const ds=n.start-n._s,de=(n.start+n.dur)-(n._s+n._d);
+        if(Math.abs(ds)>1e-6&&Math.abs(de)<1e-6)tl+=ds;/* 拉左邊 */else if(Math.abs(ds)<1e-6&&Math.abs(de)>1e-6)tr-=de;/* 拉右邊 */
+        else if(Math.abs(ds)>1e-6){const d=n.start-(s0+tl);if(Math.abs(d)>1e-6)ms.forEach(m=>m.start=Math.max(0,m.start+d));s0=Math.min(...ms.map(m=>m.start));}}
+      const e0=Math.max(...ms.map(m=>m.start+m.dur)),span=e0-s0;tl=Math.max(0,Math.min(tl,span-.05));tr=Math.max(0,Math.min(tr,span-tl-.05));n.trimL=tl;n.trimR=tr;
+      n.start=s0+tl;n.dur=Math.max(.05,span-tl-tr);n._s=n.start;n._d=n.dur;}
     if(dead){P.clips=P.clips.filter(c=>!c._dead);if(P.openNest&&!P.clips.some(c=>c.id===P.openNest))P.openNest=null;}}
   window.nestFix=fix;
   {const _c=commit;commit=function(){fix();_c();};}
@@ -902,7 +907,12 @@ reg('bin.view','素材庫顯示方式','mode（grid＝大縮圖、list＝清單�
   reg('nest.close','關起巢狀片段（回到整組）','無',()=>{const id=P.openNest;P.openNest=null;if(id&&P.clips.some(c=>c.id===id))P.sel=id;});
   reg('nest.unnest','拆開巢狀片段：裡面的片段回到時間軸（巢狀上的縮放、遮罩、特效會拿掉）','clip（不給＝選取的）',a=>{const c=a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();if(!c||c.kind!=='nest')throw new Error('選的不是巢狀片段');members(c).forEach(m=>delete m.nest);P.clips=P.clips.filter(k=>k!==c);if(P.openNest===c.id)P.openNest=null;P.sel=null;});
   {const d=CMDS['clip.delete'].run;CMDS['clip.delete'].run=a=>{const c=cmdClip(a);if(c.kind==='nest'){P.clips=P.clips.filter(k=>k!==c&&k.nest!==c.id);if(P.sel===c.id)P.sel=null;if(P.openNest===c.id)P.openNest=null;return;}d(a);};}
-  {const sp=CMDS['clip.split'].run;CMDS['clip.split'].run=a=>{const c=cmdClip(a);if(c.kind==='nest')throw new Error('巢狀片段不能直接切開：點兩下打開來切裡面的片段');sp(a);};}
+  {const sp=CMDS['clip.split'].run;CMDS['clip.split'].run=a=>{const c=cmdClip(a);if(c.kind!=='nest')return sp(a);fix();const t=numv(a.at,0,7200,P.t);if(!(t>c.start+.03&&t<c.start+c.dur-.03))throw new Error('切點不在這個片段裡');
+    /* 切巢狀：複製一份裡面的片段給後半段，兩邊各用 trim 只露出自己那一段 */
+    const n=cpClip(c);n.id=uid++;const ms=members(c),s0=Math.min(...ms.map(m=>m.start)),e0=Math.max(...ms.map(m=>m.start+m.dur));
+    ms.forEach(m=>{const k=cpClip(m);k.id=uid++;k.nest=n.id;P.clips.push(k);});
+    c.trimR=(e0-s0)-(t-s0);c.dur=t-c.start;c._s=c.start;c._d=c.dur;c.fadeOut=0;
+    n.trimL=t-s0;n.start=t;n.dur=(e0-(n.trimR||0))-t;n._s=n.start;n._d=n.dur;n.fadeIn=0;n.tr=undefined;P.clips.push(n);P.sel=n.id;};}
   window.nestOpen=id=>{try{runCmd('nest.open',{clip:id});commit();}catch(e){toast(e.message);}};
   /* 打開時上方顯示一條提示 */
   const bar=el('div','nestBar');bar.hidden=true;const lab=el('span'),done=el('button','pri','完成');done.onclick=()=>{runCmd('nest.close',{});commit();};bar.append(lab,done);const tl=$('#tlScroll'),tp=tl.parentNode;if(getComputedStyle(tp).position==='static')tp.style.position='relative';tp.append(bar);
@@ -911,7 +921,7 @@ reg('bin.view','素材庫顯示方式','mode（grid＝大縮圖、list＝清單�
   const _b=buildProps;buildProps=function(){_b.apply(this,arguments);const c=sel();if(!c||c.kind!=='nest')return;const B=$('#props'),h=B.querySelector('h4');if(h)h.textContent='巢狀片段';
     const box=el('div','nestProps'),nm=el('input');nm.value=c.name;nm.onchange=()=>{c.name=nm.value.slice(0,30)||c.name;commit();};
     const op=el('button','','打開來改裡面');op.onclick=()=>nestOpen(c.id);const un=el('button','','拆開');un.title='裡面的片段回到時間軸，巢狀上的設定會拿掉';un.onclick=()=>{runCmd('nest.unnest',{clip:c.id});commit();};
-    box.append(uiRow('名稱',nm),uiRow('',op,un),el('p','hint',`裡面有 ${members(c).length} 個片段。縮放、位置、圓形遮罩、特效、轉場會套在整組上；聲音照裡面各片段自己的音量。`));(h?h.after(box):B.prepend(box));B.querySelectorAll('.row').forEach(r=>{const l=r.querySelector('label');if(l&&/^(速度|音量|靜音|長度|倒轉|聲音)/.test(l.textContent.trim()))r.style.display='none';});};
+    box.append(uiRow('名稱',nm),uiRow('',op,un),el('p','hint',`裡面有 ${members(c).length} 個片段。縮放、位置、圓形遮罩、特效、轉場會套在整組上；聲音照裡面各片段自己的音量。拉兩端可以剪掉頭尾、播放頭停在中間按「分割」可以切成兩段。`));(h?h.after(box):B.prepend(box));B.querySelectorAll('.row').forEach(r=>{const l=r.querySelector('label');if(l&&/^(速度|音量|靜音|長度|倒轉|聲音)/.test(l.textContent.trim()))r.style.display='none';});};
   /* 按鈕：屬性面板「包成巢狀」（選了一般片段時）＋ 右鍵 */
   function nestDialog(){const c=sel();const cand=P.clips.filter(vis).sort((p,q)=>TRACKS.findIndex(t=>t.id===p.track)-TRACKS.findIndex(t=>t.id===q.track)||p.start-q.start);if(!cand.length)return toast('時間軸上沒有可以包的影片或圖片片段');
     const d=document.createElement('dialog');d.className='nestDlg';d.innerHTML='<h3>包成巢狀片段</h3><p class="hint">勾選要包在一起的片段（預設是跟選取片段時間重疊的）。包好後整組一起移動、縮放、加遮罩；點兩下可以打開來改。</p>';
