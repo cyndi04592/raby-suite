@@ -29,8 +29,19 @@ const boxy=l=>l&&l.type!=='adjust'&&l.type!=='group';
 function dirty(){dirtyComp=true;dirtyView=true;}
 
 /* ---------- 歷史 ---------- */
-function commit(){clearTimeout(addEventListener.t);/* 方向鍵延後的存檔點：別的動作先存了就不用再存一次（不然 Ctrl+Z 要按兩次） */hist=hist.slice(0,hi+1);hist.push({doc:{...S.doc},sel:S.sel,layers:S.layers.map(cp)});if(hist.length>40)hist.shift();hi=hist.length-1;dirty();buildLayers();refreshProps();scheduleSave();showWelcome();}
-function restore(i){const h=hist[i];if(!h)return;hi=i;S.doc={...h.doc};S.layers=h.layers.map(cp);S.sel=h.sel;S.crop=null;dirty();buildLayers();buildProps();scheduleSave();showWelcome();}
+/* 步驟記錄（v41）：每一步有名稱（自動比較前後猜「移動／改字…」）；完全沒改到東西的 commit 不另外記一步（只換選取不算一步） */
+const cvIds=new WeakMap();let cvN=0;const cvId=c=>c?(cvIds.get(c)||(cvIds.set(c,++cvN),cvN)):0;
+const fxSig=l=>Object.entries(l.fx||{}).filter(([k,v])=>v&&v.on);
+const LKEYS=[[l=>l.text,'改字'],[l=>[l.size,l.font,l.weight,l.italic,l.align,l.lh,l.ls],'改文字樣式'],[l=>[l.x,l.y],'移動'],[l=>[l.w,l.h,l.rot,l.flipX,l.flipY],'變形'],[l=>l.visible,'顯示／隱藏'],[l=>cvId(l.bmp),'畫圖'],[l=>cvId(l.mask),'遮色片'],[l=>cvId(l.amask),'調整範圍'],[l=>l.name,'改名'],[l=>l.locked,'鎖定'],
+  [l=>[l.color,l.fill,l.fillOn,l.stroke],'改顏色'],[l=>[l.opacity,l.blend],'改透明度／混合'],[l=>[l.f,l.sh,l.ol&&l.ol.on?l.ol:null,fxSig(l)],'改效果'],[l=>l.adj,'改調整'],[l=>[l.parent,l.open,l.clip],'改群組'],
+  [l=>Object.entries(l).filter(([k,v])=>(v==null||typeof v!=='object')&&k[0]!=='_').map(([k,v])=>k+'='+v).join('|'),'修改']];
+function histLabel(a,b){const d=JSON.stringify(a.doc)!==JSON.stringify(b.doc);const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name,LKEYS):'編輯';return t||(d?'改畫布':null);}
+function commit(){clearTimeout(addEventListener.t);/* 方向鍵延後的存檔點：別的動作先存了就不用再存一次（不然 Ctrl+Z 要按兩次） */
+  const snap={doc:{...S.doc},sel:S.sel,layers:S.layers.map(cp)},prev=hist[hi];let lab=prev?histLabel(prev,snap):'開始';if(lab&&S._lbl)lab=S._lbl;S._lbl=null;
+  if(prev&&!lab)prev.sel=S.sel;else{snap.label=lab;hist=hist.slice(0,hi+1);hist.push(snap);if(hist.length>40)hist.shift();hi=hist.length-1;}
+  dirty();buildLayers();refreshProps();scheduleSave();showWelcome();if(window.rabyHist)rabyHist.refresh();}
+window.RABY_HIST={list:()=>hist,cur:()=>hi,go:i=>restore(i),max:40};
+function restore(i){const h=hist[i];if(!h)return;hi=i;S.doc={...h.doc};S.layers=h.layers.map(cp);S.sel=h.sel;S.crop=null;dirty();buildLayers();buildProps();scheduleSave();showWelcome();if(window.rabyHist)rabyHist.refresh();}
 const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi+1);};
 
 /* ---------- 文字與形狀快取 ---------- */
@@ -327,7 +338,11 @@ function toggleMulti(id){const ids=selIds();if(ids.includes(id)){const rest=ids.
 function rangeSel(id){const rows=layerRows().map(r=>r[0].id),a=rows.indexOf(S.sel),b=rows.indexOf(id);if(a<0||b<0)return select(id);const [i,j]=a<b?[a,b]:[b,a];S.multi=rows.slice(i,j+1).filter(x=>x!==S.sel);dirtyView=true;buildLayers();buildProps();}
 function selectMany(ids){ids=ids.filter(id=>S.layers.some(l=>l.id===id));S.sel=ids[0]??null;S.multi=ids.slice(1);dirtyView=true;buildLayers();buildProps();}
 function select(id){if(S.sel===id&&!(S.multi&&S.multi.length))return;S.multi=[];S.sel=id;dirtyView=true;buildLayers();buildProps();}
-const hiddenByGroup=l=>{if(!l.parent)return false;const g=S.layers.find(x=>x.id===l.parent);return !!g&&!g.visible;};
+/* 群組可以放群組（v41）：parent 一路往上找；descOf＝裡面所有層（含更裡面的），blockOf＝群組本身＋裡面全部（照 S.layers 順序） */
+const hiddenByGroup=l=>{let p=l.parent,n=0;while(p&&n++<20){const g=S.layers.find(x=>x.id===p);if(!g)return false;if(!g.visible)return true;p=g.parent;}return false;};
+function descOf(g){const out=[],walk=id=>S.layers.forEach(x=>{if(x.parent===id){out.push(x);if(x.type==='group')walk(x.id);}});walk(g.id);return out;}
+function blockOf(l){const set=new Set([l,...(l.type==='group'?descOf(l):[])]);return S.layers.filter(x=>set.has(x));}
+const isAncestor=(a,b)=>{let p=b.parent,n=0;while(p&&n++<20){if(p===a.id)return true;const g=S.layers.find(x=>x.id===p);p=g&&g.parent;}return false;};
 /* 文字工具點下去：就算文字被別的圖層（照片、形狀）蓋住，也找得到下面的文字來改（以前會變成多一個新文字） */
 function textHit(p){for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if(l.type!=='text'||!l.visible||hiddenByGroup(l))continue;const q=rot({x:p.x-l.x,y:p.y-l.y},-(l.rot||0)),m=l.size*.15;if(Math.abs(q.x)<=l.w/2+m&&Math.abs(q.y)<=l.h/2+m)return l;}return null;}
 /* 點畫面選圖層（v40，學專業軟體）：看「點到的地方有沒有畫到東西」，不是只看外框，
@@ -344,7 +359,7 @@ function hitLayer(p,loose){const tol=5/(S.zoom||1);let box=null;
   return box;}
 function addLayer(l,i){if(!l.name)l.name=({image:'圖片',text:'文字',shape:'形狀',adjust:'調整',group:'群組'})[l.type]+' '+l.id;if(i==null)S.layers.push(l);else S.layers.splice(i,0,l);S.sel=l.id;return l;}
 /* 新圖層放在「選取的圖層」正上方、同一個群組裡（跟專業軟體一樣）；選的是群組就放在整個群組上面 */
-function addAbove(l){const b=sel();if(!b)return addLayer(l);if(b.type==='group'){const ks=kidsOf(b);l.parent=null;return addLayer(l,(ks.length?Math.max(idxOf(b),...ks.map(idxOf)):idxOf(b))+1);}l.parent=b.parent||null;return addLayer(l,idxOf(b)+1);}
+function addAbove(l){const b=sel();if(!b)return addLayer(l);if(b.type==='group'){l.parent=b.parent||null;return addLayer(l,Math.max(...blockOf(b).map(idxOf))+1);}l.parent=b.parent||null;return addLayer(l,idxOf(b)+1);}
 function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const k=Math.min(1,4096/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
   const ph=sel();if(ph&&ph.ph){const sc=Math.max(ph.w/cv.width,ph.h/cv.height),pl=newLayer('image',{bmp:cv,w:cv.width*sc,h:cv.height*sc,x:ph.x,y:ph.y,name:name||'',clip:true});addLayer(pl,idxOf(ph)+1);setTool('move');commit();buildProps();toast('照片已放進框裡，拖曳可以調整位置');return;}
   const s=Math.min(1,S.doc.w/cv.width,S.doc.h/cv.height);addAbove(newLayer('image',{bmp:cv,w:cv.width*s,h:cv.height*s,name:name||''}));setTool('move');commit();buildProps();}
@@ -386,20 +401,19 @@ async function openPsd(src){
   return{ok:true,w:r.w,h:r.h,layers:S.layers.length,notes:r.notes};}
 
 function dupLayer(){const l=sel();if(!l)return;const n=cp(l);n.id=uid++;n.name=l.name+' 複本';n.x+=20;n.y+=20;S.layers.splice(idxOf(l)+1,0,n);S.sel=n.id;commit();buildProps();}
-function delMany(){const ls=selLayers().filter(l=>!l.locked);if(!ls.length)return toast('選到的圖層都鎖住了');ls.forEach(l=>{if(l.type==='group')kidsOf(l).forEach(k=>{k.parent=null;});S.layers.splice(idxOf(l),1);cache.delete(l.id);});S.sel=null;S.multi=[];commit();buildProps();if(ls.length>1)toast('已刪除 '+ls.length+' 個圖層（Ctrl+Z 可復原）');}
-function delLayer(){if(selIds().length>1)return delMany();const l=sel();if(!l)return;if(l.type==='group')kidsOf(l).forEach(k=>{k.parent=null;});S.layers.splice(idxOf(l),1);cache.delete(l.id);S.sel=null;commit();buildProps();}
+function delMany(){const ls=selLayers().filter(l=>!l.locked);if(!ls.length)return toast('選到的圖層都鎖住了');ls.forEach(l=>{if(l.type==='group')kidsOf(l).forEach(k=>{k.parent=l.parent||null;});S.layers.splice(idxOf(l),1);cache.delete(l.id);});S.sel=null;S.multi=[];commit();buildProps();if(ls.length>1)toast('已刪除 '+ls.length+' 個圖層（Ctrl+Z 可復原）');}
+function delLayer(){if(selIds().length>1)return delMany();const l=sel();if(!l)return;if(l.type==='group')kidsOf(l).forEach(k=>{k.parent=l.parent||null;});S.layers.splice(idxOf(l),1);cache.delete(l.id);S.sel=null;commit();buildProps();}
 function moveLayer(d){const l=sel();if(!l)return;const i=idxOf(l);let j=i+d;while(j>=0&&j<S.layers.length&&(S.layers[j].parent||null)!==(l.parent||null))j+=d;if(j<0||j>=S.layers.length)return;S.layers.splice(i,1);S.layers.splice(j,0,l);commit();}
 function flattenLayers(list){const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d');renderList(c,cv,1,list.filter(l=>!list.some(x=>x.id===l.parent)));return newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h});}
 function mergeDown(){const l=sel();if(!l)return toast('先選要往下合併的圖層');const i=idxOf(l);if(i<=0)return toast('下方沒有圖層可以合併');if(l.type==='adjust'||l.type==='group'||S.layers[i-1].type==='adjust'||S.layers[i-1].type==='group'||l.parent!==S.layers[i-1].parent)return toast('調整圖層和群組不能直接向下合併；要合成一張圖，請先把它們下面的圖層「點陣化」或用複製再合併');const a=S.layers[i-1],n=flattenLayers([a,l]);n.name=a.name;S.layers.splice(i-1,2,n);S.sel=n.id;commit();buildProps();}
 function rasterize(){const l=sel();if(!l||l.type==='image')return;if(l.type==='adjust'||l.type==='group')return toast('調整圖層和群組沒有像素可以點陣化');const n=flattenLayers([{...l,opacity:1,blend:'source-over'}]);n.name=l.name;n.opacity=l.opacity;n.blend=l.blend;S.layers.splice(idxOf(l),1,n);S.sel=n.id;commit();buildProps();}
-function layerRows(){const out=[];for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if(l.parent)continue;out.push([l,0]);if(l.type==='group'&&l.open){for(let j=S.layers.length-1;j>=0;j--)if(S.layers[j].parent===l.id)out.push([S.layers[j],1]);}}return out;}
-function dropLayer(src,l){if(!src||src===l)return;if(src.type==='group'&&l.parent)return;
-  const gid=l.type==='group'?(src.type==='group'?null:l.id):(l.parent||null);
-  S.layers.splice(idxOf(src),1);src.parent=gid;
-  let at;if(l.type==='group'&&gid){const mem=kidsOf(l).filter(k=>k!==src);at=mem.length?Math.max(...mem.map(idxOf))+1:idxOf(l);}else at=idxOf(l)+1;
-  S.layers.splice(at,0,src);commit();}
+function layerRows(){const out=[],walk=(pid,lv)=>{for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if((l.parent||null)!==pid)continue;out.push([l,lv]);if(l.type==='group'&&l.open)walk(l.id,lv+1);}};walk(null,0);return out;}
+function dropLayer(src,l){if(!src||src===l)return;if(src.type==='group'&&(l===src||isAncestor(src,l)))return toast('不能把群組放進它自己裡面');
+  const gid=l.type==='group'&&l.open?l.id:(l.parent||null),blk=blockOf(src);S.layers=S.layers.filter(x=>!blk.includes(x));src.parent=gid;
+  let at;if(l.type==='group'&&l.open){const mem=descOf(l);at=mem.length?Math.max(...mem.map(idxOf))+1:idxOf(l)+1;}else{const lb=blockOf(l);at=Math.max(...lb.map(idxOf))+1;}
+  S.layers.splice(at,0,...blk);commit();}
 function buildLayers(){const box=$('#layers');box.textContent='';$('#lcount').textContent=S.layers.length+' 層';
-  for(const [l,lv] of layerRows()){const hid=hiddenByGroup(l),ids=selIds(),r=el('div','layer'+(l.id===S.sel?' on':ids.includes(l.id)?' on2':'')+((l.visible&&!hid)?'':' off'));r.draggable=true;if(lv)r.style.paddingLeft='22px';
+  for(const [l,lv] of layerRows()){const hid=hiddenByGroup(l),ids=selIds(),r=el('div','layer'+(l.id===S.sel?' on':ids.includes(l.id)?' on2':'')+((l.visible&&!hid)?'':' off'));r.draggable=true;if(lv)r.style.paddingLeft=(8+lv*14)+'px';
     const eye=el('span','eye',l.visible?'●':'○');eye.title='顯示／隱藏';eye.onclick=e=>{e.stopPropagation();if(e.altKey){const others=S.layers.filter(x=>x!==l&&x.id!==l.parent&&x.parent!==l.id);if(others.some(x=>x.visible)){S.solo={keep:others.filter(x=>x.visible).map(x=>x.id)};others.forEach(x=>x.visible=false);l.visible=true;}else{const k=new Set((S.solo&&S.solo.keep)||S.layers.map(x=>x.id));S.layers.forEach(x=>{if(k.has(x.id))x.visible=true;});S.solo=null;}commit();return;}l.visible=!l.visible;commit();};eye.title='顯示／隱藏（Alt 點＝只顯示這一層，再 Alt 點一次還原）';
     const hasFx=fxOn(l)||l.sh.on||(l.ol&&l.ol.on);const tp=el('span','tp',({image:'圖',text:'字',shape:'形',adjust:'調',group:l.open?'▾':'▸'})[l.type]);
     if(l.type==='group'){tp.title='展開／收合';tp.onclick=e=>{e.stopPropagation();l.open=!l.open;commit();};}
@@ -433,16 +447,16 @@ function adjSection(P,l){const A=ADJ[l.adj.k];P.append(el('h4','',A.n+'（調整
   P.append(uiRow('強度',uiRange(l,()=>Math.round(l.opacity*100),v=>l.opacity=v/100,0,100,1)));
   P.append(uiRow('',uiCheck(l,()=>l.clip,v=>l.clip=v,'只調整正下方那一層（剪裁）')));
   refreshProps();}
-function makeGroup(ids){const list=(ids&&ids.length?ids.map(i=>S.layers.find(x=>x.id===+i)):[sel()]).filter(Boolean).filter(x=>x.type!=='group');if(!list.length)throw new Error('請先選一個圖層');
-  const top=Math.max(...list.map(idxOf)),g=newLayer('group',{w:S.doc.w,h:S.doc.h,name:'群組 '+uid});list.sort((a,b)=>idxOf(a)-idxOf(b));
-  list.forEach(x=>{S.layers.splice(idxOf(x),1);x.parent=null;});const at=Math.min(top-list.length+1,S.layers.length);S.layers.splice(Math.max(0,at),0,g);
-  let p=idxOf(g);list.forEach((x,n)=>{x.parent=g.id;S.layers.splice(p,0,x);p++;});S.sel=g.id;return g;}
-function ungroup(g){if(!g||g.type!=='group')throw new Error('這不是群組');kidsOf(g).forEach(k=>{k.parent=null;});S.layers.splice(idxOf(g),1);S.sel=null;}
+function makeGroup(ids){let list=(ids&&ids.length?ids.map(i=>S.layers.find(x=>x.id===+i)):[sel()]).filter(Boolean);if(!list.length)throw new Error('請先選一個圖層');
+  list=list.filter(x=>!list.some(y=>y!==x&&y.type==='group'&&isAncestor(y,x)));const par=list.every(x=>(x.parent||null)===(list[0].parent||null))?list[0].parent||null:null;
+  const blocks=list.sort((a,b)=>idxOf(a)-idxOf(b)).map(blockOf),all=blocks.flat(),top=Math.max(...all.map(idxOf));const g=newLayer('group',{w:S.doc.w,h:S.doc.h,name:'群組 '+uid,parent:par});
+  const after=S.layers.slice(top+1),before=S.layers.slice(0,top+1).filter(x=>!all.includes(x));list.forEach(x=>x.parent=g.id);S.layers=[...before,g,...all,...after];S.sel=g.id;return g;}
+function ungroup(g){if(!g||g.type!=='group')throw new Error('這不是群組');kidsOf(g).forEach(k=>{k.parent=g.parent||null;});S.layers.splice(idxOf(g),1);S.sel=null;}
 /* 群組整組移動：裡面的圖層一起位移；調整圖層的範圍（amask，跟畫布同大）也跟著平移 */
-function groupBox(g){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;kidsOf(g).forEach(k=>{if(!boxy(k)||!k.visible)return;const c=Math.abs(Math.cos(k.rot)),s=Math.abs(Math.sin(k.rot)),hw=(k.w*c+k.h*s)/2,hh=(k.w*s+k.h*c)/2;x0=Math.min(x0,k.x-hw);y0=Math.min(y0,k.y-hh);x1=Math.max(x1,k.x+hw);y1=Math.max(y1,k.y+hh);});
+function groupBox(g){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;descOf(g).forEach(k=>{if(!boxy(k)||!k.visible)return;const c=Math.abs(Math.cos(k.rot)),s=Math.abs(Math.sin(k.rot)),hw=(k.w*c+k.h*s)/2,hh=(k.w*s+k.h*c)/2;x0=Math.min(x0,k.x-hw);y0=Math.min(y0,k.y-hh);x1=Math.max(x1,k.x+hw);y1=Math.max(y1,k.y+hh);});
   return x1<x0?null:{x:x0,y:y0,w:x1-x0,h:y1-y0};}
 function shiftAmask(k,dx,dy){if(!k.amask||(!dx&&!dy))return;const m=mk(k.amask.width,k.amask.height);m.getContext('2d').drawImage(k.amask,Math.round(dx),Math.round(dy));k.amask=m;}
-function moveGroup(g,dx,dy,masks){if(!g||g.type!=='group')throw new Error('這不是群組');if(g.locked)throw new Error('群組鎖定中');kidsOf(g).forEach(k=>{if(boxy(k)&&!k.locked){k.x+=dx;k.y+=dy;}if(masks!==false)shiftAmask(k,dx,dy);});}
+function moveGroup(g,dx,dy,masks){if(!g||g.type!=='group')throw new Error('這不是群組');if(g.locked)throw new Error('群組鎖定中');descOf(g).forEach(k=>{if(boxy(k)&&!k.locked){k.x+=dx;k.y+=dy;}if(masks!==false)shiftAmask(k,dx,dy);});}
 function groupSection(P,l){P.append(el('h4','','群組（資料夾）'));
   const tip=el('p','','整組一起顯示／隱藏、調透明度和混合模式。用移動工具在畫面上拖曳，或按方向鍵，就能整組移動；要改裡面單一個東西，請點開裡面的圖層。');tip.style.cssText='color:var(--mut);font-size:12px;margin:2px 0 6px';P.append(tip);
   P.append(uiRow('名稱',(()=>{const i=el('input');i.value=l.name;i.onchange=()=>{l.name=i.value||l.name;commit();};return i;})()));
@@ -645,7 +659,7 @@ view.addEventListener('pointerdown',e=>{
     if(boxy(l)&&!l.locked){const q0=rot({x:p.x-l.x,y:p.y-l.y},-l.rot),tiny=Math.min(l.w,l.h)*S.zoom<44&&Math.abs(q0.x)<l.w/2-3/S.zoom&&Math.abs(q0.y)<l.h/2-3/S.zoom;/* 小東西：點在裡面就是移動，不會誤抓到控制點 */
       const h=tiny?null:handlePts(l).find(h=>Math.hypot(h.x-mx,h.y-my)<10);if(h){drag={mode:h.rot?'rotate':'resize',h,l0:cp(l),a0:Math.atan2(p.y-l.y,p.x-l.x),moved:false};return;}}
     if(boxy(l)&&!l.locked&&cornerRot(l,mx,my,p)){drag={mode:'rotate',h:{rot:1},l0:cp(l),a0:Math.atan2(p.y-l.y,p.x-l.x),moved:false};return;}
-    if(l&&l.type==='group'&&!l.locked){const b=groupBox(l),hit=hitLayer(p);if((b&&p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)||(hit&&hit.parent===l.id)){drag={mode:'gmove',p0:p,g:l,last:{x:0,y:0},moved:false};return;}}
+    if(l&&l.type==='group'&&!l.locked){const b=groupBox(l),hit=hitLayer(p);if((b&&p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)||(hit&&isAncestor(l,hit))){drag={mode:'gmove',p0:p,g:l,last:{x:0,y:0},moved:false};return;}}
     const hit=hitLayer(p);if(hit){if(e.shiftKey){if(!selIds().includes(hit.id))toggleMulti(hit.id);}else if(!(selIds().includes(hit.id)&&selIds().length>1))select(hit.id);else if(S.sel!==hit.id){S.multi=selIds().filter(x=>x!==hit.id);S.sel=hit.id;}
       if(!hit.locked)drag={mode:'move',p0:p,l0:{x:hit.x,y:hit.y},moved:false,dup:e.altKey&&boxy(hit),others:selLayers().filter(o=>o!==hit&&boxy(o)&&!o.locked).map(o=>({o,x:o.x,y:o.y}))};}
       else{const c=sel(),q=c&&boxy(c)?rot({x:p.x-c.x,y:p.y-c.y},-c.rot):null;/* 點到空的地方：還在目前圖層的框裡就拖它（例如透明的筆刷層），不然取消選取 */
@@ -675,8 +689,9 @@ view.addEventListener('pointermove',e=>{
   if(d.mode==='move'){let l=sel();if(!l)return;let dx=p.x-d.p0.x,dy=p.y-d.p0.y;
     if(d.dup&&!d.moved&&Math.hypot(dx,dy)*S.zoom>=3){const n=cp(l);n.id=uid++;n.name=l.name+' 複本';S.layers.splice(idxOf(l)+1,0,n);S.sel=n.id;l=n;buildLayers();}if(e.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}
     l.x=d.l0.x+dx;l.y=d.l0.y+dy;guides=[];const th=6/S.zoom;
-    if(!e.altKey&&l.rot===0){for(const[g,v]of[[S.doc.w/2,l.x],[0,l.x-l.w/2],[S.doc.w,l.x+l.w/2]])if(Math.abs(g-v)<th){l.x+=g-v;guides.push({v:g});break;}
-      for(const[g,v]of[[S.doc.h/2,l.y],[0,l.y-l.h/2],[S.doc.h,l.y+l.h/2]])if(Math.abs(g-v)<th){l.y+=g-v;guides.push({h:g});break;}}
+    if(!e.altKey&&l.rot===0){const GL=window.rabyRulers?rabyRulers.snapLines():{xs:[],ys:[]};
+      for(const[g,v]of[[S.doc.w/2,l.x],[0,l.x-l.w/2],[S.doc.w,l.x+l.w/2],...GL.xs.flatMap(x=>[[x,l.x-l.w/2],[x,l.x+l.w/2],[x,l.x]])])if(Math.abs(g-v)<th){l.x+=g-v;guides.push({v:g});break;}
+      for(const[g,v]of[[S.doc.h/2,l.y],[0,l.y-l.h/2],[S.doc.h,l.y+l.h/2],...GL.ys.flatMap(y=>[[y,l.y-l.h/2],[y,l.y+l.h/2],[y,l.y]])])if(Math.abs(g-v)<th){l.y+=g-v;guides.push({h:g});break;}}
     if(d.others&&d.others.length&&!d.dup){const ddx=l.x-d.l0.x,ddy=l.y-d.l0.y;d.others.forEach(r=>{r.o.x=r.x+ddx;r.o.y=r.y+ddy;});}
     d.moved=true;dirty();refreshProps();return;}
   if(d.mode==='rotate'){const l=sel(),o=d.l0;let a=o.rot+Math.atan2(p.y-o.y,p.x-o.x)-d.a0;if(e.shiftKey)a=Math.round(a/(Math.PI/12))*(Math.PI/12);l.rot=a;d.moved=true;dirty();refreshProps();return;}
@@ -703,7 +718,7 @@ function endDrag(){const d=drag;drag=null;guides=[];dirtyView=true;if(!d)return;
     if(d.comb){const base=d.comb.base,bc=base.getContext('2d');if(S.selA){bc.globalCompositeOperation=d.comb.mode==='sub'?'destination-out':'source-over';bc.drawImage(selToCv(),0,0);}setMaskSel(base,S.selA?(d.comb.mode==='sub'?'已從選取範圍減掉這塊':'已加進選取範圍'):'');return;}
     buildProps();return;}
   if(d.mode==='grad'){if(Math.hypot(d.p1.x-d.p0.x,d.p1.y-d.p0.y)>2)applyGradient(d.p0,d.p1);return;}
-  if(d.mode==='gmove'){if(d.moved){kidsOf(d.g).forEach(k=>shiftAmask(k,d.last.x,d.last.y));commit();}return;}
+  if(d.mode==='gmove'){if(d.moved){descOf(d.g).forEach(k=>shiftAmask(k,d.last.x,d.last.y));commit();}return;}
   if(d.mode==='crop'){if(!S.crop||S.crop.w<4||S.crop.h<4)S.crop=null;$('#cropBar').style.display=S.crop?'':'none';return;}
   if(d.moved)commit();}
 view.addEventListener('pointerup',endDrag);view.addEventListener('pointercancel',endDrag);
@@ -774,7 +789,7 @@ function specBuild(sp,W,H){const doc={w:W,h:H,bg:hexOk(sp.bg,'#ffffff'),bgOn:tru
   return{doc,layers:out};}
 function applySpec(sp,keep){const W=keep?S.doc.w:clamp(Math.round(+sp.w||1080),100,8000),H=keep?S.doc.h:clamp(Math.round(+sp.h||1080),100,8000);
   S.doc={w:W,h:H,bg:'#ffffff',bgOn:true};S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();
-  const r=specBuild(sp,W,H);S.doc=r.doc;r.layers.forEach(l=>addLayer(l));
+  const r=specBuild(sp,W,H);S.doc=r.doc;r.layers.forEach(l=>addLayer(l));S._lbl=keep?'套用範本':'AI 設計';
   S.sel=null;S.noWelcome=true;setTool('move');commit();buildProps();fit();}
 /* 範本縮圖：暫時換掉文件畫一張小圖，再換回來 */
 function specThumb(sp,W,H,px){const d0=S.doc,L0=S.layers;const r=specBuild(sp,W,H);const k=px/Math.max(W,H),cv=mk(Math.round(W*k),Math.round(H*k));
@@ -1085,7 +1100,7 @@ const ADJ_KEYS={l:'lv',m:'cv',u:'hs',b:'tm',i:'inv'};
 function quickAdjust(k){try{addAdjust(k);commit();buildLayers();buildProps();toast('已加「'+ADJ[k].n+'」調整圖層（不會改到原圖，可隨時改或刪）');}catch(er){toast(er.message);}}
 function togglePanel(q,n){const el2=$(q);if(!el2)return;const off=el2.style.display==='none';el2.style.display=off?'':'none';toast((off?'顯示':'隱藏')+n+'面板');}
 window.RABY_BTNKEYS=[['#bOpen','Ctrl+O','ctrl+o'],['#bLoad','Ctrl+Alt+O','ctrl+alt+o'],['#bNew','Ctrl+Alt+N','ctrl+alt+n'],['#bSave','Ctrl+S'],['#bExport','Ctrl+Alt+Shift+W'],['#bGen','Ctrl+Shift+G','ctrl+shift+g'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bFit','Ctrl+0'],['#b100','Ctrl+1'],['#bHelp','?'],['#aiCmdGo','/'],['#lAdd','Ctrl+Shift+N'],['#lDup','Ctrl+J'],['#lUp','Ctrl+]'],['#lDown','Ctrl+['],['#lMerge','Ctrl+E'],['#lDel','Delete'],['#bCropOk','Enter'],['#bCropNo','Esc']];
-window.RABY_KEYS=[['V B E T','移動、筆刷、橡皮擦、文字（跟 Photoshop 一樣）'],['M L W C I H','選取框、套索、魔術棒、裁切、滴管、手形'],['U／Shift+U','矩形／橢圓'],['G／Shift+G','漸層／油漆桶'],['D／X','預設顏色（黑白）／對調兩個顏色'],['[ ]','筆刷變小、變大'],['/','跳到「叫 AI 改」輸入框（我們獨有）'],['Ctrl+O／Ctrl+Alt+O','匯入圖片／開啟專案'],['Ctrl+Alt+N','新增畫布（瀏覽器會佔用 Ctrl+N）'],['Ctrl+Shift+N／Ctrl+Alt+Shift+N','新增空白圖層'],['Ctrl+Shift+G','AI 生圖（我們獨有）'],['空白鍵＋拖曳','移動畫面'],['Delete／Backspace','刪除圖層或選取範圍的內容（Alt＋＝填前景色）'],['Ctrl+Z／Ctrl+Shift+Z／Ctrl+Alt+Z','復原／重做／再往前一步'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A／Ctrl+Shift+I','取消選取／全選／反向選取'],['Ctrl+E／Ctrl+Shift+E','向下合併／合併所有看得到的圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['Ctrl+＋／Ctrl+－','放大／縮小'],['Ctrl+] ／Ctrl+[','圖層上移／下移'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['Ctrl+Alt+Shift+W','匯出圖片'],['F7／F5','顯示／隱藏圖層面板／屬性面板'],['Tab','隱藏左右面板，只看畫面'],['畫筆時按住 Alt 點畫面','暫時變滴管吸顏色（油漆桶、漸層、文字、形狀也可以）'],['Ctrl+L／M／U／B／I','加色階／曲線／色相飽和度／色溫／反相（調整圖層，不改原圖）'],['Ctrl+Shift+U','加黑白調整圖層'],['Ctrl+G／Ctrl+Alt+G','放進群組／剪裁到下方圖層'],['Ctrl+Alt+I／Ctrl+Alt+C','影像尺寸／畫布尺寸'],['Ctrl+Shift+Alt+E','把看得到的內容蓋印成新圖層'],['Ctrl+Shift+] ／[','圖層移到最上面／最下面'],['Alt+] ／Alt+[','選上一個／下一個圖層'],['Shift+] ／Shift+[','筆刷變硬／變軟'],['Alt+Delete／Ctrl+Delete','填滿前景色／背景色'],['移動工具時按 1～9、0','圖層不透明度 10%～90%、100%'],['不能一樣的','Ctrl+T 自由變形、Ctrl+N、Ctrl+W 被瀏覽器佔用，改用拖曳控制點／Ctrl+Alt+N'],['按住 Ctrl','任何工具暫時變成移動（放開回原工具）'],['Alt＋拖曳（移動工具）','複製一份圖層'],['Alt＋拖控制點','從中心縮放'],['Alt（矩形、橢圓）','從中心往外畫'],['Shift＋點（筆刷、橡皮擦）','從上一筆畫直線'],['Alt＋右鍵拖曳','筆刷大小（左右）、硬度（上下）'],['數字鍵（筆刷）','筆刷不透明度 10%-100%'],['Shift／Alt＋拖曳（選取框、套索）','加入／減去選取範圍'],['Shift+M','選取框換成矩形／橢圓'],['滾輪／Shift＋滾輪','上下／左右捲動畫面'],['Ctrl 或 Alt＋滾輪','縮放']];
+window.RABY_KEYS=[['Ctrl+R','尺標（從尺標往畫面拖＝拉出參考線，拖回尺標＝刪掉）'],['Ctrl+;','顯示／隱藏參考線'],['F9','步驟記錄（點一下回到之前任何一步）'],['V B E T','移動、筆刷、橡皮擦、文字（跟 Photoshop 一樣）'],['M L W C I H','選取框、套索、魔術棒、裁切、滴管、手形'],['U／Shift+U','矩形／橢圓'],['G／Shift+G','漸層／油漆桶'],['D／X','預設顏色（黑白）／對調兩個顏色'],['[ ]','筆刷變小、變大'],['/','跳到「叫 AI 改」輸入框（我們獨有）'],['Ctrl+O／Ctrl+Alt+O','匯入圖片／開啟專案'],['Ctrl+Alt+N','新增畫布（瀏覽器會佔用 Ctrl+N）'],['Ctrl+Shift+N／Ctrl+Alt+Shift+N','新增空白圖層'],['Ctrl+Shift+G','AI 生圖（我們獨有）'],['空白鍵＋拖曳','移動畫面'],['Delete／Backspace','刪除圖層或選取範圍的內容（Alt＋＝填前景色）'],['Ctrl+Z／Ctrl+Shift+Z／Ctrl+Alt+Z','復原／重做／再往前一步'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A／Ctrl+Shift+I','取消選取／全選／反向選取'],['Ctrl+E／Ctrl+Shift+E','向下合併／合併所有看得到的圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['Ctrl+＋／Ctrl+－','放大／縮小'],['Ctrl+] ／Ctrl+[','圖層上移／下移'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['Ctrl+Alt+Shift+W','匯出圖片'],['F7／F5','顯示／隱藏圖層面板／屬性面板'],['Tab','隱藏左右面板，只看畫面'],['畫筆時按住 Alt 點畫面','暫時變滴管吸顏色（油漆桶、漸層、文字、形狀也可以）'],['Ctrl+L／M／U／B／I','加色階／曲線／色相飽和度／色溫／反相（調整圖層，不改原圖）'],['Ctrl+Shift+U','加黑白調整圖層'],['Ctrl+G／Ctrl+Alt+G','放進群組／剪裁到下方圖層'],['Ctrl+Alt+I／Ctrl+Alt+C','影像尺寸／畫布尺寸'],['Ctrl+Shift+Alt+E','把看得到的內容蓋印成新圖層'],['Ctrl+Shift+] ／[','圖層移到最上面／最下面'],['Alt+] ／Alt+[','選上一個／下一個圖層'],['Shift+] ／Shift+[','筆刷變硬／變軟'],['Alt+Delete／Ctrl+Delete','填滿前景色／背景色'],['移動工具時按 1～9、0','圖層不透明度 10%～90%、100%'],['不能一樣的','Ctrl+T 自由變形、Ctrl+N、Ctrl+W 被瀏覽器佔用，改用拖曳控制點／Ctrl+Alt+N'],['按住 Ctrl','任何工具暫時變成移動（放開回原工具）'],['Alt＋拖曳（移動工具）','複製一份圖層'],['Alt＋拖控制點','從中心縮放'],['Alt（矩形、橢圓）','從中心往外畫'],['Shift＋點（筆刷、橡皮擦）','從上一筆畫直線'],['Alt＋右鍵拖曳','筆刷大小（左右）、硬度（上下）'],['數字鍵（筆刷）','筆刷不透明度 10%-100%'],['Shift／Alt＋拖曳（選取框、套索）','加入／減去選取範圍'],['Shift+M','選取框換成矩形／橢圓'],['滾輪／Shift＋滾輪','上下／左右捲動畫面'],['Ctrl 或 Alt＋滾輪','縮放']];
 addEventListener('beforeunload',e=>{if(S.layers.length&&!db){e.preventDefault();e.returnValue='';}});
 new ResizeObserver(resizeView).observe($('#stage'));
 /* 啟動 */
@@ -1094,3 +1109,10 @@ new ResizeObserver(resizeView).observe($('#stage'));
   if(!ok){commit();buildProps();fit();}
   requestAnimationFrame(frame);})();
 window.__ps={addAdjust,makeGroup,ungroup,renderList,selModify,selByColor,selSave,selLoad,renderDoc,mk,openPsd,applySpec,TPL,aiDesign,showWelcome,selAll,selErase,selFill,selToLayer,applyGradient,floodFill,scaleDoc,rotateDoc,buildProps,S,commit,addImage,serialize,deserialize,setTool,sel,exportImage,floodErase};
+
+/* v41：尺標與參考線（shared/rulers.js） */
+(function attachR(){if(!window.rabyRulers)return setTimeout(attachR,50);rabyRulers.attach({stage:$('#stage'),coordEl:()=>view,view:()=>({zoom:S.zoom,panX:S.panX,panY:S.panY}),guides:()=>S.doc.guides||[],
+  set:(arr,lab)=>{S.doc={...S.doc,guides:arr};S._lbl=lab;commit();},canGrab:()=>S.tool==='move'&&!spaceDown,toast});})();
+reg('guide.add','新增參考線','x 或 y（畫布像素；x＝直線、y＝橫線）',a=>{const g=[...(S.doc.guides||[])];if(a.x!=null)g.push({o:'v',p:+a.x});if(a.y!=null)g.push({o:'h',p:+a.y});if(g.length===(S.doc.guides||[]).length)throw new Error('要給 x 或 y');S.doc={...S.doc,guides:g};if(window.rabyRulers)rabyRulers.toggleGuides(true);});
+reg('guide.clear','清除所有參考線','',()=>{S.doc={...S.doc,guides:[]};});
+reg('view.rulers','顯示／隱藏尺標','show（true／false，不給＝切換）',a=>window.rabyRulers&&rabyRulers.toggleRulers(a.show));
