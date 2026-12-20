@@ -1312,13 +1312,19 @@ var FILTERS={
  wave:{n:'波浪',g:'扭曲',p:[['amp','高度（像素）',0,200,12],['len','波長（像素）',4,999,120],['dir','方向','sel','h',[['h','左右波'],['v','上下波'],['b','兩個方向']]]]},
  vign:{n:'暈影（四周變暗）',g:'光線',p:[['amt','強度（負＝變亮）',-100,100,45],['size','中間保留（%）',0,100,55],['soft','柔和度（%）',1,100,60]]},
  edge:{n:'找出邊緣（線稿）',g:'風格化',p:[['amt','強度（%）',10,400,100]]},
+ denoise:{n:'減少雜訊（保留邊緣）',g:'雜訊',p:[['amt','強度',1,100,55],['r','範圍（像素）',1,20,3,.5],['keep','保留細節（%）',0,100,20]]},
+ median:{n:'中間值（去斑點）',g:'雜訊',p:[['r','範圍（像素）',1,15,2]]},
+ lens:{n:'鏡頭模糊（散景）',g:'模糊',p:[['r','光圈大小（像素）',1,120,14,.5],['bright','亮點變光斑（%）',0,100,40],['th','亮點門檻',150,255,215]]},
 };
 const fdef=a=>a[2]==='chk'||a[2]==='sel'?a[3]:a[4];
 function padEdge(src,pad){const W=src.width,H=src.height,o=mk(W+pad*2,H+pad*2),c=o.getContext('2d');c.drawImage(src,pad,pad);
   c.drawImage(src,0,0,W,1,pad,0,W,pad);c.drawImage(src,0,H-1,W,1,pad,H+pad,W,pad);c.drawImage(o,pad,0,1,H+pad*2,0,0,pad,H+pad*2);c.drawImage(o,W+pad-1,0,1,H+pad*2,W+pad,0,pad,H+pad*2);return o;}
 function blurCvF(src,r){if(r<=0)return cloneCv(src);const pad=Math.ceil(r*3),p=padEdge(src,pad),o=mk(src.width,src.height),c=o.getContext('2d');c.filter=`blur(${r}px)`;c.drawImage(p,-pad,-pad);c.filter='none';return o;}
 function meanOf(src,n,place){/* 把 n 張變化過的圖平均起來（逐張用 1/(i+1) 疊，等於平均） */const pad=Math.ceil(Math.max(src.width,src.height)*.5),p=padEdge(src,Math.min(pad,600)),P=Math.min(pad,600),o=mk(src.width,src.height),c=o.getContext('2d');
-  for(let i=0;i<n;i++){c.save();c.globalAlpha=1/(i+1);place(c,i/(n-1||1),p,P);c.restore();}return o;}
+  if(n<=8){for(let i=0;i<n;i++){c.save();c.globalAlpha=1/(i+1);place(c,i/(n-1||1),p,P);c.restore();}return o;}
+  /* 張數多時 8 位元一直疊會越疊越暗：先每 8 張平均成一張，再把這些平均起來 */
+  const groups=[];for(let s=0;s<n;s+=8){const e=Math.min(n,s+8),g=mk(src.width,src.height),gc=g.getContext('2d');for(let i=s;i<e;i++){gc.save();gc.globalAlpha=1/(i-s+1);place(gc,i/(n-1||1),p,P);gc.restore();}groups.push([g,e-s]);}
+  let tot=0;for(const[g,k]of groups){tot+=k;c.globalAlpha=k/tot;c.drawImage(g,0,0);}c.globalAlpha=1;return o;}
 function pix(src,fn){const W=src.width,H=src.height,c=src.getContext('2d'),a=c.getImageData(0,0,W,H),o=mk(W,H),oc=o.getContext('2d'),b=oc.createImageData(W,H);fn(a.data,b.data,W,H);oc.putImageData(b,0,0);return o;}
 function warpPix(src,map){/* 反向取樣：map(x,y)→原圖座標（雙線性） */return pix(src,(A,B,W,H)=>{const q={x:0,y:0};for(let y=0;y<H;y++)for(let x=0;x<W;x++){map(x+.5,y+.5,q);let fx=q.x-.5,fy=q.y-.5;fx=Math.max(0,Math.min(W-1.001,fx));fy=Math.max(0,Math.min(H-1.001,fy));
   const ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i0=(iy*W+ix)*4,i1=i0+4,i2=i0+W*4,i3=i2+4,o=(y*W+x)*4;for(let k=0;k<4;k++)B[o+k]=(A[i0+k]*(1-ax)+A[i1+k]*ax)*(1-ay)+(A[i2+k]*(1-ax)+A[i3+k]*ax)*ay;}});}
@@ -1340,6 +1346,30 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
     g.addColorStop(0,dark?'rgba(0,0,0,0)':'rgba(255,255,255,0)');g.addColorStop(1,dark?`rgba(0,0,0,${p.amt/100})`:`rgba(255,255,255,${-p.amt/100})`);c.globalCompositeOperation='source-atop';c.fillStyle=g;c.fillRect(0,0,W,H);return o;}
   case'edge':{const amt=p.amt/100;return pix(src,(A,B,W2,H2)=>{const L=new Float32Array(W2*H2);for(let i=0;i<W2*H2;i++)L[i]=A[i*4]*.299+A[i*4+1]*.587+A[i*4+2]*.114;
     for(let y=0;y<H2;y++)for(let x=0;x<W2;x++){const g=(xx,yy)=>L[Math.min(H2-1,Math.max(0,yy))*W2+Math.min(W2-1,Math.max(0,xx))],gx=g(x+1,y-1)+2*g(x+1,y)+g(x+1,y+1)-g(x-1,y-1)-2*g(x-1,y)-g(x-1,y+1),gy=g(x-1,y+1)+2*g(x,y+1)+g(x+1,y+1)-g(x-1,y-1)-2*g(x,y-1)-g(x+1,y-1),v=255-Math.min(255,Math.hypot(gx,gy)*amt/2),o=(y*W2+x)*4;B[o]=B[o+1]=B[o+2]=v;B[o+3]=A[o+3];}});}
+  case'denoise':{/* 導向濾波（自己當導引）：平坦處平均掉雜訊、邊緣附近保留 */const r=Math.max(1,Math.round(R(p.r))),eps=Math.pow(p.amt/100*60,2),keep=p.keep/100;
+    return pix(src,(A,B,W2,H2)=>{const N=W2*H2,box=(X)=>{/* 積分圖算 (2r+1)² 平均 */const I=new Float64Array((W2+1)*(H2+1));for(let y=0;y<H2;y++){let row=0;for(let x=0;x<W2;x++){row+=X[y*W2+x];I[(y+1)*(W2+1)+x+1]=I[y*(W2+1)+x+1]+row;}}
+        const O=new Float32Array(N);for(let y=0;y<H2;y++){const y0=Math.max(0,y-r),y1=Math.min(H2,y+r+1);for(let x=0;x<W2;x++){const x0=Math.max(0,x-r),x1=Math.min(W2,x+r+1);O[y*W2+x]=(I[y1*(W2+1)+x1]-I[y0*(W2+1)+x1]-I[y1*(W2+1)+x0]+I[y0*(W2+1)+x0])/((x1-x0)*(y1-y0));}}return O;};
+      for(let c=0;c<3;c++){const X=new Float32Array(N),X2=new Float32Array(N);for(let i=0;i<N;i++){const v=A[i*4+c];X[i]=v;X2[i]=v*v;}const m=box(X),m2=box(X2),a=new Float32Array(N),b=new Float32Array(N);
+        for(let i=0;i<N;i++){const vr=m2[i]-m[i]*m[i],k=vr/(vr+eps);a[i]=k;b[i]=m[i]-k*m[i];}const ma=box(a),mb=box(b);for(let i=0;i<N;i++){const v=ma[i]*X[i]+mb[i];B[i*4+c]=v+(X[i]-v)*keep;}}
+      for(let i=0;i<N;i++)B[i*4+3]=A[i*4+3];});}
+  case'median':{const r=Math.max(1,Math.min(30,Math.round(R(p.r))));return pix(src,(A,B,W2,H2)=>{const h=new Int32Array(256),half=((2*r+1)*(2*r+1));
+    for(let c=0;c<4;c++){if(c===3){for(let i=3;i<A.length;i+=4)B[i]=A[i];break;}for(let y=0;y<H2;y++){h.fill(0);let n=0;const y0=Math.max(0,y-r),y1=Math.min(H2-1,y+r);
+        for(let yy=y0;yy<=y1;yy++)for(let xx=0;xx<=Math.min(W2-1,r);xx++){h[A[(yy*W2+xx)*4+c]]++;n++;}
+        for(let x=0;x<W2;x++){if(x>0){const xo=x-r-1,xi=x+r;for(let yy=y0;yy<=y1;yy++){if(xo>=0){h[A[(yy*W2+xo)*4+c]]--;n--;}if(xi<W2){h[A[(yy*W2+xi)*4+c]]++;n++;}}}
+          let t=n>>1,v=0;for(;v<255;v++){t-=h[v];if(t<0)break;}B[(y*W2+x)*4+c]=v;}}}});}
+  case'lens':{if(R(p.r)>10){/* 光圈大時先縮小算再放大（結果本來就很糊，看不出差別，快很多） */const k=10/R(p.r),sm=mk(Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k)));const sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sm.width,sm.height);const r2=runFilter(sm,'lens',{...p,r:10},1),o=mk(W,H),oc=o.getContext('2d');oc.imageSmoothingQuality='high';oc.drawImage(r2,0,0,W,H);return o;}}
+  {/* 圓形光圈：每一橫列用累加表取圓盤內的平均（浮點數，邊緣是硬的不是高斯）；亮點先放大再平均＝光斑 */const r=Math.max(.5,R(p.r)),ri=Math.ceil(r),gain=p.bright/100*8,th=p.th;
+    return pix(src,(A,B,W2,H2)=>{const N=W2*H2,span=[];for(let dy=-ri;dy<=ri;dy++){const w=Math.floor(Math.sqrt(Math.max(0,r*r-dy*dy)));span.push([dy,w]);}
+      const F=[new Float32Array(N),new Float32Array(N),new Float32Array(N),new Float32Array(N)];
+      for(let i=0;i<N;i++){const a=A[i*4+3]/255,l=A[i*4]*.299+A[i*4+1]*.587+A[i*4+2]*.114,k=1+(l>th?gain*Math.min(1,(l-th)/Math.max(1,255-th)*2):0);for(let c=0;c<3;c++)F[c][i]=A[i*4+c]*a*k;F[3][i]=a;}
+      const W1=W2+1,P=new Float64Array(W1*H2);
+      for(let c=0;c<4;c++){const X=F[c],O=new Float32Array(N);
+        for(let y=0;y<H2;y++){const o=y*W1,row=y*W2;P[o]=0;for(let x=0;x<W2;x++)P[o+x+1]=P[o+x]+X[row+x];}
+        for(const[dy,w]of span){for(let y=0;y<H2;y++){const sy=Math.min(H2-1,Math.max(0,y+dy)),row=sy*W2,pr=sy*W1,o=y*W2,L=X[row],Rv=X[row+W2-1];
+            for(let x=0;x<W2;x++){const x0=x-w,x1=x+w+1;O[o+x]+=(x1>W2?P[pr+W2]+Rv*(x1-W2):P[pr+x1])-(x0<0?-L*(-x0):P[pr+x0]);}}}
+        F[c]=O;}
+      let area=0;for(const[,w]of span)area+=2*w+1;
+      for(let i=0;i<N;i++){const a=F[3][i]/area;B[i*4+3]=Math.round(a*255);for(let c=0;c<3;c++)B[i*4+c]=a>0?Math.min(255,F[c][i]/area/a):0;}});}
   }return cloneCv(src);}
 const fCache=new WeakMap();
 function filtered(l){const key=JSON.stringify(l.sf.map(f=>[f.k,f.p,f.on!==false,cvId(f.m)]))+'|'+l.w+'x'+l.h;let c=fCache.get(l.bmp);if(c&&c.key===key)return c.cv;

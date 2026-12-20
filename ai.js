@@ -462,7 +462,7 @@ function importImage(f){const rd=new FileReader();rd.onload=()=>{const im=new Im
 async function importFiles(files){for(const f of files){if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml')importSVG(await f.text());else if(f.type.startsWith('image/'))importImage(f);}}
 
 /* ---------- 匯出與存檔 ---------- */
-function toSVG(bd){bd=bd||curBoard();const body=S.objs.filter(o=>V(o)&&!o.isMask).map(o=>{const{tag,a}=spec(o);delete a['xml:space'];const cm=clipOf(o),W=x=>cm?`<g clip-path="url(#c${cm.id})">${x}</g>`:x;
+function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(o)&&!o.isMask).map(o=>{const{tag,a}=spec(o);delete a['xml:space'];const cm=clipOf(o),W=x=>cm?`<g clip-path="url(#c${cm.id})">${x}</g>`:x;
     if(o.type==='text'){const b=tboxes.get(o.id);if(o.rot&&b)a.transform=`rotate(${R(o.rot)} ${R(b.x+b.width/2)} ${R(b.y+b.height/2)})`;a.style=(a.style?a.style+';':'')+'white-space:pre';}
     if(o.type==='image')a.href=o.href;
     const mk1=a=>{const at=Object.keys(a).map(k=>`${k}="${esc(a[k])}"`).join(' ');
@@ -470,7 +470,7 @@ function toSVG(bd){bd=bd||curBoard();const body=S.objs.filter(o=>V(o)&&!o.isMask
     if(o.type==='text')return(`<text ${at}>${tLines(o).map((s,i)=>`<tspan x="${R(o.x)}" dy="${i?R(o.size*(o.lh||1.25)):0}">${esc(s||' ')}</tspan>`).join('')}</text>`);
     return(`<${tag} ${at}/>`);};
     return W((o.ap||[]).map(q=>mk1(apAttrs(a,q))).join('')+mk1(a)+(hasWp(o)?`<path d="${wpD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:''));}).join('\n  ');
-  const g=gradDefs();return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bd.w}" height="${bd.h}" viewBox="${bd.x} ${bd.y} ${bd.w} ${bd.h}">\n${g?'  <defs>'+g+'</defs>\n':''}${S.doc.bgOn?`  <rect x="${bd.x}" y="${bd.y}" width="${bd.w}" height="${bd.h}" fill="${S.doc.bg}"/>\n`:''}  ${body}\n</svg>\n`;}
+  const g=gradDefs();return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bd.w+bl*2}" height="${bd.h+bl*2}" viewBox="${bd.x-bl} ${bd.y-bl} ${bd.w+bl*2} ${bd.h+bl*2}">\n${g?'  <defs>'+g+'</defs>\n':''}${S.doc.bgOn?`  <rect x="${bd.x-bl}" y="${bd.y-bl}" width="${bd.w+bl*2}" height="${bd.h+bl*2}" fill="${S.doc.bg}"/>\n`:''}  ${body}\n</svg>\n`;}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
 function exportSVG(bd){if(!bd||!bd.w)bd=curBoard();download(new Blob([toSVG(bd)],{type:'image/svg+xml'}),`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.svg`);}
@@ -568,7 +568,7 @@ function placeObj(o,a){render();const W=S.doc.w,H=S.doc.h;let b=aabb([o]);
   if(a.rot!=null){render();const bb=boxOf(o);rotateAbout(o,clone(o),bb,bb.cx,bb.cy,numv(a.rot,-360,360,0)-(o.type==='path'?0:o.rot));}
   if(a.name)o.name=String(a.name).slice(0,30);}
 reg('example.open','開啟範例作品（會取代目前畫板，可復原）','name（'+EXAMPLES.map(x=>x[0]).join('、')+'）',a=>{const i=EXAMPLES.findIndex(x=>x[0]===a.name);if(i<0)throw new Error('沒有這個範例：'+a.name);applyExample(i);});
-reg('export.pdf','匯出 PDF（形狀是向量，文字圖片轉 300dpi）','all（true＝每個畫板一頁）',a=>exportPDF(a&&a.all?'all':undefined));
+reg('export.pdf','匯出 PDF（形狀是向量，文字圖片轉 300dpi）','all（true＝每個畫板一頁）, bleed（出血 mm，印刷用 3）, marks（true＝加裁切線）',a=>exportPDF(a&&a.all?'all':undefined,{bleed:+(a&&a.bleed)||0,marks:!!(a&&a.marks)}));
 reg('shape.add','新增形狀','kind（rect、ellipse、line、polygon、star，或圖形庫：'+SHAPES.map(x=>x[0]).join('、')+'）, x, y（中心點，畫板百分比）, w（寬度佔畫板百分比）, h（只有 rect 和 ellipse 會用到，高度佔畫板百分比）, fill, stroke, strokeW（線寬佔畫板寬度百分比）, radius（矩形圓角 0-50）, sides（多邊形或星形的角數）, rot, opacity',a=>{let o;const k=a.kind||'rect',lib=SHAPES.find(x=>x[0]===k),hr=(a.h&&a.w)?(a.h*S.doc.h)/(a.w*S.doc.w):1;
   if(lib)o=newObj('path',{subs:parseD(lib[1])});else if(k==='ellipse')o=newObj('ellipse',{cx:50,cy:50,rx:50,ry:50*hr});else if(k==='line'){o=newObj('path',{subs:[{closed:false,nodes:[N(0,50),N(100,50)]}]});o.fill.t='none';o.stroke.on=true;}
   else if(k==='polygon'||k==='star'){const s0=S.sides,st=S.star;S.sides=clamp(Math.round(+a.sides||5),3,40);S.star=k==='star';o=newObj('path',{subs:[{closed:true,nodes:polyNodes(50,50,50,-Math.PI/2)}]});S.sides=s0;S.star=st;}
@@ -764,7 +764,7 @@ const MENUS=[['物件',[['群組','Ctrl+G',groupSel],['解散群組','Ctrl+Shift
   ['文字',[['新增文字','T',()=>setTool('text')],['斜體','',()=>txtAdj(o=>o.italic=!o.italic)],['底線','',()=>txtAdj(o=>o.ul=!o.ul)],null,['字距加大','Alt+→',()=>txtAdj(o=>o.ls=(o.ls||0)+20)],['字距縮小','Alt+←',()=>txtAdj(o=>o.ls=(o.ls||0)-20)],['行距加大','Alt+↓',()=>txtAdj(o=>o.lh=Math.round(((o.lh||1.25)+.05)*100)/100)],['行距縮小','Alt+↑',()=>txtAdj(o=>o.lh=Math.max(.6,Math.round(((o.lh||1.25)-.05)*100)/100))]]],
   ['選取',[['全選','Ctrl+A',()=>setSel(S.objs.filter(o=>V(o)&&!Lk(o)).map(o=>o.id))],['取消選取','Ctrl+Shift+A',()=>setSel([])],['反向選取','',()=>{selectInverse();setSel(S.sel);}],null,['相同填色','',()=>{selectSame('fill');setSel(S.sel);}],['相同外框','',()=>{selectSame('stroke');setSel(S.sel);}],['相同填色和外框','',()=>{selectSame('both');setSel(S.sel);}],['同類物件','',()=>{selectSame('type');setSel(S.sel);}]]],
   ['效果',[['陰影','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.sh=o.sh||SH0();o.sh.on=!o.sh.on;});commit();}],['模糊','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.fx={...(o.fx||{})};o.fx.blur=o.fx.blur?0:6;});commit();}],['外光暈','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.fx={...(o.fx||{})};o.fx.gl=!o.fx.gl;o.fx.gc=o.fx.gc||'#ffd36b';o.fx.gr=o.fx.gr||14;});commit();}],['清除所有效果','',()=>{selObjs().forEach(o=>{o.sh=SH0();o.fx={};});commit();}]]],
-  ['檢視',[['外框檢視（只看線條）','Ctrl+Y',()=>toggleOutline()],['格線','',()=>{$('#oGrid').click();}],['貼齊格線','',()=>{$('#oSnap').click();}],['符合視窗','Ctrl+0',fit],['實際大小 100%','Ctrl+1',()=>{S.zoom=1;render();}]]]];
+  ['檢視',[['外框檢視（只看線條）','Ctrl+Y',()=>toggleOutline()],['格線','',()=>{$('#oGrid').click();}],['貼齊格線','',()=>{$('#oSnap').click();}],['符合視窗','Ctrl+0',fit],['實際大小 100%','Ctrl+1',()=>{S.zoom=1;render();}],null,['印刷顏色檢查（太鮮豔印不出來的顏色）','',()=>printCheckUI()]]]];
 (function initMenus(){const host=$('#menus');if(!host)return;let open=null;const close=()=>{if(open){open.remove();open=null;}};
   MENUS.forEach(([name,items])=>{const b=el('button','mbtn',name+' ▾');b.onclick=e=>{e.stopPropagation();const was=open&&open.isConnected&&open._b===b;close();if(was)return;const m=el('div','mpop');m._b=b;
     items.forEach(it=>{if(!it){m.append(el('div','msep'));return;}const r=el('button','mit');r.append(el('span','',it[0]),el('kbd','',it[1]||''));r.onclick=()=>{close();runM(it[2])();};m.append(r);});
@@ -885,10 +885,13 @@ function setBoard(id,o){if(id===0){if(o.w)S.doc.w=Math.round(clamp(+o.w,16,20000
   const b=S.doc.boards.find(x=>x.id===id);if(!b)throw new Error('找不到畫板');['x','y','w','h'].forEach(k=>{if(o[k]!=null&&isFinite(+o[k]))b[k]=k==='w'||k==='h'?Math.round(clamp(+o[k],16,20000)):Math.round(+o[k]);});if(o.name)b.name=String(o.name).slice(0,30);}
 function delBoard(id){if(id===0)throw new Error('第一個畫板不能刪');S.doc.boards=S.doc.boards.filter(b=>b.id!==id);if(S.curB===id)S.curB=0;}
 /* 匯出 PDF（v44）：shared/svg2pdf.js。形狀是向量；文字、圖片、漸層、陰影模糊、剪裁的東西變 300dpi 圖片（照實告訴使用者） */
-async function exportPDF(bd){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd:curBoard()];if(!window.rabySvgPdf)return toast('PDF 元件還在載入，請再按一次');toast('正在做 PDF…');
-  const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map(b=>toSVG(b)),{dpi:300});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
+async function exportPDF(bd,po){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd:curBoard()];if(!window.rabySvgPdf)return toast('PDF 元件還在載入，請再按一次');
+  if(!po){const v=await rabyChoose('匯出 PDF',[['screen','一般','看、傳給客戶、辦公室列印'],['print3','印刷用（出血 3mm＋裁切線）','背景、滿版圖要先拉到畫板外 3mm，印刷廠裁切才不會留白邊'],['print5','印刷用（出血 5mm＋裁切線）','大型輸出、海報、布條常用']],{def:0});if(!v)return;po=v==='screen'?{}:{bleed:v==='print3'?3:5,marks:true};}
+  const bl=(+po.bleed||0)/25.4*96;toast('正在做 PDF…');
+  const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map(b=>toSVG(b,bl)),{dpi:300,bleed:bl,marks:!!po.marks});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
   const b0=list[0];download(blob,`raby-ai-${list.length>1?'all':(b0.name?b0.name.replace(/[\\/:*?"<>|]/g,'')+'-':'')}${stamp()}.pdf`);
-  toast(blob.rasterCount?`PDF 已下載（${list.length} 頁）。形狀是向量；有 ${blob.rasterCount} 個物件（文字、圖片、漸層或特效）轉成 300dpi 圖片，印刷沒問題，但在 PDF 裡不能改字`:`PDF 已下載（${list.length} 頁），全部是向量`);return blob;}
+  const pw=bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}）`:'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
+  toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀是向量；有 ${blob.rasterCount} 個物件（文字、圖片、漸層或特效）轉成 300dpi 圖片，印刷沒問題，但在 PDF 裡不能改字`:`PDF 已下載${pw}（${list.length} 頁），全部是向量`);return blob;}
 async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();
   all.forEach(b=>{const r=el('div','brow'+(b.id===cb.id?' cur':''));const nm=el('input');nm.value=b.name;nm.onchange=()=>{setBoard(b.id,{name:nm.value});commit();};
@@ -1424,3 +1427,16 @@ reg('symbol.update','用選取的分身更新所有同一個符號','',()=>{symU
 reg('symbol.break','中斷選取分身跟符號的連結','',()=>{symBreak();});
 reg('symbol.list','列出符號','',()=>symList().map(s=>({id:s.id,name:s.name})));
 (function(){const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['符號庫（建立／放置符號）…','',()=>{symUI();}],['更新所有同樣的符號','',()=>symUpdate()],['中斷符號連結','',()=>symBreak()]);})();
+
+/* ---------- v48：印刷顏色檢查（約略，用 shared/color.js 的 printCheck） ---------- */
+function printColors(){const out=[];const push=(o,where,hex,set)=>{if(!hex||!/^#[0-9a-f]{6}$/i.test(hex))return;const q=rabyColor.printCheck(hex);if(q&&!q.ok)out.push({o,where,hex,fix:q.fix,set});};
+  for(const o of S.objs){if(!o)continue;const f=o.fill;if(typeof f==='string')push(o,'填色',f,v=>o.fill=v);else if(f&&typeof f==='object'&&f.t!=='none'){const nm=f.t==='solid'?'填色':'漸層';if(f.c)push(o,nm,f.c,v=>f.c=v);if(f.t!=='solid'){if(f.c2)push(o,nm,f.c2,v=>f.c2=v);(f.st||[]).forEach(st=>push(o,nm,st[1],v=>st[1]=v));}}
+    const st=o.stroke;if(typeof st==='string')push(o,'線條',st,v=>o.stroke=v);else if(st&&typeof st==='object'&&st.on!==false&&(st.w||0)>0){if(st.c)push(o,'線條',st.c,v=>st.c=v);if(st.c2&&st.t&&st.t!=='solid')push(o,'線條',st.c2,v=>st.c2=v);}
+    if(o.type==='text'&&typeof o.color==='string')push(o,'文字',o.color,v=>o.color=v);}
+  if(S.doc.bgOn)push(null,'畫板底色',S.doc.bg,v=>S.doc.bg=v);return out;}
+function printBad(){try{return window.rabyColor&&rabyColor.printCheck?printColors():[];}catch(e){return[];}}
+reg('color.printCheck','印刷顏色檢查：找出四色印刷印不出來的太鮮豔顏色（約略判斷），fix:true 一鍵換成最接近、印得出來的顏色','fix（true＝全部換掉）',a=>{const bad=printColors();raby.lastResult=bad.map(b=>({where:b.where,name:b.o?b.o.name||b.o.type:'',hex:b.hex,fix:b.fix}));
+  if(a&&a.fix&&bad.length){bad.forEach(b=>b.set(b.fix));S._lbl='換成印得出來的顏色';}return bad.length;});
+async function printCheckUI(){const bad=printColors();if(!bad.length)return toast('沒有太鮮豔的顏色，四色印刷應該都印得出來（約略判斷，正式以印刷廠打樣為準）');
+  const uniq=[...new Map(bad.map(b=>[b.hex,b])).values()].slice(0,8);const v=await rabyChoose('印刷顏色檢查',[['fix',`全部換成印得出來的顏色（${bad.length} 處）`,uniq.map(b=>b.hex.toUpperCase()+'→'+b.fix.toUpperCase()).join('　')],['no','先不要','螢幕看沒差；要印刷建議換掉，不然會偏暗偏灰']],{def:0,hint:'這些顏色太鮮豔，一般四色印刷印不出來。這是約略判斷，不是印刷廠的色彩管理。'});
+  if(v==='fix'){runCmd('color.printCheck',{fix:true});commit();toast(`已換掉 ${bad.length} 處顏色，Ctrl+Z 可以還原`);}}

@@ -78,13 +78,17 @@
 
   async function make(svgs,opt){if(!Array.isArray(svgs))svgs=[svgs];const P=[];for(const t of svgs)P.push(await page(t,opt));
     const objs=[];const add=s=>{objs.push(s);return objs.length;};const cat=add(null),pages=add(null),kids=[];let rasterCount=0,vectorCount=0;
-    for(const pg of P){rasterCount+=pg.rasterCount;vectorCount+=pg.ops.length-pg.rasterCount;const W=pg.bw*.75,H=pg.bh*.75,cz=await deflate(enc.encode(`0.75 0 0 -0.75 0 ${num(H)} cm\n`+pg.ops.join('\n')));
+    const bl=(opt&&+opt.bleed||0)*.75,sl=opt&&opt.marks?bl+20:0;/* 出血（SVG 已經多畫了出血範圍）、裁切線放在外面一圈 */
+    for(const pg of P){rasterCount+=pg.rasterCount;vectorCount+=pg.ops.length-pg.rasterCount;const W=pg.bw*.75,H=pg.bh*.75;
+      let mk='';if(sl){const x0=sl+bl,y0=sl+bl,x1=sl+W-bl,y1=sl+H-bl,g=bl+3,L=14;mk='\nq 0 0 0 RG 0.25 w ';for(const[x,y,sx,sy]of[[x0,y0,-1,-1],[x1,y0,1,-1],[x0,y1,-1,1],[x1,y1,1,1]]){mk+=`${num(x+sx*g)} ${num(y)} m ${num(x+sx*(g+L))} ${num(y)} l S ${num(x)} ${num(y+sy*g)} m ${num(x)} ${num(y+sy*(g+L))} l S `;}mk+='Q\n';}
+      const cz=await deflate(enc.encode('q '+(sl?`1 0 0 1 ${num(sl)} ${num(sl)} cm `:'')+(bl||sl?`0 0 ${num(W)} ${num(H)} re W n `:'')+`0.75 0 0 -0.75 0 ${num(H)} cm\n`+pg.ops.join('\n')+'\nQ'+mk));
       const gsRefs=pg.gs.map((g,i)=>[i,add(enc.encode(`<< /Type /ExtGState /ca ${num(g.ca)} /CA ${num(g.CA)} >>`))]),imRefs=[];
       for(let i=0;i<pg.imgs.length;i++){const im=pg.imgs[i];let sm=null;if(im.al)sm=add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${im.al.length} >>\nstream\n`),im.al,enc.encode('\nendstream')]);
         imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${sm?` /SMask ${sm} 0 R`:''} /Length ${im.rgb.length} >>\nstream\n`),im.rgb,enc.encode('\nendstream')])]);}
       const cont=add([enc.encode(`<< /Length ${cz.length} /Filter /FlateDecode >>\nstream\n`),cz,enc.encode('\nendstream')]);
       const res=`<< /ExtGState << ${gsRefs.map(([i,r])=>`/G${i} ${r} 0 R`).join(' ')} >> /XObject << ${imRefs.map(([i,r])=>`/I${i} ${r} 0 R`).join(' ')} >> >>`;
-      kids.push(add(enc.encode(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${num(W)} ${num(H)}] /Resources ${res} /Contents ${cont} 0 R >>`)));}
+      const MB=[0,0,W+sl*2,H+sl*2],boxes=bl||sl?` /BleedBox [${num(sl)} ${num(sl)} ${num(sl+W)} ${num(sl+H)}] /TrimBox [${num(sl+bl)} ${num(sl+bl)} ${num(sl+W-bl)} ${num(sl+H-bl)}]`:'';
+      kids.push(add(enc.encode(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [${MB.map(num).join(' ')}]${boxes} /Resources ${res} /Contents ${cont} 0 R >>`)));}
     objs[cat-1]=enc.encode(`<< /Type /Catalog /Pages ${pages} 0 R >>`);objs[pages-1]=enc.encode(`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`);
     const parts=[enc.encode('%PDF-1.4\n%\u00e2\u00e3\n')];let off=parts[0].length;const xref=[];
     objs.forEach((o,i)=>{xref.push(off);const head=enc.encode(`${i+1} 0 obj\n`),tail=enc.encode('\nendobj\n'),body=Array.isArray(o)?o:[o];parts.push(head,...body,tail);off+=head.length+body.reduce((a,b)=>a+b.length,0)+tail.length;});
