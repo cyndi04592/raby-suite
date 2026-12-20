@@ -1449,23 +1449,29 @@ function x3Rings(p){const el=document.createElementNS('http://www.w3.org/2000/sv
   try{for(const s of p.subs){if(s.nodes.length<2)continue;el.setAttribute('d',subD({...s,closed:true}));const L=el.getTotalLength();if(!(L>0))continue;const n=Math.min(700,Math.max(16,Math.ceil(L/1.5))),pts=[];
     for(let i=0;i<n;i++){const q=el.getPointAtLength(L*i/n);pts.push({x:q.x,y:q.y});}const r=simplifyClosed(pts,.2);if(r.length>2)rings.push(r);}}finally{el.remove();}return rings;}
 function x3Inside(rings,x,y){let c=false;for(const r of rings)for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)c=!c;}return c;}
-const LV=10,X3D={depth:60,rx:-20,ry:30,light:315,side:''};
+const LV=10,X3D={depth:60,rx:-20,ry:-30,light:315,side:'',bevel:0,persp:0};
 function x3Build(src,P){const base=x3Src(src),rings=x3Rings(base);if(!rings.length)throw new Error('這個形狀沒辦法做立體');
   const bb=aabb([base]),cx=bb.x+bb.w/2,cy=bb.y+bb.h/2,ax=rad(clamp(+P.rx||0,-80,80)),ay=rad(clamp(+P.ry||0,-80,80)),D=Math.max(0,+P.depth||0);
   const ca=Math.cos(ax),sa=Math.sin(ax),cb=Math.cos(ay),sb=Math.sin(ay);
   const rot=(x,y,z)=>{const y1=y*ca-z*sa,z1=y*sa+z*ca;return[x*cb+z1*sb,y1,-x*sb+z1*cb];};
-  const proj=(x,y,z)=>{const r=rot(x-cx,y-cy,z);return{x:cx+r[0],y:cy+r[1],z:r[2]};};
   const la=rad(+P.light||315),Lv=(()=>{const v=[Math.cos(la)*.8,Math.sin(la)*.8,1],l=Math.hypot(...v);return v.map(q=>q/l);})();
   const front=src.fill&&src.fill.c||'#888888',side=P.side||(()=>{const[r,g,b]=hexRgb(front);return'#'+[r,g,b].map(v=>Math.round(v*.62).toString(16).padStart(2,'0')).join('');})(),[sr,sg,sbl]=hexRgb(side);
-  const quads=[];if(D>0)for(const r of rings)for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],ex=b.x-a.x,ey=b.y-a.y,len=Math.hypot(ex,ey);if(len<1e-6)continue;let nx=ey/len,ny=-ex/len;
-    const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,e=Math.min(.4,len*.3);if(x3Inside(rings,mx+nx*e,my+ny*e)){nx=-nx;ny=-ny;}const rn=rot(nx,ny,0);if(rn[2]<=1e-3)continue;
-    const sh=.38+.62*Math.max(0,rn[0]*Lv[0]+rn[1]*Lv[1]+rn[2]*Lv[2]);const A0=proj(a.x,a.y,0),B0=proj(b.x,b.y,0),B1=proj(b.x,b.y,-D),A1=proj(a.x,a.y,-D);let q=[A0,B0,B1,A1];
-    const ar=q.reduce((s,p,k)=>{const n2=q[(k+1)%4];return s+p.x*n2.y-n2.x*p.y;},0);if(ar<0)q=q.reverse();const lv=Math.round(sh*LV),z=(A0.z+B0.z+A1.z+B1.z)/4;
-    /* 同一圈上相連、亮度一樣的邊併成一條（相鄰的面不會互相擋住） */const last=quads[quads.length-1];if(last&&last.ring===r&&last.end===i-1&&last.lv===lv&&last.subs.length<300){last.subs.push(q);last.end=i;last.z=Math.max(last.z,z);}else quads.push({ring:r,end:i,lv,z,subs:[q]});}
+  const bev=clamp(+P.bevel||0,0,40),SZ=Math.max(bb.w,bb.h)||100,pr=clamp(+P.persp||0,0,100),F=pr>0?SZ*(1.2+(100-pr)/100*8):0;
+  /* 透視：越近越大（F＝眼睛距離）；沒有透視＝正投影 */const proj=(x,y,z)=>{const r=rot(x-cx,y-cy,z),k=F?F/(F-r[2]):1;return{x:cx+r[0]*k,y:cy+r[1]*k,z:r[2]};};
+  const seen=(n,p)=>{const rn=rot(...n);if(!F)return rn[2]>1e-3?rn:null;const r=rot(p[0]-cx,p[1]-cy,p[2]);return rn[0]*(-r[0])+rn[1]*(-r[1])+rn[2]*(F-r[2])>1e-3?rn:null;};
+  const [fr,fg,fbl]=hexRgb(front),quads=[];
+  const push=(key,i,q0,rn,kind)=>{const sh=.38+.62*Math.max(0,rn[0]*Lv[0]+rn[1]*Lv[1]+rn[2]*Lv[2]);let q=q0;const ar=q.reduce((s,p,k)=>{const n2=q[(k+1)%4];return s+p.x*n2.y-n2.x*p.y;},0);if(ar<0)q=q.slice().reverse();const lv=Math.round(sh*LV),z=(q[0].z+q[1].z+q[2].z+q[3].z)/4;
+    /* 同一圈上相連、亮度一樣的邊併成一條（相鄰的面不會互相擋住） */const last=quads[quads.length-1];if(last&&last.ring===key&&last.end===i-1&&last.lv===lv&&last.subs.length<300){last.subs.push(q);last.end=i;last.z=Math.max(last.z,z);}else quads.push({ring:key,end:i,lv,z,subs:[q],kind});};
+  rings.forEach((r,ri)=>{const n=r.length,NR=[];for(let i=0;i<n;i++){const a=r[i],b=r[(i+1)%n],ex=b.x-a.x,ey=b.y-a.y,len=Math.hypot(ex,ey)||1e-9;let nx=ey/len,ny=-ex/len;const e=Math.min(.4,len*.3);if(x3Inside(rings,(a.x+b.x)/2+nx*e,(a.y+b.y)/2+ny*e)){nx=-nx;ny=-ny;}NR.push([nx,ny,len]);}
+    /* 斜角：外圈往外擴 bev（尖角最多 2 倍），往後退 bev */const EX=r.map((p,i)=>{if(!bev)return p;const n1=NR[(i-1+n)%n],n2=NR[i];let mx=n1[0]+n2[0],my=n1[1]+n2[1];const ml=Math.hypot(mx,my);if(ml<1e-6){mx=n2[0];my=n2[1];}else{mx/=ml;my/=ml;}const d=Math.min(2,1/Math.max(.2,mx*n2[0]+my*n2[1]))*bev;return{x:p.x+mx*d,y:p.y+my*d};});
+    for(let i=0;i<n;i++){const[nx,ny,len]=NR[i];if(len<1e-6)continue;const j=(i+1)%n,a=r[i],b=r[j],a2=EX[i],b2=EX[j];
+      if(bev){/* 斜面的法線：邊的方向 × 往外往後的方向 */const e=[b.x-a.x,b.y-a.y,0],d=[a2.x-a.x,a2.y-a.y,-bev];let nn=[e[1]*d[2]-e[2]*d[1],e[2]*d[0]-e[0]*d[2],e[0]*d[1]-e[1]*d[0]];if(nn[0]*nx+nn[1]*ny<0)nn=nn.map(v=>-v);const l=Math.hypot(...nn)||1;nn=nn.map(v=>v/l);
+        const rn=seen(nn,[(a.x+b2.x)/2,(a.y+b2.y)/2,-bev/2]);if(rn)push(ri*2+1,i,[proj(a.x,a.y,0),proj(b.x,b.y,0),proj(b2.x,b2.y,-bev),proj(a2.x,a2.y,-bev)],rn,'b');}
+      if(D>bev){const rn=seen([nx,ny,0],[(a2.x+b2.x)/2,(a2.y+b2.y)/2,-(D+bev)/2]);if(rn)push(ri*2,i,[proj(a2.x,a2.y,-bev),proj(b2.x,b2.y,-bev),proj(b2.x,b2.y,-D),proj(a2.x,a2.y,-D)],rn,'s');}}});
   quads.sort((p,q)=>p.z-q.z);const out=[];let run=null;
-  const col=lv=>{const k=lv/LV*1.12;return'#'+[sr,sg,sbl].map(v=>Math.round(clamp(v*k,0,255)).toString(16).padStart(2,'0')).join('');};
-  for(const t of quads){if(!run||run.lv!==t.lv||run.subs.length>=400){run={lv:t.lv,subs:[]};out.push(run);}for(const q of t.subs)run.subs.push({closed:true,nodes:q.map(p=>N(p.x,p.y))});}
-  const objs=out.map(r=>{const o=newObj('path',{subs:r.subs,rule:'nonzero',name:'立體 側面'});o.fill={t:'solid',c:col(r.lv),c2:'#ffffff',a:0};o.stroke={...o.stroke,on:true,c:col(r.lv),w:.35,join:'round'};o.opacity=src.opacity;o.L=src.L;return o;});
+  const col=(lv,kind)=>{const k=lv/LV*(kind==='b'?1.05:1.12),c=kind==='b'?[fr,fg,fbl]:[sr,sg,sbl];return'#'+c.map(v=>Math.round(clamp(v*k,0,255)).toString(16).padStart(2,'0')).join('');};
+  for(const t of quads){if(!run||run.lv!==t.lv||run.kind!==t.kind||run.subs.length>=400){run={lv:t.lv,kind:t.kind,subs:[]};out.push(run);}for(const q of t.subs)run.subs.push({closed:true,nodes:q.map(p=>N(p.x,p.y))});}
+  const objs=out.map(r=>{const o=newObj('path',{subs:r.subs,rule:'nonzero',name:r.kind==='b'?'立體 斜角':'立體 側面'});o.fill={t:'solid',c:col(r.lv,r.kind),c2:'#ffffff',a:0};o.stroke={...o.stroke,on:true,c:col(r.lv,r.kind),w:.35,join:'round'};o.opacity=src.opacity;o.L=src.L;return o;});
   const f=clone(base);f.id=uid++;f.type='path';['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','w','h','cx','cy','rx','ry'].forEach(k=>delete f[k]);f.rot=0;f.subs=base.subs;mapSubs(f,f,(x,y)=>{const q=proj(x,y,0);return[q.x,q.y];});f.name='立體 正面';delete f.x3;delete f.sym;delete f.symI;f.L=src.L;
   objs.push(f);return objs;}
 function x3Of(o){if(!o)return null;if(o.x3)return o;if(o.x3of!=null)return byId(o.x3of)||null;return null;}
@@ -1473,12 +1479,12 @@ function x3Apply(src,P){/* 建立或重建；回傳群組成員 id */P={...X3D,.
   if(old.length&&src.x3&&src.x3.fb){/* 使用者移動過立體物件：原稿跟著移 */const f=old.find(o=>o.name==='立體 正面');if(f){const b=aabb([f]),dx=b.x-src.x3.fb.x,dy=b.y-src.x3.fb.y;if(Math.abs(dx)>.01||Math.abs(dy)>.01)translate(src,clone(src),dx,dy);}}
   const at=old.length?S.objs.indexOf(old[0]):S.objs.indexOf(src)+1;S.objs=S.objs.filter(o=>o.x3of!==src.id);
   const made=x3Build(src,P),g=old.length&&old[0].g?old[0].g:uid++;made.forEach(o=>{o.g=g;o.x3of=src.id;});S.objs.splice(Math.min(at,S.objs.length),0,...made);
-  src.visible=false;src.x3={depth:+P.depth,rx:+P.rx,ry:+P.ry,light:+P.light,side:P.side||'',fb:(()=>{const b=aabb([made[made.length-1]]);return{x:b.x,y:b.y};})()};if(!/立體原稿/.test(src.name||''))src.name='立體原稿 '+(src.name||'');
+  src.visible=false;src.x3={depth:+P.depth,rx:+P.rx,ry:+P.ry,light:+P.light,side:P.side||'',bevel:+P.bevel||0,persp:+P.persp||0,fb:(()=>{const b=aabb([made[made.length-1]]);return{x:b.x,y:b.y};})()};if(!/立體原稿/.test(src.name||''))src.name='立體原稿 '+(src.name||'');
   return made.map(o=>o.id);}
 function x3Release(src){/* 拿掉立體：刪掉做出來的，原稿顯示回來 */S.objs=S.objs.filter(o=>o.x3of!==src.id);src.visible=true;delete src.x3;src.name=(src.name||'').replace(/^立體原稿 /,'');return src.id;}
 function x3Expand(src){/* 展開：留下做出來的路徑，刪掉原稿（之後不能再調角度） */S.objs.filter(o=>o.x3of===src.id).forEach(o=>delete o.x3of);S.objs=S.objs.filter(o=>o!==src);}
 function x3Targets(){const l=selObjs(),set=new Map();for(const o of l){const s=x3Of(o);if(s)set.set(s.id,s);else if(['rect','ellipse','path','text'].includes(o.type))set.set(o.id,o);}return[...set.values()];}
-reg('object.extrude3d','立體（3D 擠出）：把選取的形狀或文字拉出厚度、轉角度，側面依光線上色；選到已經是立體的會照新數值重做','depth（厚度，像素）, rx（上下轉，-80～80 度）, ry（左右轉，-80～80 度）, light（光線方向 0-360 度，315＝左上）, side（側面顏色，不給＝正面顏色加深）, release（true＝拿掉立體，變回原本）, expand（true＝變成一般路徑，不能再調）',a=>{
+reg('object.extrude3d','立體（3D 擠出）：把選取的形狀或文字拉出厚度、轉角度，側面依光線上色；選到已經是立體的會照新數值重做','depth（厚度，像素）, rx（上下轉，-80～80 度）, ry（左右轉，-80～80 度）, light（光線方向 0-360 度，315＝左上）, bevel（斜角寬度 0-40 像素）, persp（透視 0-100，0＝沒有）, side（側面顏色，不給＝正面顏色加深）, release（true＝拿掉立體，變回原本）, expand（true＝變成一般路徑，不能再調）',a=>{
   const t=x3Targets();if(!t.length)throw new Error('先選形狀或文字');let ids=[];
   for(const s of t){if(a.release){ids.push(x3Release(s));continue;}if(a.expand){if(!s.x3)continue;const m=S.objs.filter(o=>o.x3of===s.id).map(o=>o.id);x3Expand(s);ids.push(...m);continue;}ids.push(...x3Apply(s,a));}
   setSel(ids);raby.lastResult=ids;S._lbl=a.release?'拿掉立體':a.expand?'展開立體':'立體（3D 擠出）';return ids;});
@@ -1486,19 +1492,19 @@ function x3UI(){const t=x3Targets();if(!t.length)return toast('先選形狀或�
   const P={...X3D,...(t[0].x3||{})};delete P.fb;document.querySelector('.x3Pan')?.remove();const pan=document.createElement('div');pan.className='x3Pan';
   pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:250px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
   pan.innerHTML='<b style="display:block;margin-bottom:8px">立體（3D 擠出）</b><div class="x3Pre" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px"></div>';
-  const PRE=[['右下厚度',{rx:-20,ry:30}],['左下厚度',{rx:-20,ry:-30}],['往上看',{rx:25,ry:20}],['平面厚字',{rx:-8,ry:10}],['等角',{rx:-35,ry:45}]];
-  const go=()=>{try{S.objs=before.slice();t.forEach(restore);const ids=[];t.forEach(s=>ids.push(...x3Apply(s,P)));S.sel=ids;render();}catch(e){toast(e.message);}};
+  const PRE=[['右下厚度',{rx:-20,ry:-30,persp:0}],['左下厚度',{rx:-20,ry:30,persp:0}],['往上看',{rx:25,ry:20,persp:0}],['平面厚字',{rx:-8,ry:10,persp:0}],['等角',{rx:-35,ry:45,persp:0}],['斜角浮雕',{rx:-15,ry:-20,bevel:6,depth:30}],['透視大標',{rx:-25,ry:0,persp:60,depth:80}]];
+  let pend=0;const go=()=>{if(pend)return;pend=requestAnimationFrame(()=>{pend=0;go2();});},go2=()=>{try{S.objs=before.slice();t.forEach(restore);const ids=[];t.forEach(s=>ids.push(...x3Apply(s,P)));S.sel=ids;render();}catch(e){toast(e.message);}};
   PRE.forEach(([n,v])=>{const b=document.createElement('button');b.textContent=n;b.style.cssText='padding:3px 7px;font-size:12px';b.onclick=()=>{Object.assign(P,v);sync();go();};pan.querySelector('.x3Pre').append(b);});
-  const rows=[['depth','厚度',0,400,1],['ry','左右轉',-80,80,1],['rx','上下轉',-80,80,1],['light','光線方向',0,359,1]],ins={};
+  const rows=[['depth','厚度',0,400,1],['ry','左右轉',-80,80,1],['rx','上下轉',-80,80,1],['bevel','斜角',0,40,1],['persp','透視',0,100,1],['light','光線方向',0,359,1]],ins={};
   for(const[k,lab,mn,mx,st]of rows){const r=document.createElement('label');r.style.cssText='display:flex;align-items:center;gap:6px;margin:5px 0';r.innerHTML=`<span style="width:58px">${lab}</span>`;const i=document.createElement('input');i.type='range';i.min=mn;i.max=mx;i.step=st;i.value=P[k];i.style.flex='1';const v=document.createElement('span');v.style.cssText='width:34px;text-align:right';v.textContent=P[k];
     i.oninput=()=>{P[k]=+i.value;v.textContent=i.value;go();};i.onchange=()=>i.blur();ins[k]=[i,v];r.append(i,v);pan.append(r);}
   const sr=document.createElement('label');sr.style.cssText='display:flex;align-items:center;gap:6px;margin:6px 0';sr.innerHTML='<span style="width:58px">側面顏色</span>';const sc=document.createElement('input');sc.type='color';sc.value=P.side||'#555555';const au=document.createElement('button');au.textContent='自動';au.style.fontSize='12px';
   sc.oninput=()=>{P.side=sc.value;go();};au.onclick=()=>{P.side='';go();};sr.append(sc,au);pan.append(sr);
   const sync=()=>{for(const k in ins){ins[k][0].value=P[k];ins[k][1].textContent=P[k];}};
   const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:10px';const ok=document.createElement('button'),no=document.createElement('button');ok.textContent='確定';no.textContent='取消';ok.className='pri';bt.append(no,ok);pan.append(bt);
-  const tip=document.createElement('div');tip.style.cssText='color:var(--mut,#999);font-size:11px;margin-top:8px;line-height:1.5';tip.textContent='正面還是可以編輯的路徑；之後選它再按一次「立體」可以重調。不是真的 3D 模型：沒有斜角、貼圖和透視。';pan.append(tip);
+  const tip=document.createElement('div');tip.style.cssText='color:var(--mut,#999);font-size:11px;margin-top:8px;line-height:1.5';tip.textContent='正面還是可以編輯的路徑；之後選它再按一次「立體」可以重調。不是真的 3D 模型：沒有貼圖和反光；斜角是往外切一圈，很細的字斜角太大會亂。';pan.append(tip);
   const close=()=>{pan.remove();document.removeEventListener('keydown',kd,true);};const kd=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();no.click();}else if(e.key==='Enter'&&!(e.target&&e.target.tagName==='INPUT'&&e.target.type!=='range')){e.preventDefault();e.stopPropagation();ok.click();}};document.addEventListener('keydown',kd,true);
-  ok.onclick=()=>{close();S._lbl='立體（3D 擠出）';commit();buildLayers();buildProps();toast('已做出立體（原稿藏起來了；選它再按「立體」可以重調）');};
-  no.onclick=()=>{close();S.objs=before;t.forEach(restore);S.sel=t.map(s=>s.id).filter(id=>byId(id)&&V(byId(id)));render();buildLayers();buildProps();};
+  ok.onclick=()=>{if(pend){cancelAnimationFrame(pend);pend=0;go2();}close();S._lbl='立體（3D 擠出）';commit();buildLayers();buildProps();toast('已做出立體（原稿藏起來了；選它再按「立體」可以重調）');};
+  no.onclick=()=>{if(pend){cancelAnimationFrame(pend);pend=0;}close();S.objs=before;t.forEach(restore);S.sel=t.map(s=>s.id).filter(id=>byId(id)&&V(byId(id)));render();buildLayers();buildProps();};
   document.body.append(pan);go();}
 (function(){try{const m=MENUS.find(m=>m[0]==='效果');if(m&&!m[1].some(it=>it&&/立體/.test(it[0])))m[1].push(null,['立體（3D 擠出）…','',x3UI],['拿掉立體（變回原本）','',()=>{runCmd('object.extrude3d',{release:true});commit();}],['展開立體（變成一般路徑）','',()=>{runCmd('object.extrude3d',{expand:true});commit();}]);}catch(e){}})();

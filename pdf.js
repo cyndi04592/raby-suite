@@ -1098,7 +1098,7 @@ async function addFiles(files){let pages=0;const bad=[];
       else if(/\.docx$/i.test(f.name)){const r=await docxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
         r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
         setTimeout(()=>toast(`${f.name} 轉成 ${r.pages.length} 頁。字型用電腦裡相近的字，換行可能跟 Word 有一點不同；點兩下頁面可以改字`+(r.notes.length?'。注意：'+r.notes.join('；'):''),),1200);A.lastDocxNotes=r.notes;}
-      else if(/\.xlsx$/i.test(f.name)){const r=await xlsxPages(f),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
+      else if(/\.xlsx$/i.test(f.name)){const r=await xlsxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
         r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
         setTimeout(()=>toast(`${f.name} 轉成 ${r.pages.length} 頁（每個工作表照列印的樣子排，太寬會縮小）`+(r.notes.length?'。注意：'+r.notes.join('；'):'')),1200);A.lastDocxNotes=r.notes;}
       else if(/\.pptx$/i.test(f.name)){const r=await pptxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
@@ -1728,8 +1728,8 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
       case'pStyle':break;}}return o;};
   let dP={},dR={sz:10};
   if(sx){const dd=dxDesc(sx,'docDefaults')[0];if(dd){dR=rpr(dxKid(dxDesc(dd,'rPrDefault')[0],'rPr'),dR);dP=ppr(dxKid(dxDesc(dd,'pPrDefault')[0],'pPr'),dP);}
-    for(const s of dxKids(sx.documentElement,'style')){const id=dxA(s,'styleId'),ty=dxA(s,'type');const b=dxKid(s,'basedOn');ST.set(id,{ty,base:b&&dxA(b,'val'),p:dxKid(s,'pPr'),r:dxKid(s,'rPr'),tbl:dxKid(s,'tblPr'),name:(dxA(dxKid(s,'name'),'val')||'')});if(dxA(s,'default')==='1'){if(ty==='paragraph')defP=id;if(ty==='table')defT=id;}}}
-  const SC=new Map();const sty=id=>{if(!id||!ST.has(id))return{p:{},r:{}};if(SC.has(id))return SC.get(id);SC.set(id,{p:{},r:{}});const s=ST.get(id),b=s.base?sty(s.base):{p:{},r:{}},o={p:ppr(s.p,b.p),r:rpr(s.r,b.r),tbl:s.tbl||b.tbl,name:s.name};SC.set(id,o);return o;};
+    for(const s of dxKids(sx.documentElement,'style')){const id=dxA(s,'styleId'),ty=dxA(s,'type');const b=dxKid(s,'basedOn');const cond={};for(const c of dxKids(s,'tblStylePr'))cond[dxA(c,'type')]={p:dxKid(c,'pPr'),r:dxKid(c,'rPr'),tc:dxKid(c,'tcPr')};ST.set(id,{ty,base:b&&dxA(b,'val'),p:dxKid(s,'pPr'),r:dxKid(s,'rPr'),tbl:dxKid(s,'tblPr'),tc:dxKid(s,'tcPr'),cond,name:(dxA(dxKid(s,'name'),'val')||'')});if(dxA(s,'default')==='1'){if(ty==='paragraph')defP=id;if(ty==='table')defT=id;}}}
+  const SC=new Map();const sty=id=>{if(!id||!ST.has(id))return{p:{},r:{}};if(SC.has(id))return SC.get(id);SC.set(id,{p:{},r:{}});const s=ST.get(id),b=s.base?sty(s.base):{p:{},r:{}},o={p:ppr(s.p,b.p),r:rpr(s.r,b.r),tbl:s.tbl||b.tbl,tc:s.tc||b.tc,cond:{...(b.cond||{}),...(s.cond||{})},name:s.name};SC.set(id,o);return o;};
   /* 編號 */
   const nx=dxXml(await z.text('word/numbering.xml')),ABS=new Map(),NUM=new Map(),CNT=new Map();
   if(nx){for(const a of dxKids(nx.documentElement,'abstractNum')){const L=[];for(const l of dxKids(a,'lvl')){const g=n=>dxA(dxKid(l,n),'val');const rp=rpr(dxKid(l,'rPr'),{});L[+dxA(l,'ilvl')]={fmt:g('numFmt')||'decimal',txt:g('lvlText')??'',start:+(g('start')||1),p:ppr(dxKid(l,'pPr'),{}),r:rp,suff:g('suff')||'tab'};}ABS.set(dxA(a,'abstractNumId'),L);}
@@ -1780,6 +1780,8 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     const gd=dxDesc(box,'graphicData')[0],uri=gd?gd.getAttribute('uri')||'':'';const blip=dxDesc(box,'blip')[0],tb=dxDesc(box,'txbxContent')[0];
     let item=null;if(blip){item={img:await loadImg(part,blip.getAttribute('r:embed'),rmap),w,h};}
     else if(tb){item={tbx:tb,w,h,fill:(()=>{const sp=dxDesc(box,'spPr')[0],sf=sp&&dxKid(sp,'solidFill'),c=sf&&dxKid(sf,'srgbClr');return c?'#'+c.getAttribute('val').toLowerCase():null;})()};}
+    else if(/chart/.test(uri)&&await(async()=>{const ce=dxDesc(gd,'chart')[0],r=ce&&rmap.get(ce.getAttribute('r:id'));if(!r||!r.path)return false;const cx=dxXml(await z.text(r.path));if(!cx)return false;const T=ooThemeColors(th);
+        const cv=rabyChart(cx,w,h,['accent1','accent2','accent3','accent4','accent5','accent6'].map(k=>T[k]).filter(Boolean),el=>ooColor(el,T));if(!cv)return false;const id='docx:chart:'+file.name+':'+r.path;assetsOut.set(id,{url:cv.toDataURL('image/png'),w:cv.width,h:cv.height,kind:'img'});notes.add('圖表轉成圖片（看起來接近原本，字不能搜尋）');item={img:id,w,h};return true;})());
     else if(/chart|diagram/.test(uri)){notes.add('圖表、SmartArt 沒辦法轉，那裡會是灰色方框');item={img:null,w,h};}
     else{const sp=dxDesc(box,'spPr')[0],sf=sp&&dxKid(sp,'solidFill'),c=sf&&dxKid(sf,'srgbClr');if(c&&w&&h)item={rect:'#'+c.getAttribute('val').toLowerCase(),w,h};else return;}
     item.r=st;
@@ -1858,12 +1860,19 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     const B={...(bord(tsty.tbl&&dxKid(tsty.tbl,'tblBorders'))||{}),...(bord(tp&&dxKid(tp,'tblBorders'))||{})};
     const grid=dxKids(dxKid(tbl,'tblGrid'),'gridCol').map(g=>+dxA(g,'w')/20||0);const tot=grid.reduce((a,b)=>a+b,0)||width;const k=tot>width?width/tot:1;const G=grid.map(g=>g*k);
     const jc=dxA(tp&&dxKid(tp,'jc'),'val'),ind=+(dxA(tp&&dxKid(tp,'tblInd'),'w')||0)/20;const tw=G.reduce((a,b)=>a+b,0);const tx=jc==='center'?(width-tw)/2:jc==='right'||jc==='end'?width-tw:ind;
+    /* 表格樣式的條件格式（第一列、最後一列、第一欄、橫條紋…），照 tblLook 開關 */const lk=tp&&dxKid(tp,'tblLook'),lv=lk&&dxA(lk,'val')?parseInt(dxA(lk,'val'),16):0x04a0,LF=k=>{const a=lk&&dxA(lk,k);return a!=null?a==='1'||a==='true':!!(lv&{firstRow:0x20,lastRow:0x40,firstColumn:0x80,lastColumn:0x100,noHBand:0x200,noVBand:0x400}[k]);};
+    const rbs=+(dxA(tsty.tbl&&dxKid(tsty.tbl,'tblStyleRowBandSize'),'val')||1),cbs=+(dxA(tsty.tbl&&dxKid(tsty.tbl,'tblStyleColBandSize'),'val')||1),CND=tsty.cond||{};const nRows=dxKids(tbl,'tr').length,nCols=dxKids(dxKid(tbl,'tblGrid'),'gridCol').length;
+    const condOf=(ri,ci,span)=>{const L=[],fr=LF('firstRow')&&ri===0,lr=LF('lastRow')&&ri===nRows-1,fc=LF('firstColumn')&&ci===0,lc=LF('lastColumn')&&ci+span>=nCols;
+      if(!LF('noVBand')){const i=ci-(LF('firstColumn')?1:0);if(i>=0&&!fc&&!lc)L.push(Math.floor(i/cbs)%2?'band2Vert':'band1Vert');}if(!LF('noHBand')&&!fr&&!lr){const i=ri-(LF('firstRow')?1:0);if(i>=0)L.push(Math.floor(i/rbs)%2?'band2Horz':'band1Horz');}
+      if(fc)L.push('firstCol');if(lc)L.push('lastCol');if(fr)L.push('firstRow');if(lr)L.push('lastRow');if(fr&&fc)L.push('nwCell');if(fr&&lc)L.push('neCell');if(lr&&fc)L.push('swCell');if(lr&&lc)L.push('seCell');return L.map(k=>CND[k]).filter(Boolean);};
+    const tcShd=e=>{const sh=e&&dxKid(e,'shd'),f=sh&&dxA(sh,'fill');return f&&f!=='auto'?'#'+f.toLowerCase():null;};
     const rows=[],vm=[];const trs=dxKids(tbl,'tr');
     for(let ri=0;ri<trs.length;ri++){const tr=trs[ri],trp=dxKid(tr,'trPr'),hh=trp&&dxKid(trp,'trHeight'),hdr=!!(trp&&dxKid(trp,'tblHeader'));let col=+(dxA(trp&&dxKid(trp,'gridBefore'),'val')||0);const cells=[];
       for(const tc of dxKids(tr,'tc')){const cp=dxKid(tc,'tcPr'),span=+(dxA(cp&&dxKid(cp,'gridSpan'),'val')||1),v=cp&&dxKid(cp,'vMerge'),vmv=v?(dxA(v,'val')||'continue'):null;
-        const x=G.slice(0,col).reduce((a,b)=>a+b,0),w=G.slice(col,col+span).reduce((a,b)=>a+b,0)||40;const sh=cp&&dxKid(cp,'shd'),fill=sh&&dxA(sh,'fill')&&dxA(sh,'fill')!=='auto'?'#'+dxA(sh,'fill').toLowerCase():null;
-        const cb=bord(cp&&dxKid(cp,'tcBorders'))||{};const blocks=[];let h=0;
-        if(vmv!=='continue'){for(const b of tc.children){if(b.localName==='p'){const pl=await paraLines(b,w-10.8,part,rmap,ctx,tsty);blocks.push(pl);h+=(blocks.length>1?pl.before:0)+pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}
+        const x=G.slice(0,col).reduce((a,b)=>a+b,0),w=G.slice(col,col+span).reduce((a,b)=>a+b,0)||40;const sh=cp&&dxKid(cp,'shd');const cds=condOf(ri,col,span);let fill=sh&&dxA(sh,'fill')&&dxA(sh,'fill')!=='auto'?'#'+dxA(sh,'fill').toLowerCase():null;
+        if(!sh){fill=tcShd(tsty.tc);for(const c of cds){const f=tcShd(c.tc);if(f)fill=f;}}let cst=tsty;for(const c of cds)cst={...cst,p:c.p?ppr(c.p,cst.p):cst.p,r:c.r?rpr(c.r,cst.r):cst.r};
+        let cb0={};for(const c of cds)cb0={...cb0,...(bord(c.tc&&dxKid(c.tc,'tcBorders'))||{})};const cb={...cb0,...(bord(cp&&dxKid(cp,'tcBorders'))||{})};const blocks=[];let h=0;
+        if(vmv!=='continue'){for(const b of tc.children){if(b.localName==='p'){const pl=await paraLines(b,w-10.8,part,rmap,ctx,cst);blocks.push(pl);h+=(blocks.length>1?pl.before:0)+pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}
           else if(b.localName==='tbl'){notes.add('表格裡的表格會攤平成文字');for(const p of dxDesc(b,'p')){const pl=await paraLines(p,w-10.8,part,rmap,ctx,tsty);blocks.push(pl);h+=pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}}}}
         cells.push({x,w,col,span,vm:vmv,fill,cb,blocks,h:h+3});col+=span;}
       let rh=Math.max(14,...cells.map(c=>c.vm==='continue'?0:c.h));if(hh){const v=+dxA(hh,'val')/20,r=dxA(hh,'hRule');if(r==='exact')rh=v;else rh=Math.max(rh,v);}
@@ -1914,7 +1923,19 @@ function dxTextMarks(marks,str,x,base,H,size,st){/* 中英文分段放字（英�
   let X=x;for(const g of segs){const w=layoutText(g.s,[],size,{serif:st.serif,bold:st.b,italic:st.i,latin:g.latin}).width;if(marks)marks.push({k:'text',x:X,y:H-base,size,color:st.color||'#000000',text:g.s,font:st.serif?'serif':'sans',bold:!!st.b,italic:!!st.i,latin:g.latin,tc:0,a:0});X+=w;}
   return X-x;}
 const dxStrW=(str,size,st)=>dxTextMarks(null,str,0,0,0,size,st);
-async function xlsxPages(file){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
+async function xlDrawings(z,sheetPath,x,notes,assetsOut,T){/* 回傳 [{r0,c0,ro0,co0,r1,c1,ro1,co1,ext?,chart?|asset?}]，偏移量換成點（pt） */const out=[];const dr=dxDesc(x,'drawing')[0];if(!dr)return out;
+  const relsOf=async part=>{const i=part.lastIndexOf('/'),dir=part.slice(0,i+1),rx=dxXml(await z.text(dir+'_rels/'+part.slice(i+1)+'.rels')),m=new Map();if(!rx)return m;for(const r of dxDesc(rx,'Relationship')){if(r.getAttribute('TargetMode')==='External')continue;let t=r.getAttribute('Target')||'';const parts=(t.startsWith('/')?t.slice(1):dir+t).split('/'),o=[];for(const q of parts){if(q==='..')o.pop();else if(q&&q!=='.')o.push(q);}m.set(r.getAttribute('Id'),o.join('/'));}return m;};
+  const rid=e=>e&&[...e.attributes].find(a=>a.localName==='id'||a.localName==='embed')?.value;const sr=await relsOf(sheetPath),dp=sr.get(rid(dr));const dx=dp&&dxXml(await z.text(dp));if(!dx)return out;const drs=await relsOf(dp);
+  const E=v=>(+v||0)/12700,pos=e=>e?{c:+((dxKid(e,'col')||{}).textContent||0),co:E((dxKid(e,'colOff')||{}).textContent),r:+((dxKid(e,'row')||{}).textContent||0),ro:E((dxKid(e,'rowOff')||{}).textContent)}:null;
+  const pal=['accent1','accent2','accent3','accent4','accent5','accent6'].map(k=>T[k]).filter(Boolean),col=el=>ooColor(el,T);
+  for(const an of [...dx.documentElement.children]){if(!/Anchor$/.test(an.localName))continue;const f=pos(dxKid(an,'from'));if(!f)continue;const t=pos(dxKid(an,'to')),ex=dxKid(an,'ext');const a={r0:f.r,c0:f.c,ro0:f.ro,co0:f.co,r1:t?t.r:f.r,c1:t?t.c:f.c,ro1:t?t.ro:0,co1:t?t.co:0,ext:!t&&ex?{w:E(ex.getAttribute('cx')),h:E(ex.getAttribute('cy'))}:null};
+    const ch=dxDesc(an,'chart')[0],bl=dxDesc(an,'blip')[0];
+    if(ch){const cp=drs.get(rid(ch)),cx=cp&&dxXml(await z.text(cp));if(cx){a.chart=cx;a.pal=pal;a.col=col;notes.add('圖表轉成圖片（看起來接近原本，字不能搜尋）');out.push(a);}}
+    else if(bl){const ip=drs.get(rid(bl));if(!ip)continue;const ext=(ip.split('.').pop()||'').toLowerCase(),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',bmp:'image/bmp',webp:'image/webp'}[ext];if(!mime){notes.add(`有 ${ext.toUpperCase()} 格式的圖沒辦法轉`);continue;}
+      const b=await z.bytes(ip);if(!b)continue;try{const bm=await createImageBitmap(new Blob([b],{type:mime})),k=Math.min(1,2000/Math.max(bm.width,bm.height)),c=mkCanvas(Math.max(1,Math.round(bm.width*k)),Math.max(1,Math.round(bm.height*k)));c.getContext('2d').drawImage(bm,0,0,c.width,c.height);a.asset='xlsx:'+ip+':'+(assetsOut.size+1);assetsOut.set(a.asset,{url:c.toDataURL(mime==='image/jpeg'?'image/jpeg':'image/png',.9),w:c.width,h:c.height,kind:'img'});out.push(a);}catch(e){notes.add('有圖片讀不出來');}}
+    else if(dxDesc(an,'sp').length)notes.add('工作表上的形狀、文字方塊沒有轉進來');}
+  return out;}
+async function xlsxPages(file,assetsOut){assetsOut=assetsOut||new Map();const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
   const wb=dxXml(await z.text('xl/workbook.xml'));if(!wb)throw new Error('找不到 Excel 內容（可能不是 .xlsx）');
   const wrel=dxXml(await z.text('xl/_rels/workbook.xml.rels')),RM=new Map();if(wrel)for(const r of dxDesc(wrel,'Relationship')){let t=r.getAttribute('Target')||'';t=t.startsWith('/')?t.slice(1):'xl/'+t;RM.set(r.getAttribute('Id'),t.replace(/\/\.\//g,'/'));}
   const date1904=!!dxDesc(wb,'workbookPr').find(e=>/1|true/.test(e.getAttribute('date1904')||''));
@@ -1944,6 +1965,10 @@ async function xlsxPages(file){const z=await unzipFiles(await file.arrayBuffer()
       if(m&&m[3]){num=v.toExponential(dec).toUpperCase().replace(/E([+-])(\d)$/,'E$10$2');}else{let s=Math.abs(v).toFixed(dec);let[ip,fp]=s.split('.');if(ip==='0'&&minInt===0)ip='';ip=ip.padStart(minInt,'0');if(comma)ip=ip.replace(/\B(?=(\d{3})+(?!\d))/g,',');num=(v<0&&secs[1]==null?'-':'')+ip+(fp!=null?'.'+fp:'');}}
     const i0=sec.search(/[#0]/),i1=i0<0?-1:i0+(m?m[0].length:0);let out=i0<0?sec:sec.slice(0,i0)+num+sec.slice(i1);out=out.replace(/@/g,'').replace(/\u0001([A-Z])\u0002/g,(mm,i)=>lits[i.charCodeAt(0)-65]);return{s:out.trim()?out:num,color:red?'#ff0000':null};}
   const colN=s=>{let n=0;for(const ch of s)n=n*26+ch.charCodeAt(0)-64;return n-1;},ref=r=>{const m=/^([A-Z]+)(\d+)$/.exec(r||'');return m?[+m[2]-1,colN(m[1])]:null;};
+  const sheetTheme=ooThemeColors(dxXml(await z.text('xl/theme/theme1.xml')));
+  const VAL=new Map();/* 工作表名稱 → 格子值（給沒有存數值的圖表用） */for(const sh of dxDesc(wb,'sheet')){const pth=RM.get(sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id'));const sx2=pth&&dxXml(await z.text(pth));if(!sx2)continue;const m=new Map();
+    for(const c of dxDesc(sx2,'c')){const rc=ref(c.getAttribute('r'));if(!rc)continue;const t=c.getAttribute('t'),vE=dxKid(c,'v');let v=null;if(t==='s'&&vE)v=SS[+vE.textContent]??'';else if(t==='inlineStr')v=dxDesc(c,'t').map(e=>e.textContent).join('');else if(vE)v=t==='str'?vE.textContent:+vE.textContent;if(v!=null)m.set(rc[0]*16384+rc[1],v);}VAL.set(sh.getAttribute('name'),m);}
+  const refFn=f=>{const m=/^(?:'?(.+?)'?!)?\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?$/.exec(String(f).trim());if(!m)return null;const sv=VAL.get(m[1]||'')||[...VAL.values()][0];if(!sv)return null;const a=ref(m[2]+m[3]),b=m[4]?ref(m[4]+m[5]):a;if(!a||!b)return null;const out=[];for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++){const v=sv.get(r*16384+c);out.push(v==null?null:String(v));}return out;};
   const pages=[];const sheets=dxDesc(wb,'sheet').filter(s=>!/hidden/.test(s.getAttribute('state')||''));
   for(const sh of sheets){const path=RM.get(sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id'));const x=path&&dxXml(await z.text(path));if(!x)continue;
     const fmtPr=dxDesc(x,'sheetFormatPr')[0],defH=+(fmtPr&&fmtPr.getAttribute('defaultRowHeight')||15),defWch=+(fmtPr&&(fmtPr.getAttribute('defaultColWidth')||((+fmtPr.getAttribute('baseColWidth')||8)+.71))||8.43);
@@ -1957,7 +1982,9 @@ async function xlsxPages(file){const z=await unzipFiles(await file.arrayBuffer()
     if(maxR<0)continue;
     const merges=dxDesc(x,'mergeCell').map(m=>{const[a,b]=(m.getAttribute('ref')||'').split(':').map(ref);return a&&b?{r0:a[0],c0:a[1],r1:b[0],c1:b[1]}:null;}).filter(Boolean);const covered=new Set(),mergeAt=new Map();
     for(const m of merges){mergeAt.set(m.r0*16384+m.c0,m);for(let r=m.r0;r<=m.r1;r++)for(let c=m.c0;c<=m.c1;c++)if(r!==m.r0||c!==m.c0)covered.add(r*16384+c);maxR=Math.max(maxR,m.r1);maxC=Math.max(maxC,m.c1);}
+    /* v50：工作表上的圖表、圖片（drawing 檔的格子錨點） */const anchors=await xlDrawings(z,path,x,notes,assetsOut,sheetTheme);for(const a of anchors){maxR=Math.max(maxR,a.r1);maxC=Math.max(maxC,a.c1);}
     const colW=i=>{const w=cw[i]!=null?cw[i]:defWch;return w?Math.round(w*7+5)*.75:0;},rowH=i=>{const r=rows.get(i);return r?r.h:defH;};
+    for(const a of anchors)if(a.ext){let c=a.c0,w=a.co0+a.ext.w-colW(c);while(w>0&&c<400){c++;w-=colW(c);}let r=a.r0,h=a.ro0+a.ext.h-rowH(r);while(h>0&&r<5000){r++;h-=rowH(r);}a.c1=c;a.r1=r;maxR=Math.max(maxR,r);maxC=Math.max(maxC,c);}
     const wrapLines=(str,sz,st,cwid)=>{const out=[];for(const ln of String(str).split('\n')){let cur='';for(const tok of ln.match(/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[^\s\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+\s*|\s+/g)||[]){if(cur&&dxStrW((cur+tok).trimEnd(),sz,st)>cwid){out.push(cur.trimEnd());cur=tok.trimStart();}else cur+=tok;}out.push(cur.trimEnd());}return out;};
     /* 沒有手動設列高的列：自動換行的格子要幾行就撐多高（跟 Excel 一樣） */
     for(const cl of cells.values()){if(!cl.xf.wrap||cl.v==null||mergeAt.has(cl.r*16384+cl.c))continue;const ro=rows.get(cl.r);if(ro&&ro.custom)continue;const f=cl.xf.font,sz=f.sz||11,st={b:f.b,i:f.i,serif:f.serif},w=Math.round((cw[cl.c]!=null?cw[cl.c]:defWch)*7+5)*.75-4;
@@ -1985,14 +2012,86 @@ async function xlsxPages(file){const z=await unzipFiles(await file.arrayBuffer()
         const lh=sz*1.25,th=lines.length*lh,va=cl.xf.va||'bottom';let ty=va==='top'?y0+1:va==='center'?(y0+y1-th)/2:y1-th-1;
         for(const ln of lines){const w=dxStrW(ln,fs,st),tx=ha==='right'?x1-pad-w:ha==='center'||ha==='centerContinuous'?(x0+x1-w)/2:x0+pad;dxTextMarks(page.marks,ln,tx,ty+sz*1.02,H,fs,st);if(f.u)box(tx,ty+sz*1.14,w,Math.max(.4,sz*.06),st.color);ty+=lh;}}
       for(const cl of [...cells.values()].filter(cl=>Y.has(cl.r)&&inC(cl))){const b=cl.xf.bd;if(!b)continue;const[x0,y0,x1,y1]=covered.has(cl.r*16384+cl.c)?[ML+(X[cl.c]-XO)*k,yOf(cl.r),ML+(X[cl.c+1]-XO)*k,yOf(cl.r)+Y.get(cl.r)[1]]:cellRect(cl);
-        if(b.top)box(x0-b.top.w/2,y0-b.top.w/2,x1-x0+b.top.w,b.top.w,b.top.c);if(b.bottom)box(x0-b.bottom.w/2,y1-b.bottom.w/2,x1-x0+b.bottom.w,b.bottom.w,b.bottom.c);if(b.left)box(x0-b.left.w/2,y0,b.left.w,y1-y0,b.left.c);if(b.right)box(x1-b.right.w/2,y0,b.right.w,y1-y0,b.right.c);}}}
-    if(dxDesc(x,'drawing').length)notes.add('工作表裡的圖表、圖片沒有轉進來');}
+        if(b.top)box(x0-b.top.w/2,y0-b.top.w/2,x1-x0+b.top.w,b.top.w,b.top.c);if(b.bottom)box(x0-b.bottom.w/2,y1-b.bottom.w/2,x1-x0+b.bottom.w,b.bottom.w,b.bottom.c);if(b.left)box(x0-b.left.w/2,y0,b.left.w,y1-y0,b.left.c);if(b.right)box(x1-b.right.w/2,y0,b.right.w,y1-y0,b.right.c);}
+      for(const a of anchors){if(!Y.has(a.r0)||a.c0<cA||a.c0>cB)continue;const ax0=ML+(X[a.c0]-XO+a.co0)*k,ay0=yOf(a.r0)+a.ro0*k;let ax1,ay1;if(a.ext){ax1=ax0+a.ext.w*k;ay1=ay0+a.ext.h*k;}else{ax1=ML+(X[Math.min(a.c1,X.length-2)]-XO+a.co1)*k;let yy=yOf(a.r0);for(let q=a.r0;q<a.r1;q++)yy+=rowH(q)*k;ay1=yy+a.ro1*k;}
+        const w=ax1-ax0,h=ay1-ay0;if(w<2||h<2)continue;let id=a.asset;if(a.chart){const cv=rabyChart(a.chart,w/k,h/k,a.pal,a.col,refFn);if(!cv)continue;id='xlsx:chart:'+file.name+':'+(assetsOut.size+1);assetsOut.set(id,{url:cv.toDataURL('image/png'),w:cv.width,h:cv.height,kind:'img'});}
+        if(id)page.marks.push({k:'img',asset:id,cx:ax0+w/2,cy:H-(ay0+h/2),w,h,a:0,blend:'normal'});}}}
+    }
   if(!pages.length)throw new Error('這個 Excel 檔沒有資料');
-  return{pages:pages.map(p=>({w:p.w,h:p.h,marks:p.marks})),notes:[...notes]};}
+  const keep=pages.filter(p=>p.marks.length);/* 圖表撐出來的空白頁不要 */
+  return{pages:(keep.length?keep:pages).map(p=>({w:p.w,h:p.h,marks:p.marks})),notes:[...notes]};}
 
 /* ---------- v49：PowerPoint 檔（.pptx）轉 PDF ----------
    每張投影片一頁：背景、母片／版面配置上的圖形、文字方塊（換行、對齊、項目符號、自動縮小）、圖片（含裁切）、形狀（矩形直接畫，其他形狀畫成圖）、表格。
    佈景主題色（accent1…、亮度調整）、版面配置占位框的位置和字級會照母片繼承。動畫、轉場、影片、SmartArt、圖表不會轉。 */
+/* v50：Office 圖表（c:chartSpace）自己畫成圖片：長條／橫條（並排、堆疊、百分比堆疊）、折線、區域、圓餅／環圈、散佈、雷達（當折線）。
+   用檔案裡存的數值快取（numCache／strCache），不重算公式。pal＝主題 accent1-6；col(el)＝把 a:solidFill 之類換成色碼的函式（可沒有）。 */
+function ooColor(e,T){/* Word／Excel 用：a:srgbClr／schemeClr／sysClr＋lumMod lumOff tint shade（T＝主題色表） */if(!e)return null;const v=e.getAttribute('val');let c=e.localName==='srgbClr'?'#'+(v||'000000').toLowerCase():e.localName==='sysClr'?'#'+(e.getAttribute('lastClr')||'000000').toLowerCase():e.localName==='schemeClr'?(T[{tx1:'dk1',bg1:'lt1',tx2:'dk2',bg2:'lt2'}[v]||v]||null):null;if(!c)return null;
+  let[r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255);const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0,sa=0,l=(mx+mn)/2;if(mx!==mn){const d=mx-mn;sa=l>.5?d/(2-mx-mn):d/(mx+mn);h=(mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4)/6;}
+  for(const m of e.children){const n=+(m.getAttribute('val')||0)/100000;if(m.localName==='lumMod')l*=n;else if(m.localName==='lumOff')l+=n;else if(m.localName==='tint')l=l+(1-l)*(1-n);else if(m.localName==='shade')l*=n;}l=Math.max(0,Math.min(1,l));
+  const f=k=>{const t=(k+h*12)%12,a=sa*Math.min(l,1-l);return Math.round((l-a*Math.max(-1,Math.min(t-3,9-t,1)))*255);};return'#'+[f(0),f(8),f(4)].map(q=>q.toString(16).padStart(2,'0')).join('');}
+function ooThemeColors(tx){const T={};if(tx)for(const k of['dk1','lt1','dk2','lt2','accent1','accent2','accent3','accent4','accent5','accent6','hlink','folHlink']){const e=dxDesc(tx,k)[0];if(e&&e.firstElementChild)T[k]=ooColor(e.firstElementChild,{});}return T;}
+function rabyChart(cx,W,H,pal,col,refFn){cx=cx&&cx.documentElement||cx;pal=pal&&pal.length?pal:['#4472c4','#ed7d31','#a5a5a5','#ffc000','#5b9bd5','#70ad47'];const K=3,c=mkCanvas(Math.round(W*K),Math.round(H*K)),x=c.getContext('2d');x.scale(K,K);
+  const pa=dxDesc(cx,'plotArea')[0];if(!pa)return null;const FONT='"Microsoft JhengHei","PingFang TC","Noto Sans TC","Noto Sans CJK TC",Arial,sans-serif',font=(sz,b)=>`${b?'bold ':''}${sz}px ${FONT}`;
+  const fillOfE=e=>{if(!e||!col)return null;const sp=dxKid(e,'spPr');if(!sp)return null;const sf=dxKid(sp,'solidFill');if(sf&&sf.firstElementChild)return col(sf.firstElementChild);const gf=dxKid(sp,'gradFill');if(gf){const g=dxDesc(gf,'gs')[0];if(g&&g.firstElementChild)return col(g.firstElementChild);}return null;};
+  const lineOfE=e=>{if(!e||!col)return null;const sp=dxKid(e,'spPr'),ln=sp&&dxKid(sp,'ln');if(!ln)return null;if(dxKid(ln,'noFill'))return'none';const sf=dxKid(ln,'solidFill');return sf&&sf.firstElementChild?col(sf.firstElementChild):null;};
+  const shade=(h,k)=>{const n=parseInt(h.slice(1),16),f=v=>Math.round(k<0?v*(1+k):v+(255-v)*k);return'#'+[n>>16&255,n>>8&255,n&255].map(v=>Math.max(0,Math.min(255,f(v))).toString(16).padStart(2,'0')).join('');};
+  const autoC=i=>{const b=pal[i%6],r=Math.floor(i/6);return r===0?b:shade(b,r%2?-.25*Math.ceil(r/2):.25*Math.ceil(r/2));};
+  const cache=e=>{const c2=e&&(dxDesc(e,'numCache')[0]||dxDesc(e,'strCache')[0]||dxDesc(e,'numLit')[0]||dxDesc(e,'strLit')[0]);if(!c2){/* 沒有存數值（有些程式產生的檔）：照公式到工作表拿 */const f=e&&dxDesc(e,'f')[0];const a=f&&refFn?refFn(f.textContent):null;return a?{a,fmt:'General'}:[];}const n=+((dxKid(c2,'ptCount')||{getAttribute:()=>0}).getAttribute('val'))||0,a=new Array(n).fill(null);for(const p of dxKids(c2,'pt')){const i=+p.getAttribute('idx'),v=(dxKid(p,'v')||{}).textContent;a[i]=v;}return{a,fmt:(dxKid(c2,'formatCode')||{}).textContent||'General'};};
+  const tval=e=>{if(!e)return null;const r=dxDesc(e,'rich')[0];if(r)return dxKids(r,'p').map(p=>dxDesc(p,'t').map(t=>t.textContent).join('')).join('\n');const s=cache(dxDesc(e,'strRef')[0]||e);return s.a?s.a.join(' '):null;};
+  const charts=[...pa.children].filter(e=>/Chart$/.test(e.localName)&&e.localName!=='chart');if(!charts.length)return null;
+  const allS=[];for(const ch of charts){const kind=ch.localName.replace(/3D/,'').replace(/Chart$/,''),barDir=(dxKid(ch,'barDir')||{getAttribute:()=>'col'}).getAttribute('val'),grp=(dxKid(ch,'grouping')||{getAttribute:()=>'clustered'}).getAttribute('val'),vary=(dxKid(ch,'varyColors')||{getAttribute:()=>'0'}).getAttribute('val')==='1';
+    for(const sr of dxKids(ch,'ser')){const idx=+((dxKid(sr,'idx')||{getAttribute:()=>allS.length}).getAttribute('val'));const v=cache(dxKid(sr,'val')||dxKid(sr,'yVal'));const ct=cache(dxKid(sr,'cat')||dxKid(sr,'xVal'));
+      const dpt=new Map();for(const d of dxKids(sr,'dPt')){const i=+((dxKid(d,'idx')||{getAttribute:()=>0}).getAttribute('val'));const f=fillOfE(d);if(f)dpt.set(i,f);}
+      const dl=dxKid(sr,'dLbls')||dxKid(ch,'dLbls'),showV=dl&&(dxKid(dl,'showVal')||{getAttribute:()=>'0'}).getAttribute('val')==='1',showP=dl&&(dxKid(dl,'showPercent')||{getAttribute:()=>'0'}).getAttribute('val')==='1';
+      allS.push({kind,barDir,grp,vary,name:tval(dxKid(sr,'tx'))||('數列 '+(idx+1)),vals:(v.a||[]).map(q=>q==null||q===''?null:+q),cats:ct.a||[],cfmt:ct.fmt,fmt:v.fmt,color:fillOfE(sr)||lineOfE(sr)||autoC(idx),line:lineOfE(sr),dpt,showV,showP,mark:kind==='line'&&!(dxKid(sr,'marker')&&dxDesc(dxKid(sr,'marker'),'symbol')[0]?.getAttribute('val')==='none'),smooth:(dxKid(sr,'smooth')||{getAttribute:()=>'0'}).getAttribute('val')==='1',idx});}}
+  if(!allS.length)return null;
+  x.fillStyle='#ffffff';const csp=dxKid(cx,'spPr');const bgF=csp&&col&&dxKid(csp,'solidFill')&&col(dxKid(csp,'solidFill').firstElementChild);if(!(csp&&dxKid(csp,'noFill')))x.fillRect(0,0,W,H);if(bgF){x.fillStyle=bgF;x.fillRect(0,0,W,H);}
+  const fs=Math.max(7,Math.min(12,Math.min(W,H)/22));let top=6,bot=H-6,lft=6,rgt=W-6;
+  const chEl=dxKid(cx,'chart'),tEl=chEl&&dxKid(chEl,'title'),autoDel=chEl&&(dxKid(chEl,'autoTitleDeleted')||{getAttribute:()=>'0'}).getAttribute('val')==='1';let title=tEl?tval(dxKid(tEl,'tx')):null;if(tEl&&!title&&allS.length===1)title=allS[0].name;if(!tEl&&!autoDel&&allS.length===1&&/pie|doughnut/.test(allS[0].kind))title=allS[0].name;
+  x.textBaseline='middle';x.textAlign='center';if(title){x.fillStyle='#404040';x.font=font(fs*1.4);x.fillText(title,W/2,top+fs);top+=fs*2.4;}
+  const pie=/pie|doughnut/.test(allS[0].kind);const leg=chEl&&dxKid(chEl,'legend');const lpos=leg?(dxKid(leg,'legendPos')||{getAttribute:()=>'r'}).getAttribute('val'):null;
+  const hz0=allS[0].kind==='bar'&&allS[0].barDir==='bar';const items0=pie?allS[0].cats.map((c2,i)=>({t:String(c2??(i+1)),c:allS[0].dpt.get(i)||autoC(i)})):allS.map(s=>({t:s.name,c:s.color})),items=hz0&&(lpos==='r'||lpos==='l')?items0.slice().reverse():items0;
+  if(lpos){x.font=font(fs);const sw=fs*.8;if(lpos==='r'||lpos==='l'){const lw=Math.min(W*.35,Math.max(...items.map(i=>x.measureText(i.t).width))+sw+14);const lx=lpos==='r'?W-lw-4:4;let ly=(top+bot)/2-items.length*fs*1.4/2;x.textAlign='left';
+      for(const it of items){x.fillStyle=it.c;x.fillRect(lx,ly-sw/2,sw,sw);x.fillStyle='#595959';x.fillText(it.t,lx+sw+5,ly,lw-sw-8);ly+=fs*1.4;}if(lpos==='r')rgt-=lw+6;else lft+=lw+6;}
+    else{const ws=items.map(i=>x.measureText(i.t).width+sw+16),tot=ws.reduce((a,b)=>a+b,0);let lx=Math.max(4,(W-tot)/2);const ly=lpos==='t'?top+fs*.6:bot-fs*.6;x.textAlign='left';items.forEach((it,i)=>{x.fillStyle=it.c;x.fillRect(lx,ly-sw/2,sw,sw);x.fillStyle='#595959';x.fillText(it.t,lx+sw+4,ly);lx+=ws[i];});if(lpos==='t')top+=fs*1.8;else bot-=fs*1.8;}}
+  const nf=(v,f)=>{if(v==null)return'';if(/%/.test(f||''))return(v*100).toFixed(/0\.0/.test(f)?1:0)+'%';const d=/0\.(0+)/.exec(f||'');let s2=d?v.toFixed(d[1].length):(Math.abs(v)>=1000||Number.isInteger(v)?String(Math.round(v*100)/100):String(+v.toPrecision(4)));if(/#,##/.test(f||''))s2=s2.replace(/\B(?=(\d{3})+(?!\d))/g,',');return s2;};
+  if(pie){const S0=allS[0],vals=S0.vals.map(v=>Math.max(0,v||0)),sum=vals.reduce((a,b)=>a+b,0)||1,cxp=(lft+rgt)/2,cyp=(top+bot)/2,R=Math.max(4,Math.min(rgt-lft,bot-top)/2-4),hole=S0.kind==='doughnut'?R*.5:0;
+    const fa=(dxKid(charts[0],'firstSliceAng')||{getAttribute:()=>0}).getAttribute('val');let a=-Math.PI/2+(+fa||0)*Math.PI/180;
+    vals.forEach((v,i)=>{const da=v/sum*Math.PI*2;x.beginPath();x.moveTo(cxp+Math.cos(a)*hole,cyp+Math.sin(a)*hole);x.arc(cxp,cyp,R,a,a+da);if(hole)x.arc(cxp,cyp,hole,a+da,a,true);x.closePath();x.fillStyle=S0.dpt.get(i)||autoC(i);x.fill();x.strokeStyle='#ffffff';x.lineWidth=1;x.stroke();
+      if((S0.showV||S0.showP)&&v>0){const m=a+da/2,rr=hole?(R+hole)/2:R*.65;x.fillStyle='#ffffff';x.font=font(fs,true);x.textAlign='center';x.fillText(S0.showP?Math.round(v/sum*100)+'%':nf(v,S0.fmt),cxp+Math.cos(m)*rr,cyp+Math.sin(m)*rr);}a+=da;});return c;}
+  const scatter=/scatter|bubble/.test(allS[0].kind);const catFmt=(allS.find(s=>s.cfmt)||{}).cfmt||'',isDate=!!dxKid(pa,'dateAx')||/[ymd]/i.test(catFmt.replace(/"[^"]*"/g,''));const catLab=i=>{const s=allS.find(s=>s.cats[i]!=null);if(!s)return String(i+1);const v=s.cats[i];if(isDate&&isFinite(+v)&&+v>0){const d=new Date(Date.UTC(1899,11,30)+(+v)*864e5);return d.getUTCFullYear()+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate();}return String(scatter?nf(+v,'General'):v);};
+  if(allS[0].kind==='radar'){const n=Math.max(...allS.map(s=>Math.max(s.vals.length,s.cats.length))),cxr=(lft+rgt)/2,cyr=(top+bot)/2+fs*.3,R=Math.max(4,Math.min(rgt-lft,bot-top)/2-fs*2);let m2=0;for(const s of allS)for(const v of s.vals)if(v!=null)m2=Math.max(m2,v);const st2=Math.pow(10,Math.floor(Math.log10(m2/4||1))),k2=[1,2,2.5,5,10].map(k=>k*st2).find(k=>k*5>=m2)||st2*10,top2=Math.ceil(m2/k2)*k2||1;
+    const P=(i,v)=>{const a=-Math.PI/2+i/n*Math.PI*2;return[cxr+Math.cos(a)*R*v/top2,cyr+Math.sin(a)*R*v/top2];};x.strokeStyle='#d9d9d9';x.lineWidth=.6;for(let t=k2;t<=top2+1e-9;t+=k2){x.beginPath();for(let i=0;i<n;i++){const p=P(i,t);i?x.lineTo(...p):x.moveTo(...p);}x.closePath();x.stroke();}
+    x.fillStyle='#595959';x.font=font(fs);x.textAlign='center';const catT=catLab;for(let i=0;i<n;i++){x.beginPath();x.moveTo(cxr,cyr);x.lineTo(...P(i,top2));x.stroke();const p=P(i,top2*1.13);x.fillText(catT(i),p[0],p[1]);}
+    const filled=dxDesc(charts[0],'radarStyle')[0]?.getAttribute('val')==='filled';for(const s of allS){x.beginPath();s.vals.forEach((v,i)=>{const p=P(i,v||0);i?x.lineTo(...p):x.moveTo(...p);});x.closePath();if(filled){x.globalAlpha=.85;x.fillStyle=s.color;x.fill();x.globalAlpha=1;}else{x.strokeStyle=s.color;x.lineWidth=2;x.stroke();}}return c;}
+  /* 座標軸 */
+  const bars=allS.filter(s=>s.kind==='bar'),horiz=bars.length&&bars[0].barDir==='bar',grp=bars.length?bars[0].grp:(allS[0].grp||'standard'),stacked=/stacked/i.test(grp),pct=/percent/i.test(grp);
+  const ncat=Math.max(...allS.map(s=>Math.max(s.vals.length,s.cats.length)));
+  let mn=0,mx=0;if(stacked){for(let i=0;i<ncat;i++){let p=0,n=0;for(const s of allS){const v=s.vals[i]||0;if(v>0)p+=v;else n+=v;}mx=Math.max(mx,p);mn=Math.min(mn,n);}if(pct){mx=1;mn=Math.min(0,mn);}}else for(const s of allS)for(const v of s.vals)if(v!=null){mx=Math.max(mx,v);mn=Math.min(mn,v);}
+  const valAx=dxKid(pa,'valAx'),scl=valAx&&dxKid(valAx,'scaling'),gv=(e,n)=>{const q=e&&dxKid(e,n);return q?+q.getAttribute('val'):null;};if(gv(scl,'max')!=null)mx=gv(scl,'max');if(gv(scl,'min')!=null)mn=gv(scl,'min');
+  const span=(mx-mn)||1,raw=span/5,mag=Math.pow(10,Math.floor(Math.log10(raw))),step=[1,2,2.5,5,10].map(k=>k*mag).find(k=>k>=raw)||mag*10;const lo=gv(scl,'min')!=null?mn:Math.floor(mn/step)*step,hi=gv(scl,'max')!=null?mx:Math.ceil(mx/step)*step;
+  const vfmt=pct?'0%':(valAx&&dxKid(valAx,'numFmt')?dxKid(valAx,'numFmt').getAttribute('formatCode'):allS[0].fmt);x.font=font(fs);const ticks=[];for(let v=lo;v<=hi+step*1e-6;v+=step)ticks.push(+v.toFixed(10));
+  const tw=Math.max(...ticks.map(v=>x.measureText(nf(v,vfmt)).width));
+  if(horiz){const cw=Math.min((rgt-lft)*.35,Math.max(...Array.from({length:ncat},(_,i)=>x.measureText(catLab(i)).width))+6);lft+=cw;bot-=fs*1.6;}else{lft+=tw+6;bot-=fs*1.8;}
+  const PW=rgt-lft,PH=bot-top;if(PW<10||PH<10)return c;const V=v=>horiz?lft+(v-lo)/(hi-lo||1)*PW:bot-(v-lo)/(hi-lo||1)*PH;
+  x.strokeStyle='#d9d9d9';x.lineWidth=.6;x.fillStyle='#595959';x.font=font(fs);for(const t of ticks){const p=V(t);x.beginPath();if(horiz){x.moveTo(p,top);x.lineTo(p,bot);}else{x.moveTo(lft,p);x.lineTo(rgt,p);}x.stroke();if(horiz){x.textAlign='center';x.fillText(nf(t,vfmt),p,bot+fs*.9);}else{x.textAlign='right';x.fillText(nf(t,vfmt),lft-4,p);}}
+  const band=(horiz?PH:PW)/Math.max(1,ncat),C=i=>horiz?top+band*(ncat-1-i+.5):lft+band*(i+.5);
+  /* 散佈圖：X 也是數值 */let XS=null;if(scatter){let a1=1e300,b1=-1e300;for(const s of allS)for(const q of s.cats){const v=+q;if(isFinite(v)){a1=Math.min(a1,v);b1=Math.max(b1,v);}}if(a1<b1)XS=v=>lft+(v-a1)/(b1-a1)*PW;}
+  x.fillStyle='#595959';x.textAlign='center';const every=Math.max(1,Math.ceil(ncat*fs*3.2/(horiz?PH*3:PW)));for(let i=0;i<ncat;i+=every){const t=catLab(i);if(horiz){x.textAlign='right';x.fillText(t,lft-4,C(i),lft-8);}else if(!XS)x.fillText(t,C(i),bot+fs*.9,band*every-2);}
+  x.strokeStyle='#bfbfbf';x.lineWidth=.8;x.beginPath();if(horiz){x.moveTo(V(Math.max(lo,Math.min(0,hi))),top);x.lineTo(V(Math.max(lo,Math.min(0,hi))),bot);}else{x.moveTo(lft,V(Math.max(lo,Math.min(0,hi))));x.lineTo(rgt,V(Math.max(lo,Math.min(0,hi))));}x.stroke();
+  /* 長條 */if(bars.length){const gap=(gv(charts.find(e=>e.localName.startsWith('bar')),'gapWidth')??150)/100,nb=stacked?1:bars.length,bw=band/(nb+gap);const pos=new Array(ncat).fill(0),neg=new Array(ncat).fill(0);
+    for(let i=0;i<ncat;i++){let tot=0;if(pct)for(const s of bars)tot+=Math.abs(s.vals[i]||0);bars.forEach((s,k)=>{let v=s.vals[i];if(v==null)return;if(pct)v=tot?v/tot:0;let a0,a1;if(stacked){if(v>=0){a0=pos[i];pos[i]+=v;a1=pos[i];}else{a0=neg[i];neg[i]+=v;a1=neg[i];}}else{a0=0;a1=v;}
+      const off=C(i)-band/2+gap*bw/2+(stacked?0:(horiz?nb-1-k:k)*bw);x.fillStyle=s.dpt.get(i)||(s.vary?autoC(i):s.color);const p0=V(Math.max(lo,Math.min(hi,a0))),p1=V(Math.max(lo,Math.min(hi,a1)));if(horiz)x.fillRect(Math.min(p0,p1),off,Math.abs(p1-p0),bw*.98);else x.fillRect(off,Math.min(p0,p1),bw*.98,Math.abs(p1-p0));
+      if(s.showV){x.fillStyle=stacked?'#ffffff':'#404040';x.font=font(fs*.9);x.textAlign='center';const t=nf(s.vals[i],s.fmt);if(horiz){x.textAlign=stacked?'center':'left';x.fillText(t,stacked?(p0+p1)/2:p1+3,off+bw/2);}else x.fillText(t,off+bw/2,stacked?(p0+p1)/2:p1-fs*.7);}});}}
+  /* 折線／區域／散佈 */const acc=new Array(ncat).fill(0),tot=new Array(ncat).fill(0);if(pct)for(const s of allS)s.vals.forEach((v,i)=>tot[i]+=Math.abs(v||0));
+  const nb2=allS.filter(s=>s.kind!=='bar');if(!stacked&&nb2.every(s=>s.kind==='area'))nb2.reverse();for(const s of nb2){const pts=[],base=[];s.vals.forEach((v,i)=>{if(v==null)return;let vv=pct?(tot[i]?v/tot[i]:0):v;const b0=stacked?acc[i]:0;if(stacked&&!/scatter|bubble/.test(s.kind)){acc[i]+=vv;vv=acc[i];}const px=XS?XS(+s.cats[i]):C(i);pts.push([px,V(vv)]);base.push([px,V(Math.max(lo,stacked?b0:0))]);});if(!pts.length)continue;
+    if(s.kind==='area'){x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));for(let i=base.length-1;i>=0;i--)x.lineTo(...base[i]);x.closePath();x.globalAlpha=.9;x.fillStyle=s.color;x.fill();x.globalAlpha=1;continue;}
+    if(s.kind==='bubble'){x.globalAlpha=.8;x.fillStyle=s.color;for(const p of pts){x.beginPath();x.arc(p[0],p[1],Math.max(4,Math.min(PW,PH)*.05),0,Math.PI*2);x.fill();}x.globalAlpha=1;continue;}
+    const lc=s.line&&s.line!=='none'?s.line:s.color;if(s.line!=='none'||s.kind!=='scatter'){x.strokeStyle=lc;x.lineWidth=2;x.lineJoin='round';x.beginPath();pts.forEach((p,i)=>{if(!i)x.moveTo(...p);else if(s.smooth){const q=pts[i-1],mxp=(q[0]+p[0])/2;x.bezierCurveTo(mxp,q[1],mxp,p[1],p[0],p[1]);}else x.lineTo(...p);});x.stroke();}
+    if(s.mark||s.kind==='scatter'){x.fillStyle=lc;for(const p of pts){x.beginPath();x.arc(p[0],p[1],2.4,0,Math.PI*2);x.fill();}}
+    if(s.showV){x.fillStyle='#404040';x.font=font(fs*.9);x.textAlign='center';pts.forEach((p,i)=>x.fillText(nf(s.vals[i],s.fmt),p[0],p[1]-fs*.8));}}
+  return c;}
 async function pptxPages(file,assetsOut){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
   const pres=dxXml(await z.text('ppt/presentation.xml'));if(!pres)throw new Error('找不到簡報內容（可能不是 .pptx）');
   const relsOf=async part=>{const i=part.lastIndexOf('/'),dir=part.slice(0,i+1),x=dxXml(await z.text(dir+'_rels/'+part.slice(i+1)+'.rels')),m=new Map();if(!x)return m;
@@ -2107,6 +2206,8 @@ async function pptxPages(file,assetsOut){const z=await unzipFiles(await file.arr
         for(const c of cells){if(c.fill)box(c.x,y,c.w,rh,c.fill);const fake=c.tc;const sp={localName:'sp'};textBox(c.tc,{x:c.x,y,w:c.w,h:rh},null,[],c.tsc);if(TS&&TS.line){box(c.x,y-.5,c.w,1,TS.line);box(c.x+c.w-.5,y,1,rh,TS.line);}
           for(const[s,ln]of[['T','lnT'],['B','lnB'],['L','lnL'],['R','lnR']]){const e=c.tcPr&&dxKid(c.tcPr,ln);if(!e)continue;const col=fillOf(e,th),w=e.getAttribute('w')?E(e.getAttribute('w')):.75;if(!col)continue;if(s==='T')box(c.x,y-w/2,c.w,w,col);if(s==='B')box(c.x,y+rh-w/2,c.w,w,col);if(s==='L')box(c.x-w/2,y,w,rh,col);if(s==='R')box(c.x+c.w-w/2,y,w,rh,col);}}
         y+=rh;ri++;}}
+    async function drawChart(gf,owner,xf){const ce=dxDesc(gf,'chart')[0],r=ce&&owner.r.get(rid(ce));if(!r)return false;const cx=dxXml(await z.text(r.path));if(!cx)return false;
+      const cv=rabyChart(cx,xf.w,xf.h,['accent1','accent2','accent3','accent4','accent5','accent6'].map(k=>th.color(k)).filter(Boolean),el=>colorEl(el,th));if(!cv)return false;notes.add('圖表轉成圖片（看起來接近原本，字不能搜尋）');pushImg(cv.toDataURL('image/png'),cv.width,cv.height,xf.x,xf.y,xf.w,xf.h,0);return true;}
     async function drawDiagram(gf,owner,xf){/* SmartArt：用 PowerPoint 存檔時一起存的「畫好的樣子」（drawing 檔） */const ri=dxDesc(gf,'relIds')[0];if(!ri)return false;const dm=[...ri.attributes].find(a=>a.localName==='dm');const dr=dm&&owner.r.get(dm.value);if(!dr)return false;
       const dx=dxXml(await z.text(dr.path));const ext=dx&&dxDesc(dx,'dataModelExt')[0];const rel=ext&&owner.r.get(ext.getAttribute('relId'));if(!rel)return false;const d=await load(rel.path);const tree=d.x&&dxDesc(d.x,'spTree')[0];if(!tree)return false;
       await walk(tree,d,q=>({...q,x:q.x+xf.x,y:q.y+xf.y}),false);return true;}
@@ -2117,7 +2218,7 @@ async function pptxPages(file,assetsOut){const z=await unzipFiles(await file.arr
         else if(ln==='grpSp'){const gx=dxDesc(dxKid(e,'grpSpPr'),'xfrm')[0];let o2=off;if(gx){const o=dxKid(gx,'off'),ex=dxKid(gx,'ext'),co=dxKid(gx,'chOff'),ce=dxKid(gx,'chExt');if(o&&ex&&co&&ce){const ox=E(o.getAttribute('x')),oy=E(o.getAttribute('y')),sx=E(ex.getAttribute('cx'))/(E(ce.getAttribute('cx'))||1),sy=E(ex.getAttribute('cy'))/(E(ce.getAttribute('cy'))||1),cx=E(co.getAttribute('x')),cy=E(co.getAttribute('y'));
               o2=xf=>off({...xf,x:ox+(xf.x-cx)*sx,y:oy+(xf.y-cy)*sy,w:xf.w*sx,h:xf.h*sy});}}await walk(e,owner,o2,skipPh);}
         else if(ln==='graphicFrame'){const xf=(()=>{const x=dxKid(e,'xfrm');if(!x)return null;const o=dxKid(x,'off'),ex=dxKid(x,'ext');return off({x:E(o.getAttribute('x')),y:E(o.getAttribute('y')),w:E(ex.getAttribute('cx')),h:E(ex.getAttribute('cy')),rot:0});})();const uri=(dxDesc(e,'graphicData')[0]||{getAttribute:()=>''}).getAttribute('uri')||'';
-          if(/table/.test(uri)&&xf)await drawTable(e,xf);else if(/diagram/.test(uri)&&xf&&await drawDiagram(e,owner,xf));else if(xf){notes.add('圖表、SmartArt 沒辦法轉，那裡會是灰色方框');box(xf.x,xf.y,xf.w,xf.h,'#eeeeee');}}
+          if(/table/.test(uri)&&xf)await drawTable(e,xf);else if(/diagram/.test(uri)&&xf&&await drawDiagram(e,owner,xf));else if(/chart/.test(uri)&&xf&&await drawChart(e,owner,xf));else if(xf){notes.add('圖表、SmartArt 沒辦法轉，那裡會是灰色方框');box(xf.x,xf.y,xf.w,xf.h,'#eeeeee');}}
         else if(ln==='AlternateContent'){const ch=dxKid(e,'Choice')||dxKid(e,'Fallback');if(ch)await walk(ch,owner,off,skipPh);}}}
     const id=v=>v;const showM=dxDesc(slide.x,'sld')[0]?.getAttribute('showMasterSp')!=='0'&&dxDesc(layout&&layout.x,'sldLayout')[0]?.getAttribute('showMasterSp')!=='0';
     if(master&&showM)await walk(dxDesc(master.x,'spTree')[0],master,id,true);if(layout&&dxDesc(slide.x,'sld')[0]?.getAttribute('showMasterSp')!=='0')await walk(dxDesc(layout.x,'spTree')[0],layout,id,true);
