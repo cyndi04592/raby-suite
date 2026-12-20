@@ -112,3 +112,13 @@ button,select{min-height:34px}input[type=range]{min-height:28px}
 .pt:hover{border-color:#ffffff33}.pt.on{border-color:#31a8ff}.pt.on span{color:#fff}
 #preStr{margin-top:6px}.preName{font-size:12px;color:var(--mut);line-height:1.5}
 .calBox{margin-top:8px}.calBox summary{cursor:pointer;font-size:12px;color:var(--mut);padding:4px 0}
+/* v45 局部調整（遮罩） */
+#mkOv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#mkOv .mkL{fill:none;stroke:#fff;stroke-width:1.5;filter:drop-shadow(0 0 1.5px #000)}
+#mkOv .mkL.dash{stroke-dasharray:6 5;opacity:.85}#mkOv .mkL.thin{stroke-width:1;opacity:.6}
+#mkOv .mkH{fill:#fff;stroke:var(--acc,#e0a040);stroke-width:2.5;pointer-events:all;cursor:move;filter:drop-shadow(0 1px 2px #000a)}
+#mkOv .mkH.big{fill:var(--acc,#e0a040);stroke:#fff}
+.mkBox .mkAdd{display:flex;gap:6px;margin:2px 0 6px}.mkBox .mkAdd button{flex:1}.mkBox .mkAdd button.on{background:var(--acc,#e0a040);color:#111}
+.mkChips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.mkChip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px!important}.mkChip.on{outline:2px solid var(--acc,#e0a040)}.mkChip .x{opacity:.6;font-size:11px}.mkChip .x:hover{opacity:1}
+.mkSep{font-size:11px;color:var(--mut,#999);margin:8px 0 2px;border-top:1px solid var(--line,#333);padding-top:6px}
+.mkQuick{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 4px}.mkQuick button{font-size:12px;padding:3px 8px}

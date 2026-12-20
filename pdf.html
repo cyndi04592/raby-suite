@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=44">
-<link rel="stylesheet" href="shared/theme.css?v=44">
+<link rel="stylesheet" href="pdf.css?v=45">
+<link rel="stylesheet" href="shared/theme.css?v=45">
 </head>
 <body>
 <div id="app">
@@ -18,6 +18,7 @@
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
     <button id="bImg" title="每一頁轉成 PNG 或 JPG 圖片">轉成圖片</button>
+    <button id="bWord" title="轉成 Word 檔（.docx），字可以直接改。有勾選頁面就只轉勾選的">轉成 Word</button>
     <button id="bCmp" title="比對兩個 PDF，找出改了哪些字、哪些圖">比對兩個檔案</button>
     <span class="sep"></span>
     <button id="bUndo" title="Ctrl+Z">復原</button>
@@ -151,9 +152,9 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/ai-connect.js?v=44"></script>
-<script src="shared/nav.js?v=44"></script>
-<script src="shared/autosave.js?v=44"></script>
-<script src="pdf.js?v=44"></script>
+<script src="shared/ai-connect.js?v=45"></script>
+<script src="shared/nav.js?v=45"></script>
+<script src="shared/autosave.js?v=45"></script>
+<script src="pdf.js?v=45"></script>
 </body>
 </html>

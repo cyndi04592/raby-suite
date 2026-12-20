@@ -1337,6 +1337,68 @@ async function exportImages(o){const idx=pagesOf(o.pages||'all'),fmt=o.format===
   const blob=await buildPDF(idx.map(i=>A.items[i]),A),doc=await PDFDoc.load(await blob.arrayBuffer(),'out'),files=[];const prog=o.onProgress||(()=>{});
   for(let k=0;k<doc.pages.length;k++){prog(k,doc.pages.length);const r=await renderPage(doc.pages[k],dpi/72,{});const b=await new Promise(res=>r.canvas.toBlob(res,fmt==='jpg'?'image/jpeg':'image/png',.92));files.push({name:`${nm}-第${String(idx[k]+1).padStart(2,'0')}頁.${fmt}`,data:new Uint8Array(await b.arrayBuffer())});r.canvas.width=1;}
   prog(doc.pages.length,doc.pages.length);if(files.length===1)download(new Blob([files[0].data],{type:fmt==='jpg'?'image/jpeg':'image/png'}),files[0].name);else download(zipStore(files),`${nm}-圖片-${stamp()}.zip`);return files.length;}
+/* ---------- 轉成 Word（v44）：抓每頁的文字行，依位置併成段落（字級、粗斜體、顏色、縮排、置中），圖片照位置放進去。
+   是「可以改字的版本」，不是版面一模一樣：表格線、色塊、文字方塊的精確位置會變成一般段落；掃描檔（整頁是圖）要先做文字辨識。 ---------- */
+const xmlEsc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'');
+async function pdfToWord(o){o=o||{};const idx=pagesOf(o.pages||'all'),nm=($('#outName').value.trim()||'raby-pdf');if(!idx.length)throw new Error('沒有頁面');const prog=o.onProgress||(()=>{});
+  const blob=await buildPDF(idx.map(i=>A.items[i]),A),doc=await PDFDoc.load(await blob.arrayBuffer(),'out'),media=[],body=[],notes=new Set();let sect=null,textN=0;
+  const SC=2;/* 2 倍（144dpi）畫，圖形從這裡剪 */let dpId=0;
+  for(let k=0;k<doc.pages.length;k++){prog(k,doc.pages.length);const r=await renderPage(doc.pages[k],SC,{}),W=r.W/SC,H=r.H/SC,els=[],anchors=[];
+    for(const l of textLines(r.runs)){if(l.vert||Math.abs(l.sin)>.05||l.inv){if(l.vert)notes.add('直排的字沒有轉進去（還在圖形裡看得到，但不能改）');continue;}
+      const a=mapp(r.base,l.x,l.y),b=mapp(r.base,l.x+l.len*l.cos,l.y+l.len*l.sin),sz=l.size;const F=l.F||{};
+      els.push({t:'p',x:Math.min(a[0],b[0])/SC,y:a[1]/SC-sz*.85,base:a[1]/SC,w:Math.abs(b[0]-a[0])/SC,size:sz,text:l.text,bold:!!F.bold||/bold|black|heavy|semibold/i.test(l.fname||''),italic:!!F.italic||/italic|oblique/i.test(l.fname||''),serif:!!F.serif,color:l.color});textN++;}
+    r.canvas.width=1;
+    /* 圖形（照片、色塊、線條）：不畫字再畫一次，找出有東西的區塊，每塊剪成透明 PNG，放在原本的位置、文字後面 */
+    const skip=new Set(r.runs.filter(x=>x.top&&!(x.tmode===3||x.tmode===7)).map(x=>x.id)),g=await renderPage(doc.pages[k],SC,{skip,collect:false}),gc=g.canvas,gw=gc.width,gh=gc.height,px=gc.getContext('2d').getImageData(0,0,gw,gh).data;
+    const CS=6,cw_=Math.ceil(gw/CS),ch_=Math.ceil(gh/CS),cell=new Uint8Array(cw_*ch_);
+    for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const i=(y*gw+x)*4;if(px[i]<244||px[i+1]<244||px[i+2]<244)cell[((y/CS)|0)*cw_+((x/CS)|0)]=1;}
+    const lab=new Int32Array(cw_*ch_).fill(-1),D=2,boxes=[];
+    for(let s=0;s<cell.length;s++){if(!cell[s]||lab[s]>=0)continue;const bx={id:boxes.length,x0:1e9,y0:1e9,x1:-1,y1:-1,n:0},st=[s];lab[s]=boxes.length;
+      while(st.length){const c=st.pop(),cx=c%cw_,cy=(c/cw_)|0;bx.n++;if(cx<bx.x0)bx.x0=cx;if(cx>bx.x1)bx.x1=cx;if(cy<bx.y0)bx.y0=cy;if(cy>bx.y1)bx.y1=cy;
+        for(let yy=Math.max(0,cy-D);yy<=Math.min(ch_-1,cy+D);yy++)for(let xx=Math.max(0,cx-D);xx<=Math.min(cw_-1,cx+D);xx++){const q=yy*cw_+xx;if(cell[q]&&lab[q]<0){lab[q]=boxes.length;st.push(q);}}}
+      boxes.push(bx);}
+    if(boxes.length>400)notes.add('有一頁圖形很碎，只放了最大的 400 塊');
+    boxes.sort((a,b)=>b.n-a.n);
+    for(const bx of boxes.slice(0,400)){const x0=bx.x0*CS,y0=bx.y0*CS,x1=Math.min(gw,(bx.x1+1)*CS),y1=Math.min(gh,(bx.y1+1)*CS);if(Math.max(x1-x0,y1-y0)<10)continue;
+      if((x1-x0)*(y1-y0)>gw*gh*.85&&!els.length)notes.add('有整頁是圖片的頁面（可能是掃描檔），那頁的字要先做文字辨識才改得到');
+      const c=document.createElement('canvas');c.width=x1-x0;c.height=y1-y0;const cx=c.getContext('2d');cx.drawImage(gc,x0,y0,c.width,c.height,0,0,c.width,c.height);
+      const d=cx.getImageData(0,0,c.width,c.height),dd=d.data;/* 只把「這塊以外」的格子清成透明，塊裡面的白色照留 */
+      for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const q=(((y0+y)/CS)|0)*cw_+(((x0+x)/CS)|0);if(lab[q]!==bx.id){const i=(y*c.width+x)*4;dd[i+3]=0;}}
+      cx.putImageData(d,0,0);const pb=await new Promise(res=>c.toBlob(res,'image/png'));media.push(new Uint8Array(await pb.arrayBuffer()));
+      anchors.push({x:x0/SC,y:y0/SC,w:(x1-x0)/SC,h:(y1-y0)/SC,n:media.length});}
+    gc.width=1;els.sort((a,b)=>a.y-b.y||a.x-b.x);
+    /* 同一條基準線上的（表格欄、左右對齊）併成一行，用 Tab 隔開 */
+    const rows=[];for(const e of els){const last=rows[rows.length-1];if(last&&Math.abs(last.base-e.base)<e.size*.35){last.parts.push(e);continue;}rows.push({...e,parts:[e]});}
+    rows.forEach(rw=>{rw.parts.sort((a,b)=>a.x-b.x);rw.x=rw.parts[0].x;rw.w=rw.parts[rw.parts.length-1].x+rw.parts[rw.parts.length-1].w-rw.x;rw.size=Math.max(...rw.parts.map(p=>p.size));});
+    const mL=Math.max(18,Math.min(108,rows.length?Math.min(...rows.map(e=>e.x)):72)),mR=Math.max(18,Math.min(108,rows.length?W-Math.max(...rows.map(e=>e.x+e.w)):72)),mT=Math.max(0,Math.min(108,rows.length?rows[0].y:72)),cw=W-mL-mR;
+    /* 併段落：字級相近、行距跟上一行一樣、左邊對齊、上一行有寫滿、這行不是項目符號開頭 */
+    const LIST=/^\s*(\d{1,3}[.)、．]|[(（]\d{1,3}[)）]|[•●○▪■◆◇・※\-–—]|[一二三四五六七八九十]{1,3}[、．.])/;
+    const paras=[];for(const e of rows){const lp=paras[paras.length-1];
+      if(lp&&e.parts.length===1&&lp.parts.length===1&&Math.abs(lp.size-e.size)<e.size*.12&&e.y-lp.lastBase<e.size*.9&&e.y-lp.lastBase>-e.size*.5&&Math.abs(lp.lastX-e.x)<e.size*1.6&&lp.bold===e.bold&&lp.color===e.color
+        &&!LIST.test(e.text)&&lp.lastW>Math.min(cw,lp.maxW)*.8&&(lp.lines<2||Math.abs((e.base-lp.lastBase)-lp.pitch)<e.size*.25)){
+        const a=lp.text.slice(-1),b=e.text[0],cjk=/[\u3000-\u9fff\uff00-\uffef]/;lp.text+=(cjk.test(a)||cjk.test(b)||/-$/.test(lp.text))?'':' ';lp.text+=e.text;lp.parts[0].text=lp.text;
+        lp.pitch=e.base-lp.lastBase;lp.lastBase=e.base;lp.lastX=e.x;lp.lastW=e.w;lp.lines++;lp.w=Math.max(lp.w,e.x+e.w-lp.x);lp.maxW=Math.max(lp.maxW,e.w);continue;}
+      paras.push({...e,lastBase:e.base,lastX:e.x,lastW:e.w,maxW:Math.max(e.w,...rows.filter(o=>Math.abs(o.x-e.x)<e.size&&o.parts.length===1).map(o=>o.w)),lines:1,pitch:0});}
+    /* 行高固定（exact），基準線在行高 0.8 的地方，這樣每段的位置不會越排越偏 */
+    let prevBottom=mT,first=true;const anc=anchors.map(a=>{dpId++;const cx=Math.round(a.w*12700),cy=Math.round(a.h*12700);
+      return`<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${dpId}" behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${Math.round(a.x*12700)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${Math.round(a.y*12700)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${dpId}" name="圖形 ${dpId}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${dpId}" name="image${a.n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rImg${a.n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;}).join('');
+    if(!paras.length){body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>${anc}</w:p>`);}
+    for(const e of paras){const L=e.lines>1?e.pitch:e.size*1.2,top=e.base-L*.8,before=Math.max(0,Math.round((top-prevBottom)*20));prevBottom=e.lastBase+L*.2;
+      const center=Math.abs((e.x+e.w/2)-(mL+cw/2))<cw*.04&&e.w<cw*.8&&e.x-mL>cw*.08,right=!center&&Math.abs(e.x+e.w-(W-mR))<e.size&&e.x-mL>cw*.4,ind=center||right?0:Math.max(0,Math.round((e.x-mL)*20)),hang=e.lines>1&&LIST.test(e.text)?Math.max(0,Math.round((e.lastX-e.x)*20)):0;
+      const run=p=>{const col=(String(p.color).match(/\d+/g)||[0,0,0]).slice(0,3).map(v=>(+v).toString(16).padStart(2,'0')).join(''),hp=Math.max(2,Math.round(p.size*2)),fn=p.serif?'PMingLiU':'Microsoft JhengHei',fa=p.serif?'Times New Roman':'Arial';
+        return`<w:r><w:rPr><w:rFonts w:ascii="${fa}" w:hAnsi="${fa}" w:eastAsia="${fn}"/>${p.bold?'<w:b/>':''}${p.italic?'<w:i/>':''}<w:color w:val="${col}"/><w:sz w:val="${hp}"/><w:szCs w:val="${hp}"/></w:rPr><w:t xml:space="preserve">${xmlEsc(p.text)}</w:t></w:r>`;};
+      const tabs=e.parts.length>1?'<w:tabs>'+e.parts.slice(1).map(p=>`<w:tab w:val="left" w:pos="${Math.max(0,Math.round((p.x-mL)*20))}"/>`).join('')+'</w:tabs>':'';
+      body.push(`<w:p><w:pPr>${tabs}<w:spacing w:before="${before}" w:after="0" w:line="${Math.round(L*20)}" w:lineRule="exact"/>${ind||hang?`<w:ind w:left="${ind+hang}"${hang?` w:hanging="${hang}"`:''}/>`:''}${center?'<w:jc w:val="center"/>':right?'<w:jc w:val="right"/>':''}<w:rPr><w:sz w:val="2"/></w:rPr></w:pPr>${first?anc:''}${e.parts.map((p,i)=>(i?'<w:r><w:tab/></w:r>':'')+run(p)).join('')}</w:p>`);first=false;}
+    /* 每頁一個分節：頁面大小、邊界照那一頁（直式橫式混在一起也對） */
+    const mB=Math.max(0,Math.min(72,H-prevBottom-4));sect=`<w:sectPr><w:pgSz w:w="${Math.round(W*20)}" w:h="${Math.round(H*20)}"${W>H?' w:orient="landscape"':''}/><w:pgMar w:top="${Math.round(mT*20)}" w:right="${Math.round(mR*20)}" w:bottom="${Math.round(mB*20)}" w:left="${Math.round(mL*20)}" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>`;
+    if(k<doc.pages.length-1)body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${sect}</w:pPr></w:p>`);}
+  prog(doc.pages.length,doc.pages.length);if(!textN)notes.add('這份 PDF 讀不到文字（可能是掃描檔），轉出來只有圖片');
+  const E=new TextEncoder(),docXml=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${body.join('')}${sect||''}</w:body></w:document>`;
+  const files=[{name:'[Content_Types].xml',data:E.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`)},
+    {name:'_rels/.rels',data:E.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`)},
+    {name:'word/_rels/document.xml.rels',data:E.encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${media.map((_,i)=>`<Relationship Id="rImg${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i+1}.png"/>`).join('')}</Relationships>`)},
+    {name:'word/document.xml',data:E.encode(docXml)},...media.map((d,i)=>({name:`word/media/image${i+1}.png`,data:d}))];
+  const out=zipStore(files);const wb=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});if(!o.noDownload)download(wb,`${nm}-${stamp()}.docx`);wb.notes=[...notes];return wb;}
 /* ---------- 簽名、印章視窗 ---------- */
 function tabs(dlg){const bs=dlg.querySelectorAll('.tabs button');bs.forEach(b=>b.onclick=()=>{bs.forEach(x=>x.classList.toggle('on',x===b));dlg.querySelectorAll('.tp').forEach(p=>p.hidden=p.dataset.t!==b.dataset.t);dlg.dataset.tab=b.dataset.t;if(b.dataset.t==='saved')fillLib(dlg);});dlg.dataset.tab=bs[0].dataset.t;}
 function fillLib(dlg){const kind=dlg.id==='dSig'?'sig':'stamp',box=dlg.querySelector('.lib'),list=libGet().map((x,i)=>[x,i]).filter(([x])=>x.kind===kind).reverse();box.textContent='';
@@ -1373,6 +1435,9 @@ function stOk(){const d=$('#dStamp'),tab=d.dataset.tab;let item=null;
   if(tab==='make'){const c=stampDraw();item=canvasItem(c,'stamp');item.wpt=$('#stShape').value==='oval'?110:$('#stShape').value==='round'?100:70;}else if(tab==='photo'){const c=stPhotoCut();if(!c)return toast(stPhoto?'照片裡找不到印泥的顏色，試著取消「只留紅色」':'先選一張印章的照片');item=canvasItem(c,'stamp');}else return;
   if($('#stKeep').checked)libAdd(item);d.close();placeLib(item);}
 /* ---------- 轉成圖片視窗 ---------- */
+async function wordGo(){if(!A.items.length)return toast('還沒有加入任何檔案');const pages=A.sel.size?'selected':'all';
+  const b=$('#bWord'),t0=b.textContent;b.disabled=true;try{const w=await pdfToWord({pages,onProgress:(k,n)=>{b.textContent=`轉換中 ${k+1}/${n}`;}});
+    toast('已轉成 Word。'+(w.notes.length?'注意：'+w.notes.join('；'):'版面是照原本位置排的，複雜的版面可能要稍微調整。'));}catch(e){console.warn(e);toast('轉換失敗：'+e.message);}finally{b.disabled=false;b.textContent=t0;}}
 function openImgDlg(){if(!A.items.length)return toast('還沒有加入任何檔案');$('#imgRange').value=A.sel.size?'selected':'all';$('#imgProg').textContent='';$('#dImg').showModal();}
 async function imgGo(){const b=$('#imgOk');b.disabled=true;try{const n=await exportImages({format:$('#imgFmt').value,dpi:+$('#imgDpi').value,pages:$('#imgRange').value==='range'?($('#imgPages').value.trim()||'all'):$('#imgRange').value,onProgress:(k,t)=>{$('#imgProg').textContent=k<t?`正在轉第 ${k+1} / ${t} 頁…`:'完成';}});
     $('#dImg').close();toast(n>1?`已轉成 ${n} 張圖片（打包成一個壓縮檔）`:'已轉成圖片');}catch(e){toast('轉換失敗：'+e.message);}b.disabled=false;}
@@ -1438,6 +1503,7 @@ reg('compare.run','比對兩個 PDF（結果在 raby.lastResult）','a（舊版�
   C.res=await cmpDocs(C.a,C.b);if(!$('#cmpView').hidden)cmpShow();window.raby.lastResult={count:C.res.changes.length,changes:C.res.changes.map(c=>({page:c.pb+1,oldPage:c.pa+1,kind:{mod:'改字',del:'刪掉',ins:'新增',pic:'圖片圖形'}[c.kind],old:c.del,new:c.ins}))};return'nocommit';});
 reg('compare.export','把比對結果匯出成「新版＋標記」的 PDF','（先執行 compare.run）',async a=>{await cmpExport();return'nocommit';});
 reg('export.pdf','匯出 PDF（可壓縮、加密碼）','name（檔名，可省略）, compress（"none" 不壓縮、"normal" 一般、"small" 最小）, password（打開要輸入的密碼，可省略）, lock（true＝只能看和列印）, formFlat（true＝表單填完固定成文字）',async a=>{if(!A.items.length)throw new Error('還沒有加入任何檔案');const{blob,msg}=await makeOutPDF(a);download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size};return'nocommit';});
+reg('export.word','轉成 Word（.docx，可以改字）','pages（可省略＝全部）',async a=>{const b=await pdfToWord(a);return{notes:b.notes,size:b.size};});
 reg('export.images','把頁面轉成圖片下載','format（"png"／"jpg"）, dpi（清晰度：96 螢幕、150 一般、300 印刷）, pages（可省略＝全部）',async a=>{await exportImages(a);return'nocommit';});
 
 /* ============ 畫面 ============ */
@@ -1475,7 +1541,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   const pick=()=>$('#fIn').click();$('#bAdd').onclick=pick;$('#wOpen').onclick=pick;$('#fIn').onchange=e=>{addFiles([...e.target.files]);e.target.value='';};
   $('#bExport').onclick=exportPDF;$('#bSplit').onclick=exportSplit;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
-  $('#bEdit').onclick=()=>openEditor(A.sel.size?Math.max(0,A.items.findIndex(x=>A.sel.has(x.id))):0);$('#bImg').onclick=openImgDlg;$('#imgOk').onclick=imgGo;$('#imgRange').onchange=()=>{$('#imgPages').hidden=$('#imgRange').value!=='range';};
+  $('#bEdit').onclick=()=>openEditor(A.sel.size?Math.max(0,A.items.findIndex(x=>A.sel.has(x.id))):0);$('#bImg').onclick=openImgDlg;$('#bWord').onclick=wordGo;$('#imgOk').onclick=imgGo;$('#imgRange').onchange=()=>{$('#imgPages').hidden=$('#imgRange').value!=='range';};
   $('#edBack').onclick=closeEditor;$('#edPrev').onclick=()=>{if(E.i>0){E.i--;E.sel=-1;closePop();drawEditor(true);}};$('#edNext').onclick=()=>{if(E.i<A.items.length-1){E.i++;E.sel=-1;closePop();drawEditor(true);}};
   $('#bCmp').onclick=openCompare;$('#cmpClose').onclick=closeCompare;$('#cmpGo').onclick=runCompare;$('#cmpPrev').onclick=()=>cmpGo(C.cur-1);$('#cmpNext').onclick=()=>cmpGo(C.cur+1);$('#cmpExp').onclick=()=>cmpExport().catch(e=>toast('匯出失敗：'+e.message));
   for(const[id,w]of[['#cmpA','a'],['#cmpB','b']])$(id).onchange=async()=>{const s=$(id);if(s.value==='pick'){const inp=el('input');inp.type='file';inp.accept='.pdf,application/pdf';inp.onchange=async()=>{const f=inp.files[0];if(!f){cmpFill();return;}try{C[w]=await loadCmpFile(f);C.res=null;}catch(e){toast(f.name+'：'+e.message);}cmpFill();};inp.click();return;}C[w]=s.selectedOptions[0]._d;C.res=null;};
@@ -1516,7 +1582,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
 })();
 window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
-window.__pdf={A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
+window.__pdf={pdfToWord,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
 const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[]})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
