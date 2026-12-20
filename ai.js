@@ -57,6 +57,10 @@ function boxOf(o){
   const b=o.type==='path'?pathBox(o):(tboxes.get(o.id)||{x:o.x,y:o.y-o.size,width:o.size*2,height:o.size*1.2});
   return{cx:b.x+b.width/2,cy:b.y+b.height/2,w:b.width,h:b.height,rot:o.type==='text'?o.rot:0};}
 function corners(b){const a=rad(b.rot);return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([hx,hy])=>rotP(b.cx+hx*b.w/2,b.cy+hy*b.h/2,b.cx,b.cy,a));}
+/* v38：物件縮圖（把畫面上那個物件複製一份縮小），一眼看出哪個是哪個 */
+function objThumb(o){const e=els.get(o.id);if(!e||o.isMask||o.type==='text')return null;let b;try{b=o.type==='text'?tboxes.get(o.id):e.getBBox();}catch(er){return null;}if(!b||!(b.width>0||b.height>0))return null;
+  const pad=Math.max(b.width,b.height)*.08+1,t=document.createElementNS('http://www.w3.org/2000/svg','svg');t.setAttribute('viewBox',`${b.x-pad} ${b.y-pad} ${b.width+pad*2} ${b.height+pad*2}`);t.setAttribute('class','lthumb');
+  t.style.cssText='width:34px;height:26px;flex:none;border-radius:4px;background:repeating-conic-gradient(#3a3a40 0 25%,#2a2a2e 0 50%) 0 0/8px 8px';const c=e.cloneNode(true);c.removeAttribute('id');c.style.display='';c.setAttribute('pointer-events','none');t.append(c);return t;}
 function aabb(list){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const o of list)for(const[x,y]of corners(boxOf(o))){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}return{x:x0,y:y0,w:x1-x0,h:y1-y0};}
 function translate(o,src,dx,dy){if(o.type==='ellipse'){o.cx=src.cx+dx;o.cy=src.cy+dy;}else if(o.type==='path')mapSubs(o,src,(x,y)=>[x+dx,y+dy]);else{o.x=src.x+dx;o.y=src.y+dy;}}
 function scaleAbout(o,src,b0,px,py,s){const cx=px+(b0.cx-px)*s,cy=py+(b0.cy-py)*s;
@@ -167,9 +171,9 @@ function buildLayersOld(){const box=$('#layers');box.textContent='';$('#lcount')
   for(let i=S.objs.length-1;i>=0;i--){const o=S.objs[i],r=el('div','layer'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;
     const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
     const tp=el('span','tp',o.isMask?'遮':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-    const nm=el('span','nm',o.name);nm.ondblclick=async()=>{const v=await rabyAsk('物件名稱',o.name);if(v){o.name=v;commit();}};
+    const nm=el('span','nm',o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
     const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
-    r.append(eye,tp,nm,lk);r.onclick=e=>setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);
+    r.append(eye,objThumb(o)||tp,nm,lk);r.onclick=e=>setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);
     r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
     r.ondrop=e=>{e.preventDefault();const src=byId(+e.dataTransfer.getData('text/plain'));if(!src||src===o)return;S.objs.splice(S.objs.indexOf(src),1);S.objs.splice(S.objs.indexOf(o)+1,0,src);commit();};
     box.append(r);}}
@@ -336,7 +340,7 @@ svg.addEventListener('pointerdown',e=>{
   if(t==='ellipse'){const o=newObj('ellipse',{cx:p.x,cy:p.y,rx:0,ry:0});S.objs.push(o);drag={mode:'create',o,p0:p};return;}
   if(t==='line'){const o=newObj('path',{subs:[{closed:false,nodes:[N(p.x,p.y),N(p.x,p.y)]}]});o.fill.t='none';o.stroke.on=true;o.name='線段 '+o.id;S.objs.push(o);drag={mode:'create',o,p0:p};return;}
   if(t==='poly'){const o=newObj('path',{subs:[{closed:true,nodes:polyNodes(p.x,p.y,1,-Math.PI/2)}]});o.name=(S.star?'星形 ':'多邊形 ')+o.id;S.objs.push(o);drag={mode:'create',o,p0:p};return;}
-  if(t==='text'){const o=newObj('text',{x:p.x,y:p.y,text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/14),weight:'700',anchor:'start'});o.stroke.on=false;S.objs.push(o);S.sel=[o.id];setTool('select');commit();const ta=$('#pText');if(ta){ta.focus();ta.select();}setTimeout(()=>{const t2=$('#pText');if(t2&&document.activeElement!==t2){t2.focus();t2.select();}},30);return;}
+  if(t==='text'){const o=newObj('text',{x:p.x,y:p.y,text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/14),weight:'700',anchor:'start'});o.stroke.on=false;S.objs.push(o);S.sel=[o.id];setTool('select');commit();setTimeout(()=>window.__ai.inlineEdit(o,true),0);return;}
   if(t==='pick'){const o=hitObj(e,raw);if(!o||o.type==='image')return;S.style.fill=o.fill.c;S.style.stroke=o.stroke.c;S.style.sw=o.stroke.on?o.stroke.w:0;$('#oFill').value=o.fill.c;$('#oStroke').value=o.stroke.c;$('#oSw').value=S.style.sw;
     const list=selObjs().filter(x=>x!==o&&x.type!=='image');if(list.length){list.forEach(x=>{x.fill={...o.fill};x.stroke={...o.stroke};});commit();toast('已套用樣式');}else toast('已吸取樣式');return;}
 });
@@ -797,7 +801,7 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
   for(let li=S.doc.layers.length-1;li>=0;li--){const L=S.doc.layers[li],objs=S.objs.filter(o=>o.L===L.id),h=el('div','lhead'+(L.id===S.curL?' cur':'')+(L.vis===false?' off':''));
     const tw=el('span','tw',S.lcol.has(L.id)?'▸':'▾');tw.onclick=e=>{e.stopPropagation();S.lcol.has(L.id)?S.lcol.delete(L.id):S.lcol.add(L.id);buildLayers();};
     const eye=el('span','eye',L.vis===false?'○':'●');eye.title='顯示／隱藏整個圖層';eye.onclick=e=>{e.stopPropagation();L.vis=L.vis===false;commit();};
-    const nm=el('span','nm',L.name);nm.ondblclick=async()=>{const v=await rabyAsk('圖層名稱',L.name);if(v){L.name=v.slice(0,30);commit();}};
+    const nm=el('span','nm',L.name);nm.title='點兩下改名';nm.dataset.rid='L'+L.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,L.name,v=>{L.name=v.slice(0,30);commit();}),0);};
     const lk=el('span','lock',L.lock?'鎖':'·');lk.title='鎖定整個圖層';lk.onclick=e=>{e.stopPropagation();L.lock=!L.lock;if(L.lock)S.sel=S.sel.filter(i=>byId(i).L!==L.id);commit();};
     h.append(tw,eye,nm,el('span','cnt',String(objs.length)),lk);h.onclick=()=>{S.curL=L.id;buildLayers();};
     h.ondragover=e=>{e.preventDefault();h.classList.add('over');};h.ondragleave=()=>h.classList.remove('over');h.ondrop=e=>{e.preventDefault();const src=byId(+e.dataTransfer.getData('text/plain'));if(!src)return;const ids=S.sel.includes(src.id)?S.sel:[src.id];ids.forEach(i=>{const o=byId(i);if(o){o.L=L.id;S.objs.splice(S.objs.indexOf(o),1);S.objs.push(o);}});commit();};
@@ -805,9 +809,9 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
     for(let i=objs.length-1;i>=0;i--){const o=objs[i],r=el('div','layer sub'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;
       const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
       const tp=el('span','tp',o.isMask?'遮':o.tp?'沿':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-      const nm=el('span','nm',o.name);nm.ondblclick=async()=>{const v=await rabyAsk('物件名稱',o.name);if(v){o.name=v;commit();}};
+      const nm=el('span','nm',o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
       const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
-      r.append(eye,tp,nm,lk);r.onclick=e=>{if(L.lock)return toast('這個圖層鎖住了');S.curL=L.id;setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);};
+      r.append(eye,objThumb(o)||tp,nm,lk);r.onclick=e=>{if(L.lock)return toast('這個圖層鎖住了');S.curL=L.id;setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);};
       r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
       r.ondrop=e=>{e.preventDefault();e.stopPropagation();const src=byId(+e.dataTransfer.getData('text/plain'));if(!src||src===o)return;src.L=o.L;S.objs.splice(S.objs.indexOf(src),1);S.objs.splice(S.objs.indexOf(o)+1,0,src);commit();};
       box.append(r);}}}
@@ -1121,3 +1125,38 @@ const _commit=commit;commit=function(){_commit();autosave();showWelcome();};cons
 (function start(){setTool('select');let ok=false;try{const a=localStorage.getItem('raby_ai_auto');if(a){deserialize(a);ok=true;if(S.objs.length)toast('已還原上次的工作（按「新增」可重新開始）');}}catch(e){}
   if(!ok){commit();fit();}})();
 Object.assign(window.__ai=window.__ai||{},{addShape,aiDraw,SHAPES,boolOp,polyBool,flat,groupSel,setSel,S,commit,render,toSVG,parseD,importSVG,setTool,toPath,boxOf});
+
+/* v38：在畫面上直接打字。文字還是 SVG 畫的，上面疊一個透明 textarea 管游標、選取、輸入法（字的顏色透明）。
+   文字工具點空白處＝新文字並直接打；點到現有文字＝改那段字；選取工具點兩下文字＝改字。 */
+(function(){let inl=null;const stage=document.getElementById('stage');
+  function place(){if(!inl)return;const{o,ta}=inl;if(!S.objs.includes(o)){end();return;}const b=tboxes.get(o.id);if(!b)return;const z=S.zoom,r=svg.getBoundingClientRect(),st=stage.getBoundingClientRect();
+    const L=o.size*(o.lh||1.25),n=Math.max(1,o.text.split('\n').length),ch=Math.max(1,b.height-(n-1)*L),top=b.y-(L-ch)/2,w=(b.width+o.size*.6),h=n*L;
+    const left=o.anchor==='middle'?b.x+b.width/2-w/2:o.anchor==='end'?b.x+b.width-w:b.x,ox=r.left-st.left+S.panX,oy=r.top-st.top+S.panY;
+    Object.assign(ta.style,{left:(ox+left*z)+'px',top:(oy+top*z)+'px',width:(w*z)+'px',height:(h*z)+'px',font:`${o.italic?'italic ':''}${o.weight||400} ${o.size*z}px ${o.font}`,lineHeight:(L*z)+'px',letterSpacing:((o.ls||0)/1000*o.size*z)+'px',textAlign:o.anchor==='middle'?'center':o.anchor==='end'?'right':'left',transform:o.rot?`rotate(${o.rot}deg)`:'',transformOrigin:`${(b.x+b.width/2-left)*z}px ${(b.y+b.height/2-top)*z}px`});}
+  function end(){if(!inl)return;const{o,ta,orig}=inl;inl=null;ta.remove();if(o.text!==orig){if(!o.text.trim()&&S.objs.includes(o)){S.objs.splice(S.objs.indexOf(o),1);S.sel=S.sel.filter(i=>i!==o.id);}commit();}render();}
+  function edit(o,all){if(!o||o.type!=='text'||tpOf(o))return false;end();const ta=document.createElement('textarea');ta.id='inlText';ta.spellcheck=false;ta.value=o.text;
+    const c=(o.fill&&o.fill.c)||'#3b82f6';ta.style.cssText='position:absolute;z-index:5;margin:0;padding:0;border:0;outline:1px dashed rgba(80,160,255,.9);outline-offset:2px;background:transparent;color:transparent;resize:none;overflow:hidden;white-space:pre;user-select:text;caret-color:'+(c.toLowerCase()==='#ffffff'?'#3b82f6':c);
+    stage.append(ta);inl={o,ta,orig:o.text};S.sel=[o.id];
+    ta.oninput=()=>{o.text=ta.value;render();const p=document.getElementById('pText');if(p)p.value=ta.value;place();};
+    ta.onkeydown=e=>{if(!/^(Control|Alt|Shift|Meta)$/.test(e.key))e.stopPropagation();if(e.key==='Escape'||(e.key==='Enter'&&(e.ctrlKey||e.metaKey))){e.preventDefault();end();}};ta.onkeyup=e=>{if(!/^(Control|Alt|Shift|Meta)$/.test(e.key))e.stopPropagation();};
+    const fo=()=>{ta.focus();if(all)ta.select();else ta.setSelectionRange(ta.value.length,ta.value.length);};render();place();fo();setTimeout(()=>{if(inl&&inl.ta===ta&&document.activeElement!==ta)fo();},30);
+    (function loop(){if(!inl||inl.ta!==ta)return;place();requestAnimationFrame(loop);})();return true;}
+  addEventListener('pointerdown',e=>{if(inl&&e.target!==inl.ta)end();},true);
+  const textAt=(e,p)=>{const h=hitObj(e,p);if(h&&h.type==='text')return h;for(let i=S.objs.length-1;i>=0;i--){const o=S.objs[i],b=tboxes.get(o.id);if(o.type==='text'&&V(o)&&b&&p.x>=b.x&&p.x<=b.x+b.width&&p.y>=b.y&&p.y<=b.y+b.height)return o;}return h;};
+  /* 文字工具點到現有文字＝改它（不再多一個新文字） */
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='text'||e.button!==0)return;const o=textAt(e,toDoc(e));if(o&&o.type==='text'&&!Lk(o)){e.preventDefault();e.stopImmediatePropagation();setTimeout(()=>edit(o,false),0);}},true);
+  svg.addEventListener('dblclick',e=>{if(S.tool!=='select')return;const o=textAt(e,toDoc(e));if(o&&o.type==='text'&&!Lk(o)){e.stopImmediatePropagation();edit(o,true);}},true);
+  window.__ai.inlineEdit=edit;window.__ai.inlineEnd=end;
+})();
+
+/* v38：滑鼠移到選取框角落外面一點點＝旋轉（游標變彎箭頭），跟專業軟體一樣，不用找旋轉把手 */
+(function(){const CUR=`url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M5 14a7 7 0 0 1 12-6" fill="none" stroke="white" stroke-width="4"/><path d="M5 14a7 7 0 0 1 12-6" fill="none" stroke="black" stroke-width="1.6"/><path d="M19 4v6h-6z" fill="black" stroke="white"/></svg>')}") 12 12, alias`;
+  function zone(e){if(S.tool!=='select'||!S.sel.length||S.pen)return null;const list=selObjs();if(!list.length||list.some(Lk))return null;const raw=toDoc(e),r=28/S.zoom;
+    let cx,cy,w,h,a;if(list.length===1){const b=boxOf(list[0]);cx=b.cx;cy=b.cy;w=b.w;h=b.h;a=(b.rot||0)*Math.PI/180;}else{const b=aabb(list);cx=b.x+b.w/2;cy=b.y+b.h/2;w=b.w;h=b.h;a=0;}
+    const dx=raw.x-cx,dy=raw.y-cy,qx=dx*Math.cos(-a)-dy*Math.sin(-a),qy=dx*Math.sin(-a)+dy*Math.cos(-a);if(Math.abs(qx)<=w/2&&Math.abs(qy)<=h/2)return null;
+    const near=[[-1,-1],[1,-1],[1,1],[-1,1]].some(([sx,sy])=>Math.hypot(qx-sx*w/2,qy-sy*h/2)<r);return near?{list,cx,cy,raw}:null;}
+  svg.addEventListener('pointerdown',e=>{if(e.button!==0||spaceDown||e.altKey||e.ctrlKey||e.metaKey)return;const ds=e.target.dataset||{};if(ds.h)return;const z=zone(e);if(!z)return;
+    e.preventDefault();e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);const orig=z.list.map(clone),boxes=z.list.map(boxOf);
+    drag={mode:'rotate',orig,boxes,px:z.cx,py:z.cy,a0:Math.atan2(z.raw.y-z.cy,z.raw.x-z.cx)};},true);
+  svg.addEventListener('pointermove',e=>{if(drag||S.tool!=='select')return;const ds=e.target.dataset||{};const z=!ds.h&&zone(e);const c=z?CUR:'';if(svg.style.cursor!==c&&(z||svg.style.cursor===CUR))svg.style.cursor=c||'default';});
+})();

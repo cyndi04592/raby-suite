@@ -36,7 +36,7 @@ h4:first-child{margin-top:0}
 .layer{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid #2c2d34;cursor:pointer}
 .layer.on{background:#3d3226;box-shadow:inset 3px 0 var(--acc)}
 .layer .eye,.layer .lock{width:22px;text-align:center;color:var(--mut)}
-.layer .tp{width:22px;height:22px;border-radius:4px;background:var(--panel2);display:grid;place-items:center;font-size:11px;color:var(--mut)}
+.layer .tp{width:34px;height:26px;flex:none;border-radius:4px;background:var(--panel2);display:grid;place-items:center;font-size:11px;color:var(--mut)}
 .layer .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .layer.off .nm{opacity:.4}
 .layer.over{border-top:2px solid var(--acc2)}

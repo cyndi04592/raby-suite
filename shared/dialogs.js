@@ -26,4 +26,12 @@
     if(o.check){const l=document.createElement('label');l.style.cssText='display:flex;gap:8px;align-items:center;margin-top:12px;cursor:pointer';ck=document.createElement('input');ck.type='checkbox';ck.checked=!!o.check[1];l.append(ck,document.createTextNode(o.check[0]));d.append(l);}
     const f=document.createElement('div');f.style.cssText='display:flex;justify-content:flex-end;margin-top:14px';const c=document.createElement('button');c.textContent='取消';c.onclick=()=>done(d,res,null);f.append(c);d.append(f);
     d.addEventListener('cancel',e=>{e.preventDefault();done(d,res,null);});d.showModal();});
+
+  /* 原地改名（圖層名稱等；span 加 data-rid，面板在點擊時重畫也找得到新的那個）：點兩下名字直接改，Enter 確定、Esc 取消、點別處也算確定 */
+  window.rabyRename=(span,cur,done)=>{if(!span.isConnected&&span.dataset.rid){const n=document.querySelector('[data-rid="'+span.dataset.rid+'"]');if(n)span=n;}if(span.isContentEditable)return;const row=span.closest('[draggable]'),dr=row&&row.draggable;if(row)row.draggable=false;
+    const old=span.textContent;span.textContent=cur;span.contentEditable='plaintext-only';span.classList.add('renaming');span.style.cssText+=';outline:1px solid var(--acc,#4c8dff);border-radius:4px;padding:0 4px;background:var(--field,#0f0f12);cursor:text;user-select:text';
+    let fin=false;const end=ok=>{if(fin)return;fin=true;const v=span.textContent.replace(/\s+/g,' ').trim();span.contentEditable='false';span.classList.remove('renaming');span.style.outline=span.style.background=span.style.padding='';span.style.cursor=span.style.userSelect='';if(row)row.draggable=dr;
+      if(ok&&v&&v!==cur)done(v);else span.textContent=old;};
+    span.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing){e.preventDefault();end(true);}else if(e.key==='Escape'){e.preventDefault();end(false);}};span.onkeyup=e=>e.stopPropagation();
+    span.onblur=()=>end(true);span.onclick=e=>e.stopPropagation();span.focus();const r=document.createRange();r.selectNodeContents(span);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);};
 })();
