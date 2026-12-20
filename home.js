@@ -16,6 +16,8 @@ const ICON={
   pdf:svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>')
 };
 /* 自家產品的圖示（自己畫的，跟上面工具同一種線條風格） */
+/* 方塊上的字（大小寫混排的兩個字，自家名稱） */
+const LM={ps:'Ps',lr:'Lr',ai:'Ai',pr:'Pr',ae:'Ae',pdf:'Pdf',kol:'Kol',brandos:'Os',voice:'音',font:'字',site:'網'};
 const PICON={
   kol:svg('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/><path d="M18.5 4.5c1 .9 1.5 2 1.5 3.2s-.5 2.3-1.5 3.2" opacity=".7"/>'),
   brandos:svg('<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="3.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="3.5"/><path d="M17 13.5l3.5 3.5-3.5 3.5-3.5-3.5z"/>'),
@@ -67,8 +69,8 @@ function railOn(){const m={feat:'home',all:'tools',works:'works',prods:'prods'};
 
 /* ---- 上方一排工具 ---- */
 function buildStrip(){const s=$('#strip');s.innerHTML='';
-  for(const a of APPS){const b=h('button','tile');b.style.setProperty('--c',a.c);b.dataset.id=a.id;b.title=a.name+'：點一下看介紹，點兩下直接開';const ic=h('span','ic');ic.innerHTML=ICON[a.id]||'';b.append(ic,h('span','',a.tag));b.onclick=()=>select(a.id);b.ondblclick=()=>location.href=a.href;s.append(b);}
-  if(PRODS.length){s.append(h('span','sep'));for(const p of PRODS){const b=h('button','tile'+(p.url?'':' soon'));b.style.setProperty('--c',p.color||'#666');b.title=p.name+(p.url?'':'（即將串接）');const ic=h('span','ic');if(PICON[p.id]||p.icon){ic.innerHTML=p.icon||PICON[p.id];}else{const mk=h('b','',mark(p));mk.style.fontSize=mark(p).length>2?'14px':'18px';ic.append(mk);}ic.style.color='#fff';if(!p.url)ic.append(h('i','soonDot',''));b.append(ic,h('span','',p.name));b.onclick=()=>openProd(p);s.append(b);}}}
+  for(const a of APPS){const b=h('button','tile');b.style.setProperty('--c',a.c);b.dataset.id=a.id;b.title=a.name+'：點一下看介紹，點兩下直接開';const ic=h('span','ic lm');{const t=LM[a.id]||a.tag,bb=h('b','',t);if(t.length>2)bb.style.fontSize='19px';ic.append(bb);}b.append(ic,h('span','',a.tag));b.onclick=()=>select(a.id);b.ondblclick=()=>location.href=a.href;s.append(b);}
+  if(PRODS.length){s.append(h('span','sep'));for(const p of PRODS){const b=h('button','tile'+(p.url?'':' soon'));b.style.setProperty('--c',p.color||'#666');b.title=p.name+(p.url?'':'（即將串接）');const ic=h('span','ic lm');const mk=h('b','',p.lm||LM[p.id]||mark(p));if((p.lm||LM[p.id]||mark(p)).length>2)mk.style.fontSize='17px';ic.append(mk);ic.style.color='#fff';if(!p.url)ic.append(h('i','soonDot',''));b.append(ic,h('span','',p.name));b.onclick=()=>openProd(p);s.append(b);}}}
 function stripOn(){document.querySelectorAll('#strip .tile').forEach(b=>b.classList.toggle('on',b.dataset.id===H.sel));}
 
 /* ---- 分類標籤 ---- */
@@ -134,7 +136,7 @@ async function fillRecent(box,big){const items=await recentItems();box.innerHTML
 /* ---- 右邊品牌產品 ---- */
 function openProd(p){if(p.url)window.open(p.url,'_blank','noopener');else toast(p.name+' 即將串接');}
 function buildProds(){const box=$('#prods');box.innerHTML='';
-  for(const p of PRODS){const r=h('div','prod');r.style.setProperty('--c',p.color||'#666');{const ii=h('i','');if(PICON[p.id]||p.icon)ii.innerHTML=p.icon||PICON[p.id];else ii.textContent=mark(p);r.append(ii);}const t=h('div','');t.append(h('b','',p.name),h('small','',p.desc||''));r.append(t);if(!p.url)r.append(h('em','','即將串接'));r.onclick=()=>openProd(p);box.append(r);}
+  for(const p of PRODS){const r=h('div','prod');r.style.setProperty('--c',p.color||'#666');{const ii=h('i','lm');ii.textContent=p.lm||LM[p.id]||mark(p);r.append(ii);}const t=h('div','');t.append(h('b','',p.name),h('small','',p.desc||''));r.append(t);if(!p.url)r.append(h('em','','即將串接'));r.onclick=()=>openProd(p);box.append(r);}
   links().forEach((l,i)=>{const r=h('div','prod');r.style.setProperty('--c','#3a3d4a');r.append(h('i','',l.name.slice(0,1)));const t=h('div','');t.append(h('b','',l.name),h('small','',l.url.replace(/^https?:\/\//,'').slice(0,28)));const x=h('button','x','✕');x.title='從清單拿掉';x.onclick=e=>{e.stopPropagation();const a=links();a.splice(i,1);setLinks(a);buildProds();if(H.sel==='prods'||H.sel==='all')render();toast('已拿掉');};r.append(t,x);r.onclick=()=>window.open(l.url,'_blank','noopener');box.append(r);});}
 function addLink(){const d=$('#dLink');$('#lkName').value='';$('#lkUrl').value='';d.showModal();$('#lkName').focus();}
 function bindLink(){$('#bAddLink').onclick=addLink;$('#lkCancel').onclick=()=>$('#dLink').close();

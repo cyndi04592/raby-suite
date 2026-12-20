@@ -104,6 +104,11 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
   .tile .ic{corner-shape:squircle;border-radius:18px}
   .card{border-radius:18px}.panel,#strip{border-radius:26px}#chips button,#rail button{border-radius:14px}
 }
+
+/* v36 字母方塊：深色底＋主色細框＋主色粗體字 */
+.tile .ic.lm,.prod i.lm{background:linear-gradient(150deg,color-mix(in srgb,var(--c) 30%,#0c0c0f),color-mix(in srgb,var(--c) 12%,#0c0c0f));border:2px solid color-mix(in srgb,var(--c) 85%,#fff 15%);box-shadow:0 6px 18px #0007,inset 0 1px 0 #ffffff14}
+.tile .ic.lm b{font:800 24px/1 "SF Pro Display","Segoe UI","Helvetica Neue",Arial,"Microsoft JhengHei UI",sans-serif;letter-spacing:-.02em;color:color-mix(in srgb,var(--c) 75%,#fff 25%)}
+.prod i.lm{font:800 15px/1 "SF Pro Display","Segoe UI",Arial,"Microsoft JhengHei UI",sans-serif!important;color:color-mix(in srgb,var(--c) 75%,#fff 25%);border-width:1.5px}
 </style>
 </head>
 <body>
@@ -130,8 +135,8 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
   <div class="row"><button class="ghost" id="lkCancel">取消</button><button class="pri" id="lkOk">加入</button></div>
 </dialog>
 <div id="toast"></div>
-<script src="shared/products.js?v=35"></script>
-<script src="shared/backup.js?v=35"></script>
-<script src="home.js?v=35"></script>
+<script src="shared/products.js?v=36"></script>
+<script src="shared/backup.js?v=36"></script>
+<script src="home.js?v=36"></script>
 </body>
 </html>
