@@ -126,3 +126,4 @@ dialog h3{margin-top:0;font-size:17px;font-weight:700;letter-spacing:.02em}
 #tools button.on .kb{color:#fff}
 #tools button span{opacity:.85;letter-spacing:.02em}
 #top button{padding:4px 10px}
+@media (min-width:821px) and (max-width:1700px){#top{gap:4px}#top button{padding:4px 8px}}
