@@ -7,14 +7,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=48">
-<link rel="stylesheet" href="shared/theme.css?v=48">
+<link rel="stylesheet" href="pdf.css?v=49">
+<link rel="stylesheet" href="shared/theme.css?v=49">
 </head>
 <body>
 <div id="app">
   <div id="top">
     <a class="brand" href="index.html" title="回到首頁">芮比 <b>PDF</b></a>
-    <button id="bAdd" class="pri">加入 PDF／圖片／Word</button>
+    <button id="bAdd" class="pri">加入 PDF／圖片／Office</button>
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
     <button id="bImg" title="每一頁轉成 PNG 或 JPG 圖片">轉成圖片</button>
@@ -50,7 +50,7 @@
           <div><b>拆分</b>按「拆成單頁」，或填頁碼後按「只保留」。</div>
           <div><b>浮水印、頁碼</b>在右邊打字就會加到每一頁。</div>
           <div><b>圖片轉 PDF</b>直接把 JPG、PNG 拖進來。</div>
-          <div><b>Word 轉 PDF</b>把 .docx 拖進來就變成 PDF 頁面，字還能再改。</div>
+          <div><b>Word、Excel、PowerPoint 轉 PDF</b>把 .docx、.xlsx、.pptx 拖進來就變成 PDF 頁面，字還能再改。</div>
           <div><b>改字、簽名、蓋章</b>按「改字・簽名・蓋章」，或在頁面上點兩下。改的字會用原本的字型、對齊原本的位置。</div>
           <div><b>轉成圖片</b>每一頁存成 PNG 或 JPG。</div>
           <div><b>填表單</b>打開有欄位的 PDF，點兩下頁面、選「填表單」就能直接打字、勾選。</div>
@@ -144,7 +144,7 @@
   <div class="hint">簽名、印章、改過的字、浮水印、頁碼都會一起轉進圖片。多頁會打包成一個壓縮檔。</div><div id="imgProg" class="hint"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="imgOk">開始轉換</button></div>
 </dialog>
-<input type="file" id="fIn" accept=".pdf,application/pdf,image/*,.docx" multiple hidden>
+<input type="file" id="fIn" accept=".pdf,application/pdf,image/*,.docx,.xlsx,.pptx" multiple hidden>
 <dialog id="dAI">
   <h3>AI 設定</h3>
   <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
@@ -154,9 +154,9 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/ai-connect.js?v=48"></script>
-<script src="shared/nav.js?v=48"></script>
-<script src="shared/autosave.js?v=48"></script>
-<script src="pdf.js?v=48"></script>
+<script src="shared/ai-connect.js?v=49"></script>
+<script src="shared/nav.js?v=49"></script>
+<script src="shared/autosave.js?v=49"></script>
+<script src="pdf.js?v=49"></script>
 </body>
 </html>

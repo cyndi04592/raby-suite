@@ -1098,7 +1098,13 @@ async function addFiles(files){let pages=0;const bad=[];
       else if(/\.docx$/i.test(f.name)){const r=await docxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
         r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
         setTimeout(()=>toast(`${f.name} 轉成 ${r.pages.length} 頁。字型用電腦裡相近的字，換行可能跟 Word 有一點不同；點兩下頁面可以改字`+(r.notes.length?'。注意：'+r.notes.join('；'):''),),1200);A.lastDocxNotes=r.notes;}
-      else if(/\.(doc|xls|xlsx|ppt|pptx|odt)$/i.test(f.name))bad.push(f.name+(/\.doc$/i.test(f.name)?'（舊版 .doc 請先在 Word「另存新檔」成 .docx）':'（試算表、簡報還不能直接轉，請先在 Office 裡「匯出 PDF」）'));
+      else if(/\.xlsx$/i.test(f.name)){const r=await xlsxPages(f),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
+        r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
+        setTimeout(()=>toast(`${f.name} 轉成 ${r.pages.length} 頁（每個工作表照列印的樣子排，太寬會縮小）`+(r.notes.length?'。注意：'+r.notes.join('；'):'')),1200);A.lastDocxNotes=r.notes;}
+      else if(/\.pptx$/i.test(f.name)){const r=await pptxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
+        r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
+        setTimeout(()=>toast(`${f.name} 轉成 ${r.pages.length} 頁（一張投影片一頁）。字型用電腦裡相近的字`+(r.notes.length?'。注意：'+r.notes.join('；'):'')),1200);A.lastDocxNotes=r.notes;}
+      else if(/\.(doc|xls|ppt|odt)$/i.test(f.name))bad.push(f.name+(/\.doc$/i.test(f.name)?'（舊版 .doc 請先在 Word「另存新檔」成 .docx）':/\.xls$/i.test(f.name)?'（舊版 .xls 請先在 Excel「另存新檔」成 .xlsx）':/\.ppt$/i.test(f.name)?'（舊版 .ppt 請先在 PowerPoint「另存新檔」成 .pptx）':'（這種檔案還不能轉，請先在 Office 裡「匯出 PDF」）'));
       else bad.push(f.name+'（不支援這種檔案）');
     }catch(e){bad.push(f.name+'：'+e.message);}}
   if(pages){A.noWelcome=true;commit();toast(`已加入 ${pages} 頁`+(bad.length?`；${bad.length} 個檔案沒成功`:''));}
@@ -1698,7 +1704,7 @@ function dxBullet(t,font){return[...t].map(c=>{const k=c.codePointAt(0);if(k>=0x
 async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
   const doc=dxXml(await z.text('word/document.xml'));if(!doc)throw new Error('找不到 Word 內容（可能不是 .docx）');
   const rels=async part=>{const i=part.lastIndexOf('/'),dir=part.slice(0,i+1),x=dxXml(await z.text(dir+'_rels/'+part.slice(i+1)+'.rels')),m=new Map();if(!x)return m;
-    for(const r of x.getElementsByTagName('Relationship')){let t=r.getAttribute('Target')||'';if(r.getAttribute('TargetMode')==='External'){m.set(r.getAttribute('Id'),{ext:t});continue;}
+    for(const r of dxDesc(x,'Relationship')){let t=r.getAttribute('Target')||'';if(r.getAttribute('TargetMode')==='External'){m.set(r.getAttribute('Id'),{ext:t});continue;}
       const parts=(t.startsWith('/')?t.slice(1):dir+t).split('/'),o=[];for(const s of parts){if(s==='..')o.pop();else if(s&&s!=='.')o.push(s);}m.set(r.getAttribute('Id'),{path:o.join('/')});}return m;};
   /* 佈景主題字型 */
   const th=dxXml(await z.text('word/theme/theme1.xml')),thF={};if(th){for(const k of['majorFont','minorFont']){const e=dxDesc(th,k)[0];if(!e)continue;const L=dxKid(e,'latin'),E=dxKid(e,'ea');thF[k==='majorFont'?'major':'minor']={l:L&&L.getAttribute('typeface'),e:E&&E.getAttribute('typeface')};}}
@@ -1898,4 +1904,224 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
         else{q.T.rows.forEach((r,ri)=>{emitRow(pg,q.T,r,ri,s.ml,yy,ri===0,ri===q.T.rows.length-1,i+1,pages.length);yy+=r.h;});}}}}
   posts.forEach(f=>f());
   return{pages:pages.map(p=>({w:p.w,h:p.h,marks:p.marks})),notes:[...notes]};}
-reg('office.open','開 Word 檔（.docx）轉成 PDF 頁面（字之後還能在編輯畫面改）','url（docx 網址）或 file（File 物件）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔');f=new File([await r.blob()],decodeURIComponent(String(a.url).split('/').pop().split('?')[0])||'word.docx');}await addFiles([f]);});
+reg('office.open','開 Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx）轉成 PDF 頁面（字之後還能在編輯畫面改）','url（docx 網址）或 file（File 物件）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔');f=new File([await r.blob()],decodeURIComponent(String(a.url).split('/').pop().split('?')[0])||'word.docx');}await addFiles([f]);});
+
+/* ---------- v49：Excel 檔（.xlsx）轉 PDF ----------
+   每個工作表照「列印」的樣子排：有資料的範圍、欄寬列高、合併儲存格、粗體顏色、底色、框線、對齊、自動換行、數字格式（千分位、小數、百分比、日期、貨幣符號）。
+   不印格線（Excel 預設也不印）。太寬時整張縮小到一頁寬（最小 40%），超過才分成多頁往下排。 */
+function dxTextMarks(marks,str,x,base,H,size,st){/* 中英文分段放字（英文用英文字型、中文用中文字型），回傳總寬 */
+  const segs=[];let cur=null;for(const ch of str){const lat=!DX_CJK.test(ch);if(!cur||cur.latin!==lat){cur={s:'',latin:lat};segs.push(cur);}cur.s+=ch;}
+  let X=x;for(const g of segs){const w=layoutText(g.s,[],size,{serif:st.serif,bold:st.b,italic:st.i,latin:g.latin}).width;if(marks)marks.push({k:'text',x:X,y:H-base,size,color:st.color||'#000000',text:g.s,font:st.serif?'serif':'sans',bold:!!st.b,italic:!!st.i,latin:g.latin,tc:0,a:0});X+=w;}
+  return X-x;}
+const dxStrW=(str,size,st)=>dxTextMarks(null,str,0,0,0,size,st);
+async function xlsxPages(file){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
+  const wb=dxXml(await z.text('xl/workbook.xml'));if(!wb)throw new Error('找不到 Excel 內容（可能不是 .xlsx）');
+  const wrel=dxXml(await z.text('xl/_rels/workbook.xml.rels')),RM=new Map();if(wrel)for(const r of dxDesc(wrel,'Relationship')){let t=r.getAttribute('Target')||'';t=t.startsWith('/')?t.slice(1):'xl/'+t;RM.set(r.getAttribute('Id'),t.replace(/\/\.\//g,'/'));}
+  const date1904=!!dxDesc(wb,'workbookPr').find(e=>/1|true/.test(e.getAttribute('date1904')||''));
+  /* 共用字串 */
+  const ssx=dxXml(await z.text('xl/sharedStrings.xml')),SS=ssx?dxKids(ssx.documentElement,'si').map(si=>dxDesc(si,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('')):[];
+  /* 樣式 */
+  const sx=dxXml(await z.text('xl/styles.xml'));const thm=['#ffffff','#000000','#e7e6e6','#44546a','#4472c4','#ed7d31','#a5a5a5','#ffc000','#5b9bd5','#70ad47'];
+  const colOf=e=>{if(!e)return null;const rgb=e.getAttribute('rgb');if(rgb)return'#'+rgb.slice(-6).toLowerCase();const th=e.getAttribute('theme');if(th!=null){let c=thm[+th]||null;const t=+(e.getAttribute('tint')||0);if(c&&t){const v=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)).map(x=>t<0?x*(1+t):x+(255-x)*t);c='#'+v.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');}return c;}const ix=e.getAttribute('indexed');if(ix!=null){const IX={8:'#000000',9:'#ffffff',10:'#ff0000',11:'#00ff00',12:'#0000ff',13:'#ffff00',14:'#ff00ff',15:'#00ffff',22:'#c0c0c0',23:'#808080'};return IX[+ix]||null;}return null;};
+  const NF=new Map();for(const n of dxDesc(sx,'numFmt'))NF.set(+n.getAttribute('numFmtId'),n.getAttribute('formatCode'));
+  const FONTS=dxKids(dxKid(sx&&sx.documentElement,'fonts'),'font').map(f=>{const g=n=>dxKid(f,n);const nm=(g('name')||{getAttribute:()=>''}).getAttribute('val')||'';return{b:!!g('b')&&g('b').getAttribute('val')!=='0',i:!!g('i')&&g('i').getAttribute('val')!=='0',u:!!g('u'),sz:+((g('sz')||{getAttribute:()=>11}).getAttribute('val')||11),color:colOf(g('color'))||'#000000',serif:dxSerif(nm)};});
+  const FILLS=dxKids(dxKid(sx&&sx.documentElement,'fills'),'fill').map(f=>{const p=dxKid(f,'patternFill');if(!p||!p.getAttribute('patternType')||p.getAttribute('patternType')==='none')return null;return colOf(dxKid(p,'fgColor'))||colOf(dxKid(p,'bgColor'));});
+  const BW={thin:.5,hair:.25,medium:1,thick:1.6,double:1.2,dotted:.5,dashed:.5,mediumDashed:1,dashDot:.5};
+  const BORD=dxKids(dxKid(sx&&sx.documentElement,'borders'),'border').map(b=>{const o={};for(const s of['left','right','top','bottom']){const e=dxKid(b,s),st=e&&e.getAttribute('style');if(st&&st!=='none')o[s]={w:BW[st]||.5,c:colOf(dxKid(e,'color'))||'#000000'};}return o;});
+  const XF=dxKids(dxKid(sx&&sx.documentElement,'cellXfs'),'xf').map(x=>{const al=dxKid(x,'alignment');return{nf:+(x.getAttribute('numFmtId')||0),font:FONTS[+(x.getAttribute('fontId')||0)]||FONTS[0]||{sz:11,color:'#000000'},fill:FILLS[+(x.getAttribute('fillId')||0)]||null,bd:BORD[+(x.getAttribute('borderId')||0)]||{},ha:al&&al.getAttribute('horizontal'),va:al&&al.getAttribute('vertical'),wrap:!!al&&al.getAttribute('wrapText')==='1',ind:+(al&&al.getAttribute('indent')||0)};});
+  const BUILTIN={1:'0',2:'0.00',3:'#,##0',4:'#,##0.00',9:'0%',10:'0.00%',11:'0.00E+00',14:'yyyy/m/d',15:'d-mmm-yy',16:'d-mmm',17:'mmm-yy',18:'h:mm AM/PM',19:'h:mm:ss AM/PM',20:'h:mm',21:'h:mm:ss',22:'yyyy/m/d h:mm',37:'#,##0 ;(#,##0)',38:'#,##0 ;[Red](#,##0)',39:'#,##0.00;(#,##0.00)',40:'#,##0.00;[Red](#,##0.00)',49:'@'};
+  function fmt(v,id){let code=NF.get(id)||BUILTIN[id];if(typeof v!=='number')return{s:String(v)};if(!code||/^general$/i.test(code)){if(Number.isInteger(v))return{s:String(v)};let s=String(+v.toPrecision(11));if(s.length>11)s=v.toExponential(5);return{s};}
+    const secs=code.split(';');let sec=secs[0];if(v<0&&secs[1]!=null){sec=secs[1];v=-v;}else if(v===0&&secs[2]!=null)sec=secs[2];
+    const red=/\[red\]/i.test(sec),loc=(/\[\$[^\]-]*-([0-9a-f]+)\]/i.exec(sec)||[])[1],zh=!loc||/^(404|804|c04|1004|1404)$/i.test(loc.replace(/^0+/,''));sec=sec.replace(/\[(?:\$([^\]-]*)(?:-[^\]]*)?|[^\]]*)\]/g,(m,cur)=>cur!=null?cur:'').replace(/_./g,' ').replace(/\*./g,'').replace(/\\(.)/g,'$1');
+    const lits=[];sec=sec.replace(/"([^"]*)"/g,(m,t)=>{lits.push(t);return'\u0001'+String.fromCharCode(65+lits.length-1)+'\u0002';});
+    if(/[ymdhs]/i.test(sec.replace(/\u0001[A-Z]\u0002/g,''))&&!/[#0]/.test(sec.replace(/\u0001[A-Z]\u0002/g,''))){/* 日期 */const ms=Math.round(((date1904?v+1462:v)-25569)*86400000),d=new Date(ms),z=(n,k)=>String(n).padStart(k,'0'),Y=d.getUTCFullYear(),M=d.getUTCMonth()+1,D=d.getUTCDate(),h=d.getUTCHours(),mi=d.getUTCMinutes(),ss=d.getUTCSeconds(),ap=/am\/pm|a\/p|上午\/下午/i.test(sec),MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],MONF=['January','February','March','April','May','June','July','August','September','October','November','December'],DAYF=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+      let out=sec.replace(/am\/pm|上午\/下午/ig,'\u0003').replace(/a\/p/ig,'\u0004').replace(/yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s/gi,(t,off,all)=>{const l=t.toLowerCase();if(l==='yyyy')return Y;if(l==='yy')return z(Y%100,2);
+        const nearH=/h[^ymd]*$/i.test(all.slice(0,off))||/^[^ymd]*s/i.test(all.slice(off+t.length));if(l==='mmmm')return zh&&!loc?MONF[M-1]:MONF[M-1];if(l==='mmm')return MON[M-1];if(l==='mm')return nearH?z(mi,2):z(M,2);if(l==='m')return nearH?String(mi):String(M);
+        if(l==='dddd')return zh?'星期'+'日一二三四五六'[d.getUTCDay()]:DAYF[d.getUTCDay()];if(l==='ddd')return zh?'週'+'日一二三四五六'[d.getUTCDay()]:DAYF[d.getUTCDay()].slice(0,3);if(l==='dd')return z(D,2);if(l==='d')return String(D);const hh=ap?(h%12||12):h;if(l==='hh')return z(hh,2);if(l==='h')return String(hh);if(l==='ss')return z(ss,2);return String(ss);});
+      out=out.replace(/\u0003/g,h<12?'AM':'PM').replace(/\u0004/g,h<12?'a':'p');return{s:out.replace(/\u0001([A-Z])\u0002/g,(m,i)=>lits[i.charCodeAt(0)-65]),color:red?'#ff0000':null};}
+    const pct=(sec.match(/%/g)||[]).length;if(pct)v*=Math.pow(100,pct);const m=/([#0,]*)(?:\.([0#]+))?(E\+0+)?/.exec(sec.slice(sec.search(/[#0]/)>=0?sec.search(/[#0]/):0));
+    let num='';if(sec.search(/[#0]/)<0){num='';}else{const dec=m&&m[2]?m[2].length:0,comma=m&&/,/.test(m[1]||''),minInt=(((m&&m[1])||'').match(/0/g)||[]).length;
+      if(m&&m[3]){num=v.toExponential(dec).toUpperCase().replace(/E([+-])(\d)$/,'E$10$2');}else{let s=Math.abs(v).toFixed(dec);let[ip,fp]=s.split('.');if(ip==='0'&&minInt===0)ip='';ip=ip.padStart(minInt,'0');if(comma)ip=ip.replace(/\B(?=(\d{3})+(?!\d))/g,',');num=(v<0&&secs[1]==null?'-':'')+ip+(fp!=null?'.'+fp:'');}}
+    const i0=sec.search(/[#0]/),i1=i0<0?-1:i0+(m?m[0].length:0);let out=i0<0?sec:sec.slice(0,i0)+num+sec.slice(i1);out=out.replace(/@/g,'').replace(/\u0001([A-Z])\u0002/g,(mm,i)=>lits[i.charCodeAt(0)-65]);return{s:out.trim()?out:num,color:red?'#ff0000':null};}
+  const colN=s=>{let n=0;for(const ch of s)n=n*26+ch.charCodeAt(0)-64;return n-1;},ref=r=>{const m=/^([A-Z]+)(\d+)$/.exec(r||'');return m?[+m[2]-1,colN(m[1])]:null;};
+  const pages=[];const sheets=dxDesc(wb,'sheet').filter(s=>!/hidden/.test(s.getAttribute('state')||''));
+  for(const sh of sheets){const path=RM.get(sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id'));const x=path&&dxXml(await z.text(path));if(!x)continue;
+    const fmtPr=dxDesc(x,'sheetFormatPr')[0],defH=+(fmtPr&&fmtPr.getAttribute('defaultRowHeight')||15),defWch=+(fmtPr&&(fmtPr.getAttribute('defaultColWidth')||((+fmtPr.getAttribute('baseColWidth')||8)+.71))||8.43);
+    const cw=[];for(const c of dxDesc(x,'col')){const a=+c.getAttribute('min')-1,b=+c.getAttribute('max')-1,w=c.getAttribute('hidden')==='1'?0:+(c.getAttribute('width')||defWch);for(let i=a;i<=Math.min(b,300);i++)cw[i]=w;}
+    const rows=new Map(),cells=new Map();let maxR=-1,maxC=-1;
+    let lastR=-1;for(const r of dxDesc(x,'row')){const ri=r.getAttribute('r')?+r.getAttribute('r')-1:lastR+1;lastR=ri;let lastC=-1;rows.set(ri,{h:r.getAttribute('hidden')==='1'?0:+(r.getAttribute('ht')||defH),custom:r.getAttribute('customHeight')==='1'||r.getAttribute('hidden')==='1'});
+      for(const c of dxKids(r,'c')){const rc=ref(c.getAttribute('r'))||[ri,lastC+1];lastC=rc[1];const t=c.getAttribute('t'),vE=dxKid(c,'v'),xf=XF[+(c.getAttribute('s')||0)]||XF[0]||{font:{sz:11,color:'#000000'},bd:{}};let v=null;
+        if(t==='s'&&vE)v=SS[+vE.textContent]??'';else if(t==='inlineStr')v=dxDesc(c,'t').map(e=>e.textContent).join('');else if(t==='b'&&vE)v=vE.textContent==='1'?'TRUE':'FALSE';else if(t==='str'||t==='e')v=vE?vE.textContent:'';else if(vE&&vE.textContent!=='')v=+vE.textContent;
+        if(v===''||v==null){if(!xf.fill&&!Object.keys(xf.bd).length)continue;v=null;}
+        cells.set(rc[0]*16384+rc[1],{v,xf,r:rc[0],c:rc[1]});if(v!=null||xf.fill||Object.keys(xf.bd).length){maxR=Math.max(maxR,rc[0]);maxC=Math.max(maxC,rc[1]);}}}
+    if(maxR<0)continue;
+    const merges=dxDesc(x,'mergeCell').map(m=>{const[a,b]=(m.getAttribute('ref')||'').split(':').map(ref);return a&&b?{r0:a[0],c0:a[1],r1:b[0],c1:b[1]}:null;}).filter(Boolean);const covered=new Set(),mergeAt=new Map();
+    for(const m of merges){mergeAt.set(m.r0*16384+m.c0,m);for(let r=m.r0;r<=m.r1;r++)for(let c=m.c0;c<=m.c1;c++)if(r!==m.r0||c!==m.c0)covered.add(r*16384+c);maxR=Math.max(maxR,m.r1);maxC=Math.max(maxC,m.c1);}
+    const colW=i=>{const w=cw[i]!=null?cw[i]:defWch;return w?Math.round(w*7+5)*.75:0;},rowH=i=>{const r=rows.get(i);return r?r.h:defH;};
+    const wrapLines=(str,sz,st,cwid)=>{const out=[];for(const ln of String(str).split('\n')){let cur='';for(const tok of ln.match(/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[^\s\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+\s*|\s+/g)||[]){if(cur&&dxStrW((cur+tok).trimEnd(),sz,st)>cwid){out.push(cur.trimEnd());cur=tok.trimStart();}else cur+=tok;}out.push(cur.trimEnd());}return out;};
+    /* 沒有手動設列高的列：自動換行的格子要幾行就撐多高（跟 Excel 一樣） */
+    for(const cl of cells.values()){if(!cl.xf.wrap||cl.v==null||mergeAt.has(cl.r*16384+cl.c))continue;const ro=rows.get(cl.r);if(ro&&ro.custom)continue;const f=cl.xf.font,sz=f.sz||11,st={b:f.b,i:f.i,serif:f.serif},w=Math.round((cw[cl.c]!=null?cw[cl.c]:defWch)*7+5)*.75-4;
+      const n=wrapLines(fmt(cl.v,cl.xf.nf).s,sz,st,w).length,need=n*sz*1.25+3;if(need>(ro?ro.h:defH)){if(ro)ro.h=need;else rows.set(cl.r,{h:need});}}
+    const X=[0];for(let c=0;c<=maxC;c++)X.push(X[c]+colW(c));const tw=X[maxC+1];
+    const ps=dxDesc(x,'pageSetup')[0],land=ps&&ps.getAttribute('orientation')==='landscape',pm=dxDesc(x,'pageMargins')[0],mg=k=>pm?+(pm.getAttribute(k)||.7)*72:(k==='top'||k==='bottom'?.75*72:.7*72);
+    let PW=land?841.9:595.3,PH=land?595.3:841.9;if(!land&&tw>PW-mg('left')-mg('right')){PW=841.9;PH=595.3;}
+    const ML=mg('left'),MT=mg('top'),avW=PW-ML-mg('right'),avH=PH-MT-mg('bottom');let k=Math.min(1,avW/tw);const chunks=[];if(k<.5){k=.5;let c0=0;while(c0<=maxC){let c1=c0;while(c1+1<=maxC&&(X[c1+2]-X[c0])*k<=avW)c1++;chunks.push([c0,c1]);c0=c1+1;}notes.add(`「${sh.getAttribute('name')}」很寬，縮到 50% 後分成 ${chunks.length} 段左右排`);}else chunks.push([0,maxC]);
+    /* 依列分頁 */
+    const name=sh.getAttribute('name');
+    for(const[cA,cB]of chunks){const XO=X[cA];let r=0;
+    while(r<=maxR){const page={w:PW,h:PH,marks:[],sheet:name};pages.push(page);const H=PH;let y=MT;const rStart=r;const rowsOn=[];
+      while(r<=maxR){const h=rowH(r)*k;if(y+h>MT+avH&&r>rStart)break;rowsOn.push([r,y,h]);y+=h;r++;}
+      const Y=new Map(rowsOn.map(([ri,yy,h])=>[ri,[yy,h]]));const yOf=ri=>Y.has(ri)?Y.get(ri)[0]:null;
+      const box=(x0,y0,w,h,color)=>{if(w>0&&h>0)page.marks.push({k:'box',cx:x0+w/2,cy:H-(y0+h/2),w,h,a:0,color});};
+      const cellRect=(cl)=>{const m=mergeAt.get(cl.r*16384+cl.c);let x0=ML+(X[cl.c]-XO)*k,x1=ML+(X[cl.c+1]-XO)*k,y0=yOf(cl.r),y1=y0+Y.get(cl.r)[1];if(m){x1=ML+(X[Math.min(m.c1,cB)+1]-XO)*k;let yy=y0;for(let q=m.r0;q<=m.r1;q++)yy+=(Y.has(q)?Y.get(q)[1]:rowH(q)*k)*(q===m.r0?1:1)-(q===m.r0?0:0);y1=y0;for(let q=m.r0;q<=m.r1;q++)y1+=rowH(q)*k;}return[x0,y0,x1,y1];};
+      const inC=cl=>cl.c>=cA&&cl.c<=cB,onPage=[...cells.values()].filter(cl=>Y.has(cl.r)&&inC(cl)&&!covered.has(cl.r*16384+cl.c));
+      for(const cl of onPage)if(cl.xf.fill){const[x0,y0,x1,y1]=cellRect(cl);box(x0,y0,x1-x0,y1-y0,cl.xf.fill);}
+      for(const cl of onPage){if(cl.v==null)continue;const[x0,y0,x1,y1]=cellRect(cl),f=cl.xf.font,sz=(f.sz||11)*k,num=typeof cl.v==='number',F=fmt(cl.v,cl.xf.nf),st={b:f.b,i:f.i,serif:f.serif,color:F.color||f.color};
+        let ha=cl.xf.ha;if(!ha||ha==='general')ha=num?'right':typeof cl.v==='string'&&/^(TRUE|FALSE)$/.test(cl.v)?'center':'left';const pad=2*k+cl.xf.ind*9*k,cwid=x1-x0-pad*2;
+        let lines=String(F.s).split('\n'),fs=sz;if(cl.xf.wrap)lines=wrapLines(F.s,sz,st,cwid);
+        else if(num&&dxStrW(F.s,sz,st)>cwid+1){const w0=dxStrW(F.s,sz,st);/* 我們的字比 Excel 預設字寬一點：差不多就縮小一點放進去，差太多才顯示 ### */if(w0<=cwid*1.3)fs=sz*cwid/w0;else lines=['#'.repeat(Math.max(1,Math.floor(cwid/(sz*.55))))];}
+        else if(lines.length===1){/* 文字可以延伸到右邊空的格子，不然就截斷 */let lim=x1;if(ha==='left'){let c=cl.c+1;while(c<=cB&&!cells.has(cl.r*16384+c)&&!covered.has(cl.r*16384+c)&&dxStrW(lines[0],sz,st)>lim-x0-pad*2){lim=ML+(X[c+1]-XO)*k;c++;}}
+          let s=lines[0];if(dxStrW(s,sz,st)>lim-x0-pad*2+1&&ha==='left'){while(s.length>1&&dxStrW(s,sz,st)>lim-x0-pad*2)s=s.slice(0,-1);}lines=[s];}
+        const lh=sz*1.25,th=lines.length*lh,va=cl.xf.va||'bottom';let ty=va==='top'?y0+1:va==='center'?(y0+y1-th)/2:y1-th-1;
+        for(const ln of lines){const w=dxStrW(ln,fs,st),tx=ha==='right'?x1-pad-w:ha==='center'||ha==='centerContinuous'?(x0+x1-w)/2:x0+pad;dxTextMarks(page.marks,ln,tx,ty+sz*1.02,H,fs,st);if(f.u)box(tx,ty+sz*1.14,w,Math.max(.4,sz*.06),st.color);ty+=lh;}}
+      for(const cl of [...cells.values()].filter(cl=>Y.has(cl.r)&&inC(cl))){const b=cl.xf.bd;if(!b)continue;const[x0,y0,x1,y1]=covered.has(cl.r*16384+cl.c)?[ML+(X[cl.c]-XO)*k,yOf(cl.r),ML+(X[cl.c+1]-XO)*k,yOf(cl.r)+Y.get(cl.r)[1]]:cellRect(cl);
+        if(b.top)box(x0-b.top.w/2,y0-b.top.w/2,x1-x0+b.top.w,b.top.w,b.top.c);if(b.bottom)box(x0-b.bottom.w/2,y1-b.bottom.w/2,x1-x0+b.bottom.w,b.bottom.w,b.bottom.c);if(b.left)box(x0-b.left.w/2,y0,b.left.w,y1-y0,b.left.c);if(b.right)box(x1-b.right.w/2,y0,b.right.w,y1-y0,b.right.c);}}}
+    if(dxDesc(x,'drawing').length)notes.add('工作表裡的圖表、圖片沒有轉進來');}
+  if(!pages.length)throw new Error('這個 Excel 檔沒有資料');
+  return{pages:pages.map(p=>({w:p.w,h:p.h,marks:p.marks})),notes:[...notes]};}
+
+/* ---------- v49：PowerPoint 檔（.pptx）轉 PDF ----------
+   每張投影片一頁：背景、母片／版面配置上的圖形、文字方塊（換行、對齊、項目符號、自動縮小）、圖片（含裁切）、形狀（矩形直接畫，其他形狀畫成圖）、表格。
+   佈景主題色（accent1…、亮度調整）、版面配置占位框的位置和字級會照母片繼承。動畫、轉場、影片、SmartArt、圖表不會轉。 */
+async function pptxPages(file,assetsOut){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
+  const pres=dxXml(await z.text('ppt/presentation.xml'));if(!pres)throw new Error('找不到簡報內容（可能不是 .pptx）');
+  const relsOf=async part=>{const i=part.lastIndexOf('/'),dir=part.slice(0,i+1),x=dxXml(await z.text(dir+'_rels/'+part.slice(i+1)+'.rels')),m=new Map();if(!x)return m;
+    for(const r of dxDesc(x,'Relationship')){let t=r.getAttribute('Target')||'';if(r.getAttribute('TargetMode')==='External')continue;const parts=(t.startsWith('/')?t.slice(1):dir+t).split('/'),o=[];for(const s of parts){if(s==='..')o.pop();else if(s&&s!=='.')o.push(s);}m.set(r.getAttribute('Id'),{path:o.join('/'),type:(r.getAttribute('Type')||'').split('/').pop()});}return m;};
+  const rid=e=>e&&(e.getAttribute('r:id')||e.getAttribute('r:embed')||[...e.attributes].find(a=>a.localName==='id'||a.localName==='embed')?.value);
+  const sz=dxDesc(pres,'sldSz')[0],SW=(+sz.getAttribute('cx'))/12700,SH=(+sz.getAttribute('cy'))/12700;const prels=await relsOf('ppt/presentation.xml');
+  const E=v=>(+v||0)/12700;
+  /* 色彩 */
+  const hsl=(hex)=>{const r=parseInt(hex.slice(1,3),16)/255,g=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let h=0,s=0;if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h/=6;}return[h,s,l];};
+  const rgbHex=(h,s,l)=>{const f=n=>{const k=(n+h*12)%12,a=s*Math.min(l,1-l);return Math.round((l-a*Math.max(-1,Math.min(k-3,9-k,1)))*255);};return'#'+[f(0),f(8),f(4)].map(v=>Math.max(0,Math.min(255,v)).toString(16).padStart(2,'0')).join('');};
+  function colorEl(e,th){/* a:srgbClr / a:schemeClr / a:sysClr / a:prstClr，加上 lumMod lumOff tint shade */if(!e)return null;let c=null;const v=e.getAttribute('val');
+    if(e.localName==='srgbClr')c='#'+(v||'000000').toLowerCase();else if(e.localName==='sysClr')c='#'+(e.getAttribute('lastClr')||'000000').toLowerCase();else if(e.localName==='schemeClr')c=th.color(v);else if(e.localName==='prstClr')c=({black:'#000000',white:'#ffffff',red:'#ff0000',blue:'#0000ff',green:'#008000',yellow:'#ffff00',gray:'#808080'})[v]||'#000000';
+    if(!c)return null;let[h,s,l]=hsl(c);for(const m of e.children){const n=+(m.getAttribute('val')||0)/100000;if(m.localName==='lumMod')l*=n;else if(m.localName==='lumOff')l+=n;else if(m.localName==='tint')l=l+(1-l)*(1-n);else if(m.localName==='shade')l*=n;else if(m.localName==='satMod')s*=n;}
+    return rgbHex(h,Math.max(0,Math.min(1,s)),Math.max(0,Math.min(1,l)));}
+  const fillOf=(e,th)=>{if(!e)return undefined;const sf=dxKid(e,'solidFill');if(sf)return colorEl(sf.firstElementChild,th);const gf=dxKid(e,'gradFill');if(gf){const gs=dxDesc(gf,'gs');if(gs.length)return colorEl(gs[Math.floor(gs.length/2)].firstElementChild,th);}const pf=dxKid(e,'pattFill');if(pf){const fg=colorEl((dxKid(pf,'fgClr')||{}).firstElementChild,th)||'#000000',bg=colorEl((dxKid(pf,'bgClr')||{}).firstElementChild,th)||'#ffffff',m=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*t+parseInt(b.slice(i,i+2),16)*(1-t)).toString(16).padStart(2,'0')).join('');notes.add('花紋填色用相近的單色代替');return m(fg,bg,.35);}if(dxKid(e,'noFill'))return null;return undefined;};
+  const gradOf=(e,th)=>{const gf=e&&dxKid(e,'gradFill');if(!gf)return null;const st=dxDesc(gf,'gs').map(g=>[+(g.getAttribute('pos')||0)/100000,colorEl(g.firstElementChild,th)||'#000000']).sort((a,b)=>a[0]-b[0]);if(st.length<2)return null;const lin=dxKid(gf,'lin'),path=dxKid(gf,'path');return{st,ang:lin?+(lin.getAttribute('ang')||0)/60000:90,rad:!!path};};
+  /* 母片、版面配置快取 */
+  const parts=new Map();const load=async path=>{if(parts.has(path))return parts.get(path);const x=dxXml(await z.text(path)),r=await relsOf(path);const o={x,r,path};parts.set(path,o);return o;};
+  const themeOf=async master=>{const t=[...master.r.values()].find(v=>v.type==='theme');const tx=t&&dxXml(await z.text(t.path));const C={};if(tx)for(const k of['dk1','lt1','dk2','lt2','accent1','accent2','accent3','accent4','accent5','accent6','hlink','folHlink']){const e=dxDesc(tx,k)[0];if(e&&e.firstElementChild)C[k]=colorEl(e.firstElementChild,{color:()=>null});}
+    const map={};const cm=dxDesc(master.x,'clrMap')[0];if(cm)for(const a of cm.attributes)map[a.name]=a.value;const fonts={};if(tx)for(const k of['majorFont','minorFont']){const f=dxDesc(tx,k)[0];if(f){fonts[k]={l:(dxKid(f,'latin')||{getAttribute:()=>''}).getAttribute('typeface'),e:(dxKid(f,'ea')||{getAttribute:()=>''}).getAttribute('typeface')};}}
+    return{color:v=>C[map[v]||v]||C[v]||null,fonts};};
+  /* 占位框：照 type／idx 找版面配置、母片上的同一個 */
+  const phOf=sp=>{const ph=dxDesc(sp,'ph')[0];if(!ph)return null;return{type:ph.getAttribute('type')||'body',idx:ph.getAttribute('idx')};};
+  const findPh=(tree,ph)=>{if(!tree||!ph)return null;const all=dxDesc(tree,'sp');return all.find(s=>{const p=phOf(s);return p&&ph.idx!=null&&p.idx===ph.idx})||all.find(s=>{const p=phOf(s);return p&&p.type===ph.type;})||(/ctrTitle/.test(ph.type)&&all.find(s=>{const p=phOf(s);return p&&p.type==='title';}))||(/subTitle|obj/.test(ph.type)&&all.find(s=>{const p=phOf(s);return p&&p.type==='body';}))||null;};
+  const xfrmOf=e=>{const x=e&&dxDesc(e,'xfrm')[0];if(!x)return null;const o=dxKid(x,'off'),ex=dxKid(x,'ext');if(!o||!ex)return null;return{x:E(o.getAttribute('x')),y:E(o.getAttribute('y')),w:E(ex.getAttribute('cx')),h:E(ex.getAttribute('cy')),rot:+(x.getAttribute('rot')||0)/60000,fh:x.getAttribute('flipH')==='1',fv:x.getAttribute('flipV')==='1'};};
+  const pages=[];
+  const sldIds=dxDesc(pres,'sldId');
+  for(const sid of sldIds){const rel=prels.get(rid(sid));if(!rel)continue;const slide=await load(rel.path);if(!slide.x)continue;if(dxDesc(slide.x,'sld')[0]?.getAttribute('show')==='0')continue;
+    const lrel=[...slide.r.values()].find(v=>v.type==='slideLayout'),layout=lrel?await load(lrel.path):null,mrel=layout&&[...layout.r.values()].find(v=>v.type==='slideMaster'),master=mrel?await load(mrel.path):null;const th=master?await themeOf(master):{color:()=>null,fonts:{}};
+    const page={w:SW,h:SH,marks:[]};pages.push(page);const H=SH,M=page.marks;
+    const box=(x,y,w,h,color,rot)=>{if(w>0&&h>0&&color)M.push({k:'box',cx:x+w/2,cy:H-(y+h/2),w,h,a:-(rot||0),color});};
+    const pushImg=(url,w,h,x,y,W,Hh,rot)=>{const id='pptx:'+file.name+':'+(assetsOut.size+1);assetsOut.set(id,{url,w,h,kind:'img'});M.push({k:'img',asset:id,cx:x+W/2,cy:H-(y+Hh/2),w:W,h:Hh,a:-(rot||0),blend:'normal'});};
+    /* 背景 */
+    let bg=null;for(const p of[slide,layout,master]){if(!p||!p.x)continue;const b=dxDesc(p.x,'bg')[0];if(!b)continue;const bp=dxKid(b,'bgPr');if(bp){const blip=dxDesc(bp,'blip')[0];if(blip){bg={img:await imgFrom(p,rid(blip))};}else bg={c:fillOf(bp,th)};}else{const br=dxKid(b,'bgRef');if(br&&br.firstElementChild)bg={c:colorEl(br.firstElementChild,th)};}if(bg)break;}
+    if(bg&&bg.c)box(0,0,SW,SH,bg.c);else if(bg&&bg.img)pushImg(bg.img.url,bg.img.w,bg.img.h,0,0,SW,SH);
+    async function imgFrom(part,id,src){const r=part.r.get(id);if(!r)return null;const ext=(r.path.split('.').pop()||'').toLowerCase(),mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',bmp:'image/bmp',webp:'image/webp'}[ext];if(!mime){notes.add(`有 ${ext.toUpperCase()} 格式的圖沒辦法轉`);return null;}
+      const b=await z.bytes(r.path);if(!b)return null;try{const bm=await createImageBitmap(new Blob([b],{type:mime}));let sx=0,sy=0,sw=bm.width,sh=bm.height;if(src){const g=k=>+(src.getAttribute(k)||0)/100000;sx=bm.width*g('l');sy=bm.height*g('t');sw=bm.width*(1-g('l')-g('r'));sh=bm.height*(1-g('t')-g('b'));}
+        const k=Math.min(1,2000/Math.max(sw,sh)),c=mkCanvas(Math.max(1,Math.round(sw*k)),Math.max(1,Math.round(sh*k)));c.getContext('2d').drawImage(bm,sx,sy,sw,sh,0,0,c.width,c.height);return{url:c.toDataURL(mime==='image/jpeg'?'image/jpeg':'image/png',.9),w:c.width,h:c.height};}catch(e){notes.add('有圖片讀不出來');return null;}}
+    /* 文字樣式：母片 txStyles → 版面配置／母片占位框 lstStyle → 自己的 */
+    const lvlProps=(lst,lvl)=>{if(!lst)return null;return dxKid(lst,'lvl'+(lvl+1)+'pPr');};
+    function textStyleChain(sp,ph,owner){const chain=[];const kind=!ph?'other':/title|ctrTitle/.test(ph.type)?'title':/body|obj|subTitle/.test(ph.type)||ph.idx!=null?'body':'other';
+      const ts=master&&dxDesc(master.x,'txStyles')[0];if(!ph){/* 一般形狀：簡報預設文字樣式 → 形狀樣式的字色 → 自己的 */const dts=dxDesc(pres,'defaultTextStyle')[0];if(dts)chain.push(dts);const fr=dxKid(sp,'style')&&dxDesc(dxKid(sp,'style'),'fontRef')[0];if(fr&&fr.firstElementChild){const c=colorEl(fr.firstElementChild,th);if(c)chain.push(st=>({...st,r:{...st.r,color:c}}));}}else if(ts)chain.push(dxKid(ts,kind==='title'?'titleStyle':kind==='body'?'bodyStyle':'otherStyle'));
+      if(ph){const mp=findPh(master&&master.x,ph),lp=findPh(layout&&layout.x,ph);for(const q of[mp,lp])if(q)chain.push(dxDesc(q,'lstStyle')[0]);}
+      chain.push(dxDesc(sp,'lstStyle')[0]);return{chain:chain.filter(Boolean),kind};}
+    function runSt(rPr,base){const o={...base};if(!rPr)return o;if(rPr.getAttribute('sz'))o.sz=+rPr.getAttribute('sz')/100;if(rPr.getAttribute('b')!=null)o.b=rPr.getAttribute('b')==='1';if(rPr.getAttribute('i')!=null)o.i=rPr.getAttribute('i')==='1';if(rPr.getAttribute('u')&&rPr.getAttribute('u')!=='none')o.u=true;
+      const f=fillOf(rPr,th);if(dxKid(rPr,'hlinkClick')){o.color=th.color('hlink')||'#0563c1';o.u=true;}if(f)o.color=f;const lt=dxKid(rPr,'latin'),ea=dxKid(rPr,'ea');const tf=t=>t&&t.getAttribute('typeface');let fa=tf(lt),fe=tf(ea);if(fa&&/^\+mj/.test(fa))fa=(th.fonts.majorFont||{}).l;if(fa&&/^\+mn/.test(fa))fa=(th.fonts.minorFont||{}).l;if(fe&&/^\+mj/.test(fe))fe=(th.fonts.majorFont||{}).e;if(fe&&/^\+mn/.test(fe))fe=(th.fonts.minorFont||{}).e;if(fa)o.fa=fa;if(fe)o.fe=fe;
+      if(rPr.getAttribute('baseline'))o.va=+rPr.getAttribute('baseline')>0?'sup':'sub';return o;}
+    function paraSt(pPr,base){const o={...base};if(!pPr)return o;const g=k=>pPr.getAttribute(k);if(g('algn'))o.algn=g('algn');if(g('marL')!=null)o.marL=E(g('marL'));if(g('indent')!=null)o.ind=E(g('indent'));
+      const sp=(n)=>{const e=dxKid(pPr,n);if(!e)return null;const pc=dxKid(e,'spcPct'),pt=dxKid(e,'spcPts');return pc?{pct:+pc.getAttribute('val')/100000}:pt?{pt:+pt.getAttribute('val')/100}:null;};const ls=sp('lnSpc'),sb=sp('spcBef'),sa=sp('spcAft');if(ls)o.ln=ls;if(sb)o.sb=sb;if(sa)o.sa=sa;
+      if(dxKid(pPr,'buNone'))o.bu=null;const bc=dxKid(pPr,'buChar');if(bc)o.bu={ch:dxBullet(bc.getAttribute('char')||'•',(dxKid(pPr,'buFont')||{getAttribute:()=>''}).getAttribute('typeface'))};const an=dxKid(pPr,'buAutoNum');if(an)o.bu={num:an.getAttribute('type')||'arabicPeriod',start:+(an.getAttribute('startAt')||1)};
+      const bclr=dxKid(pPr,'buClr');if(bclr&&o.bu)o.bu={...o.bu,color:colorEl(bclr.firstElementChild,th)};const def=dxKid(pPr,'defRPr');if(def)o.r=runSt(def,o.r||{});return o;}
+    function textBox(sp,xf,ph,inherit,tsc){const tb=dxKid(sp,'txBody');if(!tb)return;const ps=dxKids(tb,'p');if(!ps.some(p=>dxDesc(p,'t').some(t=>t.textContent)))return;
+      const bp=dxKid(tb,'bodyPr')||{getAttribute:()=>null};const ins=(k,d)=>bp.getAttribute(k)!=null?E(bp.getAttribute(k)):d;const L=ins('lIns',7.2),Rr=ins('rIns',7.2),T=ins('tIns',3.6),B=ins('bIns',3.6);
+      let anchor=bp.getAttribute('anchor');for(const q of inherit)if(!anchor){const b2=q&&dxDesc(q,'bodyPr')[0];if(b2&&b2.getAttribute('anchor'))anchor=b2.getAttribute('anchor');}anchor=anchor||'t';
+      const na=dxDesc(tb,'normAutofit')[0],fsc=na&&na.getAttribute('fontScale')?+na.getAttribute('fontScale')/100000:1,lnr=na&&na.getAttribute('lnSpcReduction')?1-(+na.getAttribute('lnSpcReduction')/100000):1;
+      const wrap=bp.getAttribute('wrap')!=='none';const{chain,kind}=textStyleChain(sp,ph);if(!ph&&tsc&&(tsc.color||tsc.b))chain.splice(1,0,st=>({...st,r:{...st.r,...(tsc.color?{color:tsc.color}:{}),...(tsc.b?{b:true}:{})}}));
+      const auto=!ph&&!!dxKid(sp,'style'),defSz=kind==='title'?44:kind==='body'?28:18,base={r:{sz:defSz,b:!!(tsc&&tsc.b),color:(tsc&&tsc.color)||(auto&&!tsc?(()=>{const fr=dxDesc(dxKid(sp,'style'),'fontRef')[0];return fr&&fr.firstElementChild?colorEl(fr.firstElementChild,th):null;})():null)||th.color('tx1')||'#000000',fa:(th.fonts[kind==='title'?'majorFont':'minorFont']||{}).l,fe:(th.fonts[kind==='title'?'majorFont':'minorFont']||{}).e},algn:'l',marL:0,ind:0,bu:null};
+      const W=xf.w-L-Rr;const lines=[];const counters={};
+      for(const p of ps){const pPr=dxKid(p,'pPr'),lvl=+(pPr&&pPr.getAttribute('lvl')||0);let st={...base};for(const c of chain)st=typeof c==='function'?c(st):paraSt(lvlProps(c,lvl),st);st=paraSt(pPr,st);const rb=st.r||base.r;
+        const runs=[];for(const c of p.children){if(c.localName==='r'||c.localName==='fld'){const t=dxKid(c,'t');if(t&&t.textContent)runs.push({s:t.textContent,st:runSt(dxKid(c,'rPr'),rb)});}else if(c.localName==='br')runs.push({br:1,st:runSt(dxKid(c,'rPr'),rb)});}
+        const endSt=runSt(dxKid(p,'endParaRPr'),rb);const fsz=(runs.find(r=>r.s)||{st:endSt}).st.sz*fsc;
+        if(!runs.length){lines.push({h:fsz*1.2*(st.ln&&st.ln.pct||1)*lnr,segs:[],x0:0,w:0,algn:st.algn,sb:0,sa:0});continue;}
+        let bul=null;if(st.bu&&runs.some(r=>r.s&&r.s.trim())){if(st.bu.ch)bul=st.bu.ch;else{const k2=lvl;counters[k2]=(counters[k2]==null?st.bu.start:counters[k2]+1);const n=counters[k2],t=st.bu.num;bul=(/alphaLc/.test(t)?String.fromCharCode(96+n):/alphaUc/.test(t)?String.fromCharCode(64+n):/romanLc/.test(t)?dxNum(n,'lowerRoman'):/romanUc/.test(t)?dxNum(n,'upperRoman'):/ea1Cht|cht|chs|ea1Chs/.test(t)?dxNum(n,'chineseCounting'):String(n))+(/ParenR/.test(t)?')':/ParenBoth/.test(t)?')':/Period/.test(t)?'.':'');if(/ParenBoth/.test(t))bul='('+bul;}}else for(const k2 in counters)if(+k2>=lvl)delete counters[k2];
+        /* 切單位、換行 */
+        const units=[];for(const r of runs){if(r.br){units.push({br:1,st:r.st});continue;}const s2={...r.st,sz:r.st.sz*fsc};const re=/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[^\s\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+\s*|\s+/g;let m;
+          while((m=re.exec(r.s))){const s=m[0],lat=!DX_CJK.test(s),ft={b:s2.b,i:s2.i,serif:dxSerif(lat?s2.fa:s2.fe)};units.push({s,st:s2,ft,lat,w:dxStrW(s,s2.sz*(s2.va?.65:1),ft),wn:dxStrW(s.replace(/\s+$/,''),s2.sz*(s2.va?.65:1),ft)});}}
+        let first=true,cur=null;const sb=st.sb?(st.sb.pt!=null?st.sb.pt:st.sb.pct*fsz):0,sa=st.sa?(st.sa.pt!=null?st.sa.pt:st.sa.pct*fsz):0;
+        const start=()=>{const x0=st.marL+(first?st.ind:0);cur={segs:[],x0,x:0,avail:(wrap?W:1e6)-st.marL-(first?Math.min(0,st.ind):0)-(first?st.ind:0)+(first&&st.ind<0?0:0),algn:st.algn,sb:first?sb:0,sa:0,mx:0};if(first&&bul){cur.bul={s:bul,st:{...rb,sz:fsz,color:(st.bu&&st.bu.color)||(runs.find(r=>r.s)||{st:rb}).st.color},x:st.marL+st.ind};cur.x0=st.marL;cur.avail=(wrap?W:1e6)-st.marL;}lines.push(cur);first=false;};start();
+        for(const u of units){if(u.br){start();continue;}if(cur.x+u.wn>cur.avail+.01&&cur.segs.length&&!(u.s&&DX_NOHEAD.has(u.s[0])&&cur.x+u.wn<=cur.avail+u.st.sz*.6)){/* 標點不放行首：前一個字一起帶下去 */let carry=null;if(u.s&&DX_NOHEAD.has(u.s[0])&&cur.segs.length>1){const lu=cur.segs[cur.segs.length-1];if(lu.s&&lu.s.length===1&&!DX_NOHEAD.has(lu.s)&&/[^\x00-\xff]/.test(lu.s)){carry=cur.segs.pop();cur.x=carry.x;}}start();if(carry){cur.segs.push({...carry,x:0});cur.x=carry.w;}}cur.segs.push({...u,x:cur.x});cur.x+=u.w;cur.mx=Math.max(cur.mx,u.st.sz);}
+        lines[lines.length-1].sa=sa;for(const l of lines)if(l.h==null){const mx=l.mx||fsz;l.h=(st.ln?(st.ln.pt!=null?st.ln.pt:mx*1.2*st.ln.pct):mx*1.2)*lnr;}}
+      let total=lines.reduce((a,l)=>a+l.h+(l.sb||0)+(l.sa||0),0);let y=anchor==='ctr'?xf.y+T+(xf.h-T-B-total)/2:anchor==='b'?xf.y+xf.h-B-total:xf.y+T;const x0=xf.x+L;
+      if(total>xf.h+2&&!na)notes.add('有些文字超出文字方塊（原檔就是這樣，或字型比較寬）');
+      for(const l of lines){y+=l.sb||0;const base=y+l.h*.8;let last=l.segs.length-1;while(last>=0&&!l.segs[last].s.trim())last--;const lw=last>=0?l.segs[last].x+l.segs[last].wn:0;const sh=l.algn==='ctr'?(W-l.x0-lw)/2:l.algn==='r'?W-l.x0-lw:0;
+        if(l.bul)dxTextMarks(M,l.bul.s,x0+l.bul.x,base,H,l.bul.st.sz,{b:false,i:false,serif:false,color:l.bul.st.color});
+        let i=0;while(i<=last){const g=l.segs[i];let s=g.s,j=i+1;while(j<=last&&l.segs[j].st===g.st&&l.segs[j].lat===g.lat){s+=l.segs[j].s;j++;}if(j-1===last)s=s.replace(/\s+$/,'');const fs=g.st.sz*(g.st.va?.65:1),bl=base+(g.st.va==='sup'?-g.st.sz*.33:g.st.va==='sub'?g.st.sz*.12:0),X=x0+l.x0+sh+g.x;
+          const w=dxTextMarks(M,s,X,bl,H,fs,{...g.ft,color:g.st.color||'#000000'});if(g.st.u)box(X,bl+fs*.1,w,Math.max(.5,fs*.06),g.st.color);i=j;}
+        y+=l.h+(l.sa||0);}}
+    function geomFill(sp,xf,phInh){const spPr=dxKid(sp,'spPr');let fill=fillOf(spPr,th),ln=spPr&&dxKid(spPr,'ln'),lc=ln?fillOf(ln,th):undefined,lw=ln&&ln.getAttribute('w')?E(ln.getAttribute('w')):.75;
+      const style=dxKid(sp,'style');if(fill===undefined&&style){const fr=dxKid(style,'fillRef');if(fr&&fr.getAttribute('idx')!=='0'&&fr.firstElementChild)fill=colorEl(fr.firstElementChild,th);}if(lc===undefined&&style){const lr=dxKid(style,'lnRef');if(lr&&lr.getAttribute('idx')!=='0'&&lr.firstElementChild)lc=colorEl(lr.firstElementChild,th);}
+      if(fill===undefined)for(const q of phInh){const f=q&&fillOf(dxKid(q,'spPr'),th);if(f!==undefined){fill=f;break;}}
+      const pg=spPr&&dxDesc(spPr,'prstGeom')[0],geo=pg?pg.getAttribute('prst'):(spPr&&dxDesc(spPr,'custGeom')[0]?'cust':'rect');
+      const blip=spPr&&dxDesc(spPr,'blip')[0];let grad=dxKid(spPr,'gradFill')?gradOf(spPr,th):null;
+      return{fill,lc,lw,geo,blip,grad,cust:spPr&&dxDesc(spPr,'custGeom')[0]};}
+    async function drawShape(sp,owner,off){const ph=phOf(sp);let xf=xfrmOf(dxKid(sp,'spPr'));const inh=[];if(ph){const lp=findPh(layout&&layout.x,ph),mp=findPh(master&&master.x,ph);inh.push(lp,mp);if(!xf)xf=xfrmOf(lp&&dxKid(lp,'spPr'))||xfrmOf(mp&&dxKid(mp,'spPr'));}
+      if(!xf)return;xf=off(xf);const g=geomFill(sp,xf,inh);
+      if(g.grad)rasterShape(xf,g);else if(g.fill||g.lc){if(g.geo==='rect'&&!xf.rot){if(g.fill)box(xf.x,xf.y,xf.w,xf.h,g.fill);if(g.lc){const w=g.lw;box(xf.x,xf.y-w/2,xf.w,w,g.lc);box(xf.x,xf.y+xf.h-w/2,xf.w,w,g.lc);box(xf.x-w/2,xf.y,w,xf.h,g.lc);box(xf.x+xf.w-w/2,xf.y,w,xf.h,g.lc);}}
+        else if(g.geo==='rect'&&g.fill&&!g.lc)box(xf.x,xf.y,xf.w,xf.h,g.fill,xf.rot);
+        else if(/^(line|straightConnector1)$/.test(g.geo)&&g.lc){if(!xf.rot&&(xf.h<1||xf.w<1))box(xf.x,xf.y-(xf.h<1?g.lw/2:0),Math.max(xf.w,g.lw),Math.max(xf.h,g.lw),g.lc);else rasterShape(xf,g);}
+        else rasterShape(xf,g);}
+      if(g.blip){const im=await imgFrom(owner,rid(g.blip));if(im)pushImg(im.url,im.w,im.h,xf.x,xf.y,xf.w,xf.h,xf.rot);}
+      textBox(sp,xf,ph,inh);}
+    function rasterShape(xf,g){/* 不是矩形的形狀：畫成圖片 */const k=2,c=mkCanvas(Math.max(2,xf.w*k+g.lw*k*2),Math.max(2,xf.h*k+g.lw*k*2)),x=c.getContext('2d');x.translate(g.lw*k,g.lw*k);x.scale(k,k);const w=xf.w,h=xf.h;x.beginPath();
+      const G=g.geo;if(/ellipse|oval|circle/.test(G))x.ellipse(w/2,h/2,w/2,h/2,0,0,Math.PI*2);else if(/roundRect|snipRoundRect|round/.test(G)){const r=Math.min(w,h)*.1667;x.roundRect?x.roundRect(0,0,w,h,r):x.rect(0,0,w,h);}else if(/triangle|isosceles/.test(G)){x.moveTo(w/2,0);x.lineTo(w,h);x.lineTo(0,h);x.closePath();}else if(G==='rtTriangle'){x.moveTo(0,0);x.lineTo(w,h);x.lineTo(0,h);x.closePath();}
+      else if(G==='diamond'){x.moveTo(w/2,0);x.lineTo(w,h/2);x.lineTo(w/2,h);x.lineTo(0,h/2);x.closePath();}else if(/rightArrow/.test(G)){x.moveTo(0,h*.25);x.lineTo(w-h/2,h*.25);x.lineTo(w-h/2,0);x.lineTo(w,h/2);x.lineTo(w-h/2,h);x.lineTo(w-h/2,h*.75);x.lineTo(0,h*.75);x.closePath();}else if(/leftArrow/.test(G)){x.moveTo(w,h*.25);x.lineTo(h/2,h*.25);x.lineTo(h/2,0);x.lineTo(0,h/2);x.lineTo(h/2,h);x.lineTo(h/2,h*.75);x.lineTo(w,h*.75);x.closePath();}
+      else if(/line|Connector/.test(G)){x.moveTo(xf.fh?w:0,xf.fv?h:0);x.lineTo(xf.fh?0:w,xf.fv?0:h);}else if(/hexagon/.test(G)){const q=w*.25;x.moveTo(q,0);x.lineTo(w-q,0);x.lineTo(w,h/2);x.lineTo(w-q,h);x.lineTo(q,h);x.lineTo(0,h/2);x.closePath();}else if(/star/.test(G)){const n=/star(\d+)/.exec(G)?+/star(\d+)/.exec(G)[1]:5;for(let i=0;i<n*2;i++){const a=-Math.PI/2+i*Math.PI/n,r=i%2?.38:.5;x.lineTo(w/2+Math.cos(a)*w*r,h/2+Math.sin(a)*h*r);}x.closePath();}
+      else if(G==='cust'&&g.cust){for(const pa of dxDesc(g.cust,'path')){const pw=+(pa.getAttribute('w')||0)||w*12700,ph=+(pa.getAttribute('h')||0)||h*12700,sx=w/pw,sy=h/ph,pt=q=>[+(q.getAttribute('x')||0)*sx,+(q.getAttribute('y')||0)*sy];
+          for(const c of pa.children){const ps=dxKids(c,'pt').map(pt);if(c.localName==='moveTo'&&ps[0])x.moveTo(...ps[0]);else if(c.localName==='lnTo'&&ps[0])x.lineTo(...ps[0]);else if(c.localName==='cubicBezTo'&&ps.length===3)x.bezierCurveTo(...ps[0],...ps[1],...ps[2]);else if(c.localName==='quadBezTo'&&ps.length===2)x.quadraticCurveTo(...ps[0],...ps[1]);else if(c.localName==='close')x.closePath();}}}
+      else{if(G!=='rect')notes.add('有些特殊形狀用方框代替');x.rect(0,0,w,h);}
+      if(g.grad&&!/line|Connector/.test(G)){let gr;if(g.grad.rad)gr=x.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.hypot(w,h)/2);else{const a=g.grad.ang*Math.PI/180,dx=Math.cos(a),dy=Math.sin(a),L=(Math.abs(w*dx)+Math.abs(h*dy))/2;gr=x.createLinearGradient(w/2-dx*L,h/2-dy*L,w/2+dx*L,h/2+dy*L);}for(const[o,c]of g.grad.st)gr.addColorStop(Math.max(0,Math.min(1,o)),c);x.fillStyle=gr;x.fill();}else if(g.fill&&!/line|Connector/.test(G)){x.fillStyle=g.fill;x.fill();}if(g.lc){x.strokeStyle=g.lc;x.lineWidth=g.lw;x.stroke();}
+      pushImg(c.toDataURL('image/png'),c.width,c.height,xf.x-g.lw,xf.y-g.lw,xf.w+g.lw*2,xf.h+g.lw*2,xf.rot);}
+    async function drawPic(pic,owner,off){let xf=xfrmOf(dxKid(pic,'spPr'));const ph=phOf(pic);if(!xf&&ph){const lp=findPh(layout&&layout.x,ph);xf=xfrmOf(lp&&dxKid(lp,'spPr'));}if(!xf)return;xf=off(xf);const bf=dxKid(pic,'blipFill'),blip=bf&&dxDesc(bf,'blip')[0];if(!blip)return;
+      if(dxDesc(pic,'videoFile').length||dxDesc(pic,'audioFile').length)notes.add('影片、聲音只留下封面圖');const im=await imgFrom(owner,rid(blip),dxKid(bf,'srcRect'));if(im)pushImg(im.url,im.w,im.h,xf.x,xf.y,xf.w,xf.h,xf.rot);}
+    async function drawTable(gf,xf){const tbl=dxDesc(gf,'tbl')[0];if(!tbl)return;const cols=dxDesc(tbl,'gridCol').map(g=>E(g.getAttribute('w')));let y=xf.y;
+      /* 表格樣式：tableStyles.xml 有寫就照寫的，沒有（PowerPoint 內建樣式）就用「中等樣式 2」：標題列主色、白字粗體，其他列淡色交錯、白色格線 */
+      const tp=dxKid(tbl,'tblPr'),sid=(dxKid(tp,'tableStyleId')||{textContent:''}).textContent.trim(),flag=k=>tp&&tp.getAttribute(k)==='1';let TS=null;
+      {const tsx=dxXml(await z.text('ppt/tableStyles.xml'));const def=tsx&&dxDesc(tsx,'tblStyle').find(t=>t.getAttribute('styleId')===sid);
+        const part=(e,n)=>{const q=e&&dxKid(e,n);if(!q)return null;const tcS=dxKid(q,'tcStyle'),tx=dxKid(q,'tcTxStyle');return{fill:tcS?fillOf(dxKid(tcS,'fill'),th):undefined,color:tx&&tx.firstElementChild&&/Clr$/.test(tx.lastElementChild&&tx.lastElementChild.localName||'')?colorEl(tx.lastElementChild,th):undefined,b:tx&&tx.getAttribute('b')==='on'};};
+        if(def)TS={whole:part(def,'wholeTbl'),band:part(def,'band1H'),first:part(def,'firstRow'),line:'#ffffff'};
+        else if(sid||flag('firstRow')){const ac=th.color('accent1')||'#4472c4',mix=(c,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(c.slice(i,i+2),16)+(255-parseInt(c.slice(i,i+2),16))*t).toString(16).padStart(2,'0')).join('');TS={whole:{fill:mix(ac,.8)},band:{fill:mix(ac,.6)},first:{fill:ac,color:'#ffffff',b:true},line:'#ffffff'};}}
+      let ri=0;for(const tr of dxKids(tbl,'tr')){const h=E(tr.getAttribute('h'));let x=xf.x,ci=0;let rh=h;const cells=[];
+        for(const tc of dxKids(tr,'tc')){const span=+(tc.getAttribute('gridSpan')||1),w=cols.slice(ci,ci+span).reduce((a,b)=>a+b,0);if(tc.getAttribute('hMerge')==='1'||tc.getAttribute('vMerge')==='1'){x+=w;ci+=span;continue;}const tcPr=dxKid(tc,'tcPr');let fl=fillOf(tcPr,th),tsc=null;if(fl===undefined&&TS){const isF=ri===0&&flag('firstRow'),band=flag('bandRow')&&((ri-(flag('firstRow')?1:0))%2===0);tsc=isF?TS.first:band&&TS.band?TS.band:TS.whole;fl=tsc&&tsc.fill!==undefined?tsc.fill:(TS.whole&&TS.whole.fill);}cells.push({tc,x,w,fill:fl,tcPr,tsc});x+=w;ci+=span;}
+        for(const c of cells){if(c.fill)box(c.x,y,c.w,rh,c.fill);const fake=c.tc;const sp={localName:'sp'};textBox(c.tc,{x:c.x,y,w:c.w,h:rh},null,[],c.tsc);if(TS&&TS.line){box(c.x,y-.5,c.w,1,TS.line);box(c.x+c.w-.5,y,1,rh,TS.line);}
+          for(const[s,ln]of[['T','lnT'],['B','lnB'],['L','lnL'],['R','lnR']]){const e=c.tcPr&&dxKid(c.tcPr,ln);if(!e)continue;const col=fillOf(e,th),w=e.getAttribute('w')?E(e.getAttribute('w')):.75;if(!col)continue;if(s==='T')box(c.x,y-w/2,c.w,w,col);if(s==='B')box(c.x,y+rh-w/2,c.w,w,col);if(s==='L')box(c.x-w/2,y,w,rh,col);if(s==='R')box(c.x+c.w-w/2,y,w,rh,col);}}
+        y+=rh;ri++;}}
+    async function drawDiagram(gf,owner,xf){/* SmartArt：用 PowerPoint 存檔時一起存的「畫好的樣子」（drawing 檔） */const ri=dxDesc(gf,'relIds')[0];if(!ri)return false;const dm=[...ri.attributes].find(a=>a.localName==='dm');const dr=dm&&owner.r.get(dm.value);if(!dr)return false;
+      const dx=dxXml(await z.text(dr.path));const ext=dx&&dxDesc(dx,'dataModelExt')[0];const rel=ext&&owner.r.get(ext.getAttribute('relId'));if(!rel)return false;const d=await load(rel.path);const tree=d.x&&dxDesc(d.x,'spTree')[0];if(!tree)return false;
+      await walk(tree,d,q=>({...q,x:q.x+xf.x,y:q.y+xf.y}),false);return true;}
+    async function walk(tree,owner,off,skipPh){if(!tree)return;for(const e of tree.children){const ln=e.localName;
+        if(ln==='sp'){if(skipPh&&phOf(e))continue;await drawShape(e,owner,off);}
+        else if(ln==='pic'){if(skipPh&&phOf(e))continue;await drawPic(e,owner,off);}
+        else if(ln==='cxnSp')await drawShape(e,owner,off);
+        else if(ln==='grpSp'){const gx=dxDesc(dxKid(e,'grpSpPr'),'xfrm')[0];let o2=off;if(gx){const o=dxKid(gx,'off'),ex=dxKid(gx,'ext'),co=dxKid(gx,'chOff'),ce=dxKid(gx,'chExt');if(o&&ex&&co&&ce){const ox=E(o.getAttribute('x')),oy=E(o.getAttribute('y')),sx=E(ex.getAttribute('cx'))/(E(ce.getAttribute('cx'))||1),sy=E(ex.getAttribute('cy'))/(E(ce.getAttribute('cy'))||1),cx=E(co.getAttribute('x')),cy=E(co.getAttribute('y'));
+              o2=xf=>off({...xf,x:ox+(xf.x-cx)*sx,y:oy+(xf.y-cy)*sy,w:xf.w*sx,h:xf.h*sy});}}await walk(e,owner,o2,skipPh);}
+        else if(ln==='graphicFrame'){const xf=(()=>{const x=dxKid(e,'xfrm');if(!x)return null;const o=dxKid(x,'off'),ex=dxKid(x,'ext');return off({x:E(o.getAttribute('x')),y:E(o.getAttribute('y')),w:E(ex.getAttribute('cx')),h:E(ex.getAttribute('cy')),rot:0});})();const uri=(dxDesc(e,'graphicData')[0]||{getAttribute:()=>''}).getAttribute('uri')||'';
+          if(/table/.test(uri)&&xf)await drawTable(e,xf);else if(/diagram/.test(uri)&&xf&&await drawDiagram(e,owner,xf));else if(xf){notes.add('圖表、SmartArt 沒辦法轉，那裡會是灰色方框');box(xf.x,xf.y,xf.w,xf.h,'#eeeeee');}}
+        else if(ln==='AlternateContent'){const ch=dxKid(e,'Choice')||dxKid(e,'Fallback');if(ch)await walk(ch,owner,off,skipPh);}}}
+    const id=v=>v;const showM=dxDesc(slide.x,'sld')[0]?.getAttribute('showMasterSp')!=='0'&&dxDesc(layout&&layout.x,'sldLayout')[0]?.getAttribute('showMasterSp')!=='0';
+    if(master&&showM)await walk(dxDesc(master.x,'spTree')[0],master,id,true);if(layout&&dxDesc(slide.x,'sld')[0]?.getAttribute('showMasterSp')!=='0')await walk(dxDesc(layout.x,'spTree')[0],layout,id,true);
+    await walk(dxDesc(slide.x,'spTree')[0],slide,id,false);
+    if(dxDesc(slide.x,'timing').length)notes.add('動畫、轉場效果不會轉（PDF 是靜態的）');}
+  if(!pages.length)throw new Error('這個簡報沒有投影片');
+  return{pages,notes:[...notes]};}
