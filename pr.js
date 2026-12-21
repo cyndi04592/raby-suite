@@ -81,7 +81,7 @@ async function importMedia(files){let added=0,bigN=0;const skip=[];
   if(skip.length)toast('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));
   if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}}
 async function peaksOf(f,m){if(!actx||f.size>150e6||m.dur>1500)return;try{const buf=await actx.decodeAudioData(await f.arrayBuffer()),ch=buf.getChannelData(0),step=Math.max(1,Math.floor(buf.sampleRate/40)),n=Math.floor(ch.length/step),pk=new Float32Array(n);
-    for(let i=0;i<n;i++){let mx=0;for(let j=i*step,e=j+step;j<e;j+=6){const v=Math.abs(ch[j]);if(v>mx)mx=v;}pk[i]=mx;}m.peaks=pk;buildTL();}catch(e){}}
+    const rm=new Float32Array(n);for(let i=0;i<n;i++){let mx=0,sq=0,c=0;for(let j=i*step,e=j+step;j<e;j+=6){const v=Math.abs(ch[j]);if(v>mx)mx=v;sq+=v*v;c++;}pk[i]=mx;rm[i]=Math.sqrt(sq/(c||1));}m.peaks=pk;m.rms=rm;buildTL();}catch(e){}}
 /* ---------- 預覽用小檔（代理檔）：4K、高位元率、120 格的影片，背景自動做一份 1280 寬、每秒 30 格的小檔給預覽用，匯出仍用原檔 ---------- */
 let proxyOn=true;try{proxyOn=localStorage.getItem('raby_pr_proxy')!=='0';}catch(e){}
 const PROXY_LONG=1280,PROXY_FPS=30;const proxyQ=[];let proxyBusy=false;
@@ -210,7 +210,7 @@ function dropEl(id){const r=elMap.get(id);if(!r)return;for(const e of[r.el,r.au]
 function dropAllEls(){for(const id of[...elMap.keys()])dropEl(id);draw.ok=false;}
 function fadeK(c,t){let k=1;if(c.fadeIn>0)k=Math.min(k,(t-c.start)/c.fadeIn);if(c.fadeOut>0)k=Math.min(k,(c.start+c.dur-t)/c.fadeOut);return clamp(k,0,1);}
 /* 讓一個播放元件跟上時間軸：差太多才跳（跳完 0.8 秒內不再跳，避免一直找畫面），差一點用快慢追 */
-function drive(e,c,active,want){let rate=c.speed;const now=performance.now();
+function drive(e,c,active,want){let rate=Math.min(16,c.speed*(P.playing&&!exporting?(P.rate||1):1));const now=performance.now();
   if(active){if(P.playing){const drift=e.currentTime-want;
       if(e.paused){if(Math.abs(drift)>.05&&!e.seeking){seekTo(e,want);e._sk=now;}e.play().catch(()=>{});}
       else if(Math.abs(drift)>.4&&!e.seeking&&!(now-(e._sk||0)<800)){seekTo(e,want+.05*c.speed);e._sk=now;}
@@ -373,7 +373,7 @@ function draw(){const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
   act.filter(c=>c.kind==='text'&&!c.nest).forEach(drawText);
   const s=sel();if(s&&!P.playing&&!exporting&&act.includes(s)&&s.kind==='text'){ctx.save();ctx.strokeStyle='#ffffff88';ctx.setLineDash([10,8]);ctx.lineWidth=2;ctx.font=`${s.weight} ${s.size}px ${s.font}`;let w=0;const ls=s.text.split('\n');ls.forEach(q=>w=Math.max(w,ctx.measureText(q).width));const h=ls.length*s.size*1.3;ctx.strokeRect(s.x*P.w/100-w/2-10,s.y*P.h/100-h/2-6,w+20,h+12);ctx.restore();}}
 function play(){if(P.playing)return;if(!total())return toast('時間軸上還沒有片段');if(P.t>=total()-.02)P.t=0;if(actx&&actx.state!=='running')actx.resume();P.playing=true;lastNow=performance.now();$('#bPlay').textContent='暫停';}
-function pause(){clearInterval(window.__rev);P.playing=false;$('#bPlay').textContent='播放';}
+function pause(){clearInterval(window.__rev);window.__rev=0;P.rate=1;P.revK=0;P.playing=false;$('#bPlay').textContent='播放';}
 function seek(t){P.t=clamp(t,0,Math.max(total(),0));}
 /* v57：停著不動時，畫面上的東西沒變就不重畫（以前每一格都把所有片段重畫一次，停著也在吃電腦） */
 let lastDrawKey='';
@@ -383,7 +383,7 @@ function drawKeyChanged(){if(!draw.ok)return true;const act=P.clips.filter(c=>P.
   for(const c of act){const r=elMap.get(c.id);if(r)k+='|'+r.el.readyState+(r.el.seeking?'s':'')+r.el.currentTime+r.url;}
   if(k===lastDrawKey)return false;lastDrawKey=k;return true;}
 function loop(now){
-  if(P.playing){P.t+=Math.max(0,(now-lastNow)/1000);const T=total();if(P.t>=T){P.t=exporting?T:Math.max(0,T-.001);pause();if(exporting)finishExport();}}
+  if(P.playing){P.t+=Math.max(0,(now-lastNow)/1000)*(exporting?1:(P.rate||1));const T=total();if(P.t>=T){P.t=exporting?T:Math.max(0,T-.001);pause();if(exporting)finishExport();}}
   lastNow=now;sync();if(P.playing||exporting||drawKeyChanged())draw();sideTick();
   $('#playhead').style.left=(P.t*P.pps)+'px';$('#tc').textContent=tcStr(P.t)+' / '+tcStr(total());
   if(P.playing){const sc=$('#tlScroll'),x=P.t*P.pps;if(x>sc.scrollLeft+sc.clientWidth-40||x<sc.scrollLeft)sc.scrollLeft=x-60;}
@@ -803,9 +803,9 @@ addEventListener('keydown',e=>{
   if((e.shiftKey&&e.code==='Digit7')||(k==='f'&&!e.shiftKey&&!mod&&!e.altKey)){e.preventDefault();$('#bFx').click();return;}
   if(k==='s'&&!e.shiftKey){$('#bMagnet').click();return;}
   if(k==='q'||k==='w'){const c=sel();if(!c)return toast('先點選一個片段');runCmd('clip.trim',{clip:c.id,side:k==='q'?'start':'end',at:P.t});commit();return;}
-  if(k==='l'){play();return;}
-  if(k==='k'){pause();return;}
-  if(k==='j'){pause();window.__rev=setInterval(()=>{if(P.t<=0){pause();return;}seek(P.t-1/30);},33);$('#bPlay').textContent='暫停';return;}
+  if(k==='l'){if(window.__kDown){pause();seek(P.t+1/P.fps);return;}if(P.playing&&!window.__rev){P.rate=Math.min(8,(P.rate||1)*2);}else{pause();play();P.rate=1;}shuttleTip();return;}
+  if(k==='k'){window.__kDown=1;pause();return;}
+  if(k==='j'){if(window.__kDown){pause();seek(Math.max(0,P.t-1/P.fps));return;}if(window.__rev){P.revK=Math.min(8,(P.revK||1)*2);shuttleTip();return;}pause();P.revK=1;window.__rev=setInterval(()=>{if(P.t<=0){pause();return;}seek(Math.max(0,P.t-(P.revK||1)/30));},33);$('#bPlay').textContent='暫停';shuttleTip();return;}
   if(k==='t'){e.preventDefault();newText();return;}
   if(e.key==='Backspace'&&e.altKey){e.preventDefault();del(true);return;}
   if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();del(e.shiftKey);return;}
@@ -1294,3 +1294,28 @@ async function expAudio(){const R0=expR0(),L=expLen();const buf=await mixAudio(R
   const _se=startExport;startExport=async function(){const f=$('#eFmt').value;if(f!=='fast'&&f!=='gif'&&ioOn()){const u=P.ioUse;P.ioUse=false;try{return await _se.apply(this,arguments);}finally{P.ioUse=u;}}return _se.apply(this,arguments);};
   window.RABY_KEYS&&window.RABY_KEYS.push(['I／O','入點／出點（匯出只匯出這段）'],['Ctrl+Shift+X','清掉入點出點']);
 })();
+
+/* v83：J／K／L 倍速（跟專業剪輯軟體一樣）：L 一直按＝1、2、4、8 倍往前，J＝倒著放 1、2、4、8 倍，K 停；按住 K 再按 J／L＝一格一格。 */
+function shuttleTip(){const r=window.__rev?-(P.revK||1):(P.rate||1);toast(r===1?'播放':r<0?'倒著播放 ×'+(-r):'快轉 ×'+r);}
+addEventListener('keyup',e=>{if((e.key||'').toLowerCase()==='k')window.__kDown=0;});
+addEventListener('blur',()=>{window.__kDown=0;});
+reg('play.speed','用倍速播放（J／K／L）','rate（-8 到 8，負數＝倒著放，0＝停）',a=>{const r=Math.max(-8,Math.min(8,Math.round(+a.rate||0)));pause();if(!r)return 0;
+  if(r>0){play();P.rate=r;}else{P.revK=-r;window.__rev=setInterval(()=>{if(P.t<=0){pause();return;}seek(Math.max(0,P.t-(P.revK||1)/30));},33);$('#bPlay').textContent='暫停';}return r;});
+
+/* v83：音量統一（像剪映的「音量統一」、Premiere 的「標準化」）：量每段實際用到那一段的響度（25 毫秒一格的 RMS，去掉安靜的格子再平均，
+   跟 LUFS 的門檻做法類似，是約略值），把片段音量（c.vol，0-2）調到目標；峰值不超過 -0.5 dB。專案裡有標記「人聲」的片段時，其他（音樂）放在人聲下面 10 dB。 */
+function loudOf(c){const m=mediaOf(c);if(!m||!m.peaks)return null;const rm=m.rms||m.peaks.map(v=>v*.6),a=Math.max(0,Math.floor(c.in*40)),b=Math.min(rm.length,Math.ceil((c.in+c.dur*(c.speed||1))*40));
+  if(b-a<4)return null;let e=[],pk=0;for(let i=a;i<b;i++){const v=rm[i];if(m.peaks[i]>pk)pk=m.peaks[i];if(v>0.00316)e.push(v*v);}if(!e.length)return{db:-99,pk};
+  const mean=e.reduce((x,y)=>x+y,0)/e.length,g=e.filter(v=>v>mean*.1),m2=g.reduce((x,y)=>x+y,0)/(g.length||1);return{db:10*Math.log10(m2),pk};}
+function normalizeAudio(list,target){const anyDlg=P.clips.some(k=>k.dlg);let done=0,capped=0,none=0;const out=[];
+  for(const c of list){const L=loudOf(c);if(!L||L.db<-90){none++;continue;}const isBed=anyDlg&&!c.dlg&&(c.duck&&c.duck.on||!/video/.test((mediaOf(c)||{}).kind||''));const tg=target-(isBed?10:0);
+    let v=Math.pow(10,(tg-L.db)/20);if(L.pk>0)v=Math.min(v,.944/L.pk);if(v>2){v=2;capped++;}c.vol=Math.round(v*100)/100;done++;out.push({id:c.id,from:+L.db.toFixed(1),vol:c.vol});}
+  return{done,capped,none,out};}
+reg('audio.normalize','音量統一：把聲音片段調到差不多一樣大聲','clips（"all"、"selected" 或 id 陣列，預設 all）, target（目標 dBFS，-14 大聲、-18 一般、-23 電視，預設 -18）',a=>{
+  const ids=Array.isArray(a.clips)?a.clips.map(Number):null;const list=P.clips.filter(c=>c.kind!=='text'&&c.kind!=='nest'&&hasSrc(c)&&(mediaOf(c)||{}).kind!=='image'&&(ids?ids.includes(c.id):a.clips==='selected'?c.id===P.sel:true));
+  if(!list.length)throw new Error('沒有可以調的聲音片段');const r=normalizeAudio(list,a.target!=null?+a.target:-18);commit();return r;});
+(()=>{const _b=buildProps;buildProps=function(){_b.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='nest'||(mediaOf(c)||{}).kind==='image')return;const B=$('#props');const sec=B.querySelector('.psec[data-sec="聲音"]')||B;
+    const tg=el('select');[['-14','大聲（短影音）'],['-18','一般'],['-23','小聲（電視標準）']].forEach(([v,n])=>{const o=el('option','',n);o.value=v;tg.append(o);});tg.value=localStorage.getItem('raby_pr_norm')||'-18';tg.onchange=()=>{localStorage.setItem('raby_pr_norm',tg.value);tg.blur();};
+    const go=all=>{try{const r=runCmd('audio.normalize',{clips:all?'all':'selected',target:+tg.value});buildProps();toast(r.done?`已調整 ${r.done} 段的音量`+(r.capped?`，其中 ${r.capped} 段原本太小聲，最多只能放大到 2 倍`:'')+(r.none?`（${r.none} 段沒有聲音或還在分析）`:'')+'。是約略響度，請再聽一次':'這些片段還在分析聲音或沒有聲音');}catch(e){toast(e.message);}};
+    const row=uiRow('音量統一',tg);sec.append(row);sec.append(uiRow('',uiBtn('這段',()=>go(false)),uiBtn('全部片段',()=>go(true))));
+    refreshProps&&refreshProps();};})();
