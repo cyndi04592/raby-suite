@@ -600,9 +600,9 @@ async function startExport(){if(!total())return toast('時間軸上還沒有片�
 function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;setTimeout(()=>{try{ex.rec.stop();}catch(e){}},250);}
 
 /* ---------- 專案檔 ---------- */
-const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h})),clips:P.clips,tracks:TRACKS});
+const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h})),clips:P.clips,tracks:TRACKS,markers:P.markers||[]});
 function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-pr')throw new Error('不是芮比 PR 的專案檔');pause();P.media.forEach(m=>m.url&&URL.revokeObjectURL(m.url));
-  P.media=d.media.map(m=>({...m,missing:true,url:null,thumb:''}));P.clips=d.clips;TRACKS=Array.isArray(d.tracks)&&d.tracks.length?cpTracks(d.tracks):DEF_TRACKS();P.sel=null;P.t=0;P.sizeTouched=true;uid=Math.max(0,...P.media.map(m=>m.id),...P.clips.map(c=>c.id))+1;setSize(d.w,d.h,true);hist=[];hi=-1;commit();buildBin();
+  P.media=d.media.map(m=>({...m,missing:true,url:null,thumb:''}));P.clips=d.clips;TRACKS=Array.isArray(d.tracks)&&d.tracks.length?cpTracks(d.tracks):DEF_TRACKS();P.markers=Array.isArray(d.markers)?d.markers.filter(m=>m&&isFinite(m.t)).map(m=>({t:+m.t,name:String(m.name||'標記').slice(0,40)})):[];P.sel=null;P.t=0;P.sizeTouched=true;uid=Math.max(0,...P.media.map(m=>m.id),...P.clips.map(c=>c.id))+1;setSize(d.w,d.h,true);hist=[];hi=-1;commit();buildBin();
   if(P.media.length)toast('專案已開啟。請把原本的素材檔再拖進來一次（檔名相同會自動對上）');}
 
 
@@ -1037,3 +1037,114 @@ window.duckK=duckK;
     if(s&&s===last&&document.querySelector('#tlInner .clip, #tlInner .trow')){if(lastSel!==P.sel){lastSel=P.sel;markSel();}return;}
     last=s;lastSel=P.sel;return _b.apply(this,arguments);};
   window.__tlForce=()=>{last=null;};}
+/* v71：關鍵影格（動畫）、定格、標記（學剪映／Final Cut 的做法） */
+(function(){
+  const KFV=['x','y','scale','rot','op'],KFT=['x','y','size'],NAMES={x:'左右',y:'上下',scale:'縮放',rot:'旋轉',op:'不透明',size:'大小'};
+  const kfProps=c=>c.kind==='text'?KFT:KFV;
+  const smooth=u=>u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+  /* 關鍵影格 c.kf=[{t(片段內秒數),x,y,...}]，每次改都換新陣列（復原才不會壞） */
+  function kfAt(c,lt){const K=c.kf;if(!K||!K.length)return null;const ps=kfProps(c),o={};
+    if(lt<=K[0].t){ps.forEach(p=>o[p]=K[0][p]);return o;}const L=K[K.length-1];if(lt>=L.t){ps.forEach(p=>o[p]=L[p]);return o;}
+    let i=0;while(i<K.length-2&&K[i+1].t<=lt)i++;const a=K[i],b=K[i+1];let u=(lt-a.t)/Math.max(1e-6,b.t-a.t);if(c.kfE!=='linear')u=smooth(u);
+    ps.forEach(p=>{const va=+a[p]||0,vb=+b[p]||0;o[p]=va+(vb-va)*u;});return o;}
+  const tol=()=>.5/(P.fps||30);
+  function upsert(c,lt,vals){const K=(c.kf||[]).filter(k=>Math.abs(k.t-lt)>tol());const k={t:Math.round(lt*1000)/1000};kfProps(c).forEach(p=>k[p]=+vals[p]||0);K.push(k);K.sort((a,b)=>a.t-b.t);return K;}
+  const curVals=c=>{const o={};kfProps(c).forEach(p=>o[p]=p==='rot'?(c.rot||0):+c[p]||0);return o;};
+  window.kfAt=kfAt;
+  /* 畫的時候用插出來的數值；選取中、停著、畫的是播放頭那一格時用面板上的數值（拖滑桿立刻看得到） */
+  const live=(c,t)=>c.id===P.sel&&!P.playing&&!exporting&&Math.abs(t-P.t)<1e-4;
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.kf&&c.kf.length&&!live(c,t))c={...c,...kfAt(c,t-c.start)};return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  const _dt=drawText;drawText=function(c,X,TT){const t=typeof TT==='number'?TT:P.t;if(c&&c.kf&&c.kf.length&&!live(c,t))c={...c,...kfAt(c,t-c.start)};return _dt.call(this,c,X,TT);};
+  /* 播放頭移動時，面板數值跟著關鍵影格走 */
+  let lastObj=null,lastKey='',synced=null,busy=false;
+  document.addEventListener('pointerdown',e=>{if(e.target.closest&&(e.target.closest('#props')||e.target===cv))busy=true;},true);
+  addEventListener('pointerup',()=>{busy=false;},true);
+  function kfSync(){const c=sel();if(!c||!c.kf||!c.kf.length){synced=null;lastObj=null;return;}if(busy)return;
+    const key=P.t.toFixed(4)+'|'+c.start+'|'+JSON.stringify(c.kf);if(c===lastObj&&key===lastKey)return;lastObj=c;lastKey=key;
+    const v=kfAt(c,P.t-c.start);let ch=false;for(const p in v){const nv=Math.round(v[p]*100)/100;if((p==='rot'?(c.rot||0):c[p])!==nv){c[p]=nv;ch=true;}}synced={id:c.id,v:curVals(c)};if(ch)refreshProps();}
+  window.kfSync=kfSync;
+  const _sy=sync;sync=function(){kfSync();return _sy.apply(this,arguments);};
+  /* commit 前：使用者改了有關鍵影格的數值＝在播放頭寫一個關鍵影格；切開、剪頭的片段關鍵影格跟著內容走 */
+  const _cm=commit;commit=function(){try{const prev=hist[hi]?new Map(hist[hi].clips.map(k=>[k.id,k])):new Map();
+      for(const c of P.clips){if(!c.kf||!c.kf.length)continue;const o=prev.get(c.id);
+        if(o&&o.kf&&c.start!==o.start){const trimL=hasSrc(c)?(Math.abs((c.in-o.in)-(c.start-o.start)*c.speed)<1e-3&&c.in!==o.in):(Math.abs((c.start+c.dur)-(o.start+o.dur))<1e-3&&c.dur!==o.dur);
+          if(trimL){const d=c.start-o.start;c.kf=c.kf.map(k=>({...k,t:Math.round((k.t-d)*1000)/1000}));}}
+        if(!o){const tw=P.clips.find(k=>k!==c&&k.kf===c.kf);if(tw){const isSplit=hasSrc(c)?(c.in!==tw.in&&Math.abs(c.in-(tw.in+(c.start-tw.start)*c.speed))<1e-3):Math.abs(c.start-(tw.start+tw.dur))<1e-3;
+          if(isSplit){const d=c.start-tw.start;c.kf=c.kf.map(k=>({...k,t:Math.round((k.t-d)*1000)/1000}));}else c.kf=c.kf.map(k=>({...k}));}}}
+      const c=sel();if(c&&c.kf&&c.kf.length&&synced&&synced.id===c.id&&!window.__kfNoAuto){const cur=curVals(c),lt=P.t-c.start;
+        if(lt>=-1e-3&&lt<=c.dur+1e-3&&Object.keys(cur).some(p=>Math.abs(cur[p]-synced.v[p])>1e-6)){c.kf=upsert(c,clamp(lt,0,c.dur),cur);synced={id:c.id,v:cur};}}
+      }catch(e){console.warn(e);}
+    _cm.apply(this,arguments);if(hist[hi])hist[hi].markers=(P.markers||[]).map(m=>({...m}));drawRuler();};
+  const _rs=restore;restore=function(i){_rs.apply(this,arguments);const h=hist[i];if(h&&h.markers)P.markers=h.markers.map(m=>({...m}));lastObj=null;drawRuler();};
+  function kfCmd(c,act,lt){if(!c)throw new Error('先點選一個片段');if(kindOf(c)==='a')throw new Error('聲音片段沒有畫面，不能做動畫');
+    if(lt==null)lt=P.t-c.start;if(act!=='clear'&&!(lt>=-1e-3&&lt<=c.dur+1e-3))throw new Error('播放頭不在這個片段上，先把播放頭移到片段裡');lt=clamp(lt,0,c.dur);
+    if(act==='add'){c.kf=upsert(c,lt,curVals(c));synced={id:c.id,v:curVals(c)};}
+    else if(act==='remove'){const K=(c.kf||[]).filter(k=>Math.abs(k.t-lt)>tol());if(K.length===(c.kf||[]).length)throw new Error('播放頭這裡沒有關鍵影格');if(K.length)c.kf=K;else delete c.kf;}
+    else if(act==='clear'){delete c.kf;}lastObj=null;}
+  function kfHere(c){return c&&c.kf?c.kf.find(k=>Math.abs(k.t-(P.t-c.start))<=tol()):null;}
+  function kfJump(c,dir){if(!c||!c.kf)return;const lt=P.t-c.start,ts=c.kf.map(k=>k.t).filter(t=>t>=0&&t<=c.dur);const n=dir>0?ts.find(t=>t>lt+tol()):ts.reverse().find(t=>t<lt-tol());if(n==null)return toast(dir>0?'後面沒有關鍵影格了':'前面沒有關鍵影格了');pause();seek(c.start+n);}
+  reg('clip.keyframe','關鍵影格（讓片段動起來）：在播放頭記下目前的位置、縮放、旋轉、不透明（字幕是位置和大小）。有關鍵影格以後，移到別的時間改數值會自動再記一個','clip, action（add 新增／更新、remove 刪掉播放頭這個、clear 全部清掉）, at（時間軸上的秒數，預設播放頭）, x, y, scale, rot, op, size（給了就先套上再記）, ease（smooth 慢進慢出／linear 等速）',a=>{
+    const c=cmdClip(a),act=a.action||'add';if(a.at!=null){pause();seek(numv(a.at,0,7200,P.t));}
+    if(act==='add')for(const p of kfProps(c))if(a[p]!=null)c[p]=+a[p];if(a.ease)c.kfE=a.ease==='linear'?'linear':'smooth';kfCmd(c,act);return{keys:(c.kf||[]).length};});
+  /* 屬性面板：「動畫（關鍵影格）」段落 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel(),B=$('#props');if(!c||!B||kindOf(c)==='a')return;
+    const sec=el('div','psec'),h=el('h4','','動畫（關鍵影格）');sec.dataset.sec=h.textContent;if(secClosed.has(h.textContent))sec.classList.add('shut');h.title='點一下收起來／打開';h.onclick=()=>{if(sec.classList.toggle('shut'))secClosed.add(h.textContent);else secClosed.delete(h.textContent);};sec.append(h);
+    const info=el('p','hint');const n=(c.kf||[]).length;
+    info.textContent=n?`有 ${n} 個關鍵影格。把播放頭移到別的時間，再改上面的${c.kind==='text'?'位置、大小':'縮放、位移、旋轉、不透明'}，會自動記一個新的。`:`做法：播放頭移到開始的地方按「◆ 記下這一格」，再移到後面改${c.kind==='text'?'位置、大小':'縮放、位移、旋轉、不透明'}，畫面就會從前一格慢慢變過去。`;
+    const here=kfHere(c),bAdd=uiBtn(here?'◆ 更新這一格':'◆ 記下這一格',()=>{try{kfCmd(c,'add');commit();toast('已在 '+tcStr(P.t)+' 記下關鍵影格');}catch(e){toast(e.message);}});bAdd.title='Shift+K';
+    const bPrev=uiBtn('◀ 上一格',()=>kfJump(c,-1)),bNext=uiBtn('下一格 ▶',()=>kfJump(c,1));
+    const row=el('div','btns');row.style.cssText='display:flex;gap:4px;flex-wrap:wrap';row.append(bPrev,bAdd,bNext);
+    if(n){const bDel=uiBtn('刪掉這一格',()=>{try{kfCmd(c,'remove');commit();}catch(e){toast(e.message);}});bDel.disabled=!here;const bClr=uiBtn('全部清掉',()=>{kfCmd(c,'clear');commit();toast('已清掉關鍵影格，片段回到不會動');});row.append(bDel,bClr);}
+    sec.append(info,uiRow('',row));
+    if(n){sec.append(uiRow('變化方式',uiSelect(()=>c.kfE==='linear'?'linear':'smooth',v=>c.kfE=v,[['smooth','慢進慢出（自然）'],['linear','等速']])));
+      const ls=el('div','kfList');ls.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 0';c.kf.forEach(k=>{const b=el('button','',tcStr(c.start+k.t));b.title=kfProps(c).map(p=>NAMES[p]+' '+R(k[p])).join('、');if(Math.abs(k.t-(P.t-c.start))<=tol())b.classList.add('on');b.onclick=()=>{pause();seek(c.start+k.t);};ls.append(b);});sec.append(ls);}
+    const after=[...B.querySelectorAll('.psec')].find(s=>/^(畫面|字幕)/.test(s.dataset.sec||''));if(after)after.after(sec);else B.append(sec);};
+  /* 播放頭跨過關鍵影格時更新面板按鈕（只在選取的片段有關鍵影格時） */
+  let lastHere=null;setInterval(()=>{const c=sel();if(!c||!c.kf||P.playing)return;const h=kfHere(c),id=h?c.id+':'+h.t:'';if(id!==lastHere){lastHere=id;buildProps();}},250);
+  /* 時間軸片段上畫菱形 */
+  const _tl=buildTL;buildTL=function(){_tl.apply(this,arguments);for(const d of document.querySelectorAll('#tlInner .clip')){if(d.querySelector('.kfm'))continue;const c=P.clips.find(k=>k.id===+d.dataset.id);if(!c||!c.kf)continue;
+      for(const k of c.kf){if(k.t<0||k.t>c.dur)continue;const m=el('span','kfm');m.style.cssText=`position:absolute;bottom:1px;left:${k.t*P.pps-4}px;width:7px;height:7px;background:#ffd84a;transform:rotate(45deg);pointer-events:none;box-shadow:0 0 0 1px #0008`;d.append(m);}}};
+  /* ---------- 定格：把播放頭這一格變成一張圖，插進來，後面往後推 ---------- */
+  async function grabFrame(m,srcT){const v=document.createElement('video');v.muted=true;v.preload='auto';v.src=m.url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),15000);});
+    await new Promise(res=>{v.onseeked=res;v.currentTime=clamp(srcT,0,Math.max(0,(v.duration||m.dur)-.02));setTimeout(res,4000);});
+    const k=document.createElement('canvas');k.width=v.videoWidth;k.height=v.videoHeight;k.getContext('2d').drawImage(v,0,0);v.removeAttribute('src');v.load();
+    return await new Promise(r=>k.toBlob(r,'image/jpeg',.95));}
+  async function freeze(a){a=a||{};const c=a.clip!=null?cmdClip(a):sel();if(!c)throw new Error('先點選一段影片，播放頭放在要定格的那一格');const m=mediaOf(c);
+    if(!m||m.kind!=='video')throw new Error('定格只能用在影片片段');if(m.missing)throw new Error('這支影片缺檔，先把檔案拖進來');if(trackLocked(c))throw new Error('這條軌道鎖住了');
+    const at=a.at!=null?numv(a.at,0,7200,P.t):P.t;if(!(at>=c.start&&at<c.start+c.dur))throw new Error('播放頭不在這段影片上');const d=numv(a.dur,.2,30,2);pause();
+    const blob=await grabFrame(m,c.in+(at-c.start)*c.speed),nm=m.name.replace(/\.[^.]+$/,'')+'_定格_'+tcStr(at).replace(/[:.]/g,'-')+'.jpg';
+    const f=new File([blob],nm,{type:'image/jpeg'});await importMedia([f]);const im=P.media.filter(x=>x.name===nm&&x.kind==='image').pop();if(!im)throw new Error('定格圖做不出來');
+    let cut=at;if(at>c.start+.03&&at<c.start+c.dur-.03){const ids=new Set(P.clips.map(k=>k.id));runCmd('clip.split',{clip:c.id,at});const nw=P.clips.find(k=>!ids.has(k.id));if(nw&&nw.kf){const dd=at-c.start;nw.kf=nw.kf.map(k=>({...k,t:Math.round((k.t-dd)*1000)/1000}));}}else if(at<=c.start+.03)cut=c.start;else cut=c.start+c.dur;
+    P.clips.forEach(k=>{if(k.track===c.track&&(k.nest||null)===(c.nest||null)&&k.start>=cut-1e-4)k.start+=d;});
+    const n=mkClip(im,c.track,cut);n.dur=d;['x','y','scale','rot','op','fit','flipH','blend','mask','radius','border','borderColor','cropL','cropR','cropT','cropB','nest'].forEach(p=>{if(c[p]!=null)n[p]=c[p];});
+    if(c.f)n.f={...c.f};if(c.fx)n.fx=c.fx.map(q=>({...q}));if(c.kf&&c.kf.length)Object.assign(n,kfAt(c,at-c.start));
+    P.clips.push(n);P.sel=n.id;P.noWelcome=true;commit();seek(cut);toast('已在 '+tcStr(cut)+' 定格 '+d+' 秒，後面的片段往後推了 '+d+' 秒（只推同一條軌道）');return{clip:n.id,media:im.id};}
+  reg('clip.freeze','定格：把影片播放頭這一格停住幾秒（插一張圖，同一條軌道後面往後推）','clip（預設選取的）, at（秒數，預設播放頭）, dur（停幾秒，預設 2）',a=>freeze(a));
+  window.prFreeze=freeze;
+  /* ---------- 標記 ---------- */
+  P.markers=P.markers||[];
+  const mkSort=()=>P.markers.sort((a,b)=>a.t-b.t);
+  function addMarker(t,name){t=Math.round(clamp(t,0,7200)*1000)/1000;if(P.markers.some(m=>Math.abs(m.t-t)<tol()))throw new Error('這裡已經有標記了');P.markers=P.markers.concat([{t,name:name||'標記 '+(P.markers.length+1)}]);mkSort();drawRuler();return P.markers.length;}
+  function jumpMarker(dir){const ts=P.markers.map(m=>m.t);const n=dir>0?ts.find(t=>t>P.t+tol()):ts.reverse().find(t=>t<P.t-tol());if(n==null)return toast('沒有'+(dir>0?'後面':'前面')+'的標記了');pause();seek(n);}
+  reg('marker.add','加標記（在時間上做記號，例如節拍、要換畫面的地方）','at（秒數，預設播放頭）, name',a=>({count:addMarker(a.at!=null?+a.at:P.t,a.name?String(a.name).slice(0,40):'')}));
+  reg('marker.delete','刪標記','at（秒數）或 all:true',a=>{if(a.all){P.markers=[];}else{const t=+a.at,b=P.markers.length;P.markers=P.markers.filter(m=>Math.abs(m.t-t)>tol());if(b===P.markers.length)throw new Error('那裡沒有標記');}drawRuler();});
+  reg('marker.list','列出所有標記','',()=>P.markers.map(m=>({...m})));
+  const _dr=drawRuler;drawRuler=function(){_dr.apply(this,arguments);if(!P.markers||!P.markers.length)return;const sc=$('#tlScroll'),W=sc.clientWidth,x0=sc.scrollLeft,c=ruler.getContext('2d');
+    c.font='10px system-ui,sans-serif';for(const m of P.markers){const x=m.t*P.pps-x0;if(x<-60||x>W+4)continue;c.fillStyle='#ff9f2e';c.beginPath();c.moveTo(x-5,0);c.lineTo(x+5,0);c.lineTo(x+5,8);c.lineTo(x,13);c.lineTo(x-5,8);c.closePath();c.fill();
+      c.fillStyle='#ffc27a';c.fillText(m.name,x+7,24);}};
+  $('#tlScroll').onscroll=drawRuler;
+  const markerAt=e=>{const sc=$('#tlScroll'),r=ruler.getBoundingClientRect(),x=e.clientX-r.left+sc.scrollLeft;return P.markers.find(m=>Math.abs(m.t*P.pps-x)<=6);};
+  ruler.addEventListener('pointerdown',e=>{const m=markerAt(e);if(!m||e.button!==0)return;e.stopImmediatePropagation();e.preventDefault();pause();seek(m.t);},true);
+  ruler.addEventListener('dblclick',async e=>{const m=markerAt(e);if(!m)return;const v=await rabyAsk('標記名稱（清空＝刪掉這個標記）',m.name);if(v==null)return;if(!v.trim())P.markers=P.markers.filter(x=>x!==m);else{P.markers=P.markers.map(x=>x===m?{...x,name:v.trim().slice(0,40)}:x);}commit();});
+  ruler.addEventListener('contextmenu',e=>{const m=markerAt(e);if(!m)return;e.preventDefault();P.markers=P.markers.filter(x=>x!==m);commit();toast('已刪掉標記「'+m.name+'」，按 Ctrl+Z 可以救回來');});
+  {const sh=$('#bShot');if(sh){const bf=el('button',sh.className,'定格');bf.id='bFreeze';bf.title='把播放頭這一格停住 2 秒（Shift+F）';bf.onclick=()=>freeze({}).catch(er=>toast(er.message));
+    const bm=el('button',sh.className,'標記');bm.id='bMarker';bm.title='在播放頭加標記（M），Shift+M 跳到下一個';bm.onclick=()=>{try{addMarker(P.t);commit();toast('已在 '+tcStr(P.t)+' 加標記');}catch(er){toast(er.message);}};sh.before(bf,bm);}}
+  ruler.title='點一下跳到那個時間｜橘色是標記：點兩下改名、右鍵刪掉（M 加標記）';
+  /* 快捷鍵：M 加標記、Shift+M 下一個、Alt+M 上一個；Shift+K 關鍵影格；Shift+F 定格 */
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||exporting||e.ctrlKey||e.metaKey)return;
+    const k=rabyKey(e);
+    if(k==='m'){e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey)return jumpMarker(1);if(e.altKey)return jumpMarker(-1);try{addMarker(P.t);commit();toast('已在 '+tcStr(P.t)+' 加標記（Shift+M 跳到下一個，在尺上點兩下改名）');}catch(er){toast(er.message);}return;}
+    if(k==='k'&&e.shiftKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();try{const c=sel();kfCmd(c,'add');commit();toast('已記下關鍵影格');}catch(er){toast(er.message);}return;}
+    if(k==='f'&&e.shiftKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();freeze({}).catch(er=>toast(er.message));return;}},true);
+})();
