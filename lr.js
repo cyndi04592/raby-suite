@@ -800,3 +800,36 @@ window.__lr.auto=auto;
   if(ref){const b=el('button','','建立複本');b.title="同一張照片多一份，調色各自分開（Ctrl+'）";b.onclick=ui;ref.after(b);}
   window.RABY_KEYS&&window.RABY_KEYS.push(["Ctrl+'",'建立複本（一張照片調兩種）']);
 })();
+/* v79：自動拉正：找照片裡的水平線／垂直線（地平線、建築、桌邊），算出歪了幾度，自動轉回來。
+   做法：縮到長邊 800，Sobel 算每點的邊緣方向，靠近水平或垂直（±12°）的邊依強度投票，0.1° 一格、平滑後取最高的那格。 */
+function autoLevelAngle(p){const bm=p.bm,k=Math.min(1,800/Math.max(bm.width,bm.height)),W=Math.max(8,Math.round(bm.width*k)),H=Math.max(8,Math.round(bm.height*k)),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bm,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data,N=W*H,g=new Float32Array(N);for(let i=0,j=0;i<d.length;i+=4,j++)g[j]=d[i]*.299+d[i+1]*.587+d[i+2]*.114;
+  /* 1. 邊緣點：梯度夠強、方向接近水平或垂直（±14°），而且是局部最大（細線） */
+  const mag=new Float32Array(N),ang=new Float32Array(N);for(let y=1;y<H-1;y++)for(let q=1;q<W-1;q++){const i=y*W+q,gx=g[i-W+1]+2*g[i+1]+g[i+W+1]-g[i-W-1]-2*g[i-1]-g[i+W-1],gy=g[i+W-1]+2*g[i+W]+g[i+W+1]-g[i-W-1]-2*g[i-W]-g[i-W+1];mag[i]=Math.hypot(gx,gy);ang[i]=Math.atan2(gy,gx);}
+  const ms=Array.from(mag).filter(v=>v>0).sort((a,b)=>a-b),th=Math.max(60,ms[Math.floor(ms.length*.85)]||60);
+  const R=14,ST=.2,NA=Math.round(2*R/ST)+1,D=Math.ceil(Math.hypot(W,H))+2,accH=new Float32Array(NA*D*2),accV=new Float32Array(NA*D*2);
+  for(let y=2;y<H-2;y++)for(let q=2;q<W-2;q++){const i=y*W+q,m=mag[i];if(m<th)continue;const a=ang[i],ca=Math.cos(a),sa=Math.sin(a);
+    const m1=mag[Math.round(y+sa)*W+Math.round(q+ca)],m2=mag[Math.round(y-sa)*W+Math.round(q-ca)];if(m<m1||m<m2)continue;
+    let deg=a*180/Math.PI;/* 梯度方向：水平線的梯度是上下（±90°），垂直線的梯度是左右（0°/180°） */
+    let fam,tilt;const dh=((deg-90)%180+540)%180-90+0;const dvv=((deg)%180+540)%180-90;/* dh：離 ±90 多遠；dvv：離 0/180 多遠 */
+    const e1=((deg%180)+180)%180;/* 0..180 */
+    if(Math.abs(e1-90)<=R){fam=0;tilt=e1-90;}else if(e1<=R){fam=1;tilt=e1;}else if(e1>=180-R){fam=1;tilt=e1-180;}else continue;
+    const lo=Math.max(0,Math.round((tilt-6+R)/ST)),hi=Math.min(NA-1,Math.round((tilt+6+R)/ST));
+    for(let b=lo;b<=hi;b++){const al=(b*ST-R)*Math.PI/180,cA=Math.cos(al),sA=Math.sin(al);
+      if(fam===0){const rho=Math.round(-q*sA+y*cA)+D;accH[b*D*2+rho]+=1;}else{const rho=Math.round(q*cA+y*sA)+D;accV[b*D*2+rho]+=1;}}}
+  /* 2. 找最長的幾條線（同一條線附近的格子不重複算），每條線用長度的平方投票 */
+  const minLen=Math.min(W,H)*.08,lines=[];window.__lvl=lines;
+  for(const acc of[accH,accV]){for(let t=0;t<14;t++){let bi=-1,bv=minLen;for(let i=0;i<acc.length;i++)if(acc[i]>bv){bv=acc[i];bi=i;}if(bi<0)break;const b=Math.floor(bi/(D*2)),rho=bi%(D*2);lines.push({a:b*ST-R,v:bv,f:acc===accH?'h':'v',r:rho-D});
+      for(let bb=Math.max(0,b-25);bb<=Math.min(NA-1,b+25);bb++)for(let rr=Math.max(0,rho-6);rr<=Math.min(D*2-1,rho+6);rr++)acc[bb*D*2+rr]=0;}}
+  if(lines.length<2)return null;
+  /* 3. 加權中位數（少數斜的線不會帶歪） */
+  lines.sort((a,b)=>a.a-b.a);const tot=lines.reduce((s,l)=>s+l.v*l.v,0);let acc=0,med=0;for(const l of lines){acc+=l.v*l.v;if(acc>=tot/2){med=l.a;break;}}
+  const near=lines.filter(l=>Math.abs(l.a-med)<=.8),sup=near.reduce((s,l)=>s+l.v*l.v,0)/tot,fams=new Set(near.map(l=>l.f));if(sup<.4||near.length<2||(fams.size<2&&near.length<3))return null;
+  const ws=near.reduce((s,l)=>s+l.v*l.v,0),angF=near.reduce((s,l)=>s+l.a*l.v*l.v,0)/ws;window.__lvl=lines;
+  return{angle:Math.abs(angF)<.15?0:angF,conf:sup};}
+(function(){
+  function run(){const p=cur();if(!p)throw new Error('先選一張照片');const r=autoLevelAngle(p);if(!r)return null;const v=Math.max(-15,Math.min(15,-r.angle));p.s.str=Math.round(v*10)/10;geoKey='';commit();render();syncUI();return p.s.str;}
+  reg('crop.autoStraighten','自動拉正（找水平線、垂直線，把歪掉的照片轉正）','',()=>run());
+  const lab=[...document.querySelectorAll('#panel label,.srow label,label')].find(x=>x.textContent==='拉正');const row=lab&&lab.parentElement;
+  if(row){const b=el('button','','自動');b.title='自動找水平線、垂直線把照片轉正';b.style.marginLeft='4px';b.onclick=()=>{try{const v=run();toast(v==null?'這張找不到明顯的水平線或垂直線，請用滑桿自己調':v===0?'看起來已經是正的了':'已自動轉正 '+(v>0?'+':'')+v+'°（不滿意可以拉滑桿微調）');}catch(e){toast(e.message);}};row.append(b);}
+})();

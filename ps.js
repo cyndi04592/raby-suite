@@ -35,7 +35,7 @@ function dirtyRect(x0,y0,x1,y1){const full=dirtyComp&&!compPart;dirtyView=true;l
 /* 步驟記錄（v41）：每一步有名稱（自動比較前後猜「移動／改字…」）；完全沒改到東西的 commit 不另外記一步（只換選取不算一步） */
 const cvIds=new WeakMap();let cvN=0;const cvId=c=>c?(cvIds.get(c)||(cvIds.set(c,++cvN),cvN)):0;
 const fxSig=l=>Object.entries(l.fx||{}).filter(([k,v])=>v&&v.on);
-const LKEYS=[[l=>l.text,'改字'],[l=>[l.size,l.font,l.weight,l.italic,l.align,l.lh,l.ls],'改文字樣式'],[l=>[l.x,l.y],'移動'],[l=>[l.w,l.h,l.rot,l.flipX,l.flipY],'變形'],[l=>l.visible,'顯示／隱藏'],[l=>cvId(l.bmp),'畫圖'],[l=>l.sf?JSON.stringify(l.sf.map(f=>[f.k,f.p,f.on,cvId(f.m)])):'','濾鏡'],[l=>cvId(l.mask),'遮色片'],[l=>cvId(l.amask),'調整範圍'],[l=>l.name,'改名'],[l=>l.locked,'鎖定'],
+const LKEYS=[[l=>l.text,'改字'],[l=>l.tw?l.tw.k+l.tw.b:'','文字變形'],[l=>[l.size,l.font,l.weight,l.italic,l.align,l.lh,l.ls],'改文字樣式'],[l=>[l.x,l.y],'移動'],[l=>[l.w,l.h,l.rot,l.flipX,l.flipY],'變形'],[l=>l.visible,'顯示／隱藏'],[l=>cvId(l.bmp),'畫圖'],[l=>l.sf?JSON.stringify(l.sf.map(f=>[f.k,f.p,f.on,cvId(f.m)])):'','濾鏡'],[l=>cvId(l.mask),'遮色片'],[l=>cvId(l.amask),'調整範圍'],[l=>l.name,'改名'],[l=>l.locked,'鎖定'],
   [l=>[l.color,l.fill,l.fillOn,l.stroke],'改顏色'],[l=>[l.opacity,l.blend],'改透明度／混合'],[l=>[l.f,l.sh,l.ol&&l.ol.on?l.ol:null,fxSig(l)],'改效果'],[l=>l.adj,'改調整'],[l=>[l.parent,l.open,l.clip],'改群組'],
   [l=>Object.entries(l).filter(([k,v])=>(v==null||typeof v!=='object')&&k[0]!=='_').map(([k,v])=>k+'='+v).join('|'),'修改']];
 function histLabel(a,b){const d=JSON.stringify(a.doc)!==JSON.stringify(b.doc);const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name,LKEYS):'編輯';return t||(d?'改畫布':null);}
@@ -2185,4 +2185,27 @@ function smartTargets(l,others){const skip=new Set([l.id,...(others||[]).map(r=>
     const rows=[...document.querySelectorAll('#layers .layer')],i=rows.indexOf(t),lr=layerRows()[i],l=lr&&lr[0];const mode=e.shiftKey&&e.altKey?'and':e.shiftKey?'add':e.altKey?'sub':'new';try{loadLayerSel(l,mode);}catch(er){toast(er.message);}},true);
   document.addEventListener('click',e=>{if((e.ctrlKey||e.metaKey)&&e.target.closest&&e.target.closest('#layers .lthumb,#layers .tp')){e.preventDefault();e.stopImmediatePropagation();}},true);
   window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl＋點圖層縮圖','選取這層的形狀（Shift 加入、Alt 減去）']);
+})();
+/* v79：文字變形（像專業軟體的「彎曲文字」）：l.tw={k,b}，k＝arc 圓弧／arch 拱形／bulge 膨脹／flag 旗幟／wave 波浪／rise 上升，b＝彎曲 -100～100。
+   做法：文字照常畫好（source 的快取），再一欄一欄（1 像素寬）搬到新畫布：圓弧＝每欄繞圓心轉、其他＝每欄上下移或拉高。字還是可以改，畫質跟著 RS。 */
+var TWARP=[['none','不變形'],['arc','圓弧'],['arch','拱形'],['bulge','膨脹'],['flag','旗幟'],['wave','波浪'],['rise','上升']];
+(function(){
+  const WC=new Map();
+  function warpCv(src,k,b){const W=src.width,H=src.height,B=b/100;if(!W||!H)return{cv:src,ex:0};let ex,out,x;
+    if(k==='arc'){const T=Math.abs(B)*Math.PI*.95,R=W/T,sgn=B<0?-1:1,half=T/2,drop=R*(1-Math.cos(half))+H/2*Math.sin(half);ex=Math.ceil(drop);out=mk(W,H+ex*2);x=out.getContext('2d');x.imageSmoothingQuality='high';
+      const cy=sgn>0?ex+H/2+R:ex+H/2-R;for(let i=0;i<W;i++){const th=(i+.5-W/2)/W*T*sgn;x.save();x.translate(W/2,cy);x.rotate(th);x.drawImage(src,i,0,1,H,-.75,sgn>0?-R-H/2:R-H/2,1.5,H);x.restore();}return{cv:out,ex};}
+    const amp=Math.abs(B)*H*(k==='bulge'?.5:k==='rise'?.6:.45);ex=Math.ceil(amp);out=mk(W,H+ex*2);x=out.getContext('2d');
+    for(let i=0;i<W;i++){const u=(i+.5)/W;let dy=0,sc=1;
+      if(k==='arch')dy=-B*H*.45*Math.sin(Math.PI*u);else if(k==='flag')dy=-B*H*.45*Math.sin(2*Math.PI*u);else if(k==='wave')dy=-B*H*.45*Math.sin(2*Math.PI*u)*(.6+.4*Math.cos(Math.PI*u));else if(k==='rise')dy=-B*H*.6*(u-.5)*2;else if(k==='bulge')sc=1+B*Math.sin(Math.PI*u);
+      sc=Math.max(.05,sc);const h=H*sc;x.drawImage(src,i,0,1,H,i,ex+H/2-h/2+dy,1.2,h);}
+    return{cv:out,ex};}
+  const _src=source;source=function(l){const s=_src.apply(this,arguments);if(!l||l.type!=='text'||!l.tw||!l.tw.k||l.tw.k==='none'||!l.tw.b||!s||!s.cv)return s;
+    let c=WC.get(l.id);const key=l.tw.k+'|'+l.tw.b;if(!c||c.src!==s.cv||c.key!==key){const r=warpCv(s.cv,l.tw.k,l.tw.b);c={src:s.cv,key,cv:r.cv,ex:r.ex};WC.set(l.id,c);}
+    const k=s.dh/s.cv.height;return{cv:c.cv,dw:s.dw,dh:s.dh+c.ex*2*k};};
+  reg('text.warp','文字變形：彎成圓弧、拱形、波浪…（字還能改）','layer, style（'+TWARP.map(x=>x[0]).join('、')+'）, bend（彎曲 -100～100，負的往反方向）',a=>{const l=a.layer!=null?S.layers.find(k=>k.id===+a.layer||k.name===a.layer):sel();if(!l||l.type!=='text')throw new Error('請先選文字圖層');
+    const st=a.style||'arc';if(!TWARP.some(x=>x[0]===st))throw new Error('沒有這種變形');l.tw=st==='none'?null:{k:st,b:clamp(a.bend!=null?+a.bend:50,-100,100)};dirty();return l.tw;});
+  const _at=aiTextRow;aiTextRow=function(P,l){if(l&&l.type==='text'){const tw=()=>l.tw||{k:'none',b:50};
+      P.append(uiRow('文字變形',uiSelect(l,()=>tw().k,v=>{l.tw=v==='none'?null:{k:v,b:(l.tw&&l.tw.b)||50};buildProps();},TWARP)));
+      if(l.tw)P.append(uiRow('彎曲',uiRange(l,()=>tw().b,v=>{l.tw={...tw(),b:v};},-100,100,1)));}
+    return _at.apply(this,arguments);};
 })();

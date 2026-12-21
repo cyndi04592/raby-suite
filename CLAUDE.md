@@ -201,3 +201,6 @@
 - v78 入點出點／LR 複本（測試 /home/user/t/v78：io.mjs、vc.mjs、vc2.mjs）：
   - PR 入點／出點（pr.js 最後 v78 區塊）：I／O 在播放頭設 `P.io={a,b}`（存進專案檔 io），Ctrl+Shift+X 清掉，尺上畫藍色範圍＋括號。`expR0()`／`expLen()`／`expAudio()`（mixAudio 到出點再切掉前面）讓 `fastExport()`、`gifExport()` 只匯出範圍；匯出視窗多一列「範圍」可取消勾選（`P.ioUse`）。錄影方式的格式（WebM 等）仍匯出整支，視窗會講。指令 `range.set`（in、out、clear）。
   - LR 建立複本（lr.js 最後 v78 區塊，像虛擬複本）：Ctrl+' 或上方「建立複本」，同一張照片（共用 bm、file）多一筆，`s` 各自分開、`vc:true`、名字加「複本」；自動存檔 data.nm 記複本名字。挑片旗標星等是用「檔名|大小」記的，所以複本跟原本共用（要照實講）。指令 `photo.virtualCopy`（ids）。注意：測 LR 調色要用 `raby.run('develop.set',…)`，`runCmd` 不會重畫畫面。
+- v79 文字變形／自動拉正（測試 /home/user/t/v79：tw.mjs、lev.mjs、dbg2.mjs（印出找到的線）、測試圖 p_*／r_*／s_*：PIL／ImageMagick 轉已知角度）：
+  - PS 文字變形（ps.js 最後 v79 區塊）：文字圖層 `l.tw={k,b}`（k：arc 圓弧／arch 拱形／bulge 膨脹／flag 旗幟／wave 波浪／rise 上升；b：-100～100）。`source()` 包一層：原本畫好的文字畫布（跟著 RS）一欄一欄搬到新畫布（`warpCv()`：圓弧＝每欄繞圓心轉、其他＝每欄上下移或拉高），dh 加上多出來的高度，快取 `WC` 以來源畫布＋參數為鍵。字還能改。屬性面板文字段落「文字變形」「彎曲」（包在 `aiTextRow` 前面），LKEYS 有「文字變形」。指令 `text.warp`（layer、style、bend）。控制框還是原本的字框大小（彎出去的部分不算）。
+  - LR 自動拉正（lr.js 最後 v79 區塊，「拉正」滑桿旁的「自動」）：`autoLevelAngle(p)` 縮到長邊 800，Sobel＋非最大抑制取細邊，邊的方向在水平／垂直 ±14° 內的用霍夫轉換投票（水平族 ρ=-x sinα+y cosα、垂直族 ρ=x cosα+y sinα，兩族的 α 都等於「歪的角度」，每點只投自己方向 ±6°），取最長的線（每族最多 14 條、長度至少短邊 8%），長度平方加權中位數；附近（±0.8°）的線要佔 40% 以上、至少 2 條（同一族要 3 條）才轉，不然回 null（介面說找不到，請用滑桿）。實測：有建築、桿子、地平線的照片準（±0.3°），沒有明顯直線的照片會說找不到（不會亂轉）。指令 `crop.autoStraighten`。
