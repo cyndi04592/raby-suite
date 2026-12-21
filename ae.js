@@ -271,3 +271,34 @@ reg('layer.fit','讓圖片填滿畫面或整張放進畫面','layer, mode（cove
     const sh=el('select');[[90,'短'],[180,'一般'],[360,'長'],[540,'很長']].forEach(([v,t])=>sh.append(new Option(t,v)));sh.value=String(C.mbShutter||180);sh.onchange=()=>{C.mbShutter=+sh.value;commit();};sh.title='拖影長短（整支動畫共用）';
     const r=row('',lb,sh);const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/跟著別的圖層/.test(x.textContent))||h4s.find(x=>/進場|動畫/.test(x.textContent));if(at)at.parentNode.insertBefore(r,at);else P.append(r);};
 })();
+
+/* v85：軌道遮罩（像專業動畫軟體的 Track Matte）：l.matte＝用「正上方那一層」當遮罩，那一層自己不顯示。
+   alpha＝只露出上一層有畫到的地方（字裡面放照片、形狀當窗口）、alphaInv＝反過來挖洞、luma／lumaInv＝用上一層的亮度。
+   做法：先把目前畫面存起來，把這層和遮罩層各自畫在空白畫布上，用 destination-in／out 合成，再疊回去。 */
+var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['alphaInv','上一層的形狀反過來（挖洞）'],['luma','上一層的亮度（白＝露出）'],['lumaInv','上一層的亮度反過來（黑＝露出）']];
+(function(){
+  const keep=document.createElement('canvas'),A=document.createElement('canvas'),B=document.createElement('canvas');
+  const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const clearCv=()=>{ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.filter='none';ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();};
+  const drawAll=l=>{const n=clamp(Math.round(l.rn)||1,1,40);for(let i=n-1;i>=0;i--)drawLayer(l,C.t,i);};
+  const snap=c=>{fit(c);const x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);x.drawImage(cv,0,0);return x;};
+  function lumaToAlpha(x){const W=B.width,H=B.height,im=x.getImageData(0,0,W,H),d=im.data;for(let i=0;i<d.length;i+=4){const a=d[i+3]/255,Y=(.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])*a;d[i]=d[i+1]=d[i+2]=255;d[i+3]=Y;}x.putImageData(im,0,0);}
+  function drawMatted(l,m){fit(keep);const kx=snap(keep);
+    clearCv();drawAll(l);const ax=snap(A);clearCv();drawAll(m);const bx=snap(B);
+    if(l.matte==='luma'||l.matte==='lumaInv')lumaToAlpha(bx);
+    ax.globalCompositeOperation=(l.matte==='alpha'||l.matte==='luma')?'destination-in':'destination-out';ax.drawImage(B,0,0);ax.globalCompositeOperation='source-over';
+    clearCv();ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(keep,0,0);ctx.drawImage(A,0,0);ctx.restore();}
+  const _d=draw;draw=function(){if(!C.layers.some(l=>l.matte))return _d.apply(this,arguments);
+    const W=C.w,H=C.h;if(C.bg2){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,C.bg);g.addColorStop(1,C.bg2);ctx.fillStyle=g;}else ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
+    const L=C.layers;for(let i=0;i<L.length;i++){const l=L[i];l._bb=null;const prev=L[i-1];if(prev&&prev.matte)continue;/* 這層是下面那層的遮罩：不直接畫 */
+      const m=L[i+1];if(l.matte&&m){drawMatted(l,m);}else drawAll(l);}
+    const s=sel();if(s&&s._bb&&!C.playing&&!exporting){const b=s._bb;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.rot*Math.PI/180);ctx.strokeStyle='#ffffffcc';ctx.setLineDash([12,8]);ctx.lineWidth=Math.max(2,W/400);ctx.strokeRect(-b.w/2-8,-b.h/2-8,b.w+16,b.h+16);ctx.restore();}};
+  reg('layer.matte','軌道遮罩：用正上方那一層當遮罩（例如字裡面放照片）','layer, mode（'+MATTES.map(x=>x[0]||'空白＝不用').join('、')+'）',a=>{const l=cmdLayer(a);const md=a.mode||'';if(!MATTES.some(x=>x[0]===md))throw new Error('沒有這種遮罩');
+    const i=C.layers.indexOf(l);if(md&&!C.layers[i+1])throw new Error('這層上面沒有圖層可以當遮罩，先把要當遮罩的字或形狀放到它正上方');l.matte=md||undefined;if(!md)delete l.matte;commit();return md;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l)return;const P=$('#props'),i=C.layers.indexOf(l),up=C.layers[i+1],dn=C.layers[i-1];
+    const h=el('h4');h.textContent='遮罩（用上面那層）';const s=el('select');MATTES.forEach(([v,t])=>s.append(new Option(t,v)));s.value=l.matte||'';s.disabled=!up&&!l.matte;
+    s.onchange=()=>{try{runCmd('layer.matte',{layer:l.id,mode:s.value});}catch(e){toast(e.message);s.value=l.matte||'';}s.blur();buildProps();};
+    const tip=el('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';tip.textContent=l.matte&&up?'「'+up.name+'」現在當遮罩，自己不會顯示':up?'把要當窗口的字或形狀放在這層正上方，再選這裡':'上面沒有圖層';
+    const box=el('div');box.append(h,row('',s),tip);if(dn&&dn.matte){const t2=el('div');t2.style.cssText='font-size:11px;color:#f5b301;margin:0 0 6px';t2.textContent='這層是「'+dn.name+'」的遮罩，畫面上不會直接出現';box.append(t2);}
+    const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/跟著別的圖層/.test(x.textContent))||h4s.find(x=>/進場|動畫/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
