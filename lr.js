@@ -833,3 +833,28 @@ function autoLevelAngle(p){const bm=p.bm,k=Math.min(1,800/Math.max(bm.width,bm.h
   const lab=[...document.querySelectorAll('#panel label,.srow label,label')].find(x=>x.textContent==='拉正');const row=lab&&lab.parentElement;
   if(row){const b=el('button','','自動');b.title='自動找水平線、垂直線把照片轉正';b.style.marginLeft='4px';b.onclick=()=>{try{const v=run();toast(v==null?'這張找不到明顯的水平線或垂直線，請用滑桿自己調':v===0?'看起來已經是正的了':'已自動轉正 '+(v>0?'+':'')+v+'°（不滿意可以拉滑桿微調）');}catch(e){toast(e.message);}};row.append(b);}
 })();
+
+/* v86：我的風格（像 Lightroom 的「建立預設集」）：把目前這張的調整存成自己的風格，存在這台電腦（localStorage raby-lr-mypre），
+   出現在風格庫最前面的「我的風格」分頁，一樣有縮圖、強度。存的是相對「一鍵變好看」之前的數值；裁切、遮罩、去除雜物、鏡頭校正不存（每張照片不一樣）。 */
+(function(){
+  const KEY='raby-lr-mypre',G='我的風格';
+  const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){return[];}};
+  const save=l=>localStorage.setItem(KEY,JSON.stringify(l));
+  function sync(){for(let i=PRESETS.length-1;i>=0;i--)if(PRESETS[i][2]===G)PRESETS.splice(i,1);load().forEach(p=>PRESETS.unshift([p.name,p.v,G]));
+    if(!PGROUPS.includes(G))PGROUPS.unshift(G);const tb=document.querySelector('.preTabs');if(tb&&!tb.querySelector('[data-g="'+G+'"]')){const b=el('button','',G);b.dataset.g=G;b.onclick=()=>{pGroup=G;buildPresetGrid();};tb.prepend(b);}}
+  function snapshot(s){const v={},bs=s.base||{};for(const k in NUM){if(k==='ldist'||k==='lca')continue;const x=(s[k]||0)-(bs[k]||0);if(x)v[k]=x;}
+    for(const a of['hs','hl','hh'])if(s[a]&&s[a].some(x=>x))v[a]=s[a].slice();if(s.cg)v.cg=cpCg(s.cg);if(s.cv)v.cv=JSON.parse(JSON.stringify(s.cv));if(s.cal)v.cal={...s.cal};if(s.bw)v.bw=true;return v;}
+  function savePreset(name){name=String(name||'').trim().slice(0,30);if(!name)throw new Error('請給風格一個名字');const p=need();const all=load();const builtin=PRESETS.some(x=>x[0]===name&&x[2]!==G);if(builtin)throw new Error('「'+name+'」是內建風格的名字，換一個');
+    const v=snapshot(p.s);if(!Object.keys(v).length)throw new Error('這張還沒調整，沒有東西可以存');const i=all.findIndex(x=>x.name===name);if(i>=0)all[i]={name,v};else all.push({name,v});save(all);sync();return name;}
+  function delPreset(name){const all=load(),i=all.findIndex(x=>x.name===name);if(i<0)throw new Error('沒有這個自己的風格');all.splice(i,1);save(all);sync();return name;}
+  sync();
+  reg('preset.save','把目前這張的調整存成「我的風格」','name',a=>{const n=savePreset(a.name);pGroup=G;buildPresetGrid();return n;});
+  reg('preset.delete','刪掉一個「我的風格」','name',a=>{const n=delPreset(a.name);buildPresetGrid();return n;});
+  reg('preset.list','列出所有風格（含我的風格）','',()=>PRESETS.map(p=>({name:p[0],group:p[2]})));
+  /* 「我的風格」分頁：最後一格是「＋ 存目前的調整」，自己的風格右鍵＝刪除 */
+  const _bg=buildPresetGrid;buildPresetGrid=function(){_bg.apply(this,arguments);if(pGroup!==G)return;const g=$('#preGrid');if(!g)return;
+    g.querySelectorAll('.pt').forEach(b=>{b.title='右鍵＝刪除這個風格';b.oncontextmenu=async e=>{e.preventDefault();const n=b.dataset.n;if(await rabyConfirm('刪掉「'+n+'」這個風格？（套用過的照片不受影響）')){try{runCmd('preset.delete',{name:n});toast('已刪除');}catch(er){toast(er.message);}}};});
+    const add=el('button','pt preAdd');add.innerHTML='<div style="width:96px;height:72px;display:flex;align-items:center;justify-content:center;font-size:28px;border:1.5px dashed var(--line,#555);border-radius:8px;box-sizing:border-box">＋</div><span>存目前的調整</span>';
+    add.onclick=async()=>{if(!cur())return toast('請先加入照片');const n=await rabyAsk('幫這個風格取個名字（存在這台電腦，下次所有照片都能用）','我的風格 '+(load().length+1));if(n==null)return;try{runCmd('preset.save',{name:n});toast('已存成「'+String(n).trim()+'」');}catch(e){toast(e.message);}};
+    g.append(add);if(!load().length){const t=el('div');t.style.cssText='grid-column:1/-1;font-size:11px;color:var(--mut,#999);padding:4px 2px';t.textContent='把一張照片調到喜歡的樣子，按「＋」存起來，之後其他照片點一下就套用。';g.prepend(t);}};
+})();
