@@ -312,8 +312,11 @@ function regOf(cv){const[ox,oy]=cvO(cv);if(!REG)return{x:0,y:0,w:cv.width,h:cv.h
 /* 群組、剪裁用的暫存畫布：只開「這次要畫的範圍」那麼大 */
 function subCv(cv,k){const[ox,oy]=cvO(cv),r=regOf(cv),t=mk(r.w,r.h);t.__ox=ox+r.x;t.__oy=oy+r.y;t.__fw=cv.__fw||cv.width;t.__fh=cv.__fh||cv.height;const tc=t.getContext('2d');tc.setTransform(k,0,0,k,-t.__ox,-t.__oy);return[t,tc];}
 function putSub(c,t,alpha,blend){const[ox,oy]=cvO(c.canvas);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=alpha;c.globalCompositeOperation=blend;c.drawImage(t,t.__ox-ox,t.__oy-oy);c.restore();}
-function applyAdjust(c,l){if(!l.adj||!ADJ[l.adj.k])return;const cvs=c.canvas,r=regOf(cvs),[ox,oy]=cvO(cvs),snap=mk(r.w,r.h);snap.getContext('2d').drawImage(cvs,-r.x,-r.y);
-  const out=adjustCanvas(snap,l.adj);if(l.amask){const o=out.getContext('2d');o.globalCompositeOperation='destination-in';o.drawImage(l.amask,-(r.x+ox),-(r.y+oy),cvs.__fw||cvs.width,cvs.__fh||cvs.height);}
+/* v57：拖曳移動／縮放中，大範圍的調整圖層先用一半解析度算（快 4 倍），放開滑鼠後馬上用完整解析度重畫 */
+const dragLite=()=>!!(drag&&/^(move|resize|rotate|gmove)$/.test(drag.mode));let liteUsed=false;
+function applyAdjust(c,l){if(!l.adj||!ADJ[l.adj.k])return;const cvs=c.canvas,r=regOf(cvs),[ox,oy]=cvO(cvs),half=dragLite()&&r.w*r.h>5e5&&(liteUsed=true),snap=half?mk(Math.ceil(r.w/2),Math.ceil(r.h/2)):mk(r.w,r.h);
+  {const sc=snap.getContext('2d');if(half){sc.imageSmoothingQuality='medium';sc.drawImage(cvs,r.x,r.y,r.w,r.h,0,0,snap.width,snap.height);}else sc.drawImage(cvs,-r.x,-r.y);}
+  let out=adjustCanvas(snap,l.adj);if(half){const o2=mk(r.w,r.h),x2=o2.getContext('2d');x2.imageSmoothingQuality='medium';x2.drawImage(out,0,0,r.w,r.h);out=o2;}if(l.amask){const o=out.getContext('2d');o.globalCompositeOperation='destination-in';o.drawImage(l.amask,-(r.x+ox),-(r.y+oy),cvs.__fw||cvs.width,cvs.__fh||cvs.height);}
   c.save();c.setTransform(1,0,0,1,0,0);c.filter='none';c.globalAlpha=l.opacity;c.globalCompositeOperation='source-atop';c.drawImage(out,r.x,r.y);c.restore();}
 const kidsOf=g=>S.layers.filter(x=>x.parent===g.id);
 function renderList(c,cv,k,L){
@@ -367,6 +370,7 @@ function frame(){
   {/* 畫面用「螢幕實際像素」的倍率重畫，放大或高解析螢幕上文字形狀才不會糊。
      v56：大圖放大看時只重畫「看得到的範圍＋旁邊一圈」（以前整張 8000 像素都重畫，放大一格要好幾秒）；
      滾輪縮放、拖曳平移中先把舊的畫面放大縮小顯示，停下來 0.18 秒再畫清楚的。 */
+    if(liteUsed&&!dragLite()){liteUsed=false;dirty();}
     const d=devicePixelRatio||1,now=performance.now();let k=S.zoom*d;
     const lim=(drag&&drag.mode!=='pan')?4e6:12e6,DW=S.doc.w,DH=S.doc.h;
     const vw=view.width/d,vh=view.height/d;
@@ -647,7 +651,8 @@ function paintStroke(st){const l=st.l,cv=l[st.key||'bmp'],c=cv.getContext('2d'),
   /* 只畫會碰到這一塊的線段（結果跟整條一起畫一樣） */
   const hit=(a,q)=>Math.max(a.x,q.x)+pad>=x0&&Math.min(a.x,q.x)-pad<=x1&&Math.max(a.y,q.y)+pad>=y0&&Math.min(a.y,q.y)-pad<=y1;
   c.beginPath();if(n===1){c.moveTo(P[0].x,P[0].y);c.lineTo(P[0].x+.01,P[0].y);}else{let open=false;for(let i=1;i<n;i++){if(hit(P[i-1],P[i])){if(!open){c.moveTo(P[i-1].x,P[i-1].y);open=true;}c.lineTo(P[i].x,P[i].y);}else open=false;}}
-  c.stroke();c.restore();if(first)dirty();else layerDirty(l,x0,y0,x1,y1);}
+  c.stroke();c.restore();/* 第一下：有濾鏡／描邊／樣式的圖層要整張換成「畫的時候」的樣子，其他只重畫那一塊（v57） */
+  if(first&&((l.sf&&l.sf.some(f=>f.on!==false))||(l.ol&&l.ol.on)||fxSig(l).length))dirty();else layerDirty(l,x0,y0,x1,y1);}
 /* 圖層點陣（bmp 像素）某一塊改了：只重畫畫面上對應的範圍；有外框、樣式或濾鏡（會擴散）時整張重畫 */
 function layerDirty(l,x0,y0,x1,y1){if(l.ol&&l.ol.on||fxSig(l).length||(l.sf&&l.sf.some(f=>f.on!==false)&&!paintingL(l)))return dirty();
   const w=l.bmp.width,h=l.bmp.height,cs=Math.cos(l.rot||0),sn=Math.sin(l.rot||0),fx=l.flipX?-1:1,fy=l.flipY?-1:1;let X0=1e9,Y0=1e9,X1=-1e9,Y1=-1e9;

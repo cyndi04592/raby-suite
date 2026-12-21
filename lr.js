@@ -119,12 +119,17 @@ function histogram(){if(!G||!cur())return;const b=G.pixels(),h=new Uint32Array(2
 
 /* ---------- 匯入、匯出 ---------- */
 async function addFiles(files){let n=0;for(const f of files){if(!(f.type.startsWith('image/')||/\.(jpe?g|png|webp|avif|bmp)$/i.test(f.name)))continue;try{let bm;try{bm=await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){bm=await createImageBitmap(f);}
-      const cap=Math.min(4096,(G&&G.max)||4096);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height);bm=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});}
+      const ow=bm.width,oh=bm.height,cap=Math.min(4096,(G&&G.max)||4096);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height);bm=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});}
       const t=document.createElement('canvas'),k=160/Math.max(bm.width,bm.height);t.width=bm.width*k;t.height=bm.height*k;t.getContext('2d').drawImage(bm,0,0,t.width,t.height);
-      const p={id:uid++,file:f,name:f.name.replace(/\.[^.]+$/,''),bm,w:bm.width,h:bm.height,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)};L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
+      const p={id:uid++,file:f,name:f.name.replace(/\.[^.]+$/,''),bm,w:bm.width,h:bm.height,ow,oh,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)};L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
   if(n){L.noWelcome=true;commit();buildStrip();syncUI();render();toast(`已加入 ${n} 張照片`);}}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
-async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,src=geom(p,p.s,Math.min(side,GX.max));GX.upload(src);GX.draw(p.s,false);
+/* v57：匯出用原檔的完整解析度（畫面預覽用的是長邊 4096 的版本；以前匯出也被限制在 4096，A7III 的 6000×4000 會變小） */
+async function fullPh(p,side){const big=Math.max(p.ow||p.w,p.oh||p.h);if(!p.file||big<=Math.max(p.w,p.h)||Math.min(side,GX.max)<=Math.max(p.w,p.h))return null;
+  let bm;try{bm=await createImageBitmap(p.file,{imageOrientation:'from-image'});}catch(e){try{bm=await createImageBitmap(p.file);}catch(e2){return null;}}
+  const cap=Math.min(GX.max,side);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height),b2=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});bm.close();bm=b2;}
+  return{id:'full'+p.id,bm,w:bm.width,h:bm.height};}
+async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,fp=await fullPh(p,side);let src;try{src=geom(fp||p,p.s,Math.min(side,GX.max));}finally{if(fp){fp.bm.close();window.healDrop&&healDrop(fp.id);}}GX.upload(src);GX.draw(p.s,false);
   const out=document.createElement('canvas');out.width=src.width;out.height=src.height;const b=GX.pixels(),x=out.getContext('2d'),id=x.createImageData(src.width,src.height),rw=src.width*4;for(let y=0;y<src.height;y++)id.data.set(b.subarray((src.height-1-y)*rw,(src.height-y)*rw),y*rw);x.putImageData(id,0,0);
   const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,.93));return{blob,name:p.name+'-調色.'+(fmt==='image/png'?'png':'jpg')};}
 async function exportOne(p){const r=await renderBlob(p);download(r.blob,r.name);}
@@ -339,7 +344,7 @@ function syncColorUI(){document.querySelectorAll('.mixTabs button[data-m]').forE
 window.RABY_EXPORT=async()=>{const p=cur();if(!p){toast('還沒有加入照片');return null;}return renderBlob(p);};
 window.RABY_IMPORT=f=>addFiles([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
-window.__lr={L,addFiles,render,geom,exportOne,pickAt};window.__pick=pickAt;
+window.__lr={L,addFiles,render,geom,exportOne,pickAt,renderBlob,cur,PRESETS};window.__pick=pickAt;
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
 const auto=rabyAuto('lr',{save:()=>!L.photos.length?null:{data:{cur:L.photos.findIndex(p=>p.id===L.cur),s:L.photos.map(p=>cps(p.s))},files:L.photos.map(p=>p.file)},
@@ -486,8 +491,11 @@ window.__lr.auto=auto;
     if(n)for(let c=0;c<3;c++)m[c]/=n;
     for(let j=0;j<sw;j++)for(let i=0;i<sw;i++){const d=Math.hypot(i-P,j-P);if(d>=R)continue;const a=d<R*.6?1:1-(d-R*.6)/(R*.4),w=a*a*(3-2*a),q=(j*sw+i)*4;if(!sd[q+3])continue;for(let c=0;c<3;c++)t[q+c]=t[q+c]*(1-w)+Math.max(0,Math.min(255,sd[q+c]+m[c]))*w;}
     x.putImageData(T,bx,by);}
-  window.healSrc=(ph,s)=>{if(!s.sp||!s.sp.length)return ph.bm;const key=JSON.stringify(s.sp),h=HC.get(ph.id);if(h&&h.key===key)return h.cv;
-    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(ph.bm,0,0);for(const o of s.sp)heal1(x,ph.w,ph.h,o);HC.set(ph.id,{key,cv});return cv;};
+  /* v57：多加一個點時只補新的那一點（以前每加一點就整張重做全部的點） */
+  window.healSrc=(ph,s)=>{if(!s.sp||!s.sp.length)return ph.bm;const ks=s.sp.map(o=>JSON.stringify(o)),key=ks.join('|'),h=HC.get(ph.id);if(h&&h.key===key)return h.cv;
+    if(h&&h.bm===ph.bm&&h.ks.length<ks.length&&h.ks.every((k,i)=>k===ks[i])){const x=h.cv.getContext('2d',{willReadFrequently:true});for(let i=h.ks.length;i<ks.length;i++)heal1(x,ph.w,ph.h,s.sp[i]);h.ks=ks;h.key=key;return h.cv;}
+    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(ph.bm,0,0);for(const o of s.sp)heal1(x,ph.w,ph.h,o);HC.set(ph.id,{key,ks,cv,bm:ph.bm});return cv;};
+  window.healDrop=id=>HC.delete(id);
   /* 自動找來源：目標周圍 8 個方向，比外圈像素最像的 */
   function autoSrc(ph,s,x,y,r){const src=healSrc(ph,{sp:s.sp}),W=ph.w,H=ph.h,R=r*Math.max(W,H),c=document.createElement('canvas'),k=Math.min(1,48/R);c.width=Math.ceil(W*k);c.height=Math.ceil(H*k);const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(src,0,0,c.width,c.height);
     const d=g.getImageData(0,0,c.width,c.height).data,cw=c.width,ch=c.height,px=(X,Y)=>{X=Math.round(X);Y=Math.round(Y);if(X<0||Y<0||X>=cw||Y>=ch)return null;const q=(Y*cw+X)*4;return[d[q],d[q+1],d[q+2]];};

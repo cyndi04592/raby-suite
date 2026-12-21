@@ -123,3 +123,9 @@
   - 復原記錄記憶體上限 `HIST_BUDGET`（約 2.2GB，記憶體 4GB 以下的電腦 0.7GB），超過就丟最舊的（至少留 5 步）並提示一次，`histTrim()`。
   - 放進來的照片保留原解析度（上限 8192，畫布小時最多 4096 或畫布兩倍），以前一律縮到 4096。
   - 新指令 `layer.add`（空白圖層）。還沒解決：大圖每一筆開始時要複製整張（8000×6000 約 0.1-0.2 秒）；拖曳移動時「被拖的那層上面」的調整圖層每格還是要重算。
+- v57 大檔壓力測試（PS／AI／LR／PR）：
+  - PS：筆刷第一筆有濾鏡／樣式才整張 dirty；拖曳移動／縮放／旋轉／群組移動時 `dragLite()`：上面的調整圖層在區域超過 50 萬像素時用半解析度算（`liteUsed`），放開後 `frame()` 自動整張重畫一次。
+  - AI 向量：`byId` 用索引表；`render(only)` 只更新給的物件（文字、剪裁、遮色片、寬度點、外觀會退回整張），`render([])`＝只更新畫面位置和控制框（平移、滾輪縮放、框選都用它）；屬性一樣就不重設、DOM 順序沒變就不重排、文字 getBBox 只在內容變時算；拖曳超過 150 個物件時 `liteMove()` 先用 transform 平移，放開 commit 才真的改。自動存檔改存 IndexedDB `raby-auto` 的 kv（key 'ai'，{ts,data}），`aiLoading` 在讀完之前不存（不然會蓋掉），讀不到再讀舊的 localStorage `raby_ai_auto`；首頁也兩種都讀。新指令 `export.png`（scale、clear、all）、`export.svg`（all）。5000 物件匯出 PDF 約 3.4 秒（無頭）。
+  - LR：照片匯入時記 `ow`/`oh`（原檔尺寸），畫面仍用長邊 4096；匯出 `fullPh()` 從原檔重新解碼完整解析度（上限 GL 最大貼圖），用完 close 並 `healDrop()`。去除雜物 `healSrc` 新增的點只補新的那一點（前面的點一樣才行）。
+  - PR：`sync()` 只替播放頭前 3 秒到後 1.5 秒的片段開影片元件（`nearT()`，轉場的前一段一起算），其他的 `dropEl`；以前每段都開，366 段 4K 會讓分頁當掉。`loop()` 停著時用 `drawKeyChanged()`（時間、尺寸、畫質、選取、軌道隱藏、字型、目前片段 JSON、影片狀態）判斷要不要重畫。時間軸波形快取 `WAVE`（媒體、入點、長度、速度、寬度）。
+  - 測試：/home/user/t/v57/aistress.mjs、aiprof.mjs、pdft.mjs、reload.mjs（AI 自動存檔重開）、lrstress.mjs、lrprof.mjs（照片在 /home/user/t/v57/lr）、prstress.mjs（PROF=1 印分析）。無頭 Chrome 沒有 GPU，LR 調色和 PR 畫面的時間大多是軟體繪圖，真的電腦會快很多。

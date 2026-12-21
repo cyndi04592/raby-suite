@@ -218,7 +218,12 @@ function drive(e,c,active,want){let rate=c.speed;const now=performance.now();
     else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-want)>.02)seekTo(e,want);}
     if(Math.abs(e.playbackRate-rate)>.001)e.playbackRate=rate;}
   else{if(!e.paused)e.pause();if(P.playing&&c.start>P.t&&c.start-P.t<1.2&&!e.seeking&&Math.abs(e.currentTime-c.in)>.05)seekTo(e,c.in);}}
-function sync(){const gh=ghostSet();for(const c of P.clips){if(c.kind==='text')continue;const m=mediaOf(c);if(!m||m.kind==='image'||m.missing)continue;
+/* v57：只替播放頭附近（前 3 秒到後 1.5 秒）的片段開影片元件。以前每個片段都開一個，片段一多（幾百段 4K）分頁會當掉 */
+const NEAR_PRE=3,NEAR_POST=1.5;
+function nearT(c,t){return t>=c.start-NEAR_PRE&&t<=c.start+c.dur+NEAR_POST;}
+function sync(){const gh=ghostSet(),ghNear=new Set();for(const[a,b]of ghostPairs())if(nearT(a,P.t)||nearT(b,P.t))ghNear.add(a.id);
+  for(const c of P.clips){if(c.kind==='text')continue;const m=mediaOf(c);if(!m||m.kind==='image'||m.missing)continue;
+    if(!nearT(c,P.t)&&!ghNear.has(c.id)){if(elMap.has(c.id))dropEl(c.id);continue;}
     const r=ensureEl(c),e=r.el;
     if(gh.has(c.id)){const w=Math.max(0,Math.min(c.in+c.dur*c.speed-.03,m.dur-.05));if(r.gain)r.gain.gain.value=0;else e.volume=0;for(const x of[e,r.au])if(x){if(!x.paused)x.pause();if(!x.seeking&&Math.abs(x.currentTime-w)>.15)seekTo(x,w);}continue;}
     const nw=c.nest?nestWin(c):null,active=P.t>=c.start&&P.t<c.start+c.dur&&(!nw||(P.t>=nw[0]&&P.t<nw[1])),want=c.in+(P.t-c.start)*c.speed,vol=active&&trackAudible(c)?(c.mute?0:c.vol*trackVol(c))*fadeK(c,P.t):0;
@@ -370,9 +375,16 @@ function draw(){const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
 function play(){if(P.playing)return;if(!total())return toast('時間軸上還沒有片段');if(P.t>=total()-.02)P.t=0;if(actx&&actx.state!=='running')actx.resume();P.playing=true;lastNow=performance.now();$('#bPlay').textContent='暫停';}
 function pause(){clearInterval(window.__rev);P.playing=false;$('#bPlay').textContent='播放';}
 function seek(t){P.t=clamp(t,0,Math.max(total(),0));}
+/* v57：停著不動時，畫面上的東西沒變就不重畫（以前每一格都把所有片段重畫一次，停著也在吃電腦） */
+let lastDrawKey='';
+function drawKeyChanged(){if(!draw.ok)return true;const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur),ids=new Set(act.map(c=>c.id));
+  for(const[a,b]of ghostPairs())if(ids.has(b.id)&&!ids.has(a.id)){act.push(a);ids.add(a.id);}
+  let k=P.t+'|'+P.w+'x'+P.h+'|'+PQ+'|'+P.sel+'|'+(P.openNest||'')+'|'+TRACKS.map(t=>t.hide?1:0).join('')+'|'+document.fonts.status+'|'+JSON.stringify(act);
+  for(const c of act){const r=elMap.get(c.id);if(r)k+='|'+r.el.readyState+(r.el.seeking?'s':'')+r.el.currentTime+r.url;}
+  if(k===lastDrawKey)return false;lastDrawKey=k;return true;}
 function loop(now){
   if(P.playing){P.t+=Math.max(0,(now-lastNow)/1000);const T=total();if(P.t>=T){P.t=exporting?T:Math.max(0,T-.001);pause();if(exporting)finishExport();}}
-  lastNow=now;sync();draw();sideTick();
+  lastNow=now;sync();if(P.playing||exporting||drawKeyChanged())draw();sideTick();
   $('#playhead').style.left=(P.t*P.pps)+'px';$('#tc').textContent=tcStr(P.t)+' / '+tcStr(total());
   if(P.playing){const sc=$('#tlScroll'),x=P.t*P.pps;if(x>sc.scrollLeft+sc.clientWidth-40||x<sc.scrollLeft)sc.scrollLeft=x-60;}
   if(exporting){const T=total()||1;$('#expBar').firstElementChild.style.width=(P.t/T*100)+'%';$('#expTxt').textContent=tcStr(P.t)+' / '+tcStr(T);}
@@ -405,11 +417,12 @@ function buildTL(){buildHead();const sc=$('#tlScroll'),W=Math.max(sc.clientWidth
     row.onpointerdown=e=>{if(e.target===row){P.sel=null;if(P.selTrack){P.selTrack=null;buildHead();}markSel();buildProps();scrub(e);}};
     for(const c of P.clips.filter(c=>c.track===tr.id&&nestVis(c)))row.append(clipEl(c));rows.append(row);}
   drawRuler();}
+const WAVE=new Map();/* v57：時間軸波形快取（每次改動重建時間軸時不用重畫幾百條波形） */
 function clipEl(c){const m=c.kind==='text'?null:mediaOf(c),d=el('div','clip '+(c.kind==='text'?'t':m&&m.kind==='image'?'i':m&&m.kind==='audio'?'a':'v')+(c.id===P.sel?' on':''));d.dataset.id=c.id;
   d.textContent=c.kind==='text'?c.text.replace(/\n/g,' '):c.kind==='nest'?'▣ '+(c.name||'巢狀'):(m?m.name:'缺檔');if(c.kind==='nest'){d.classList.add('nest');d.title='巢狀片段：點兩下打開來改裡面的片段';d.ondblclick=e=>{e.stopPropagation();window.nestOpen&&nestOpen(c.id);};}if(c.nest)d.classList.add('inNest');d.style.left=(c.start*P.pps)+'px';d.style.width=Math.max(4,c.dur*P.pps)+'px';
   if(c.tr&&adjPrev(c)){const mk=el('span','trm','◆');mk.title='和上一段的轉場：'+((TRN.find(x=>x[0]===c.tr.type)||[])[1]||'');d.append(mk);}
-  if(m&&m.peaks){const w=Math.min(3000,Math.max(4,Math.round(c.dur*P.pps))),k=el('canvas');k.width=w;k.height=34;k.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:.4';const x=k.getContext('2d');x.fillStyle='#fff';const a=c.in*40,span=c.dur*c.speed*40;
-    for(let i=0;i<w;i++){const v=m.peaks[Math.floor(a+i/w*span)]||0,h=Math.max(1,v*32);x.fillRect(i,(34-h)/2,1,h);}d.append(k);}
+  if(m&&m.peaks){const w=Math.min(3000,Math.max(4,Math.round(c.dur*P.pps))),wkey=[m.id,c.in,c.dur,c.speed,w].join('|'),wk0=WAVE.get(wkey);if(wk0&&!wk0.isConnected){d.append(wk0);}else{if(WAVE.size>1500)WAVE.clear();const k=el('canvas');WAVE.set(wkey,k);k.width=w;k.height=34;k.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:.4';const x=k.getContext('2d');x.fillStyle='#fff';const a=c.in*40,span=c.dur*c.speed*40;
+    for(let i=0;i<w;i++){const v=m.peaks[Math.floor(a+i/w*span)]||0,h=Math.max(1,v*32);x.fillRect(i,(34-h)/2,1,h);}d.append(k);}}
   const hl=el('div','hl'),hr=el('div','hr');d.append(hl,hr);
   hl.onpointerdown=e=>clipDrag(e,c,'l');hr.onpointerdown=e=>clipDrag(e,c,'r');d.onpointerdown=e=>clipDrag(e,c,'move');return d;}
 function markSel(){document.querySelectorAll('.clip').forEach(d=>d.classList.toggle('on',+d.dataset.id===P.sel));}
