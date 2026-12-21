@@ -1845,3 +1845,31 @@ async function exportPdf(o){o=o||{};if(!window.rabySvgPdf)throw new Error('PDF �
   const blob=await rabySvgPdf.image(cv,{cmyk:!!o.cmyk,ppi});if(o.noDownload)return blob;download(blob,(o.name||'raby-ps')+'.pdf');
   toast(`PDF 已下載：印出來約 ${blob.mm[0]} × ${blob.mm[1]} mm（${Math.round(ppi/k)}ppi）${o.cmyk?'，印刷四色 CMYK（簡單換算，顏色以印刷廠打樣為準）':''}。整張是一張圖，字不能在 PDF 裡改`);return blob;}
 reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色）, ppi（每英寸像素，預設 300，決定印出來大小）, scale（倍率）, name',a=>exportPdf(a));
+
+/* ---------- v61 實測：一次出多種尺寸（先看預覽、自己勾尺寸、照選的格式、打包成 ZIP）、新文字圖層用內容命名 ---------- */
+(function(){
+  /* 文字圖層：名字還是預設的「文字 N」就跟著內容改（跟專業軟體一樣看名字就知道是哪段字） */
+  const _c=commit;commit=function(){for(const l of S.layers)if(l.type==='text'&&l.text){const auto=/^文字 \d+$/.test(l.name)||l.name===l._an;if(auto){const n=String(l.text).split('\n')[0].trim().slice(0,24)||l.name;l.name=n;l._an=n;}}return _c.apply(this,arguments);};
+  const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
+  async function multiDlg(){$('#dExp').close();const fmt0=$('#eFmt').value.startsWith('pdf')?'image/jpeg':$('#eFmt').value,nm=$('#eName').value||'raby-ps';
+    const d=document.createElement('dialog');d.className='rabyDlg';d.style.cssText='max-width:min(760px,94vw)';
+    d.innerHTML='<h3 style="margin:0 0 6px">一次匯出多種尺寸</h3><p style="margin:0 0 10px;color:var(--mut);font-size:13px">每種尺寸都會重新排版（規則排版，不是 AI；特殊版面可能要再微調）。勾選要的尺寸：</p><div class="g" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;max-height:56vh;overflow:auto"></div><div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><label>格式 <select class="f"><option value="image/jpeg">JPG（照片、檔案小）</option><option value="image/png">PNG（可透明）</option><option value="image/webp">WebP</option></select></label><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="z" checked>打包成一個 ZIP</label></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="c">取消</button><button class="pri ok">下載</button></div>';
+    d.querySelector('.f').value=fmt0;const g=d.querySelector('.g'),pick=JSON.parse(localStorage.getItem('raby_ps_multi')||'null')||[0,1,2,3];
+    const items=SIZES.map(([W,H,n,desc],i)=>{const l=document.createElement('label');l.style.cssText='display:flex;flex-direction:column;gap:4px;cursor:pointer;font-size:12px';const top=document.createElement('div');top.style.cssText='display:flex;gap:6px;align-items:center';const ck=document.createElement('input');ck.type='checkbox';ck.checked=pick.includes(i);top.append(ck,document.createTextNode(`${n} ${W}×${H}`));
+      const box=document.createElement('div');box.style.cssText='height:120px;display:grid;place-items:center;background:#0006;border-radius:8px';const sub=document.createElement('div');sub.textContent=desc;sub.style.opacity='.6';l.append(top,box,sub);g.append(l);return{ck,box,W,H,n};});
+    document.body.append(d);d.showModal();
+    /* 預覽：一張一張畫，畫小的 */
+    (async()=>{for(const it of items){if(!d.open)return;await new Promise(r=>setTimeout(r,20));try{const cv=relayoutRender(it.W,it.H),k=Math.min(140/it.W,112/it.H),t=document.createElement('canvas');t.width=Math.max(1,Math.round(it.W*k));t.height=Math.max(1,Math.round(it.H*k));t.getContext('2d').drawImage(cv,0,0,t.width,t.height);t.style.cssText='border-radius:4px;box-shadow:0 1px 4px #0008';it.box.append(t);}catch(e){it.box.textContent='預覽失敗';}}})();
+    const r=await new Promise(res=>{d.querySelector('.c').onclick=()=>res(null);d.addEventListener('cancel',e=>{e.preventDefault();res(null);});d.querySelector('.ok').onclick=()=>res({fmt:d.querySelector('.f').value,zip:d.querySelector('.z').checked,sel:items.map((it,i)=>it.ck.checked?i:-1).filter(i=>i>=0)});});
+    d.close();d.remove();if(!r)return;if(!r.sel.length)return toast('沒有勾選任何尺寸');localStorage.setItem('raby_ps_multi',JSON.stringify(r.sel));
+    try{await runMulti({sizes:r.sel.map(i=>SIZES[i][2]),format:r.fmt,zip:r.zip,name:nm});}catch(e){toast('匯出失敗：'+e.message);}}
+  async function runMulti(a){const list=(a.sizes&&a.sizes.length?a.sizes:SIZES.slice(0,4).map(s=>s[2])).map(n=>{const s=SIZES.find(q=>q[2]===n||q[3]===n||`${q[0]}x${q[1]}`===String(n));if(!s)throw new Error('沒有這個尺寸：'+n+'（可用：'+SIZES.map(q=>q[2]).join('、')+'）');return s;});
+    const fmt=ext[a.format]?a.format:a.format==='png'?'image/png':a.format==='webp'?'image/webp':'image/jpeg',q=($('#eQ')?+$('#eQ').value:92)/100,nm=a.name||'raby-ps',files=[];
+    for(const[W,H,n]of list){toast(`排版中：${n} ${W}×${H}`);await new Promise(r=>setTimeout(r,20));const cv=relayoutRender(W,H);let c2=cv;if(fmt==='image/jpeg'){c2=mk(W,H);const x=c2.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(cv,0,0);}
+      const b=await new Promise(r=>c2.toBlob(r,fmt,q));if(!b)throw new Error('圖片太大做不出來');files.push({name:`${nm}-${n}-${W}x${H}.${ext[fmt]}`,blob:b});}
+    if(a.noDownload)return files;
+    if(a.zip!==false&&files.length>1&&window.rabyZip){download(await rabyZip(files),`${nm}-${files.length}種尺寸.zip`);toast(`已匯出 ${files.length} 種尺寸，打包成一個 ZIP`);}
+    else{for(const f of files){download(f.blob,f.name);await new Promise(r=>setTimeout(r,400));}toast(`已匯出 ${files.length} 種尺寸（瀏覽器若詢問，請允許下載多個檔案）`);}return files.length;}
+  $('#eMulti').onclick=multiDlg;$('#eMulti').textContent='一次匯出多種尺寸…';$('#eMulti').title='先看每種尺寸重新排版的樣子，再勾要的尺寸';
+  reg('export.multi','一次匯出多種尺寸（每種重新排版）','sizes（正方、直式、限動、橫幅、寬螢幕、A4，不給＝前四種）, format（jpg、png、webp）, zip（預設 true）, name, noDownload',a=>runMulti(a));
+})();

@@ -318,7 +318,7 @@ function renderClip(x,W,H,c,src,sw,sh,t,sp){const pin=c.fadeIn>0?ease(clamp((t-c
   if(c.fit==='blur'){/* 模糊背景：先縮成很小的圖再放大，看起來一樣，但比直接模糊整張 4K 省力很多 */
     const s2=Math.max(W/sw,H/sh)*1.12,bw=Math.max(8,Math.round(sw*s2/24)),bh=Math.max(8,Math.round(sh*s2/24)),bc=blurCv(bw,bh),bx=bc.getContext('2d');bx.clearRect(0,0,bw,bh);bx.drawImage(src,0,0,bw,bh);
     x.save();x.globalAlpha=al;x.filter='blur('+(1.4*(x===ctx?RK:1)*s2*sw/bw).toFixed(1)+'px) brightness(55%)';x.imageSmoothingQuality='high';x.drawImage(bc,(W-sw*s2)/2,(H-sh*s2)/2,sw*s2,sh*s2);x.restore();}
-  x.globalAlpha=al;const f0=c.f,fl=[];if(f0.br!==100)fl.push(`brightness(${f0.br}%)`);if(f0.ct!==100)fl.push(`contrast(${f0.ct}%)`);if(f0.sa!==100)fl.push(`saturate(${f0.sa}%)`);
+  x.globalAlpha=al;const f0=c.f,fl=[];if(f0.br!==100)fl.push(`brightness(${f0.br}%)`);if(f0.ct!==100)fl.push(`contrast(${f0.ct}%)`);if(f0.sa!==100)fl.push(`saturate(${f0.sa}%)`);{const gf=window.prGradeUrl&&prGradeUrl(f0);if(gf)fl.push(gf);}
   for(const f of F){const E=EFX[f.t];if(E&&E.f)fl.push(...E.f(f.a/100,W*(x===ctx?RK:1)));}
   let pix=0;for(const q of[sp,spI,spO]){if(!q)continue;if(q.blur)fl.push('blur('+(q.blur*W/1080*(x===ctx?RK:1)).toFixed(1)+'px)');if(q.fl)fl.push(q.fl);if(q.pix)pix=Math.max(pix,q.pix);}
   const S2=F.length?fxSrc(F,src,sw,sh,t):{s:src,smooth:true},fil=fl.join(' ');if(fil)x.filter=fil;
@@ -518,9 +518,9 @@ function buildProps(){const B=$('#props');B.textContent='';upd=[];const c=sel();
     B.append(el('h4','','特效'));
     (c.fx||[]).forEach((fe,i)=>{const E=EFX[fe.t];if(!E)return;const rw=uiRow(E.n,uiRange(()=>fe.a,v=>fe.a=v,0,100,1),uiBtn('✕',()=>{c.fx.splice(i,1);if(!c.fx.length)delete c.fx;commit();buildProps();}));B.append(rw);});
     B.append(uiRow('',uiBtn('＋加特效（有預覽）',openFxDlg)));
-    B.append(el('h4','','調色'));[['亮度','br',0,200],['對比','ct',0,200],['飽和度','sa',0,300]].forEach(([n,k,a,b])=>B.append(uiRow(n,uiRange(()=>c.f[k],v=>c.f[k]=v,a,b,1))));
+    B.append(el('h4','','調色'));[['亮度','br',0,200],['對比','ct',0,200],['飽和度','sa',0,300],['色溫','tp',-100,100],['色調','tn',-100,100],['亮部','hi',-100,100],['陰影','sh',-100,100]].forEach(([n,k,a,b])=>B.append(uiRow(n,uiRange(()=>c.f[k]||0,v=>c.f[k]=v,a,b,1))));
     {const pr=el('div');pr.style.cssText='display:flex;gap:4px;flex-wrap:wrap';[['鮮豔',{br:100,ct:108,sa:140}],['柔和',{br:106,ct:92,sa:85}],['電影感',{br:95,ct:125,sa:80}],['黑白',{br:100,ct:115,sa:0}]].forEach(([n,f])=>pr.append(uiBtn(n,()=>{c.f={...f};commit();})));B.append(uiRow('一鍵風格',pr));}
-    B.append(uiRow('',uiBtn('重設調色',()=>{c.f={br:100,ct:100,sa:100};commit();})));}
+    B.append(uiRow('',uiBtn('重設調色',()=>{c.f={br:100,ct:100,sa:100};commit();})));B.append(uiRow('',uiBtn('複製調色',()=>{prGradeClip=JSON.parse(JSON.stringify(c.f));toast('已複製這段的調色，選別的片段按「貼上調色」');}),uiBtn('貼上調色',()=>{if(!prGradeClip)return toast('先在一段片段按「複製調色」');c.f=JSON.parse(JSON.stringify(prGradeClip));commit();}),uiBtn('套用到全部影片',()=>{try{runCmd('clip.color',{clip:c.id,toAll:true});commit();toast('已把這段的調色套用到所有影片和圖片片段');}catch(e){toast(e.message);}})));}
   sectionize(B);refreshProps();}
 const _commit=commit;commit=function(){const c=sel();if(c){const o=P.clips.filter(k=>k.id!==c.id&&k.track===c.track&&(k.nest||0)===(c.nest||0));if(overlaps(c,o)){const nx=o.filter(k=>k.start>=c.start).reduce((a,k)=>Math.min(a,k.start),Infinity);if(isFinite(nx)&&nx-c.start>=.1&&!overlaps({start:c.start,dur:nx-c.start},o))c.dur=nx-c.start;else place(c,null);}}_commit();};
 
@@ -703,7 +703,7 @@ reg('timeline.magnet','開關「自動靠攏」（影片 1 不留空隙）','on�
 function setMagnet(v){magnetOn=v;try{localStorage.setItem('raby_pr_magnet',v?'1':'0');}catch(e){}const b=$('#bMagnet');if(b){b.textContent='自動靠攏：'+(v?'開':'關');b.classList.toggle('on',v);}}
 (function(){const b=$('#bMagnet');if(!b)return;b.onclick=()=>{setMagnet(!magnetOn);if(magnetOn){commit();toast('已打開：影片 1 的片段會自動接在一起，不留黑畫面');}else toast('已關閉：片段可以自由擺放，中間可以留空');};setMagnet(magnetOn);
   $('#bBeat').onclick=()=>{try{const r=cutToBeat({});commit();toast('已照節拍排好（約 '+r.bpm+' BPM，每 '+r.every+' 拍換一個畫面）。不滿意按復原');}catch(e){toast(e.message);}};})();
-function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==="object"?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,60)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){P.noWelcome=true;commit();}return{ok,fail};}
 function projSummary(){const r=v=>Math.round(v*100)/100;return{size:P.w+'x'+P.h,totalSeconds:r(total()),playhead:r(P.t),selected:P.sel,media:P.media.filter(m=>!m.missing).map(m=>({id:m.id,name:m.name,kind:m.kind,seconds:r(m.dur),onTimeline:P.clips.some(c=>c.mid===m.id)})),
   clips:P.clips.slice().sort((a,b)=>a.start-b.start).map(c=>c.kind==='text'?{id:c.id,track:'字幕',text:c.text,start:r(c.start),dur:r(c.dur)}:{id:c.id,track:c.track,kind:(mediaOf(c)||{}).kind,name:(mediaOf(c)||{}).name,start:r(c.start),dur:r(c.dur),speed:c.speed,vol:c.vol,fit:c.fit})};}
@@ -952,4 +952,34 @@ reg('bin.view','素材庫顯示方式','mode（grid＝大縮圖、list＝清單�
     if((e.ctrlKey||e.metaKey)&&e.altKey&&rabyKey(e)==='n'){e.preventDefault();nestDialog();}});
   window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl+Alt+N','把片段包成巢狀'],['點兩下巢狀片段','打開來改裡面（Esc 或「完成」關起來）']);
   fix();
+})();
+
+/* ---------- v61 調色：色溫、色調、亮部、陰影（SVG 濾鏡，canvas 的 filter 用 url() 套）＋複製／貼上／套用到全部 ---------- */
+var prGradeClip=null;
+function prGradeUrl(f){const tp=+f.tp||0,tn=+f.tn||0,hi=+f.hi||0,sh=+f.sh||0;if(!tp&&!tn&&!hi&&!sh)return'';const key=[tp,tn,hi,sh].map(v=>Math.round(v)).join('_').replace(/-/g,'m'),id='prg_'+key;
+  if(!document.getElementById(id)){let svg=document.getElementById('prGradeDefs');if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.id='prGradeDefs';svg.setAttribute('width','0');svg.setAttribute('height','0');svg.style.cssText='position:absolute;width:0;height:0';document.body.append(svg);}
+    const k=tp/100,m=tn/100,r=1+.14*k,b=1-.14*k,g=1-.1*m,rr=1+.04*m,bb=1+.04*m;
+    const a=sh/100*.3,hh=hi/100*.3,T=[];for(let i=0;i<=16;i++){const x=i/16,S=x*(1-x)**3*9.48,H=x**3*(1-x)*9.48;T.push(Math.max(0,Math.min(1,x+a*S+hh*H)).toFixed(4));}
+    const f2=document.createElementNS('http://www.w3.org/2000/svg','filter');f2.id=id;f2.setAttribute('color-interpolation-filters','sRGB');f2.setAttribute('x','0');f2.setAttribute('y','0');f2.setAttribute('width','1');f2.setAttribute('height','1');
+    f2.innerHTML=`<feColorMatrix type="matrix" values="${(r*rr).toFixed(4)} 0 0 0 0 0 ${g.toFixed(4)} 0 0 0 0 0 ${(b*bb).toFixed(4)} 0 0 0 0 0 1 0"/>`+((a||hh)?`<feComponentTransfer><feFuncR type="table" tableValues="${T.join(' ')}"/><feFuncG type="table" tableValues="${T.join(' ')}"/><feFuncB type="table" tableValues="${T.join(' ')}"/></feComponentTransfer>`:'');svg.append(f2);}
+  return`url(#${id})`;}
+reg('clip.color','調整片段的顏色','clip（不給＝選取的）, br／ct／sa（亮度、對比、飽和度 0-300，100＝不變）, temp（色溫 -100 冷到 100 暖）, tint（色調 -100 綠到 100 洋紅）, highlights, shadows（-100～100）, toAll（true＝把這段的調色套到所有影片／圖片片段）',a=>{const c=a.clip!=null?P.clips.find(x=>x.id===+a.clip):P.clips.find(x=>x.id===P.sel);if(!c||!c.f)throw new Error('先選一段影片或圖片');
+  const set=(k,v,lo,hi2)=>{if(v!=null&&isFinite(+v))c.f[k]=Math.max(lo,Math.min(hi2,+v));};set('br',a.br,0,300);set('ct',a.ct,0,300);set('sa',a.sa,0,300);set('tp',a.temp,-100,100);set('tn',a.tint,-100,100);set('hi',a.highlights,-100,100);set('sh',a.shadows,-100,100);
+  if(a.toAll){let n=0;P.clips.forEach(q=>{if(q!==c&&q.f&&kindOf(q)==='v'){q.f=JSON.parse(JSON.stringify(c.f));n++;}});return n;}});
+
+// v61 字幕清單：「＋加一句」直接在清單裡打字；最後一句按 Enter 接著加下一句（從上一句結尾開始）
+(function(){
+  function focusSub(id){setTimeout(()=>{const t=document.querySelector(`#subList .sub[data-id="${id}"] textarea`);if(t){t.focus();t.select();t.scrollIntoView({block:'nearest'});}},0);}
+  const nt0=newText;
+  newText=function(){nt0();if(curWs==='caption'&&P.sel!=null){if(document.activeElement)document.activeElement.blur();buildSubs();focusSub(P.sel);}};
+  window.subNext=function(id){const c=P.clips.find(k=>k.id===id);if(!c)return;if(c.text!=null)commit();
+    const ex=P.clips.filter(k=>k.track==='T1'),s=c.start+c.dur;const nx=ex.filter(k=>k.start>=s-1e-6&&k!==c).reduce((a,k)=>Math.min(a,k.start),Infinity);
+    if(nx-s<.3){const n=ex.filter(k=>k.start>c.start).sort((a,b)=>a.start-b.start)[0];if(n){P.sel=n.id;buildSubs();focusSub(n.id);}return;}
+    const d=Math.min(3,nx-s);const n=addText('',s,d);n._fresh=n.text;P.sel=n.id;P.t=s;commit();buildSubs();focusSub(n.id);};
+  document.addEventListener('keydown',e=>{const ta=e.target;if(e.key!=='Enter'||e.shiftKey||!ta.classList||!ta.classList.contains('subx'))return;
+    const r=ta.closest('.sub');if(!r||r.nextElementSibling)return;e.preventDefault();e.stopImmediatePropagation();
+    const c=P.clips.find(k=>k.id===+r.dataset.id);if(c)c.text=ta.value;subNext(+r.dataset.id);},true);
+  // 按 Enter 自動加出來、沒打字就離開的那句拿掉（不留「輸入字幕」）
+  document.addEventListener('focusout',e=>{const ta=e.target;if(!ta.classList||!ta.classList.contains('subx'))return;const r=ta.closest('.sub');const c=r&&P.clips.find(k=>k.id===+r.dataset.id);
+    if(c&&c._fresh!=null){if(ta.value===c._fresh||!ta.value.trim()){setTimeout(()=>{const a=document.activeElement;if(a&&a.closest&&a.closest(`.sub[data-id="${c.id}"]`))return;if(!P.clips.includes(c)||c.text!==c._fresh&&c.text.trim())return;P.clips=P.clips.filter(k=>k!==c);if(P.sel===c.id)P.sel=null;commit();},0);}else delete c._fresh;}},true);
 })();

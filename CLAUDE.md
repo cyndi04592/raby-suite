@@ -138,3 +138,10 @@
   - AI `render()`：新加的文字元素還沒放進畫面前 getBBox 是 0，以前會被記住（貼上的文字選取框跑到左上角）；現在等放進畫面後再量（`pendT`）。
   - LR 批次：`L.sel`（多選 id），底片條 `buildStrip()`（v60 版在 lr.js 最後）Ctrl 點加選、Shift 點連續選，選了的框 `.th.sel`；縮圖 `p.ethumb` 閒置時（每 0.7 秒檢查 `keyOf(p.s)` 有沒有變）用 GX 畫 240px 調過的樣子，調過的照片左下角有點 `.ed`。同步 `sync.all`（to：selected／all／id 陣列；groups：wb、tone、color、fx、detail、pre、mk、crop、sp，不給＝裁切和去除雜物以外全部；`GROUPS` 沒列到的新欄位跟著 color），對話框 `syncUI2()` 記住上次勾的。匯出全部：有多選就先問「選取的／全部」，`#expPack` 多張打包成 ZIP（預設，`lrZip()` 不壓縮 zip、UTF-8 檔名）或分開下載；指令 `export.batch`（ids、zip、noDownload）、`photo.select`。`runCmd`／`act` 現在會回傳指令的結果（Promise 的錯誤會 toast）。
   - AE 文字：`l.font`（`AE_FONTS`）、`l.italic`、`l.ls` 字距（字高的 %，可按碼表做動畫，`state()` 回傳 `ls`，畫的時候用 ctx.letterSpacing，置中時往右補半個字距）。`key.set` 的 prop 可用 ls。時間軸點擊／拖曳會對齊影格，6 像素內會吸到選取圖層的關鍵影格（`keyTimes(l)`，含進場開始／結束、出場開始）；J／K 跳上一個／下一個。數字欄顯示一位小數。
+- v61 真實流程實測第三輪（PS 修圖加字出多尺寸、PDF 改字簽名、PR 字幕調色，腳本 /home/user/t/v61、/home/user/t/v60/ps1.mjs）：
+  - `shared/zip.js`（nav.js 自動載入）`rabyZip([{name,blob}])` 不壓縮 zip、UTF-8 檔名，新功能要打包就用它。
+  - PS 文字圖層自動命名：commit 時名字還是「文字 N」的文字層改成第一行字（24 字內），使用者自己改過名就不動（ps.js 最後 v61 區塊）。
+  - PS「一次匯出多種尺寸…」`multiDlg()`：6 種尺寸可勾、每種用 `relayoutRender` 即時預覽、格式 JPG／PNG／WebP、可打包 ZIP，記在 localStorage `raby_ps_multi`；`runMulti(a)`，指令 `export.multi`（sizes、format、zip、name、noDownload）。JPG 先墊白底。
+  - PDF 改字：點兩下時游標放在點的位置（`E.clickPt`＋`pdfCaretAt()`），不是跳到最後。在原本文字旁邊打新字 `pdfNearStyle(p)`：字級、顏色、襯線／粗體跟最近那一行一樣，同一行就對齊基準線。簽名／印章放上去 `pdfSignSpot(item)`：找「簽名、簽章、立約人、signature…」（印章找「蓋章、印鑑…」）那一行，放在後面的底線上，找不到才放頁面中間。
+  - PR 調色：片段 `f.tp`（色溫）、`f.tn`（色調）、`f.hi`（亮部）、`f.sh`（陰影），`prGradeUrl(f)` 做成藏起來的 SVG 濾鏡（feColorMatrix＋feComponentTransfer 曲線，亮部／陰影曲線峰值在 0.75／0.25），在 `renderClip()` 的 filter 用 url(#id)，預覽和匯出一樣。調色區有「複製調色／貼上調色／套用到全部影片」；指令 `clip.color`（br、ct、sa、temp、tint、highlights、shadows、toAll）。
+  - PR 字幕清單：字幕工作區按「＋加一句」直接在清單那句打字（以前焦點跑到屬性面板，按 Enter 變換行）；最後一句按 Enter＝從這句結尾加下一句並跳過去（`subNext()`），按 Enter 加出來但沒打字就離開的那句會自動拿掉（`_fresh`）。

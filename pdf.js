@@ -1208,7 +1208,7 @@ function edDown(e){if(e.button!==0||!E.cssBase)return;if(E.mode==='form'&&!e.tar
   const it=A.items[E.i],mkEl=e.target.closest('.mk');const p=toPage(e);
   if(mkEl){const idx=+mkEl.dataset.i,m=it.marks[idx];if(E.sel!==idx){E.sel=idx;renderMarksDom();}e.preventDefault();if(m.k==='hl')return;const rz=!!e.target.dataset.rz;drag={idx,start:p,orig:{...m},rz,moved:false};$('#edPage').setPointerCapture(e.pointerId);
     if(m.k==='text'&&e.detail>=2){drag=null;openPop(idx);}return;}
-  if(E.mode==='edit'){const ln=hitLine(p);if(ln){e.preventDefault();openEditLine(ln);}else{E.sel=-1;closePop();renderMarksDom();}return;}
+  if(E.mode==='edit'){const ln=hitLine(p);if(ln){e.preventDefault();E.clickPt=p;openEditLine(ln);}else{E.sel=-1;closePop();renderMarksDom();}return;}
   if(E.mode==='text'){e.preventDefault();addTextAt(p);return;}
   if(E.mode==='note'){e.preventDefault();addNoteAt(p);return;}
   if(E.mode==='hl'){e.preventDefault();drag={hl:true,start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
@@ -1307,24 +1307,24 @@ function openPop(idx,isNew){closePop();const it=A.items[E.i],m=it.marks[idx];if(
   B('完成','完成（Enter）',()=>finishPop());
   const pane=el('div','popPane');pane.append(bar,st);wrap.append(pane);box.append(wrap);$('#edPage').append(box);E.pop={el:box,idx,isNew,inp};
   inp.oninput=()=>status();inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();finishPop();}else if(e.key==='Escape'){e.preventDefault();closePop(true);drawEditor(false);}e.stopPropagation();};
-  status();setTimeout(()=>{inp.focus();if(isNew&&m.k==='text')inp.select();},0);}
+  status();const cp=E.clickPt;E.clickPt=null;setTimeout(()=>{inp.focus();if(isNew&&m.k==='text')inp.select();else if(cp&&m.k==='edit'&&window.pdfCaretAt){const i=pdfCaretAt(m,inp,cp);inp.setSelectionRange(i,i);}},0);}
 function finishPop(){const p=E.pop;if(!p)return;const it=A.items[E.i],m=it.marks[p.idx],t=p.inp.value;
   if(m.k==='text'&&!t.trim()){closePop(true);if(!p.isNew){setMarks(it.marks.filter((_,j)=>j!==p.idx));commit();}compose();renderMarksDom();return;}
   if(m.k==='edit'&&t===m.orig&&m.align==='l'){E.pop=null;p.el.remove();setMarks(it.marks.filter((_,j)=>j!==p.idx));commit();drawEditor(true);return;}
   updMark(p.idx,{text:t});E.pop=null;p.el.remove();commit();if(m.k==='edit')drawEditor(true);else{compose();renderMarksDom();}}
 function addTextAt(p){const it=A.items[E.i],t=(-(E.rot||0))%360,list=(it.marks||[]).slice();const th=-t*Math.PI/180;
-  list.push({k:'text',x:p[0]-Math.sin(th)*0,y:p[1]-14*.35,size:14,color:'#000000',text:'在這裡打字',font:'sans',bold:false,a:t});it.marks=list;E.sel=list.length-1;compose();renderMarksDom();openPop(list.length-1,true);}
+  const nb=window.pdfNearStyle?pdfNearStyle(p):null,fz=nb?nb.size:14;list.push({k:'text',x:p[0]-Math.sin(th)*0,y:nb&&nb.snapY!=null?nb.snapY:p[1]-fz*.35,size:fz,color:nb?nb.color:'#000000',text:'在這裡打字',font:nb?nb.font:'sans',bold:nb?nb.bold:false,a:t});it.marks=list;E.sel=list.length-1;compose();renderMarksDom();openPop(list.length-1,true);}
 /* ---------- 簽名、印章 ---------- */
 const LIBK='raby-pdf-lib';
 const libGet=()=>{try{return JSON.parse(localStorage.getItem(LIBK)||'[]');}catch(e){return[];}};
 function libSave(list){for(let n=list.length;n>0;n--){try{localStorage.setItem(LIBK,JSON.stringify(list.slice(-n)));return true;}catch(e){}}return false;}
 function libAdd(item){const l=libGet();l.push(item);if(!libSave(l.slice(-24)))toast('瀏覽器空間不夠，這個沒有存起來，但這次還是可以用');}
 function viewCenter(){const sc=$('#edScroll'),r=$('#edPage').getBoundingClientRect(),s=sc.getBoundingClientRect();return mapp(minv(E.cssBase),s.left+s.width/2-r.left,s.top+Math.min(s.height,r.height)/2-r.top);}
-function placeLib(item,where,ii){const own=ii==null,i=own?E.i:ii,it=A.items[i];if(!it)return;const c=where||viewCenter(),a=(-totalRot(it)+360)%360;let m;
-  const w=item.kind==='stamp'?(item.wpt||95):160,h=w*item.h/item.w;
+function placeLib(item,where,ii){const own=ii==null,i=own?E.i:ii,it=A.items[i];if(!it)return;const spot=!where&&own&&window.pdfSignSpot?pdfSignSpot(item):null;const c=where||(spot?spot.c:viewCenter()),a=(-totalRot(it)+360)%360;let m;
+  const w=spot&&spot.w?spot.w:item.kind==='stamp'?(item.wpt||95):160,h=w*item.h/item.w;if(spot&&spot.c&&spot.lift)c[1]+=h*spot.lift;
   if(item.type==='ink')m={k:'ink',cx:c[0],cy:c[1],w,h,a,strokes:item.strokes,color:item.color,lw:item.lwRel?item.lwRel*w:1.8};
   else{const id=item.id;if(!A.assets.has(id))A.assets.set(id,{url:item.url,w:item.w,h:item.h,kind:item.kind});m={k:'img',asset:id,cx:c[0],cy:c[1],w,h,a,blend:item.kind==='stamp'?'multiply':'normal'};}
-  const list=(it.marks||[]).slice();list.push(m);it.marks=list;if(E.on&&i===E.i){E.sel=list.length-1;setMode('move');renderMarksDom();}if(own){commit();toast('已放上去：可以拖曳位置、拉右下角改大小');}}
+  const list=(it.marks||[]).slice();list.push(m);it.marks=list;if(E.on&&i===E.i){E.sel=list.length-1;setMode('move');renderMarksDom();}if(own){commit();toast(spot?`已放在「${spot.label}」那一行，可以拖曳微調、拉右下角改大小`:'已放上去：可以拖曳位置、拉右下角改大小');}}
 /* 照片去背：把接近白色的紙底變透明，只留下筆跡或印泥 */
 function cutout(img,o){const k=Math.min(1,1400/Math.max(img.naturalWidth||img.width,img.naturalHeight||img.height)),w=Math.round((img.naturalWidth||img.width)*k),h=Math.round((img.naturalHeight||img.height)*k),c=mkCanvas(w,h),x=c.getContext('2d');x.drawImage(img,0,0,w,h);const id=x.getImageData(0,0,w,h),d=id.data;
   const lum=[];for(let i=0;i<d.length;i+=16)lum.push(.3*d[i]+.59*d[i+1]+.11*d[i+2]);lum.sort((a,b)=>a-b);const paper=lum[Math.floor(lum.length*.7)]||255,th=paper*(1-o.strength*.5);
@@ -2228,3 +2228,20 @@ async function pptxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     if(dxDesc(slide.x,'timing').length)notes.add('動畫、轉場效果不會轉（PDF 是靜態的）');}
   if(!pages.length)throw new Error('這個簡報沒有投影片');
   return{pages,notes:[...notes]};}
+
+/* ---------- v61 實測：點哪裡游標就在哪裡、加文字跟著旁邊的字大小字型、簽名自動放到簽名線上 ---------- */
+function pdfCaretAt(m,inp,p){const t=m.text||'';if(!t)return 0;const u=(p[0]-m.x)*m.cos+(p[1]-m.y)*m.sin;if(u<=0)return 0;if(u>=m.len)return t.length;
+  const c=pdfCaretAt.cx||(pdfCaretAt.cx=document.createElement('canvas').getContext('2d'));const cs=getComputedStyle(inp);c.font=`${cs.fontWeight} 100px ${cs.fontFamily}`;
+  const full=c.measureText(t).width||1,k=m.len/full;let best=0,bd=1e9;for(let i=0;i<=t.length;i++){const x=c.measureText(t.slice(0,i)).width*k,d=Math.abs(x-u);if(d<bd){bd=d;best=i;}}return best;}
+function pdfNearStyle(p){const L=(E.lines||[]).filter(l=>!l.vert&&Math.abs(l.sin)<.05&&l.size>3);if(!L.length)return null;let best=null,bd=1e9;
+  for(const l of L){const dy=Math.abs(p[1]-(l.y+l.size*.35)),dx=p[0]<l.x?l.x-p[0]:p[0]>l.x+l.len?p[0]-l.x-l.len:0,d=dy*2+dx*.3;if(d<bd){bd=d;best=l;}}if(!best||bd>best.size*8)return null;
+  const F=lineFonts(best)[0]||{};
+  const same=Math.abs(p[1]-(best.y+best.size*.35))<best.size*.9;/* 點在同一行上：基準線對齊那一行 */
+  return{size:Math.round(best.size*10)/10,color:best.color||'#000000',font:F.serif?'serif':'sans',bold:!!F.bold,snapY:same?best.y:null};}
+function pdfSignSpot(item){const isSig=item.kind!=='stamp',re=isSig?/(簽名|簽章|簽署|簽收|立約人|signature|signed by|sign here)/i:/(蓋章|用印|印鑑|stamp|seal)/i;
+  const L=(E.lines||[]).filter(l=>!l.vert&&Math.abs(l.sin)<.05&&re.test(l.text));if(!L.length)return null;
+  /* 有多個就挑畫面上看得到、最下面那個沒被簽過的；先用第一個 */
+  const used=(A.items[E.i].marks||[]).filter(m=>m.k==='img'||m.k==='ink');const l=L.find(l=>!used.some(m=>Math.abs(m.cy-l.y)<l.size*2&&m.cx>l.x&&m.cx<l.x+l.len))||L[0];
+  const t=l.text,mt=t.match(re),after=mt.index+mt[0].length,us=/[_＿]{3,}|[.．…]{4,}/g;us.lastIndex=after;let u=us.exec(t);
+  const fx=i=>l.x+l.len*i/t.length;let x0,x1;if(u){x0=fx(u.index);x1=fx(u.index+u[0].length);}else{x0=fx(after)+l.size*.6;x1=x0+l.size*9;}
+  const w=Math.max(70,Math.min(200,(x1-x0)*1.05));return{c:[(x0+x1)/2,l.y],w,lift:isSig?.38:.1,label:mt[0]};}
