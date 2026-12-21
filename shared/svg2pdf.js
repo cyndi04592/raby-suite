@@ -2,7 +2,7 @@
    - 形狀（path、rect、circle、ellipse、line、polyline、polygon）用「向量」寫進 PDF：純色填色、外框、透明度、虛線、端點樣式都照原本。
    - 做不到向量的（文字、圖片、漸層、模糊陰影、剪裁遮色片裡的東西）會把那一個物件轉成高解析圖片（預設 300dpi）放在原位，
      印刷看起來一樣，但文字不能在 PDF 裡改。回傳的 blob 有 rasterCount（幾個物件變成圖片）。
-   - 1 個 SVG 單位＝1 像素＝0.75pt（96dpi）。 */
+   - 1 個 SVG 單位＝1 像素＝0.75pt（96dpi）；opt.ppi（或每頁 opt.ppis、出血 opt.bleeds）可改，例如名片 300＝每英寸 300 個單位，決定印出來的實際大小。 */
 (function(){
   const enc=new TextEncoder();
   const num=v=>{const r=Math.round(v*1000)/1000;return Object.is(r,-0)?'0':String(r);};
@@ -55,7 +55,7 @@
       async function raster(el,op){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;const pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);
         const p1=new DOMPoint(r.left,r.top).matrixTransform(inv),p2=new DOMPoint(r.right,r.bottom).matrixTransform(inv);let x=Math.min(p1.x,p2.x)-pad,y=Math.min(p1.y,p2.y)-pad,w=Math.abs(p2.x-p1.x)+pad*2,h=Math.abs(p2.y-p1.y)+pad*2;
         x=Math.max(x,bx);y=Math.max(y,by);w=Math.min(w,bx+bw-x);h=Math.min(h,by+bh-y);if(w<=0||h<=0)return;
-        const k=dpi/96,W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
+        const k=Math.max(1,dpi/(opt.ppi||96)),W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
         const one=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="${x} ${y} ${w} ${h}">${defs}${el.outerHTML}</svg>`;
         const im=await loadImg(one),cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.drawImage(im,0,0,W,H);const d=c.getImageData(0,0,W,H).data,rgb=new Uint8Array(W*H*(opt.cmyk?4:3)),al=new Uint8Array(W*H);let anyA=false;
         if(opt.cmyk){for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b);if(!mx){rgb[j+3]=255;continue;}rgb[j]=Math.round((mx-r)*255/mx);rgb[j+1]=Math.round((mx-g)*255/mx);rgb[j+2]=Math.round((mx-b)*255/mx);rgb[j+3]=255-mx;}}
@@ -79,12 +79,12 @@
       return{bw,bh,ops,gs,imgs,rasterCount};
     }finally{host.remove();}}
 
-  async function make(svgs,opt){if(!Array.isArray(svgs))svgs=[svgs];const P=[];for(const t of svgs)P.push(await page(t,opt));
+  async function make(svgs,opt){if(!Array.isArray(svgs))svgs=[svgs];opt=opt||{};const ppiOf=i=>(opt.ppis&&+opt.ppis[i])||+opt.ppi||96;const P=[];for(let i=0;i<svgs.length;i++)P.push(await page(svgs[i],{...opt,ppi:ppiOf(i)}));
     const objs=[];const add=s=>{objs.push(s);return objs.length;};const cat=add(null),pages=add(null),kids=[];let rasterCount=0,vectorCount=0;
-    const bl=(opt&&+opt.bleed||0)*.75,sl=opt&&opt.marks?bl+20:0;/* 出血（SVG 已經多畫了出血範圍）、裁切線放在外面一圈 */
-    for(const pg of P){rasterCount+=pg.rasterCount;vectorCount+=pg.ops.length-pg.rasterCount;const W=pg.bw*.75,H=pg.bh*.75;
+    const bl0=+opt.bleed||0;let pi=0;/* 出血（SVG 已經多畫了出血範圍）、裁切線放在外面一圈 */
+    for(const pg of P){const U=72/ppiOf(pi),bl=(opt.bleeds?+opt.bleeds[pi]||0:bl0)*U,sl=opt.marks?bl+20:0;pi++;rasterCount+=pg.rasterCount;vectorCount+=pg.ops.length-pg.rasterCount;const W=pg.bw*U,H=pg.bh*U;
       let mk='';if(sl){const x0=sl+bl,y0=sl+bl,x1=sl+W-bl,y1=sl+H-bl,g=bl+3,L=14;mk='\nq '+(opt&&opt.cmyk?'1 1 1 1 K':'0 0 0 RG')+' 0.25 w ';for(const[x,y,sx,sy]of[[x0,y0,-1,-1],[x1,y0,1,-1],[x0,y1,-1,1],[x1,y1,1,1]]){mk+=`${num(x+sx*g)} ${num(y)} m ${num(x+sx*(g+L))} ${num(y)} l S ${num(x)} ${num(y+sy*g)} m ${num(x)} ${num(y+sy*(g+L))} l S `;}mk+='Q\n';}
-      const cz=await deflate(enc.encode('q '+(sl?`1 0 0 1 ${num(sl)} ${num(sl)} cm `:'')+(bl||sl?`0 0 ${num(W)} ${num(H)} re W n `:'')+`0.75 0 0 -0.75 0 ${num(H)} cm\n`+pg.ops.join('\n')+'\nQ'+mk));
+      const cz=await deflate(enc.encode('q '+(sl?`1 0 0 1 ${num(sl)} ${num(sl)} cm `:'')+(bl||sl?`0 0 ${num(W)} ${num(H)} re W n `:'')+`${num(U)} 0 0 ${num(-U)} 0 ${num(H)} cm\n`+pg.ops.join('\n')+'\nQ'+mk));
       const gsRefs=pg.gs.map((g,i)=>[i,add(enc.encode(`<< /Type /ExtGState /ca ${num(g.ca)} /CA ${num(g.CA)} >>`))]),imRefs=[];
       for(let i=0;i<pg.imgs.length;i++){const im=pg.imgs[i];let sm=null;if(im.al)sm=add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${im.al.length} >>\nstream\n`),im.al,enc.encode('\nendstream')]);
         imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /${im.cmyk?'DeviceCMYK':'DeviceRGB'} /BitsPerComponent 8 /Filter /FlateDecode${sm?` /SMask ${sm} 0 R`:''} /Length ${im.rgb.length} >>\nstream\n`),im.rgb,enc.encode('\nendstream')])]);}

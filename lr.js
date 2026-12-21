@@ -209,9 +209,9 @@ reg('develop.auto','一鍵自動調整目前這張的亮度、對比和顏色（
 reg('develop.reset','把目前這張的調色全部還原','無',()=>{const p=need();p.s=cps(D);});
 reg('crop.set','裁切與轉正','aspect（orig、1:1、4:5、5:4、9:16、16:9、3:2、2:3）, rotate（順時針轉幾度，90 的倍數）, straighten（拉正 -15 到 15 度）, flip（左右翻轉 true/false）, zoom（1 到 4）',a=>{const s=need().s;if(a.aspect in ASPECTS)s.asp=a.aspect;if(a.rotate!=null)s.rot=((s.rot+Math.round(+a.rotate/90)*90)%360+360)%360;if(a.straighten!=null)s.str=clamp(+a.straighten||0,-15,15);if(a.flip!=null)s.flip=!!a.flip;if(a.zoom!=null)s.zoom=clamp(+a.zoom||1,1,4);});
 reg('sync.all','把目前這張的調色套用到所有照片（不含裁切）','無',()=>{const p=need();L.photos.forEach(q=>{if(q!==p){const g={sp:q.s.sp,asp:q.s.asp,rot:q.s.rot,flip:q.s.flip,str:q.s.str,zoom:q.s.zoom,cx:q.s.cx,cy:q.s.cy};q.s=Object.assign(cps(p.s),g);}});});
-function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==="object"?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,30)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();render();syncUI();}return{ok,fail};}
-function act(id,args){try{runCmd(id,args);commit();render();syncUI();}catch(e){toast(e.message);}}
+function act(id,args){try{const r=runCmd(id,args);commit();render();syncUI();if(r&&r.then)r.catch(e=>toast(e.message));return r;}catch(e){toast(e.message);}}
 function summary(){const p=cur();return{photoCount:L.photos.length,current:p?{name:p.name,width:p.w,height:p.h,settings:p.s}:null};}
 async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
   const out=await callLLM('你是專業修圖師，在操作一個照片調色軟體。依使用者想要的感覺，輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。你看不到照片本身，只能依文字描述和目前的設定判斷，所以數值要保守、自然，單一項目通常不超過 ±40。想要某種整體風格時，用一個 develop.set 把相關項目一起設定。做不到的事（例如去背、換天空、修掉路人）就不要輸出指令。\n可用指令：\n'+cat,'目前狀態：\n'+JSON.stringify(summary())+'\n\n使用者想要：'+text,2000);
@@ -540,4 +540,74 @@ window.__lr.auto=auto;
     if(e.key==='Escape'&&L.heal.on)toggle(false);},true);
   const _r=render;render=function(){_r.apply(this,arguments);upd();};addEventListener('resize',upd);new MutationObserver(upd).observe(view,{attributes:true,attributeFilter:['style']});
   window.RABY_KEYS&&window.RABY_KEYS.push(['Q','去除雜物（點雜物自動補，[ ] 改大小）']);
+})();
+
+/* ---------- v60 批次修圖：底片條顯示調過的樣子、多選、選擇要同步哪些設定、批次匯出打包 ZIP ---------- */
+(function(){
+  L.sel=new Set();
+  const GROUPS=[['wb','白平衡（色溫、色調）',['temp','tint'],true],['tone','亮度（曝光、對比、亮部、陰影、白色、黑色、曲線）',['exp','con','hi','sh','wh','bl','cv'],true],
+    ['color','顏色（飽和度、顏色混合、自選顏色、分區上色、黑白、原色校正）',['vib','sat','hs','hl','hh','pc','cg','cal','bw'],true],['fx','效果（清晰度、暈影、顆粒、褪色）',['clar','vig','grain','fade'],true],
+    ['detail','細節（銳利化、減少雜訊）',['sharp','smask','nr','cnr'],true],['pre','風格（大師風格、一鍵變好看）',['pre','base'],true],['mk','局部調整（漸層、放射、筆刷遮罩）',['mk'],true],
+    ['crop','裁切和角度',['asp','rot','flip','str','zoom','cx','cy'],false],['sp','去除雜物（每張位置不同，通常不要同步）',['sp'],false]];
+  const known=new Set(GROUPS.flatMap(g=>g[2]));
+  function syncTo(src,targets,groups){const gs=new Set(groups),keys=GROUPS.filter(g=>gs.has(g[0])).flatMap(g=>g[2]);const c=cps(src.s);
+    if(gs.has('color'))Object.keys(c).forEach(k=>{if(!known.has(k))keys.push(k);});/* 之後新加的調色欄位跟著「顏色」走 */
+    targets.forEach(q=>{if(q===src)return;const n=cps(q.s);keys.forEach(k=>{n[k]=c[k];});q.s=cps(n);});}
+  window.lrSyncTo=syncTo;
+  function selList(){return L.photos.filter(p=>L.sel.has(p.id));}
+  reg('sync.all','把目前這張的調色套用到其他照片','to（"selected" 選取的、"all" 全部，或 id 陣列；不給＝有多選就選取的，否則全部）, groups（wb、tone、color、fx、detail、pre、mk、crop、sp；不給＝裁切和去除雜物以外全部）',a=>{const p=need();
+    let t=Array.isArray(a.to)?L.photos.filter(q=>a.to.includes(q.id)):a.to==='all'?L.photos:a.to==='selected'||selList().length>1?selList():L.photos;if(!t.filter(q=>q!==p).length)throw new Error('沒有其他照片可以套用');
+    syncTo(p,t,Array.isArray(a.groups)&&a.groups.length?a.groups:GROUPS.filter(g=>g[3]).map(g=>g[0]));return t.filter(q=>q!==p).length;});
+  reg('photo.select','選取底片條上的照片（可多選，給同步、匯出用）','ids（id 陣列）或 all:true；cur（目前這張 id）',a=>{if(a.all)L.sel=new Set(L.photos.map(p=>p.id));else L.sel=new Set((a.ids||[]).map(Number).filter(id=>L.photos.some(p=>p.id===id)));if(a.cur!=null&&L.photos.some(p=>p.id===+a.cur))L.cur=+a.cur;buildStrip();});
+  /* 同步對話框 */
+  let last=null;
+  async function syncUI2(){if(L.photos.length<2)return toast('要有 2 張以上才需要同步');const p=cur(),sl=selList().filter(q=>q!==p);
+    const d=document.createElement('dialog');d.className='rabyDlg';d.style.cssText='min-width:360px;max-width:min(480px,92vw)';
+    d.innerHTML='<h3 style="margin:0 0 8px">把這張的調色套用到…</h3><div class="tg" style="display:flex;gap:14px;margin-bottom:10px"></div><div class="gl" style="display:grid;gap:6px"></div><div style="display:flex;gap:8px;margin-top:6px"><button class="all">全選</button><button class="none">全不選</button></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="c">取消</button><button class="pri ok">套用</button></div>';
+    const tg=d.querySelector('.tg');const mk=(v,t,on)=>{const l=document.createElement('label');l.style.cssText='display:flex;gap:6px;align-items:center;cursor:pointer';const r=document.createElement('input');r.type='radio';r.name='lrsyncto';r.value=v;r.checked=on;l.append(r,document.createTextNode(t));tg.append(l);};
+    if(sl.length)mk('selected',`選取的 ${sl.length} 張`,true);mk('all',`全部其他 ${L.photos.length-1} 張`,!sl.length);
+    const gl=d.querySelector('.gl'),cks=GROUPS.map(g=>{const l=document.createElement('label');l.style.cssText='display:flex;gap:8px;align-items:center;cursor:pointer;font-size:13px';const c=document.createElement('input');c.type='checkbox';c.checked=last?last.includes(g[0]):g[3];c.dataset.g=g[0];l.append(c,document.createTextNode(g[1]));gl.append(l);return c;});
+    d.querySelector('.all').onclick=()=>cks.forEach(c=>c.checked=true);d.querySelector('.none').onclick=()=>cks.forEach(c=>c.checked=false);
+    document.body.append(d);d.showModal();
+    const r=await new Promise(res=>{d.querySelector('.c').onclick=()=>res(null);d.addEventListener('cancel',e=>{e.preventDefault();res(null);});d.querySelector('.ok').onclick=()=>res({to:d.querySelector('input[name=lrsyncto]:checked').value,groups:cks.filter(c=>c.checked).map(c=>c.dataset.g)});});
+    d.close();d.remove();if(!r)return;if(!r.groups.length)return toast('沒有勾選任何設定');last=r.groups;
+    try{const n=runCmd('sync.all',r);commit();render();syncUI();buildStrip();toast(`已套用到 ${n} 張照片`);}catch(e){toast(e.message);}}
+  $('#bSync').onclick=syncUI2;$('#bSync').title='把這張的調色套用到其他照片（可選哪幾張、哪些設定）';
+  /* 底片條：Ctrl 點加選、Shift 點連續選；縮圖顯示調過的樣子 */
+  buildStrip=function(){const s=$('#strip');s.textContent='';L.photos.forEach((p,i)=>{const d=el('div','th'+(p.id===L.cur?' on':'')+(L.sel.has(p.id)&&L.sel.size>1?' sel':''));d.dataset.id=p.id;const im=el('img');im.src=p.ethumb||p.thumb;im.draggable=false;
+      const x=el('button','x','✕');x.title='移除這張';x.onclick=e=>{e.stopPropagation();L.photos=L.photos.filter(q=>q!==p);L.sel.delete(p.id);if(L.cur===p.id)L.cur=L.photos[0]?L.photos[0].id:null;if(!L.photos.length)L.noWelcome=false;geoKey='';buildStrip();syncUI();render();};
+      d.append(im,x);if(p.edited){const b=el('span','ed','●');b.title='這張有調過';d.append(b);}d.title=p.name+'（Ctrl 點：加選；Shift 點：連續選）';
+      d.onclick=e=>{if(e.ctrlKey||e.metaKey){if(!L.sel.size)L.sel.add(L.cur);L.sel.has(p.id)&&p.id!==L.cur?L.sel.delete(p.id):L.sel.add(p.id);}
+        else if(e.shiftKey&&L.cur!=null){const a=L.photos.findIndex(q=>q.id===L.cur);const[lo,hi2]=a<i?[a,i]:[i,a];L.sel=new Set(L.photos.slice(lo,hi2+1).map(q=>q.id));}
+        else{L.sel=new Set();L.cur=p.id;}buildStrip();syncUI();render();};s.append(d);});
+    const ns=L.sel.size>1?L.sel.size:0;$('#count').textContent=L.photos.length?L.photos.length+' 張'+(ns?`，選了 ${ns} 張`:''):'';};
+  /* 調過的縮圖：閒置時一張一張更新 */
+  const DEF=JSON.stringify(cps(D));const keyOf=s=>JSON.stringify(s,(k,v)=>k==='data'&&typeof v==='string'?v.length+v.slice(-24):v);
+  let busy=false;async function refresh(){if(busy||document.hidden)return;busy=true;try{for(const p of L.photos){const k=keyOf(p.s);if(p._tk===k)continue;
+        if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)return;const src=geom(p,p.s,240);GX.upload(src);GX.draw(p.s,false);
+        const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);p.ethumb=c.toDataURL('image/jpeg',.75);p._tk=k;
+        const ed=keyOf(cps(p.s))!==DEF;p.edited=ed;const im=document.querySelector(`#strip .th[data-id="${p.id}"] img`);if(im){im.src=p.ethumb;const th=im.parentNode;let b=th.querySelector('.ed');if(ed&&!b){b=el('span','ed','●');b.title='這張有調過';th.append(b);}else if(!ed&&b)b.remove();}
+        await new Promise(r=>setTimeout(r,30));if(L.drag)break;}}catch(e){console.warn(e);}finally{busy=false;}}
+  setInterval(refresh,700);
+  /* 批次匯出：選了幾張就問要匯出哪些；可打包成一個 ZIP（不會一直跳「允許下載多個檔案」） */
+  const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+  const crc=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=crcT[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;};
+  async function zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;const used=new Set(),D0=new Date(),dt=((D0.getFullYear()-1980)<<9)|((D0.getMonth()+1)<<5)|D0.getDate(),tm=(D0.getHours()<<11)|(D0.getMinutes()<<5)|(D0.getSeconds()>>1);
+    for(const f of files){let nm=f.name,k=2;while(used.has(nm)){nm=f.name.replace(/(\.[^.]+)$/,`-${k++}$1`);}used.add(nm);const n=enc.encode(nm),d=new Uint8Array(await f.blob.arrayBuffer()),c=crc(d);
+      const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(10,tm,true);h.setUint16(12,dt,true);h.setUint32(14,c,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,n.length,true);
+      parts.push(h.buffer,n,d);const ce=new DataView(new ArrayBuffer(46));ce.setUint32(0,0x02014b50,true);ce.setUint16(4,20,true);ce.setUint16(6,20,true);ce.setUint16(8,0x0800,true);ce.setUint16(12,tm,true);ce.setUint16(14,dt,true);ce.setUint32(16,c,true);ce.setUint32(20,d.length,true);ce.setUint32(24,d.length,true);ce.setUint16(28,n.length,true);ce.setUint32(42,off,true);cen.push(ce.buffer,n);off+=30+n.length+d.length;}
+    const cs=cen.reduce((a,b)=>a+b.byteLength,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+    return new Blob([...parts,...cen,e.buffer],{type:'application/zip'});}
+  window.lrZip=zip;
+  async function batch(list,pack){let n=0;const files=[];for(const p of list){n++;toast(`匯出中 ${n}／${list.length}：${p.name}`);const r=await renderBlob(p);if(pack)files.push(r);else{download(r.blob,r.name);await new Promise(r=>setTimeout(r,350));}}
+    if(pack){toast('打包中…');const z=await zip(files);const d=new Date(),st=`${d.getMonth()+1}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;download(z,`raby-lr-${list.length}張-${st}.zip`);toast(`已匯出 ${list.length} 張，打包成一個 ZIP`);return z;}
+    toast(list.length>1?`已匯出 ${list.length} 張（瀏覽器若詢問，請允許下載多個檔案）`:'已匯出');}
+  $('#bExportAll').onclick=async()=>{if(!L.photos.length)return toast('還沒有加入照片');const sl=selList();let list=L.photos;
+    if(sl.length>1){const v=await rabyChoose('匯出哪些照片？',[['sel',`選取的 ${sl.length} 張`,''],['all',`全部 ${L.photos.length} 張`,'']],{def:0});if(!v)return;if(v==='sel')list=sl;}
+    const pk=$('#expPack');try{await batch(list,list.length>1&&(!pk||pk.value==='zip'));}catch(e){toast('匯出失敗：'+e.message);}};
+  {const er=$('#expSide')&&$('#expSide').parentNode;if(er&&!$('#expPack')){const s=document.createElement('select');s.id='expPack';s.title='匯出多張時';s.innerHTML='<option value="zip">多張打包成 ZIP</option><option value="each">多張分開下載</option>';s.value=localStorage.getItem('raby_lr_pack')||'zip';s.onchange=()=>localStorage.setItem('raby_lr_pack',s.value);er.append(s);}}
+  reg('export.batch','批次匯出照片','ids（不給＝有多選就選取的，否則全部）, zip（true/false，預設 true）, noDownload',async a=>{const list=Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):selList().length>1?selList():L.photos;if(!list.length)throw new Error('沒有照片');
+    if(a.noDownload){const fs=[];for(const p of list)fs.push(await renderBlob(p));return a.zip===false?fs:zip(fs);}return batch(list,a.zip!==false&&list.length>1);});
+  window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl／Shift 點底片條','多選照片（同步、匯出用）']);
+  buildStrip();
 })();
