@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="ps.css?v=50">
-<link rel="stylesheet" href="shared/theme.css?v=50">
+<link rel="stylesheet" href="ps.css?v=51">
+<link rel="stylesheet" href="shared/theme.css?v=51">
 </head>
 <body>
 <div id="app">
@@ -90,7 +90,7 @@
 </dialog>
 <dialog id="dExp">
   <h3>匯出圖片</h3>
-  <div class="row"><label>格式</label><select id="eFmt"><option value="image/png">PNG（可透明）</option><option value="image/jpeg">JPG</option><option value="image/webp">WebP</option></select></div>
+  <div class="row"><label>格式</label><select id="eFmt"><option value="image/png">PNG（可透明）</option><option value="image/jpeg">JPG</option><option value="image/webp">WebP</option><option value="pdf">PDF（一般）</option><option value="pdf-cmyk">PDF（印刷四色 CMYK）</option></select></div>
   <div class="row"><label>倍率</label><select id="eScale"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="3">3x</option></select></div>
   <div class="row"><label>品質</label><input type="range" id="eQ" min="30" max="100" value="92"><span id="eQV">92</span></div>
   <div class="row"><label>檔名</label><input id="eName" value="raby-ps" style="flex:1;user-select:text"></div>
@@ -133,9 +133,9 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/psd.js?v=50"></script>
-<script src="shared/ai-connect.js?v=50"></script>
-<script src="shared/nav.js?v=50"></script>
-<script src="ps.js?v=50"></script>
+<script src="shared/psd.js?v=51"></script>
+<script src="shared/ai-connect.js?v=51"></script>
+<script src="shared/nav.js?v=51"></script>
+<script src="ps.js?v=51"></script>
 </body>
 </html>

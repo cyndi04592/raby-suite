@@ -568,7 +568,7 @@ function placeObj(o,a){render();const W=S.doc.w,H=S.doc.h;let b=aabb([o]);
   if(a.rot!=null){render();const bb=boxOf(o);rotateAbout(o,clone(o),bb,bb.cx,bb.cy,numv(a.rot,-360,360,0)-(o.type==='path'?0:o.rot));}
   if(a.name)o.name=String(a.name).slice(0,30);}
 reg('example.open','開啟範例作品（會取代目前畫板，可復原）','name（'+EXAMPLES.map(x=>x[0]).join('、')+'）',a=>{const i=EXAMPLES.findIndex(x=>x[0]===a.name);if(i<0)throw new Error('沒有這個範例：'+a.name);applyExample(i);});
-reg('export.pdf','匯出 PDF（形狀是向量，文字圖片轉 300dpi）','all（true＝每個畫板一頁）, bleed（出血 mm，印刷用 3）, marks（true＝加裁切線）',a=>exportPDF(a&&a.all?'all':undefined,{bleed:+(a&&a.bleed)||0,marks:!!(a&&a.marks)}));
+reg('export.pdf','匯出 PDF（形狀是向量，文字圖片轉 300dpi）','all（true＝每個畫板一頁）, bleed（出血 mm，印刷用 3）, marks（true＝加裁切線）, cmyk（true＝顏色轉成印刷四色）',a=>exportPDF(a&&a.all?'all':undefined,{bleed:+(a&&a.bleed)||0,marks:!!(a&&a.marks),cmyk:!!(a&&a.cmyk)}));
 reg('shape.add','新增形狀','kind（rect、ellipse、line、polygon、star，或圖形庫：'+SHAPES.map(x=>x[0]).join('、')+'）, x, y（中心點，畫板百分比）, w（寬度佔畫板百分比）, h（只有 rect 和 ellipse 會用到，高度佔畫板百分比）, fill, stroke, strokeW（線寬佔畫板寬度百分比）, radius（矩形圓角 0-50）, sides（多邊形或星形的角數）, rot, opacity',a=>{let o;const k=a.kind||'rect',lib=SHAPES.find(x=>x[0]===k),hr=(a.h&&a.w)?(a.h*S.doc.h)/(a.w*S.doc.w):1;
   if(lib)o=newObj('path',{subs:parseD(lib[1])});else if(k==='ellipse')o=newObj('ellipse',{cx:50,cy:50,rx:50,ry:50*hr});else if(k==='line'){o=newObj('path',{subs:[{closed:false,nodes:[N(0,50),N(100,50)]}]});o.fill.t='none';o.stroke.on=true;}
   else if(k==='polygon'||k==='star'){const s0=S.sides,st=S.star;S.sides=clamp(Math.round(+a.sides||5),3,40);S.star=k==='star';o=newObj('path',{subs:[{closed:true,nodes:polyNodes(50,50,50,-Math.PI/2)}]});S.sides=s0;S.star=st;}
@@ -886,12 +886,12 @@ function setBoard(id,o){if(id===0){if(o.w)S.doc.w=Math.round(clamp(+o.w,16,20000
 function delBoard(id){if(id===0)throw new Error('第一個畫板不能刪');S.doc.boards=S.doc.boards.filter(b=>b.id!==id);if(S.curB===id)S.curB=0;}
 /* 匯出 PDF（v44）：shared/svg2pdf.js。形狀是向量；文字、圖片、漸層、陰影模糊、剪裁的東西變 300dpi 圖片（照實告訴使用者） */
 async function exportPDF(bd,po){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd:curBoard()];if(!window.rabySvgPdf)return toast('PDF 元件還在載入，請再按一次');
-  if(!po){const v=await rabyChoose('匯出 PDF',[['screen','一般','看、傳給客戶、辦公室列印'],['print3','印刷用（出血 3mm＋裁切線）','背景、滿版圖要先拉到畫板外 3mm，印刷廠裁切才不會留白邊'],['print5','印刷用（出血 5mm＋裁切線）','大型輸出、海報、布條常用']],{def:0});if(!v)return;po=v==='screen'?{}:{bleed:v==='print3'?3:5,marks:true};}
+  if(!po){const v=await rabyChoose('匯出 PDF',[['screen','一般','看、傳給客戶、辦公室列印'],['print3','印刷用（出血 3mm＋裁切線）','背景、滿版圖要先拉到畫板外 3mm，印刷廠裁切才不會留白邊'],['print5','印刷用（出血 5mm＋裁切線）','大型輸出、海報、布條常用']],{def:0,check:['印刷用的顏色轉成印刷四色（CMYK）',true]});if(!v)return;po=v.value==='screen'?{}:{bleed:v.value==='print3'?3:5,marks:true,cmyk:v.checked};}
   const bl=(+po.bleed||0)/25.4*96;toast('正在做 PDF…');
-  const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map(b=>toSVG(b,bl)),{dpi:300,bleed:bl,marks:!!po.marks});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
+  const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map(b=>toSVG(b,bl)),{dpi:300,bleed:bl,marks:!!po.marks,cmyk:!!po.cmyk});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
   const b0=list[0];download(blob,`raby-ai-${list.length>1?'all':(b0.name?b0.name.replace(/[\\/:*?"<>|]/g,'')+'-':'')}${stamp()}.pdf`);
-  const pw=bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}）`:'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
-  toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀是向量；有 ${blob.rasterCount} 個物件（文字、圖片、漸層或特效）轉成 300dpi 圖片，印刷沒問題，但在 PDF 裡不能改字`:`PDF 已下載${pw}（${list.length} 頁），全部是向量`);return blob;}
+  const pw=(bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}${po.cmyk?'，印刷四色 CMYK':''}）`:po.cmyk?'（印刷四色 CMYK）':'');const cn=po.cmyk?'。CMYK 是簡單換算，不是印刷廠的色彩描述檔，顏色以打樣為準':'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
+  toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀是向量；有 ${blob.rasterCount} 個物件（文字、圖片、漸層或特效）轉成 300dpi 圖片，印刷沒問題，但在 PDF 裡不能改字${cn}`:`PDF 已下載${pw}（${list.length} 頁），全部是向量${cn}`);return blob;}
 async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();
   all.forEach(b=>{const r=el('div','brow'+(b.id===cb.id?' cur':''));const nm=el('input');nm.value=b.name;nm.onchange=()=>{setBoard(b.id,{name:nm.value});commit();};
