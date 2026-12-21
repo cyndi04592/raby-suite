@@ -252,3 +252,22 @@ reg('layer.fit','讓圖片填滿畫面或整張放進畫面','layer, mode（cove
   /* 刪掉父圖層時，子圖層留在原本看到的位置 */
   const _r=CMDS['layer.delete']&&CMDS['layer.delete'].run;if(_r)CMDS['layer.delete'].run=function(a){const l=cmdLayer(a);kids(l.id).forEach(k=>link(k,null));return _r.apply(this,arguments);};
 })();
+/* v80：動態模糊（像專業動畫軟體的 Motion Blur）：l.mb＝這個圖層動起來會有拖影。
+   做法：快門 180°（半格），在這半格裡取 8 個時間點（匯出 16 個）畫在空白畫布上，用 lighter 各乘 1/N 疊起來＝真的平均，再疊回畫面。沒在動的時候不做（不浪費）。 */
+(function(){
+  let MBK=1;const tmp=document.createElement('canvas'),off=document.createElement('canvas');
+  const _s=state;state=function(){const s=_s.apply(this,arguments);if(MBK!==1)s.op*=MBK;return s;};
+  const moving=(l,t,dt)=>{const a=_s(l,t),b=_s(l,t-dt);return Math.abs(a.x-b.x)+Math.abs(a.y-b.y)>.02||Math.abs(a.sc-b.sc)>.002||Math.abs(a.rot-b.rot)>.05||a.chars!==b.chars;};
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.mb||ri||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);const sh=(C.mbShutter||180)/360/C.fps;if(!moving(l,t0,sh))return _dl.apply(this,arguments);
+    const W=cv.width,H=cv.height;for(const c of[tmp,off])if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+    const tx=tmp.getContext('2d'),ox=off.getContext('2d');tx.clearRect(0,0,W,H);tx.drawImage(cv,0,0);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.restore();
+    const N=exporting?16:8;ctx.save();ctx.globalCompositeOperation='lighter';MBK=1/N;
+    try{for(let i=N-1;i>=0;i--){const t=Math.max(l.in,t0-sh*i/(N-1));_dl.call(this,l,t,0);}}finally{MBK=1;ctx.restore();}
+    ox.clearRect(0,0,W,H);ox.drawImage(cv,0,0);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.drawImage(tmp,0,0);ctx.drawImage(off,0,0);ctx.restore();};
+  reg('layer.motionBlur','動態模糊：圖層移動、縮放、旋轉時有拖影（更像專業動畫）','layer, on（true/false）, shutter（快門角度 0-360，預設 180，越大拖影越長；整支動畫共用）',a=>{const l=cmdLayer(a);l.mb=a.on==null?!l.mb:!!a.on;if(a.shutter!=null)C.mbShutter=clamp(+a.shutter,0,720);return l.mb;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l)return;const P=$('#props');const cb=el('input');cb.type='checkbox';cb.checked=!!l.mb;cb.onchange=()=>{l.mb=cb.checked;commit();};
+    const lb=el('label');lb.style.cssText='display:flex;gap:6px;align-items:center;width:auto';lb.append(cb,document.createTextNode('動態模糊（動起來會有拖影）'));
+    const sh=el('select');[[90,'短'],[180,'一般'],[360,'長'],[540,'很長']].forEach(([v,t])=>sh.append(new Option(t,v)));sh.value=String(C.mbShutter||180);sh.onchange=()=>{C.mbShutter=+sh.value;commit();};sh.title='拖影長短（整支動畫共用）';
+    const r=row('',lb,sh);const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/跟著別的圖層/.test(x.textContent))||h4s.find(x=>/進場|動畫/.test(x.textContent));if(at)at.parentNode.insertBefore(r,at);else P.append(r);};
+})();
