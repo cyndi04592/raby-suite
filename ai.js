@@ -1842,7 +1842,7 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
 /* v93：文字樣式（像 Illustrator 的字元樣式）：S.doc.tstyles=[{id,name,p:{font,size,weight,fill,ls,lh,italic,ul}}]（每次換新陣列，復原才不會壞），
    文字 o.ts＝連到哪個樣式。「更新樣式」會把所有連著這個樣式的文字一起改（品牌字體、標題規格統一用）。 */
 (function(){
-  const KEYS=['font','size','weight','ls','lh','italic','ul'];
+  const KEYS=['font','size','weight','ls','lh','italic','ul','anchor'];/* v97：加了 anchor（對齊），樣式同時管段落對齊 */
   const grab=o=>{const p={};KEYS.forEach(k=>{if(o[k]!=null)p[k]=o[k];});p.fill=o.fill&&o.fill.c;return p;};
   const put=(o,p)=>{KEYS.forEach(k=>{if(p[k]!=null)o[k]=p[k];else delete o[k];});if(p.fill)o.fill={...(o.fill||{t:'solid',a:0}),t:'solid',c:p.fill};};
   const list=()=>S.doc.tstyles||[];const find=n=>list().find(s=>s.id===n||s.name===n);
@@ -1851,7 +1851,7 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
     const s={id:uid++,name,p:grab(o)};S.doc={...S.doc,tstyles:[...list(),s]};o.ts=s.id;return s;}
   function apply(s,objs){let n=0;for(const o of objs)if(o.type==='text'){put(o,s.p);o.ts=s.id;n++;}if(typeof tMeasureReset==='function')tMeasureReset();return n;}
   function update(s,o){const p=grab(o);S.doc={...S.doc,tstyles:list().map(x=>x.id===s.id?{...x,p}:x)};let n=0;S.objs.forEach(t=>{if(t.type==='text'&&t.ts===s.id){put(t,p);n++;}});return n;}
-  reg('textStyle.save','把選取文字的字型、大小、粗細、顏色、字距行距存成文字樣式','name, object',a=>{const o=a.object!=null?cmdObj(a):selObjs()[0];const s=save(o,a.name);S._lbl='新增文字樣式';commit();return s.name;});
+  reg('textStyle.save','把選取文字的字型、大小、粗細、顏色、字距行距、對齊存成文字樣式','name, object',a=>{const o=a.object!=null?cmdObj(a):selObjs()[0];const s=save(o,a.name);S._lbl='新增文字樣式';commit();return s.name;});
   reg('textStyle.apply','套用文字樣式到選取的文字','name, objects（id 陣列，預設選取）',a=>{const s=find(a.name);if(!s)throw new Error('沒有這個文字樣式');const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):selObjs();const n=apply(s,objs);if(!n)throw new Error('沒有選到文字');S._lbl='套用文字樣式';commit();return n;});
   reg('textStyle.update','用選取文字的樣子更新樣式（連著這個樣式的文字全部一起改）','name（預設選取文字連著的樣式）, object',a=>{const o=a.object!=null?cmdObj(a):selObjs()[0];if(!o||o.type!=='text')throw new Error('先選一段文字');const s=find(a.name!=null?a.name:o.ts);if(!s)throw new Error('這段文字沒有連到樣式');const n=update(s,o);S._lbl='更新文字樣式';commit();return n;});
   reg('textStyle.delete','刪掉文字樣式（文字保持現在的樣子）','name',a=>{const s=find(a.name);if(!s)throw new Error('沒有這個文字樣式');S.doc={...S.doc,tstyles:list().filter(x=>x.id!==s.id)};S.objs.forEach(o=>{if(o.ts===s.id)delete o.ts;});S._lbl='刪除文字樣式';commit();return true;});

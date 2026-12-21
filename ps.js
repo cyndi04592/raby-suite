@@ -2307,18 +2307,27 @@ function colorRangeUI(){document.querySelector('.crPan')?.remove();const W=S.doc
   function hit(e){const P=S.pen;if(!P)return null;const r=vr(),mx=e.clientX-r.left,my=e.clientY-r.top;let best=null,bd=8;
     P.pts.forEach(q=>{for(const k of['i','o']){const h=q[k];if(!h)continue;const s=toScr(h),d=Math.hypot(s.x-mx,s.y-my);if(d<bd){bd=d;best={q,k};}}});
     P.pts.forEach(q=>{const s=toScr(q),d=Math.hypot(s.x-mx,s.y-my);if(d<=bd+.5&&d<8){bd=d;best={q,k:'a'};}});return best;}
+  const bz=(a,b,c,d,t)=>{const u=1-t;return u*u*u*a+3*u*u*t*b+3*u*t*t*c+t*t*t*d;};
+  function segPts(i){const P=S.pen.pts,a=P[i],z=P[(i+1)%P.length],c1=a.o||a,c2=z.i||z;return[a,c1,c2,z];}
+  function segHit(e){const P=S.pen;if(!P||P.pts.length<2)return null;const r=vr(),mx=e.clientX-r.left,my=e.clientY-r.top,n=P.closed?P.pts.length:P.pts.length-1;let best=null,bd=6;
+    for(let i=0;i<n;i++){const[a,b,c,d]=segPts(i);for(let k=1;k<40;k++){const t=k/40,s=toScr({x:bz(a.x,b.x,c.x,d.x,t),y:bz(a.y,b.y,c.y,d.y,t)}),dd=Math.hypot(s.x-mx,s.y-my);if(dd<bd){bd=dd;best={i,t};}}}return best;}
+  function splitSeg(i,t){const P=S.pen.pts,a=P[i],z=P[(i+1)%P.length],line=!a.o&&!z.i;const L=(p,q)=>({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});
+    if(line){P.splice(i+1,0,{...L(a,z),i:null,o:null});return;}const c1=a.o||{x:a.x,y:a.y},c2=z.i||{x:z.x,y:z.y},p01=L(a,c1),p12=L(c1,c2),p23=L(c2,z),p012=L(p01,p12),p123=L(p12,p23),m=L(p012,p123);
+    a.o=p01;z.i=p23;P.splice(i+1,0,{x:m.x,y:m.y,i:p012,o:p123});}
   function smoothAt(q){const P=S.pen,i=P.pts.indexOf(q),n=P.pts.length,pr=P.pts[(i-1+n)%n],nx=P.pts[(i+1)%n];if(!pr||!nx||n<2)return;
     let dx=nx.x-pr.x,dy=nx.y-pr.y;const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;const a=Math.hypot(q.x-pr.x,q.y-pr.y)/3,b=Math.hypot(nx.x-q.x,nx.y-q.y)/3;q.i={x:q.x-dx*a,y:q.y-dy*a};q.o={x:q.x+dx*b,y:q.y+dy*b};}
   addEventListener('pointerdown',e=>{if(S.tool!=='pen'||e.button||!S.pen||!(e.target===view||view.contains(e.target)))return;const P=S.pen;
     const h=hit(e);const direct=e.ctrlKey||e.metaKey||P.closed;
     if(h&&(direct||(e.altKey&&h.k==='a'))){e.preventDefault();e.stopImmediatePropagation();ed={...h,x0:e.clientX,y0:e.clientY,alt:e.altKey,moved:false,start:toDoc(e)};try{view.setPointerCapture(e.pointerId);}catch(er){}return;}
-    if(P.closed&&!e.ctrlKey&&!e.metaKey){/* 封閉的路徑點空白＝開始畫新的路徑 */storePen();S.pen=null;sync();return;}
+    if(P.closed&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const sg=segHit(e);if(sg){e.preventDefault();e.stopImmediatePropagation();splitSeg(sg.i,sg.t);dirtyView=true;storePen('加錨點');return;}
+      /* 封閉的路徑點空白＝開始畫新的路徑 */storePen();S.pen=null;sync();return;}
     if((e.ctrlKey||e.metaKey)&&P.pts.length){e.preventDefault();e.stopImmediatePropagation();}},true);
   addEventListener('pointermove',e=>{if(!ed)return;e.preventDefault();e.stopImmediatePropagation();if(!ed.moved&&Math.hypot(e.clientX-ed.x0,e.clientY-ed.y0)<3)return;ed.moved=true;const p=toDoc(e),q=ed.q;
     if(ed.k==='a'){const dx=p.x-q.x,dy=p.y-q.y;q.x+=dx;q.y+=dy;for(const k of['i','o'])if(q[k]){q[k].x+=dx;q[k].y+=dy;}}
     else{q[ed.k]={x:p.x,y:p.y};const ok=ed.k==='i'?'o':'i';if(!ed.alt&&!e.altKey&&q[ok]){const L=Math.hypot(q[ok].x-q.x,q[ok].y-q.y),dx=q.x-p.x,dy=q.y-p.y,M=Math.hypot(dx,dy)||1;q[ok]={x:q.x+dx/M*L,y:q.y+dy/M*L};}}
     dirtyView=true;},true);
   addEventListener('pointerup',e=>{if(!ed)return;e.stopImmediatePropagation();const d=ed;ed=null;
+    if(!d.moved&&!d.alt&&d.k==='a'&&S.pen&&S.pen.closed&&!(e.ctrlKey||e.metaKey)&&S.pen.pts.length>3){S.pen.pts.splice(S.pen.pts.indexOf(d.q),1);dirtyView=true;storePen('刪錨點');return;}
     if(!d.moved&&d.alt&&d.k==='a'){if(d.q.i||d.q.o){d.q.i=null;d.q.o=null;}else smoothAt(d.q);}
     dirtyView=true;if(S.pen&&S.pen.pid!=null&&(d.moved||d.alt))storePen('修改路徑');},true);
   /* 上方選項 */
