@@ -1333,3 +1333,43 @@ reg('audio.normalize','音量統一：把聲音片段調到差不多一樣大聲
   const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
   window.RABY_HIST={list:()=>{hist.forEach((h,i)=>{if(!h.label)h.label=i?'編輯':'開始';});return hist;},cur:()=>hi,go:i=>restore(i),max:100};
 })();
+
+/* v91：貼圖（像剪映的貼紙）：自己畫的 SVG 貼圖（箭頭、圈起來、星星、愛心、對話框、NEW、SALE、打勾、打叉、閃光、波浪底線、驚嘆號、HOT），
+   可以換顏色。放進來是一般的圖片片段（PNG 透明背景），放在播放頭、找一條那段時間空著的影片軌（沒有就加一條），進場「彈出來」。 */
+var STICKERS=[
+ ['箭頭','#ffd400','<path d="M28 160C52 92 102 52 166 50" fill="none" stroke="C" stroke-width="16" stroke-linecap="round"/><path d="M128 26 170 50 134 84" fill="none" stroke="C" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>'],
+ ['圈起來','#ff3b5c','<path d="M100 28C150 26 184 54 182 98 180 146 136 174 92 172 46 170 18 140 20 100 22 60 58 34 110 32 140 31 162 40 172 52" fill="none" stroke="C" stroke-width="10" stroke-linecap="round"/>'],
+ ['星星','#ffd400','<path d="M100 14 124 72 186 76 138 116 154 178 100 144 46 178 62 116 14 76 76 72Z" fill="C" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>'],
+ ['愛心','#ff3b6b','<path d="M100 176C40 132 14 104 14 70 14 42 36 22 62 22 80 22 92 32 100 46 108 32 120 22 138 22 164 22 186 42 186 70 186 104 160 132 100 176Z" fill="C" stroke="#fff" stroke-width="8"/>'],
+ ['對話框','#ffffff','<path d="M30 30H170Q186 30 186 46V122Q186 138 170 138H86L50 172 58 138H30Q14 138 14 122V46Q14 30 30 30Z" fill="C" stroke="#1a1a1a" stroke-width="7" stroke-linejoin="round"/>'],
+ ['NEW','#ff2d55','<path d="'+(()=>{let d='';for(let i=0;i<32;i++){const a=i/32*Math.PI*2,r=i%2?74:92;d+=(i?'L':'M')+(100+r*Math.cos(a)).toFixed(1)+' '+(100+r*Math.sin(a)).toFixed(1);}return d+'Z';})()+'" fill="C"/><text x="100" y="116" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="46" fill="#fff">NEW</text>'],
+ ['SALE','#ffd400','<path d="M24 64 64 24H176V176H64L24 136Z" fill="C" stroke="#1a1a1a" stroke-width="6" stroke-linejoin="round"/><circle cx="56" cy="100" r="10" fill="#1a1a1a"/><text x="120" y="116" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="40" fill="#1a1a1a">SALE</text>'],
+ ['打勾','#21c26b','<path d="M32 104 78 150 170 48" fill="none" stroke="C" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>'],
+ ['打叉','#ff3b3b','<path d="M44 44 156 156M156 44 44 156" fill="none" stroke="C" stroke-width="26" stroke-linecap="round"/>'],
+ ['閃光','#ffe14d','<path d="M88 18Q96 82 160 90 96 98 88 162 80 98 16 90 80 82 88 18Z" fill="C"/><path d="M156 116Q160 144 186 148 160 152 156 180 152 152 126 148 152 144 156 116Z" fill="C"/><path d="M150 16Q153 38 172 41 153 44 150 66 147 44 128 41 147 38 150 16Z" fill="C"/>'],
+ ['波浪底線','#ff8a00','<path d="M14 110Q36 82 58 110T102 110T146 110T190 110" fill="none" stroke="C" stroke-width="14" stroke-linecap="round"/>'],
+ ['驚嘆號','#ff3b3b','<circle cx="100" cy="100" r="86" fill="C"/><path d="M100 46V112" stroke="#fff" stroke-width="22" stroke-linecap="round"/><circle cx="100" cy="146" r="13" fill="#fff"/>'],
+ ['HOT','#ff4d00','<rect x="18" y="56" width="164" height="88" rx="44" fill="C"/><text x="100" y="118" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="50" fill="#fff">HOT</text>']];
+function stickerSvg(name,color){const s=STICKERS.find(x=>x[0]===name);if(!s)throw new Error('沒有這個貼圖：'+name);const c=/^#[0-9a-f]{6}$/i.test(color||'')?color:s[1];return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="600" height="600">'+s[2].replace(/"C"/g,'"'+c+'"')+'</svg>';}
+async function stickerFile(name,color){const svg=stickerSvg(name,color),im=new Image();im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await im.decode();const cv=document.createElement('canvas');cv.width=cv.height=600;cv.getContext('2d').drawImage(im,0,0,600,600);
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return new File([blob],'貼圖_'+name+(color?'_'+String(color).replace('#',''):'')+'.png',{type:'image/png'});}
+async function addSticker(a){a=a||{};const name=a.name||'箭頭',at=a.at!=null?numv(a.at,0,7200,P.t):P.t,d=numv(a.dur,.3,60,2);const f=await stickerFile(name,a.color);
+  let m=P.media.find(x=>x.name===f.name&&x.kind==='image'&&!x.missing);if(!m){await importMedia([f]);m=P.media.filter(x=>x.name===f.name&&x.kind==='image').pop();}if(!m)throw new Error('貼圖做不出來');
+  const vs=TRACKS.filter(t=>t.kind==='v'&&!t.lock);const free=t=>!P.clips.some(c=>c.track===t.id&&!c.nest&&c.start<at+d-1e-3&&c.start+c.dur>at+1e-3);let tr=vs.find(t=>t.id!=='V1'&&free(t));if(!tr){tr=addTrack('v');}
+  const c=mkClip(m,tr.id,at);c.dur=d;c.fit='contain';c.scale=a.scale!=null?numv(a.scale,.05,4,.35):.35;c.x=a.x!=null?numv(a.x,-100,100,0):0;c.y=a.y!=null?numv(a.y,-100,100,0):0;c.inT='pop';c.outT='fade';c.fadeOut=.2;
+  P.clips.push(c);P.sel=c.id;P.noWelcome=true;commit();buildTL&&buildTL();return c.id;}
+reg('sticker.add','加貼圖（箭頭、圈起來、星星、NEW…，可換顏色）','name（'+STICKERS.map(s=>s[0]).join('、')+'）, color（#rrggbb）, at（秒，預設播放頭）, dur（秒，預設 2）, scale（0.05-4，預設 0.35）, x, y（位移百分比）',a=>addSticker(a));
+reg('sticker.list','列出可以用的貼圖','',()=>STICKERS.map(s=>({name:s[0],color:s[1]})));
+(function(){
+  function openPanel(btn){document.querySelector('.stkPan')?.remove();const pan=el('div','stkPan');const r=btn.getBoundingClientRect();
+    pan.style.cssText=`position:fixed;left:${Math.min(innerWidth-330,r.left)}px;bottom:${innerHeight-r.top+6}px;z-index:90;width:320px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:10px;font-size:13px`;
+    const top=el('div');top.style.cssText='display:flex;align-items:center;gap:8px;margin-bottom:8px';const t=el('b','','貼圖');t.style.flex='1';const col=el('input');col.type='color';col.value=localStorage.getItem('raby_pr_stkc')||'#ffd400';const use=el('input');use.type='checkbox';use.checked=localStorage.getItem('raby_pr_stku')==='1';
+    const ul=el('label');ul.style.cssText='display:flex;gap:4px;align-items:center;font-size:12px';ul.append(use,document.createTextNode('用這個顏色'));const x=el('button','','✕');x.onclick=()=>pan.remove();top.append(t,ul,col,x);
+    const g=el('div');g.style.cssText='display:grid;grid-template-columns:repeat(5,1fr);gap:6px';
+    const paint=()=>{g.textContent='';STICKERS.forEach(s=>{const b=el('button');b.title=s[0];b.style.cssText='padding:4px;aspect-ratio:1;background:#0003;border-radius:8px';const im=new Image();im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(stickerSvg(s[0],use.checked?col.value:null));im.style.cssText='width:100%;height:100%;display:block';b.append(im);
+      b.onclick=async()=>{try{await addSticker({name:s[0],color:use.checked?col.value:null});toast('已加貼圖「'+s[0]+'」在 '+tcStr(P.t)+'，可以拖位置、改大小，進場會彈出來');}catch(e){toast(e.message);}};g.append(b);});};
+    col.oninput=()=>{localStorage.setItem('raby_pr_stkc',col.value);if(!use.checked){use.checked=true;localStorage.setItem('raby_pr_stku','1');}paint();};use.onchange=()=>{localStorage.setItem('raby_pr_stku',use.checked?'1':'0');paint();};
+    const tip=el('div','','點一下放在播放頭（自己找空的影片軌）。放進來後跟圖片一樣可以縮放、移動、加特效。');tip.style.cssText='font-size:11px;color:var(--mut,#999);margin-top:8px';
+    pan.append(top,g,tip);document.body.append(pan);paint();setTimeout(()=>{const off=e=>{if(!pan.contains(e.target)&&e.target!==btn){pan.remove();removeEventListener('pointerdown',off,true);}};addEventListener('pointerdown',off,true);},0);}
+  const sh=$('#bMarker')||$('#bShot');if(sh){const b=el('button',sh.className,'貼圖');b.id='bSticker';b.title='加貼圖：箭頭、圈起來、星星、NEW…';b.onclick=()=>openPanel(b);sh.after(b);}
+})();
