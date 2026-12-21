@@ -797,7 +797,7 @@ const MENUS=[['物件',[['群組','Ctrl+G',groupSel],['解散群組','Ctrl+Shift
     ['鎖定','Ctrl+2',lockSel],['全部解鎖','Ctrl+Alt+2',unlockAll],['隱藏','Ctrl+3',hideSel],['全部顯示','Ctrl+Alt+3',showAll]]],
   ['文字',[['新增文字','T',()=>setTool('text')],['斜體','',()=>txtAdj(o=>o.italic=!o.italic)],['底線','',()=>txtAdj(o=>o.ul=!o.ul)],null,['字距加大','Alt+→',()=>txtAdj(o=>o.ls=(o.ls||0)+20)],['字距縮小','Alt+←',()=>txtAdj(o=>o.ls=(o.ls||0)-20)],['行距加大','Alt+↓',()=>txtAdj(o=>o.lh=Math.round(((o.lh||1.25)+.05)*100)/100)],['行距縮小','Alt+↑',()=>txtAdj(o=>o.lh=Math.max(.6,Math.round(((o.lh||1.25)-.05)*100)/100))]]],
   ['選取',[['全選','Ctrl+A',()=>setSel(S.objs.filter(o=>V(o)&&!Lk(o)).map(o=>o.id))],['取消選取','Ctrl+Shift+A',()=>setSel([])],['反向選取','',()=>{selectInverse();setSel(S.sel);}],null,['相同填色','',()=>{selectSame('fill');setSel(S.sel);}],['相同外框','',()=>{selectSame('stroke');setSel(S.sel);}],['相同填色和外框','',()=>{selectSame('both');setSel(S.sel);}],['同類物件','',()=>{selectSame('type');setSel(S.sel);}]]],
-  ['效果',[['重新上色（換整組顏色）…','',()=>recolorUI()],null,['陰影','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.sh=o.sh||SH0();o.sh.on=!o.sh.on;});commit();}],['模糊','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.fx={...(o.fx||{})};o.fx.blur=o.fx.blur?0:6;});commit();}],['外光暈','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.fx={...(o.fx||{})};o.fx.gl=!o.fx.gl;o.fx.gc=o.fx.gc||'#ffd36b';o.fx.gr=o.fx.gr||14;});commit();}],['清除所有效果','',()=>{selObjs().forEach(o=>{o.sh=SH0();o.fx={};});commit();}]]],
+  ['效果',[['重新上色（換整組顏色）…','',()=>recolorUI()],['彎曲（圓弧、拱形、波浪…）…','',()=>warpUI()],null,['陰影','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.sh=o.sh||SH0();o.sh.on=!o.sh.on;});commit();}],['模糊','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.fx={...(o.fx||{})};o.fx.blur=o.fx.blur?0:6;});commit();}],['外光暈','',()=>{const l=selObjs();if(!l.length)throw new Error('先選物件');l.forEach(o=>{o.fx={...(o.fx||{})};o.fx.gl=!o.fx.gl;o.fx.gc=o.fx.gc||'#ffd36b';o.fx.gr=o.fx.gr||14;});commit();}],['清除所有效果','',()=>{selObjs().forEach(o=>{o.sh=SH0();o.fx={};});commit();}]]],
   ['檢視',[['外框檢視（只看線條）','Ctrl+Y',()=>toggleOutline()],['格線','',()=>{$('#oGrid').click();}],['貼齊格線','',()=>{$('#oSnap').click();}],['符合視窗','Ctrl+0',fit],['實際大小 100%','Ctrl+1',()=>{S.zoom=1;render();}],null,['印刷顏色檢查（太鮮豔印不出來的顏色）','',()=>printCheckUI()]]]];
 (function initMenus(){const host=$('#menus');if(!host)return;let open=null;const close=()=>{if(open){open.remove();open=null;}};
   MENUS.forEach(([name,items])=>{const b=el('button','mbtn',name+' ▾');b.onclick=e=>{e.stopPropagation();const was=open&&open.isConnected&&open._b===b;close();if(was)return;const m=el('div','mpop');m._b=b;
@@ -1697,3 +1697,109 @@ function recolorUI(){const t=recolorTargets();const refs=colorRefs(t);if(!refs.l
   pan.append(document.createElement('hr'),sl('色相','h',-180,180),sl('濃淡','s',-100,100),sl('明暗','l',-100,100));
   const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:10px';const ok=document.createElement('button');ok.textContent='套用';ok.className='pri';const no=document.createElement('button');no.textContent='取消';
   no.onclick=()=>{back();render();pan.remove();};ok.onclick=()=>{S._lbl='重新上色';commit();pan.remove();toast('已重新上色，Ctrl+Z 可以還原');};bt.append(no,ok);pan.append(bt);document.body.append(pan);}
+/* v82：彎曲（封套扭曲）：把選取的形狀、文字（先自動轉外框）整組彎成圓弧、拱形、膨脹、旗幟、波浪、上升。
+   做法：每段曲線先切成 3 小段（錨點變多才彎得順），再把每個錨點和把手照彎曲公式搬過去，結果還是可以編輯的路徑。 */
+var AWARP=[['arc','圓弧'],['arch','拱形'],['bulge','膨脹'],['flag','旗幟'],['wave','波浪'],['rise','上升']];
+function warpSplit(sub,parts){const N=sub.nodes.map(n=>({...n})),n=N.length,segs=sub.closed?n:n-1,out=[];
+  const L=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+  const pieces=(c)=>{const r=[];let cur=c;for(let k=0;k<parts;k++){const t=1/(parts-k);if(k===parts-1){r.push(cur);break;}const[p0,p1,p2,p3]=cur,q0=L(p0,p1,t),q1=L(p1,p2,t),q2=L(p2,p3,t),r0=L(q0,q1,t),r1=L(q1,q2,t),sp=L(r0,r1,t);r.push([p0,q0,r0,sp]);cur=[sp,r1,q2,p3];}return r;};
+  const mids=[];for(let i=0;i<segs;i++){const a=N[i],b=N[(i+1)%n];if(a.ox===a.x&&a.oy===a.y&&b.ix===b.x&&b.iy===b.y){a.ox=a.x+(b.x-a.x)/3;a.oy=a.y+(b.y-a.y)/3;b.ix=b.x+(a.x-b.x)/3;b.iy=b.y+(a.y-b.y)/3;}const pc=pieces([[a.x,a.y],[a.ox,a.oy],[b.ix,b.iy],[b.x,b.y]]);
+    a.ox=pc[0][1][0];a.oy=pc[0][1][1];const m=[];for(let k=0;k<pc.length-1;k++){const e=pc[k][3];m.push({x:e[0],y:e[1],ix:pc[k][2][0],iy:pc[k][2][1],ox:pc[k+1][1][0],oy:pc[k+1][1][1]});}
+    const last=pc[pc.length-1];b.ix=last[2][0];b.iy=last[2][1];mids.push(m);}
+  for(let i=0;i<n;i++){out.push(N[i]);if(mids[i])out.push(...mids[i]);}return{closed:sub.closed,nodes:out};}
+function warpFn(kind,B,bx){const{x:x0,y:y0,w,h}=bx,mid=y0+h/2;if(kind==='arc'){const T=Math.max(.02,Math.abs(B))*Math.PI*.95,R=w/T,sg=B<0?-1:1,cx=x0+w/2,cy=mid+sg*R;
+    return(x,y)=>{const th=((x-x0)/w-.5)*T,r=R+sg*(mid-y);return[cx+r*Math.sin(th),cy-sg*r*Math.cos(th)];};}
+  return(x,y)=>{const u=(x-x0)/w;let dy=0;if(kind==='arch')dy=-B*h*.45*Math.sin(Math.PI*u);else if(kind==='flag')dy=-B*h*.45*Math.sin(2*Math.PI*u);else if(kind==='wave')dy=-B*h*.45*Math.sin(2*Math.PI*u)*(.6+.4*Math.cos(Math.PI*u));else if(kind==='rise')dy=-B*h*.6*(u-.5)*2;
+    else if(kind==='bulge'){const k=Math.max(.05,1+B*Math.sin(Math.PI*u));return[x,mid+(y-mid)*k];}return[x,y+dy];};}
+function warpPrep(o){let p=o.type==='text'?null:toPath(clone(o));if(!p)return null;p.id=o.id;if(p.type!=='path'||!p.subs)return null;
+  if(p.rot){const b=boxOf(o),a=rad(p.rot);mapSubs(p,p,(px,py)=>rotP(px,py,b.cx,b.cy,a));p.rot=0;}return p;}
+function warpApply(objs,kind,bend){const B=Math.max(-100,Math.min(100,+bend||0))/100;const ps=objs.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length)throw new Error('選取的東西不能彎（圖片不行，文字會先轉外框）');
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>p.subs.forEach(s=>s.nodes.forEach(n=>{x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);})));
+  const bx={x:x0,y:y0,w:Math.max(1,x1-x0),h:Math.max(1,y1-y0)},f=warpFn(kind,B,bx);
+  return ps.map(p=>{const n={...p,subs:p.subs.map(s=>warpSplit(s,s.nodes.length>40?2:4))};mapSubs(n,n,f);return n;});}
+function warpTargets(){const l=selObjs().filter(o=>!o.isMask&&['rect','ellipse','path','text'].includes(o.type));return l;}
+function warpCommit(kind,bend){let t=warpTargets();if(!t.length)throw new Error('先選形狀或文字');
+  t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);const res=warpApply(t,kind,bend);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});S._lbl='彎曲';commit();return res.length;}
+reg('object.warp','彎曲（封套）：把選取的形狀、文字整組彎成圓弧、拱形…（文字會先轉外框）','style（'+AWARP.map(x=>x[0]).join('、')+'）, bend（-100～100）',a=>{const st=a.style||'arc';if(!AWARP.some(x=>x[0]===st))throw new Error('沒有這種彎曲');return warpCommit(st,a.bend!=null?+a.bend:50);});
+function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或文字');
+  const hasText=t.some(o=>o.type==='text');const before=S.objs.slice(),selB=[...S.sel];
+  if(hasText){t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);}
+  const orig=t.map(o=>clone(o));const P={k:'arc',b:50};
+  const show=()=>{const res=warpApply(orig,P.k,P.b);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});render();};
+  document.querySelector('.wpPan')?.remove();const pan=document.createElement('div');pan.className='wpPan';
+  pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:260px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+  pan.innerHTML='<b style="display:block;margin-bottom:6px">彎曲（封套）</b>'+(hasText?'<div style="font-size:11px;color:var(--mut,#999);margin-bottom:6px">文字已先轉成外框（取消會還原成文字）</div>':'')+'<div class="wpK" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px"></div>';
+  const kb=pan.querySelector('.wpK');AWARP.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.dataset.k=k;b.onclick=()=>{P.k=k;kb.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));show();};if(k===P.k)b.classList.add('on');kb.append(b);});
+  const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px';const lb=document.createElement('span');lb.textContent='彎曲';const r=document.createElement('input');r.type='range';r.min=-100;r.max=100;r.value=P.b;r.style.flex='1';const v=document.createElement('span');v.textContent=P.b;v.style.width='32px';
+  let raf=0;r.oninput=()=>{P.b=+r.value;v.textContent=r.value;if(!raf)raf=requestAnimationFrame(()=>{raf=0;show();});};row.append(lb,r,v);pan.append(row);
+  const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:10px';const ok=document.createElement('button');ok.textContent='套用';ok.className='pri';const no=document.createElement('button');no.textContent='取消';
+  no.onclick=()=>{S.objs=before;S.sel=selB;render();pan.remove();};ok.onclick=()=>{S._lbl='彎曲';commit();pan.remove();toast('已彎曲，錨點可以再用直接選取工具調');};bt.append(no,ok);pan.append(bt);document.body.append(pan);show();}
+/* v82：旋轉、鏡射、縮放工具（R／O／S，學 Illustrator 的做法）：
+   點一下＝設定基準點（藍色十字），在別處拖曳＝繞基準點旋轉／鏡射／縮放；沒設基準點就用選取範圍中心。
+   Alt 點＝在那一點設基準點並打開數字視窗（角度、百分比、軸向），可勾「複製」。Shift＝旋轉 45°、縮放鎖比例、鏡射鎖水平垂直。 */
+(function(){
+  const TT={rotT:['旋轉','R','<path d="M15.5 8.5A6 6 0 1 0 14 14"/><path d="M15.8 4.5v4h-4"/>'],refT:['鏡射','O','<path d="M10 3v14" stroke-dasharray="2 2"/><path d="M8 6 3.5 14H8zM12 6l4.5 8H12z"/>'],sclT:['縮放','S','<rect x="3.5" y="9" width="7.5" height="7.5"/><path d="M9 3.5h7.5V11"/><path d="M16.5 3.5 11 9"/>']};
+  const tb=$('#tools');let after=tb&&(tb.querySelector('button[data-t="width"]')||tb.lastElementChild);
+  if(tb)for(const[t,[n,k,ic]]of Object.entries(TT)){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>'+n+'</span>';b.dataset.t=t;b.title=n+' ('+k+')';b.setAttribute('aria-label',n+' ('+k+')');b.append(el('i','kb',k));b.onclick=()=>setTool(t);after?after.after(b):tb.append(b);after=b;}
+  const KEY={r:'rotT',o:'refT',s:'sclT'};
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(document.querySelector('dialog[open]'))return;
+    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;const k=(e.key||'').toLowerCase();if(KEY[k]){e.preventDefault();e.stopImmediatePropagation();setTool(KEY[k]);}},true);
+  let pivot=null;const mk=document.createElement('div');mk.style.cssText='position:fixed;width:17px;height:17px;margin:-8px 0 0 -8px;pointer-events:none;z-index:40;display:none';
+  mk.innerHTML='<svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="#2f7bff" stroke-width="1.5"><circle cx="8.5" cy="8.5" r="3.5" fill="#fff"/><path d="M8.5 0v5M8.5 12v5M0 8.5h5M12 8.5h5"/></svg>';document.body.append(mk);
+  const isT=()=>!!TT[S.tool];
+  const tgt=()=>selObjs().filter(o=>!Lk(o)&&o.type!=='artboard');
+  const center=()=>{const l=tgt();if(!l.length)return null;const b=aabb(l);return{x:b.x+b.w/2,y:b.y+b.h/2};};
+  const piv=()=>pivot||center();
+  function place(){const p=isT()&&tgt().length?piv():null;if(!p){mk.style.display='none';return;}const r=svg.getBoundingClientRect();mk.style.display='block';mk.style.left=(r.left+S.panX+p.x*S.zoom)+'px';mk.style.top=(r.top+S.panY+p.y*S.zoom)+'px';}
+  const _r=render;render=function(...a){const v=_r.apply(this,a);try{place();}catch(_){}return v;};
+  const _st=setTool;setTool=function(t){const was=S.tool;const v=_st.apply(this,arguments);if(t!==was)pivot=null;place();if(TT[t])toast(TT[t][0]+'工具：點一下設定基準點，拖曳'+TT[t][0]+'；Alt 點＝輸入數字');return v;};
+  /* 鏡射：把物件依通過 p、角度 ang（度，0＝水平軸，90＝垂直軸）的直線鏡射 */
+  function reflectObj(o,p,ang){const a=rad(ang),c=Math.cos(2*a),s=Math.sin(2*a),f=(x,y)=>{const dx=x-p.x,dy=y-p.y;return[p.x+dx*c+dy*s,p.y+dx*s-dy*c];};
+    if(o.type==='text'||o.type==='image'){const b=boxOf(o),[nx,ny]=f(b.cx,b.cy),src=clone(o);if(o.type==='text'){o.x=src.x+nx-b.cx;o.y=src.y+ny-b.cy;}else{o.x=src.x+nx-b.cx;o.y=src.y+ny-b.cy;}return o;}
+    const n=(o.type==='rect'||o.type==='ellipse')?toPath(clone(o)):o;if(n.type!=='path'||!n.subs)return o;n.id=o.id;
+    if(n.rot){const b=boxOf(o);mapSubs(n,n,(x,y)=>rotP(x,y,b.cx,b.cy,rad(n.rot)));n.rot=0;}mapSubs(n,n,f);return n;}
+  function apply(kind,v,copy,p){let l=tgt();if(!l.length)throw new Error('先選要'+TT[kind][0]+'的東西');p=p||piv();
+    if(copy){const cp=l.map(o=>{const c=clone(o);c.id=uid++;return c;});const top=Math.max(...l.map(o=>S.objs.indexOf(o)));S.objs.splice(top+1,0,...cp);if(typeof fixClips==='function')try{fixClips(l,cp);}catch(_){}l=cp;}
+    let skipped=0;
+    for(const o of l){const src=clone(o),b0=boxOf(src);
+      if(kind==='rotT')rotateAbout(o,src,b0,p.x,p.y,v.deg);
+      else if(kind==='sclT'){const sx=v.sx/100,sy=(v.sy==null?v.sx:v.sy)/100;if(Math.abs(sx-sy)<1e-9)scaleAbout(o,src,b0,p.x,p.y,sx);else{if(o.type==='text'||(o.rot&&o.type!=='path')){skipped++;scaleAbout(o,src,b0,p.x,p.y,Math.sqrt(Math.abs(sx*sy)));continue;}const nb={cx:p.x+(b0.cx-p.x)*sx,cy:p.y+(b0.cy-p.y)*sy,w:Math.abs(b0.w*sx),h:Math.abs(b0.h*sy)};setBox(o,src,b0,nb);}}
+      else{const n=reflectObj(o,p,v.ang);if(n!==o){const i=S.objs.indexOf(o);if(i>=0)S.objs[i]=n;}if(o.type==='text'||o.type==='image')skipped++;}}
+    S.sel=l.map(o=>o.id);S._lbl=(copy?'複製並':'')+TT[kind][0];commit();
+    if(skipped)toast(kind==='refT'?'文字和圖片只會移到鏡射後的位置，不會翻面':'文字只能等比例縮放');return l.length;}
+  /* 數字視窗：自己做一個小視窗（數字＋確定／複製） */
+  function numBox(kind,p){if(!tgt().length)return toast('先選要'+TT[kind][0]+'的東西');pivot=p;place();
+    document.querySelector('.tfDlg')?.remove();const d=document.createElement('div');d.className='tfDlg';
+    d.style.cssText='position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:70;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:14px;font-size:13px;width:280px';
+    const row=(lb,val)=>`<label style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="width:90px">${lb}</span><input type="number" value="${val}" style="flex:1"></label>`;
+    let html='<b>'+TT[kind][0]+'</b>';
+    if(kind==='rotT')html+=row('角度（度）',45)+'<div style="font-size:11px;color:var(--mut,#999)">正數＝逆時針（跟 Illustrator 一樣）</div>';
+    else if(kind==='sclT')html+=row('寬（%）',100)+row('高（%）',100)+'<label style="display:flex;gap:6px;margin:4px 0"><input type="checkbox" class="uni" checked>等比例</label>';
+    else html+='<div class="ax" style="display:flex;gap:6px;margin:8px 0"><button data-a="90" class="on" style="flex:1">左右翻</button><button data-a="0" style="flex:1">上下翻</button></div>'+row('或角度（度）',90);
+    html+='<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class="no">取消</button><button class="cp">複製一份</button><button class="ok pri">確定</button></div>';
+    d.innerHTML=html;document.body.append(d);const ins=[...d.querySelectorAll('input[type=number]')];ins[0].focus();ins[0].select();
+    if(kind==='sclT'){const u=d.querySelector('.uni');ins[0].oninput=()=>{if(u.checked)ins[1].value=ins[0].value;};}
+    if(kind==='refT')d.querySelectorAll('.ax button').forEach(b=>b.onclick=()=>{ins[0].value=b.dataset.a;d.querySelectorAll('.ax button').forEach(x=>x.classList.toggle('on',x===b));});
+    const go=copy=>{const v=kind==='rotT'?{deg:-(+ins[0].value||0)}:kind==='sclT'?{sx:+ins[0].value||100,sy:+ins[1].value||100}:{ang:+ins[0].value||0};d.remove();try{apply(kind,v,copy,p);}catch(err){toast(err.message);}};
+    d.querySelector('.ok').onclick=()=>go(false);d.querySelector('.cp').onclick=()=>go(true);d.querySelector('.no').onclick=()=>d.remove();
+    d.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')go(false);else if(e.key==='Escape')d.remove();});}
+  svg.addEventListener('pointerdown',e=>{if(!isT()||e.button||spaceDown||e.ctrlKey||e.metaKey)return;e.preventDefault();e.stopImmediatePropagation();
+    const kind=S.tool,p0=toDoc(e);if(!tgt().length){toast('先用選取工具（V）選東西，再用'+TT[kind][0]+'工具');return;}
+    if(e.altKey){numBox(kind,p0);return;}
+    const pv=piv(),sx0=e.clientX,sy0=e.clientY;let moved=false;const orig=S.objs.map(o=>o),snap=tgt().map(clone),ids=snap.map(o=>o.id);
+    const restore=()=>{S.objs=S.objs.map(o=>{const i=ids.indexOf(o.id);return i>=0?clone(snap[i]):o;});};
+    const mv=ev=>{if(!moved&&Math.hypot(ev.clientX-sx0,ev.clientY-sy0)<4)return;moved=true;const q=toDoc(ev);restore();S.sel=ids.slice();const l=tgt();
+      if(kind==='rotT'){let d=(Math.atan2(q.y-pv.y,q.x-pv.x)-Math.atan2(p0.y-pv.y,p0.x-pv.x))*180/Math.PI;if(ev.shiftKey)d=Math.round(d/45)*45;for(const o of l){const src=clone(o);rotateAbout(o,src,boxOf(src),pv.x,pv.y,d);}}
+      else if(kind==='sclT'){const dx0=p0.x-pv.x||1e-6,dy0=p0.y-pv.y||1e-6;let sx=(q.x-pv.x)/dx0,sy=(q.y-pv.y)/dy0;if(Math.abs(dx0)<3)sx=sy;if(Math.abs(dy0)<3)sy=sx;if(ev.shiftKey){const s=Math.abs(sx)>Math.abs(sy)?sx:sy;sx=sy=s;}
+        for(const o of l){const src=clone(o),b0=boxOf(src);if(Math.abs(sx-sy)<1e-6||o.type==='text')scaleAbout(o,src,b0,pv.x,pv.y,Math.abs(sx-sy)<1e-6?sx:Math.sqrt(Math.abs(sx*sy)));else setBox(o,src,b0,{cx:pv.x+(b0.cx-pv.x)*sx,cy:pv.y+(b0.cy-pv.y)*sy,w:Math.abs(b0.w*sx),h:Math.abs(b0.h*sy)});}}
+      else{let a=Math.atan2(q.y-pv.y,q.x-pv.x)*180/Math.PI+90;if(ev.shiftKey)a=Math.round(a/45)*45;for(const o of l){const n=reflectObj(o,pv,a);if(n!==o){const i=S.objs.indexOf(o);S.objs[i]=n;}}}
+      render();};
+    const up=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);
+      if(!moved){pivot=p0;place();return;}
+      if(ev.altKey){/* Alt 放開＝複製一份（原本的留著） */const done=tgt().map(clone);restore();const cp=done.map(o=>{o.id=uid++;return o;});const top=Math.max(...ids.map(id=>S.objs.findIndex(o=>o.id===id)));S.objs.splice(top+1,0,...cp);S.sel=cp.map(o=>o.id);}
+      S._lbl=(ev.altKey?'複製並':'')+TT[kind][0];commit();};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);},true);
+  reg('object.rotate','旋轉選取的東西（可指定基準點、複製一份）','deg（度，正數＝逆時針）, x, y（基準點，不給＝選取中心）, copy',a=>apply('rotT',{deg:-(+a.deg||0)},!!a.copy,a.x!=null?{x:+a.x,y:+a.y}:center()));
+  reg('object.scale','縮放選取的東西（可指定基準點）','percent 或 sx、sy（%）, x, y（基準點）, copy',a=>{const sx=+(a.sx??a.percent??100),sy=+(a.sy??a.percent??sx);return apply('sclT',{sx,sy},!!a.copy,a.x!=null?{x:+a.x,y:+a.y}:center());});
+  reg('object.reflect','鏡射選取的東西','axis（v＝左右翻、h＝上下翻，或 angle 角度）, x, y（基準點）, copy',a=>apply('refT',{ang:a.angle!=null?+a.angle:(a.axis==='h'?0:90)},!!a.copy,a.x!=null?{x:+a.x,y:+a.y}:center()));
+})();
