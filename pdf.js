@@ -815,6 +815,7 @@ async function annotObjs(W,it,pageNum){const out=[];
       const sub={hl:'Highlight',ul:'Underline',so:'StrikeOut'}[m.type]||'Highlight';
       out.push(W.add([`<< /Type /Annot /Subtype /${sub} /Rect [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /QuadPoints [${Q.map(q=>q.map(p=>fx(p[0])+' '+fx(p[1])).join(' ')).join(' ')}] /C [${c}] /F 4 /P ${pageNum} 0 R /M ${pdfDate()} /Contents ${pdfText(m.comment||m.text||'')} /AP << /N ${st} 0 R >> >>`]));}
     else if(m.k==='fld'){const n=fldWidget(W,m,pageNum);out.push(n);(W._flds=W._flds||[]).push(n);}
+    else if(m.k==='lnk'){const n=linkAnnot(W,m);if(n)out.push(n);}
     else if(m.k==='note'){const x0=m.cx-m.w/2,y0=m.cy-m.h/2,c=cssRgb(m.color||'#ffd43b').map(fx).join(' ');
       const st=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 18 18]`,enc(`${c} rg 0.25 0.22 0.1 RG 0.8 w\n${NOTE_OPS}`));
       out.push(W.add([`<< /Type /Annot /Subtype /Text /Name /Comment /Rect [${fx(x0)} ${fx(y0)} ${fx(x0+m.w)} ${fx(y0+m.h)}] /C [${c}] /F 28 /P ${pageNum} 0 R /M ${pdfDate()} /Contents ${pdfText(m.text||'')} /Open false /AP << /N ${st} 0 R >> >>`]));}}
@@ -895,7 +896,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const ov=mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld')){const nw=await annotObjs(W,it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk')){W._nums=nums;const nw=await annotObjs(W,it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -1202,6 +1203,7 @@ function renderMarksDom(){const ov=$('#edOv'),it=A.items[E.i];ov.textContent='';
     else if(m.k==='ink'){const c=mkCanvas(Math.max(2,w*s*2),Math.max(2,h*s*2)),x=c.getContext('2d');x.scale(c.width/m.w,c.height/m.h);x.strokeStyle=m.color;x.lineWidth=m.lw||1.6;x.lineCap='round';x.lineJoin='round';for(const st of m.strokes||[]){x.beginPath();for(let i=0;i<st.length;i+=2){i?x.lineTo(st[i]*m.w,st[i+1]*m.h):x.moveTo(st[i]*m.w,st[i+1]*m.h);}x.stroke();}d.append(c);}
     else if(m.k==='note'){d.innerHTML=`<svg viewBox="0 0 18 18"><path d="${NOTE_PATH}" transform="translate(0 18) scale(1 -1)" fill="${m.color||'#ffd43b'}" stroke="#40381a" stroke-width=".8"/><path d="M4.5 4h9M4.5 7h9M4.5 10h6" stroke="#665a33"/></svg>`;d.title=m.text||'（空白便利貼，點一下寫字）';}
     else if(m.k==='fld'){d.classList.add('fld');d.style.cssText+=';border:1.5px dashed #3b82f6;background:#3b82f622;color:#1d4ed8;font:600 11px sans-serif;display:flex;align-items:center;padding-left:4px;overflow:hidden;white-space:nowrap;box-sizing:border-box';d.textContent=(m.ft==='check'?'☐ ':m.ft==='multi'?'¶ ':m.ft==='radio'?'◉ ':m.ft==='combo'?'▾ ':'')+m.name+(m.ft==='radio'?'：'+(m.val||''):'');d.title='表單欄位「'+m.name+'」：點兩下改名字，拖曳移動'+(m.ft==='check'?'':'、拉右下角改大小');}
+    else if(m.k==='lnk'){d.style.cssText+=';border:1.5px dashed #0ea5e9;background:#0ea5e914;color:#0369a1;font:600 10px sans-serif;overflow:hidden;white-space:nowrap;box-sizing:border-box;padding:1px 3px';const lb='🔗 '+(m.page?'第 '+m.page+' 頁':(m.url||'（還沒設定）'));if(m.h*E.scale>=24)d.textContent=lb;d.title=lb+'（點兩下改）';d.ondblclick=e=>{e.stopPropagation();linkAsk(A.items[E.i],m);};}
     else if(m.k==='box'){d.style.background=m.color||'#fff';if(m.redact){d.classList.add('red');d.title='塗黑：匯出時底下的字會刪掉';}}
     if(idx===E.sel){const del=el('button','mkdel','✕');del.title='刪除（Delete）';del.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(del);if(m.k!=='text'&&m.k!=='note'){const rz=el('i','mkrz');rz.title='拉這裡改大小';rz.dataset.rz='1';d.append(rz);}}
     ov.append(d);});}
@@ -1218,12 +1220,12 @@ function edDown(e){if(e.button!==0||!E.cssBase)return;if(E.mode==='form'&&!e.tar
   if(E.mode==='text'){e.preventDefault();addTextAt(p);return;}
   if(E.mode==='note'){e.preventDefault();addNoteAt(p);return;}
   if(E.mode==='hl'){e.preventDefault();drag={hl:true,start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
-  if(E.mode==='box'||E.mode==='redact'||E.mode==='fld'){e.preventDefault();drag={box:true,redact:E.mode==='redact',fld:E.mode==='fld',start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
+  if(E.mode==='box'||E.mode==='redact'||E.mode==='fld'||E.mode==='lnk'){e.preventDefault();drag={box:true,redact:E.mode==='redact',fld:E.mode==='fld',lnk:E.mode==='lnk',start:p,idx:-1};$('#edPage').setPointerCapture(e.pointerId);return;}
   E.sel=-1;closePop();renderMarksDom();}
 function edMove(e){if(!E.cssBase)return;const p=toPage(e);
   if(!drag){if(E.mode==='hl'){$('#edPage').style.cursor=hitLine(p)?'text':'crosshair';return;}if(E.mode==='edit'){const ln=hitLine(p);showHl(ln);$('#edPage').style.cursor=ln?'text':'default';}return;}
   const it=A.items[E.i];if(drag.hl){const sel=selRects(drag.start,p),list=(it.marks||[]).slice(),m={k:'hl',type:E.hlType||'hl',color:hlColor(),rs:sel.rs,text:sel.text};if(drag.idx<0){list.push(m);drag.idx=list.length-1;}else list[drag.idx]=m;it.marks=list;E.sel=-1;renderMarksDom();return;}
-  if(drag.box){const a=drag.start,list=(it.marks||[]).slice(),m={k:'box',cx:(a[0]+p[0])/2,cy:(a[1]+p[1])/2,w:Math.abs(p[0]-a[0]),h:Math.abs(p[1]-a[1]),a:0,color:drag.redact?'#000000':'#ffffff'};if(drag.redact)m.redact=true;if(drag.fld){m.k='fld';m.ft=E.fldType||'text';delete m.color;}
+  if(drag.box){const a=drag.start,list=(it.marks||[]).slice(),m={k:'box',cx:(a[0]+p[0])/2,cy:(a[1]+p[1])/2,w:Math.abs(p[0]-a[0]),h:Math.abs(p[1]-a[1]),a:0,color:drag.redact?'#000000':'#ffffff'};if(drag.redact)m.redact=true;if(drag.fld){m.k='fld';m.ft=E.fldType||'text';delete m.color;}if(drag.lnk){m.k='lnk';delete m.color;}
     if(E.rot%180){}if(drag.idx<0){list.push(m);drag.idx=list.length-1;}else list[drag.idx]=m;it.marks=list;E.sel=drag.idx;renderMarksDom();return;}
   const dx=p[0]-drag.start[0],dy=p[1]-drag.start[1];if(Math.hypot(dx,dy)*E.scale>2)drag.moved=true;if(!drag.moved)return;const o=drag.orig;
   if(drag.rz){const t=(o.a||0)*Math.PI/180,c=Math.cos(t),s=Math.sin(t),lx=dx*c-dy*s,ly=-(dx*s+dy*c);let w=Math.max(8,o.w+lx*2),h=Math.max(6,o.h+ly*2),k=1;if(o.k!=='box'){k=Math.max(w/o.w,h/o.h);w=o.w*k;h=o.h*k;}updMark(drag.idx,o.k==='ink'?{w,h,lw:(o.lw||1.8)*k}:{w,h});}
@@ -1231,7 +1233,7 @@ function edMove(e){if(!E.cssBase)return;const p=toPage(e);
   renderMarksDom();if(o.k==='text')compose();}
 function edUp(e){if(!drag)return;const d=drag;drag=null;const it=A.items[E.i];
   if(d.hl){const m=it.marks&&it.marks[d.idx];if(!m||!m.rs.length){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));renderMarksDom();if(!m)toast('從字的開頭拖到結尾，就會畫上記號');return;}commit();compose();renderMarksDom();return;}
-  if(d.box){const m=it.marks&&it.marks[d.idx];if(m&&m.k==='fld'&&!m.name){if(m.ft==='radio'){m.name=E.radioGrp||fldName('radio');E.radioGrp=m.name;m.val=radioVal(m.name);}else m.name=fldName(m.ft);if(m.ft==='combo')setTimeout(()=>fldOpts(it,m),50);}if(!m||m.w*E.scale<4||m.h*E.scale<4){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));E.sel=-1;renderMarksDom();return;}E.sel=d.idx;commit();renderMarksDom();return;}
+  if(d.box){const m=it.marks&&it.marks[d.idx];if(m&&m.k==='lnk'&&!m.url&&!m.page&&m.w*E.scale>=4&&m.h*E.scale>=4)setTimeout(()=>linkAsk(it,m),30);if(m&&m.k==='fld'&&!m.name){if(m.ft==='radio'){m.name=E.radioGrp||fldName('radio');E.radioGrp=m.name;m.val=radioVal(m.name);}else m.name=fldName(m.ft);if(m.ft==='combo')setTimeout(()=>fldOpts(it,m),50);}if(!m||m.w*E.scale<4||m.h*E.scale<4){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));E.sel=-1;renderMarksDom();return;}E.sel=d.idx;commit();renderMarksDom();return;}
   if(d.moved){commit();}else if(it.marks[d.idx]&&it.marks[d.idx].k==='text')openPop(d.idx);else if(it.marks[d.idx]&&it.marks[d.idx].k==='note')openNote(d.idx);}
 /* 選字：從按下的地方到放開的地方，照原本文字的順序一行一行選 */
 const HLC={yellow:'#ffe14d',green:'#7ee08a',pink:'#ff8fc7',blue:'#7cc4ff',red:'#e5484d'};
@@ -2339,3 +2341,31 @@ async function fldOpts(it,m){const v=await rabyAsk('下拉選單的選項（用�
   const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
   window.RABY_HIST={list:()=>{hist.forEach((h,i)=>{if(!h.label)h.label=i?'編輯':'開始';});return hist;},cur:()=>hi,go:i=>restore(i),max:60};
 })();
+
+/* v94：連結（像 Acrobat 的「連結」工具）：記號 {k:'lnk',cx,cy,w,h,url} 或 {page}（跳到這份檔案第幾頁）。編輯畫面「連結」模式拖一個框，問網址或頁碼；
+   匯出 /Link 註解（/URI 或 /Dest），框不畫出來（/Border [0 0 0]）。「自動把網址變連結」：用 renderPage 收集的字找 http(s)://、www.、email。 */
+function linkAnnot(W,m){const x0=m.cx-m.w/2,y0=m.cy-m.h/2,x1=x0+m.w,y1=y0+m.h,R=`[${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}]`;let act='';
+  if(m.page){const n=(W._nums||[])[m.page-1];if(n==null)return null;act=`/Dest [${n} 0 R /Fit]`;}else if(m.url){let u=String(m.url).trim();if(/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(u))u='mailto:'+u;else if(!/^[a-z][a-z0-9+.-]*:/i.test(u))u='https://'+u;act=`/A << /S /URI /URI (${u.replace(/[\\()]/g,c=>'\\'+c).replace(/[^\x20-\x7e]/g,c=>encodeURIComponent(c))}) >>`;}else return null;
+  return W.add([`<< /Type /Annot /Subtype /Link /Rect ${R} /Border [0 0 0] /F 4 ${act} >>`]);}
+async function linkAsk(it,m){const v=await rabyAsk('連到哪裡？打網址（例如 www.example.com）、email，或「第 3 頁」跳到這份檔案的某一頁',m.page?'第 '+m.page+' 頁':(m.url||'https://'));
+  const idx=it.marks.indexOf(m);if(v==null||!String(v).trim()||String(v).trim()==='https://'){if(idx>=0&&!m.url&&!m.page){setMarks(it.marks.filter((_,j)=>j!==idx));renderMarksDom();}return;}
+  const t=String(v).trim(),pm=/^第?\s*(\d+)\s*頁?$/.exec(t);const nm={...m};delete nm.url;delete nm.page;if(pm){const n=+pm[1];if(n<1||n>A.items.length){toast('這份檔案只有 '+A.items.length+' 頁');return;}nm.page=n;}else nm.url=t.slice(0,500);
+  if(idx<0)return;const list=it.marks.slice();list[idx]=nm;setMarks(list,true);commit();renderMarksDom();toast(nm.page?'已連到第 '+nm.page+' 頁':'已設定連結');}
+const URL_RE=/(https?:\/\/[^\s<>"'，。、）)]+|www\.[^\s<>"'，。、）)]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
+async function linkAuto(pages){let n=0;const list=pages&&pages.length?pages.map(p=>p-1):A.items.map((_,i)=>i);
+  for(const i of list){const it=A.items[i];if(!it||!it.src||it.src.type!=='pdf')continue;const R=await renderPage(it.src.page,1,{collect:true});const add=[];
+    for(const l of textLines(R.runs||[])){if(l.vert)continue;const G=lineGlyphs(l),ix=[];let t='';G.forEach((g,gi)=>{for(let q=0;q<g.u.length;q++)ix.push(gi);t+=g.u;});URL_RE.lastIndex=0;let mm;
+      while((mm=URL_RE.exec(t))){const url=mm[0].replace(/[.,;:]+$/,''),g0=G[ix[mm.index]],g1=G[ix[mm.index+url.length-1]];if(!g0||!g1)continue;
+        const u0=g0.p,u1=g1.p+Math.max(g1.w,l.size*.25),cu=(u0+u1)/2,cv=l.size*.36,cx=l.x+l.cos*cu-l.sin*cv,cy=l.y+l.sin*cu+l.cos*cv;
+        if((it.marks||[]).some(q=>q.k==='lnk'&&Math.abs(q.cx-cx)<2&&Math.abs(q.cy-cy)<2)||add.some(q=>Math.abs(q.cx-cx)<2&&Math.abs(q.cy-cy)<2))continue;
+        add.push({k:'lnk',cx,cy,w:u1-u0,h:l.size*1.18,a:-Math.atan2(l.sin,l.cos)*180/Math.PI,url});}}
+    if(add.length){it.marks=[...(it.marks||[]),...add];n+=add.length;}}
+  if(n)commit();return n;}
+reg('link.add','加連結（網址、email 或跳到第幾頁）','page（第幾頁，1 起算）, x, y, w, h（pt，從頁面左上角）, url 或 to（跳到第幾頁）',a=>{const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');const[PW,PH]=itemSize(it);
+  const w=+a.w||120,h=+a.h||16,x=a.x!=null?+a.x:72,y=a.y!=null?+a.y:72,m={k:'lnk',cx:x+w/2,cy:PH-y-h/2,w,h,a:0};if(a.to){const n=+a.to;if(!(n>=1&&n<=A.items.length))throw new Error('沒有第 '+n+' 頁');m.page=n;}else if(a.url)m.url=String(a.url);else throw new Error('要給 url 或 to');
+  it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return true;});
+reg('link.auto','自動把頁面上的網址、email 變成可以點的連結','pages（頁碼陣列，預設全部）',a=>linkAuto(a.pages));
+reg('link.list','列出加的連結','',()=>{const out=[];A.items.forEach((it,i)=>(it.marks||[]).forEach(m=>{if(m.k==='lnk')out.push({page:i+1,url:m.url||null,to:m.page||null});}));return out;});
+(function(){const tools=$('#edTools'),ref=tools&&tools.querySelector('[data-mode="fld"]');if(ref){const b=document.createElement('button');b.dataset.mode='lnk';b.title='拖一個框做成可以點的連結（網址、email、跳到第幾頁）';b.textContent='連結';b.onclick=()=>setMode('lnk');ref.after(b);
+    const b2=document.createElement('button');b2.textContent='網址變連結';b2.title='自動把頁面上的網址、email 變成可以點的連結';b2.onclick=async()=>{try{const n=await linkAuto([E.i+1]);renderMarksDom();toast(n?'這一頁找到 '+n+' 個網址／email，已變成連結':'這一頁沒有找到網址或 email');}catch(e){toast(e.message);}};b.after(b2);}
+  const _sm=setMode;setMode=async function(m){const r=await _sm.apply(this,arguments);if(m==='lnk'){$('#edHint')&&($('#edHint').textContent='在頁面上拖一個框，打網址、email，或「第 3 頁」。點兩下連結框可以改。匯出後在任何 PDF 閱讀器都能點。');}return r;};})();
