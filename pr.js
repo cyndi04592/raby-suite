@@ -1373,3 +1373,30 @@ reg('sticker.list','列出可以用的貼圖','',()=>STICKERS.map(s=>({name:s[0]
     pan.append(top,g,tip);document.body.append(pan);paint();setTimeout(()=>{const off=e=>{if(!pan.contains(e.target)&&e.target!==btn){pan.remove();removeEventListener('pointerdown',off,true);}};addEventListener('pointerdown',off,true);},0);}
   const sh=$('#bMarker')||$('#bShot');if(sh){const b=el('button',sh.className,'貼圖');b.id='bSticker';b.title='加貼圖：箭頭、圈起來、星星、NEW…';b.onclick=()=>openPanel(b);sh.after(b);}
 })();
+/* v95：變速曲線（像剪映「曲線變速」、Premiere 時間重新對應的效果）。做法：把片段照素材長度切成 N 小段，每段用曲線在那裡的速度（0.25-4x），
+   所以預覽、聲音、匯出、轉場都用原本的機制；同一條軌道後面的片段自動往後／往前推。每段記 ramp:{g,base,name}，「取消變速」會併回一段。 */
+(function(){
+  const RAMPS={'蒙太奇':[[0,2.5],[.3,2.5],[.45,.4],[.6,.4],[.75,2.5],[1,2.5]],'英雄時刻':[[0,1],[.35,1],[.45,.3],[.65,.3],[.75,1],[1,1]],'子彈時間':[[0,1.5],[.25,1.5],[.35,.25],[.75,.25],[.85,1.5],[1,1.5]],
+    '閃進':[[0,4],[.25,2],[.45,1],[1,1]],'閃出':[[0,1],[.55,1],[.75,2],[1,4]],'越來越快':[[0,.5],[1,3]],'越來越慢':[[0,3],[1,.5]]};
+  const sm=x=>x*x*(3-2*x);
+  function curveAt(pts,u){if(u<=pts[0][0])return pts[0][1];for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(u<=b[0]){const k=b[0]>a[0]?sm((u-a[0])/(b[0]-a[0])):1;return Math.exp(Math.log(a[1])+(Math.log(b[1])-Math.log(a[1]))*k);}}return pts[pts.length-1][1];}
+  const segsOf=c=>c.ramp?P.clips.filter(k=>k.ramp&&k.ramp.g===c.ramp.g).sort((a,b)=>a.start-b.start):[c];
+  function shiftAfter(track,e0,d,skip){P.clips.forEach(k=>{if(!skip.has(k)&&k.track===track&&k.start>=e0-1e-4)k.start=Math.max(0,k.start+d);});}
+  function unramp(c){const g=segsOf(c);if(g.length<2&&!c.ramp)return c;const f=g[0],l=g[g.length-1],base=(f.ramp&&f.ramp.base)||1,span=l.in+l.dur*l.speed-f.in,e0=l.start+l.dur;
+    const n=f;n.speed=base;n.dur=span/base;n.fadeOut=l.fadeOut;n.outT=l.outT;delete n.ramp;const set=new Set(g);P.clips=P.clips.filter(k=>k===n||!set.has(k));shiftAfter(n.track,e0,n.start+n.dur-e0,new Set([n]));return n;}
+  function speedRamp(c,name,opt={}){if(!c)throw new Error('先點選一段影片');if(!hasSrc(c)||c.kind==='nest')throw new Error('只有影片、聲音片段可以變速');if(c.nest)throw new Error('巢狀裡面的片段要先打開巢狀外面做');if(trackLocked(c))throw new Error('這條軌道鎖住了');
+    c=unramp(c);if(name==='none'||!name)return{segments:1,dur:c.dur};const pts=Array.isArray(name)?name:RAMPS[name];if(!pts)throw new Error('沒有這種變速：'+name+'（可用：'+Object.keys(RAMPS).join('、')+'）');
+    const base=c.speed||1,span=c.dur*base,N=Math.max(4,Math.min(24,Math.round(opt.segments||Math.min(16,Math.max(6,span/0.25))))),e0=c.start+c.dur,g=Date.now()%1e9+Math.floor(Math.random()*1e3),hadKf=!!(c.kf&&c.kf.length);
+    let t=c.start;const out=[];for(let i=0;i<N;i++){const n=i?cpClip(c):c;if(i)n.id=uid++;const s=Math.max(.25,Math.min(4,Math.round(base*curveAt(pts,(i+.5)/N)*100)/100));
+      n.in=c.in+span*i/N;n.speed=s;n.dur=(span/N)/s;n.start=t;t+=n.dur;n.ramp={g,base,name:Array.isArray(name)?'自訂':name};delete n.kf;
+      if(i){n.fadeIn=0;n.tr=null;}if(i<N-1){n.fadeOut=0;}out.push(n);}
+    const fo=c.fadeOut;out.forEach((n,i)=>{if(i<N-1)n.fadeOut=0;});out[N-1].fadeOut=fo;
+    const idx=P.clips.indexOf(c);P.clips.splice(idx+1,0,...out.slice(1));shiftAfter(c.track,e0,t-e0,new Set(out));return{segments:N,dur:t-out[0].start,droppedKf:hadKf};}
+  window.speedRamp=speedRamp;
+  reg('clip.speedRamp','變速曲線（蒙太奇、英雄時刻、子彈時間、閃進、閃出、越來越快、越來越慢；none＝取消）','clip, preset（名稱或 none）, points（自訂 [[位置0-1,倍速]…]）, segments（切幾段 4-24）',a=>speedRamp(cmdClip(a),a.points||a.preset,a));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='nest'||c.nest)return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
+    const opts=[['none',c.ramp?'取消變速曲線':'不用']].concat(Object.keys(RAMPS).map(k=>[k,k]));
+    const s=uiSelect(()=>c.ramp?c.ramp.name:'none',v=>{try{const r=speedRamp(c,v);toast(v==='none'?'已取消變速曲線':'已套用「'+v+'」：切成 '+r.segments+' 小段，總長 '+R(r.dur)+' 秒'+(r.droppedKf?'（原本的關鍵影格拿掉了）':''));}catch(e){toast(e.message);}},opts);
+    s.title='快慢變化的速度（會把片段切成很多小段，每段不同速度；聲音也跟著變速）';sec.append(uiRow('變速曲線',s));
+    if(c.ramp){const n=segsOf(c).length;sec.append(uiRow('',el('div','hint','這段是「'+c.ramp.name+'」變速的一部分（共 '+n+' 小段），改速度請用上面的變速曲線')));}};
+})();
