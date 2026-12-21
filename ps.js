@@ -456,8 +456,10 @@ function addLayer(l,i){if(!l.name)l.name=({image:'圖片',text:'文字',shape:'�
 /* 新圖層放在「選取的圖層」正上方、同一個群組裡（跟專業軟體一樣）；選的是群組就放在整個群組上面 */
 function addAbove(l){const b=sel();if(!b)return addLayer(l);if(b.type==='group'){l.parent=b.parent||null;return addLayer(l,Math.max(...blockOf(b).map(idxOf))+1);}l.parent=b.parent||null;return addLayer(l,idxOf(b)+1);}
 /* v56：放進來的照片保留原本解析度（以前一律縮到 4096，A7III 6000 像素的照片會變糊）；畫布小的時候最多留到 4096 或畫布兩倍，省記憶體 */
-function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const cap=Math.min(8192,Math.max(4096,2*Math.max(S.doc.w,S.doc.h))),k=Math.min(1,cap/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const cap=(S.layers.length||S.doc.user)?Math.min(8192,Math.max(4096,2*Math.max(S.doc.w,S.doc.h))):8192,k=Math.min(1,cap/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
   const ph=sel();if(ph&&ph.ph){const sc=Math.max(ph.w/cv.width,ph.h/cv.height),pl=newLayer('image',{bmp:cv,w:cv.width*sc,h:cv.height*sc,x:ph.x,y:ph.y,name:name||'',clip:true});addLayer(pl,idxOf(ph)+1);setTool('move');commit();buildProps();toast('照片已放進框裡，拖曳可以調整位置');return;}
+  /* v59：空白文件放第一張照片＝畫布直接變成照片大小（像打開照片來修），不會縮小留白邊 */
+  if(!S.layers.length&&!S.doc.user){S.doc.w=Math.round(cv.width);S.doc.h=Math.round(cv.height);fit();setTimeout(()=>toast(`畫布已改成照片大小 ${S.doc.w}×${S.doc.h}`),50);}
   const s=Math.min(1,S.doc.w/cv.width,S.doc.h/cv.height);addAbove(newLayer('image',{bmp:cv,w:cv.width*s,h:cv.height*s,name:name||''}));setTool('move');commit();buildProps();}
 async function decodeFile(f){
   try{return await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){}
@@ -573,7 +575,7 @@ function refreshProps(){upd.forEach(f=>f());}
 function touch(l){if(l&&l.type==='text')measureText(l);dirty();}
 function uiRow(label,...els){const d=el('div','row');d.append(el('label','',label),...els);return d;}
 function uiNum(l,get,set,o={}){const i=el('input');i.type='number';if(o.min!=null)i.min=o.min;if(o.max!=null)i.max=o.max;i.step=o.step||1;
-  i.oninput=()=>{const v=parseFloat(i.value);if(!isNaN(v)){set(v);touch(l);}};i.onchange=()=>commit();upd.push(()=>{if(document.activeElement!==i)i.value=Math.round(get()*100)/100;});return i;}
+  i.oninput=()=>{const v=parseFloat(i.value);if(!isNaN(v)){set(v);touch(l);}};i.onchange=()=>commit();upd.push(()=>{if(document.activeElement!==i)i.value=Math.round(get()*10)/10;});return i;}
 function uiRange(l,get,set,min,max,step){const w=el('span');w.style.cssText='display:flex;align-items:center;gap:6px';const i=el('input');i.type='range';i.min=min;i.max=max;i.step=step||1;const v=el('span','val');
   i.oninput=()=>{set(parseFloat(i.value));v.textContent=i.value;touch(l);};i.onchange=()=>commit();upd.push(()=>{i.value=get();v.textContent=Math.round(get()*100)/100;});w.append(i,v);return w;}
 function uiColor(l,get,set){const i=el('input');i.type='color';i.oninput=()=>{set(i.value);touch(l);};i.onchange=()=>commit();upd.push(()=>{i.value=get();});return i;}
@@ -1211,7 +1213,7 @@ function openApi(){let c={};try{c=JSON.parse(localStorage.getItem('raby_ps_api')
   $('#nOk').onclick=()=>{const w=clamp(parseInt($('#nW').value)||1080,1,8000),h=clamp(parseInt($('#nH').value)||1080,1,8000);
     if(newKeep==='scale'){$('#dNew').close();scaleDoc(w/S.doc.w);commit();buildProps();fit();return;}
     if(newKeep){const dx=(w-S.doc.w)/2,dy=(h-S.doc.h)/2;S.layers.forEach(l=>{l.x+=dx;l.y+=dy;});}else{S.layers=[];S.sel=null;cache.clear();S.noWelcome=newBlank;}
-    S.doc={w,h,bg:$('#nBg').value,bgOn:!$('#nTrans').checked};$('#dNew').close();commit();buildProps();fit();};
+    S.doc={w,h,bg:$('#nBg').value,bgOn:!$('#nTrans').checked,user:true};$('#dNew').close();commit();buildProps();fit();};
   $('#aOk').onclick=()=>{localStorage.setItem('raby_ps_api',JSON.stringify({url:$('#aUrl').value.trim(),field:$('#aField').value.trim()||'image',hName:$('#aHName').value.trim(),hVal:$('#aHVal').value}));$('#dApi').close();toast('已儲存');};
   $('#eQ').oninput=()=>$('#eQV').textContent=$('#eQ').value;$('#eOk').onclick=exportImage;
   const tb=$('#tools');TOOLS.forEach(([t,g,tip])=>{const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(ICON[t]||'')+'</svg><span>'+(LABEL[t]||'')+'</span>';b.setAttribute('aria-label',tip);b.dataset.t=t;b.title=tip;{const mk=/\(([^)]+)\)\s*$/.exec(tip);if(mk){const i=el('i','kb',mk[1]);b.append(i);}}b.onclick=()=>setTool(t);tb.append(b);});

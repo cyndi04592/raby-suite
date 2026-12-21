@@ -28,5 +28,7 @@
   }finally{busy=false;}}
   let tm;const later=()=>{clearTimeout(tm);tm=setTimeout(fit,120);};
   addEventListener('resize',later);addEventListener('load',()=>setTimeout(fit,300));setTimeout(fit,800);
+  /* v59：列上的內容變了（例如出現「已自動存檔 15:51」、選單文字變長）而換成兩行時也重新收 */
+  let lastH=0;const watch=()=>{const t=top();if(!t||!window.ResizeObserver)return setTimeout(watch,300);new ResizeObserver(()=>{const h=t.offsetHeight;if(h!==lastH){lastH=h;if(!busy)later();}}).observe(t);};watch();
   window.rabyTopFit=fit;
 })();

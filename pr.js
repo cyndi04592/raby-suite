@@ -76,7 +76,7 @@ async function importMedia(files){let added=0,bigN=0;const skip=[];
     const miss=P.media.find(m=>m.missing&&m.name===f.name);
     if(miss){Object.assign(miss,info,{url,missing:false,kind,file:f});delete miss.proxy;delete miss.proxyState;added++;if(kind!=='image')peaksOf(f,miss);if(proxyOn&&needProxy(miss))queueProxy(miss);continue;}
     const m={id:uid++,name:f.name,kind,url,file:f,...info};P.media.push(m);added++;if(kind!=='image')peaksOf(f,m);if(proxyOn&&needProxy(m)){queueProxy(m);bigN=(bigN||0)+1;}
-    if(!P.clips.length&&!P.sizeTouched&&kind==='video'&&P.media.filter(x=>x.kind==='video').length===1){if(m.w>m.h)setSize(1920,1080,true);else if(m.w===m.h)setSize(1080,1080,true);else setSize(1080,1920,true);}}
+    if(!P.clips.length&&!P.sizeTouched&&kind==='video'&&P.media.filter(x=>x.kind==='video').length===1){const w0=P.w,h0=P.h;if(m.w>m.h)setSize(1920,1080,true);else if(m.w===m.h)setSize(1080,1080,true);else setSize(1080,1920,true);if(P.w!==w0||P.h!==h0){buildProps();setTimeout(()=>{if(!P.sizeTouched)toast('畫面比例照第一支影片改成「'+$('#sSize').selectedOptions[0].text+'」，要做直式短影音請在上面「畫面」改回 9:16');},4200);}}}
   if(bigN)setTimeout(()=>toast('有 '+bigN+' 支是 4K、高畫質或 120 格的影片，正在背景做「預覽用小檔」，做好後預覽會順很多。匯出一定用原檔畫質。'),2600);
   if(skip.length)toast('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));
   if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}}
@@ -413,7 +413,11 @@ function buildTL(){buildHead();const sc=$('#tlScroll'),W=Math.max(sc.clientWidth
   for(const tr of TRACKS){const row=el('div','trow'+(tr.hide?' hid':'')+(tr.lock?' lk':'')+(tr.kind==='a'&&!trackAudible({track:tr.id})?' quiet':''));row.dataset.track=tr.id;
     row.ondragover=e=>{if([...e.dataTransfer.types].includes('text/raby-media')){e.preventDefault();row.classList.add('over');}};row.ondragleave=()=>row.classList.remove('over');
     row.ondrop=e=>{row.classList.remove('over');const m=P.media.find(x=>x.id===+e.dataTransfer.getData('text/raby-media'));if(!m)return;e.preventDefault();if(tr.lock)return toast('這條軌道鎖住了');const need=m.kind==='audio'?'a':'v';
-      const track=tr.kind===need?tr.id:(need==='a'?'A1':'V1'),r=row.getBoundingClientRect(),c=mkClip(m,track,Math.max(0,(e.clientX-r.left)/P.pps));P.clips.push(c);place(c,null);P.sel=c.id;commit();};
+      const track=tr.kind===need?tr.id:(need==='a'?'A1':'V1'),r=row.getBoundingClientRect();
+      /* v59：放下時靠齊 0、播放頭、其他片段頭尾（8 像素內）；放在上層軌道的圖片照原本大小（Logo 不會蓋滿整個畫面） */
+      let st=Math.max(0,(e.clientX-r.left)/P.pps);{let bd=8/P.pps,best=st;for(const v of[0,P.t,...P.clips.flatMap(k=>[k.start,k.start+k.dur])]){const d=Math.abs(v-st);if(d<bd){bd=d;best=v;}}st=best;}
+      const c=mkClip(m,track,st);if(m.kind==='image'&&track!=='V1'&&m.w&&m.h){c.fit='contain';c.scale=+Math.min(1,1/Math.min(P.w/m.w,P.h/m.h)).toFixed(3);}
+      P.clips.push(c);place(c,null);P.sel=c.id;commit();};
     row.onpointerdown=e=>{if(e.target===row){P.sel=null;if(P.selTrack){P.selTrack=null;buildHead();}markSel();buildProps();scrub(e);}};
     for(const c of P.clips.filter(c=>c.track===tr.id&&nestVis(c)))row.append(clipEl(c));rows.append(row);}
   drawRuler();}

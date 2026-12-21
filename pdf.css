@@ -20,8 +20,9 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.
 .tile .pno{font-size:38px;font-weight:800;color:#c9cad1}
 .tile .cap{width:100%;font-size:11px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
 .tile .tbar{width:100%;display:flex;align-items:center;gap:4px}
+.tile .tbar .idx{white-space:nowrap}
 .tile .idx{flex:1;font-size:12px}
-.tile .tbar button{padding:1px 7px}
+.tile .tbar button{padding:1px 6px}
 .tile>.paper{min-height:0}
 .tile{min-height:214px;justify-content:space-between}
 #side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
