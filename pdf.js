@@ -44,6 +44,8 @@ function parseIndirect(b,off,doc){const lx=new Lexer(b,off);lx.skip();const n=lx
 async function pipe(u8,ts){return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ts)).arrayBuffer());}
 const inflate=u8=>pipe(u8,new DecompressionStream('deflate'));
 const deflate=u8=>pipe(u8,new CompressionStream('deflate'));
+/* v57：自己加上去的內容（改字、簽名、註解…）用 Flate 壓縮，以前沒壓，300 頁每頁都改字的檔會變大 5 倍 */
+async function zStream(W,txt){const u=enc(txt);if(u.length<256)return W.stream('',u);return W.stream('/Filter /FlateDecode',await deflate(u));}
 
 /* ============ 解密（標準密碼保護：RC4 40／128、AES 128、AES 256） ============
    很多公司檔案只有「權限密碼」（可以打開、不能改），開啟密碼是空的，這種直接讀得進來；
@@ -890,7 +892,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const mk=(!noMarks&&it.marks&&it.marks.length?await marksOps(W,it,resources,S,doc):'')+fflat;
     const ov=mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
-      contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(W.stream('',enc('\nQ\n'+ov)))];}
+      contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
     if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note')){const nw=await annotObjs(W,it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);

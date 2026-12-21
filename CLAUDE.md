@@ -129,3 +129,4 @@
   - LR：照片匯入時記 `ow`/`oh`（原檔尺寸），畫面仍用長邊 4096；匯出 `fullPh()` 從原檔重新解碼完整解析度（上限 GL 最大貼圖），用完 close 並 `healDrop()`。去除雜物 `healSrc` 新增的點只補新的那一點（前面的點一樣才行）。
   - PR：`sync()` 只替播放頭前 3 秒到後 1.5 秒的片段開影片元件（`nearT()`，轉場的前一段一起算），其他的 `dropEl`；以前每段都開，366 段 4K 會讓分頁當掉。`loop()` 停著時用 `drawKeyChanged()`（時間、尺寸、畫質、選取、軌道隱藏、字型、目前片段 JSON、影片狀態）判斷要不要重畫。時間軸波形快取 `WAVE`（媒體、入點、長度、速度、寬度）。
   - 測試：/home/user/t/v57/aistress.mjs、aiprof.mjs、pdft.mjs、reload.mjs（AI 自動存檔重開）、lrstress.mjs、lrprof.mjs（照片在 /home/user/t/v57/lr）、prstress.mjs（PROF=1 印分析）。無頭 Chrome 沒有 GPU，LR 調色和 PR 畫面的時間大多是軟體繪圖，真的電腦會快很多。
+- v58 PDF 大檔（300 頁，/home/user/t/v57/pdfstress.mjs、pdfsz.mjs，產生器在 /home/user/t/v57/pdf）：`buildPDF` 加在頁面後面的內容（改字、簽名、註解…）用 `zStream(W,文字)` Flate 壓縮（256 位元組以下不壓）；以前沒壓，每頁都改字的檔會變 5 倍大。AE 105 個圖層壓力測試沒有問題（/home/user/t/v57/aestress.mjs）。poppler 讀 reportlab 的 MSung-Light（UniGB-UCS2-H＋Adobe-CNS1）會報 Unknown font tag，是測試機沒裝 CMap 資料，不是我們的錯。
