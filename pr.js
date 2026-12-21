@@ -76,7 +76,7 @@ async function importMedia(files){let added=0,bigN=0;const skip=[];
     const miss=P.media.find(m=>m.missing&&m.name===f.name);
     if(miss){Object.assign(miss,info,{url,missing:false,kind,file:f});delete miss.proxy;delete miss.proxyState;added++;if(kind!=='image')peaksOf(f,miss);if(proxyOn&&needProxy(miss))queueProxy(miss);continue;}
     const m={id:uid++,name:f.name,kind,url,file:f,...info};P.media.push(m);added++;if(kind!=='image')peaksOf(f,m);if(proxyOn&&needProxy(m)){queueProxy(m);bigN=(bigN||0)+1;}
-    if(!P.clips.length&&!P.sizeTouched&&kind==='video'&&P.media.filter(x=>x.kind==='video').length===1){const w0=P.w,h0=P.h;if(m.w>m.h)setSize(1920,1080,true);else if(m.w===m.h)setSize(1080,1080,true);else setSize(1080,1920,true);if(P.w!==w0||P.h!==h0){buildProps();setTimeout(()=>{if(!P.sizeTouched)toast('畫面比例照第一支影片改成「'+$('#sSize').selectedOptions[0].text+'」，要做直式短影音請在上面「畫面」改回 9:16');},4200);}}}
+    if(!P.clips.length&&!P.sizeTouched&&curWs!=='vertical'&&kind==='video'&&P.media.filter(x=>x.kind==='video').length===1){const w0=P.w,h0=P.h;if(m.w>m.h)setSize(1920,1080,true);else if(m.w===m.h)setSize(1080,1080,true);else setSize(1080,1920,true);if(P.w!==w0||P.h!==h0){buildProps();setTimeout(()=>{if(!P.sizeTouched&&!(P.w===1080&&P.h===1920))toast('畫面比例照第一支影片改成「'+$('#sSize').selectedOptions[0].text+'」，要做直式短影音請在上面「畫面」改回 9:16');},4200);}}}
   if(bigN)setTimeout(()=>toast('有 '+bigN+' 支是 4K、高畫質或 120 格的影片，正在背景做「預覽用小檔」，做好後預覽會順很多。匯出一定用原檔畫質。'),2600);
   if(skip.length)toast('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));
   if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}}
@@ -1099,6 +1099,19 @@ window.duckK=duckK;
     if(n){sec.append(uiRow('變化方式',uiSelect(()=>c.kfE==='linear'?'linear':'smooth',v=>c.kfE=v,[['smooth','慢進慢出（自然）'],['linear','等速']])));
       const ls=el('div','kfList');ls.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 0';c.kf.forEach(k=>{const b=el('button','',tcStr(c.start+k.t));b.title=kfProps(c).map(p=>NAMES[p]+' '+R(k[p])).join('、');if(Math.abs(k.t-(P.t-c.start))<=tol())b.classList.add('on');b.onclick=()=>{pause();seek(c.start+k.t);};ls.append(b);});sec.append(ls);}
     const after=[...B.querySelectorAll('.psec')].find(s=>/^(畫面|字幕)/.test(s.dataset.sec||''));if(after)after.after(sec);else B.append(sec);};
+  /* 拉到影片結尾：Logo、字幕、音樂一鍵跟主影片一樣長 */
+  function mainEnd(c){const v1=P.clips.filter(k=>k!==c&&k.track==='V1'&&!k.nest);const pool=v1.length?v1:P.clips.filter(k=>k!==c&&kindOf(k)==='v'&&!k.nest);return pool.reduce((a,k)=>Math.max(a,k.start+k.dur),0);}
+  function toEnd(c){if(!c)throw new Error('先點選一個片段');if(trackLocked(c))throw new Error('這條軌道鎖住了');const e=mainEnd(c);if(!(e>c.start+.1))throw new Error('影片 1 上沒有比這段開始還晚的影片');
+    let d=e-c.start,short=false;if(hasSrc(c)){const m=mediaOf(c),mx=(m.dur-c.in)/c.speed;if(d>mx){d=mx;short=true;}}c.dur=Math.round(d*1000)/1000;
+    if(kindOf(c)==='a'&&!short&&!(c.fadeOut>0))c.fadeOut=1.5;return{dur:c.dur,short};}
+  reg('clip.toEnd','長度拉到影片結尾（Logo、字幕、背景音樂跟主影片一樣長，音樂會自動淡出）','clip',a=>toEnd(cmdClip(a)));
+  const _bp2=buildProps;buildProps=function(){_bp2.apply(this,arguments);const c=sel();if(!c||(c.track==='V1'&&c.kind!=='text'))return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
+    const b=uiBtn('長度拉到影片結尾',()=>{try{const r=toEnd(c);commit();toast(r.short?'素材不夠長，拉到素材的最後（'+R(r.dur)+' 秒），後面會沒有畫面或聲音':'已拉到影片結尾（'+R(r.dur)+' 秒）'+(kindOf(c)==='a'?'，最後 1.5 秒自動淡出':''));}catch(e){toast(e.message);}});b.id='bToEnd';b.title='跟影片 1 的最後一段一起結束';sec.append(uiRow('',b));};
+  /* 時間軸自動放大：片段只佔一小段時（剛開始剪），自動放大到看得清楚；使用者自己縮放過就不再動 */
+  let userZoom=false;$('#zoom').addEventListener('input',()=>{userZoom=true;});$('#bFitTL').addEventListener('click',()=>{userZoom=true;});
+  $('#tlScroll').addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey||e.altKey)userZoom=true;},true);
+  addEventListener('keydown',e=>{if((e.key==='='||e.key==='-'||e.key==='+')&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName))userZoom=true;},true);
+  const _cm2=commit;commit=function(){const r=_cm2.apply(this,arguments);try{if(!userZoom&&!P.openNest){const sc=$('#tlScroll'),W=sc.clientWidth-60,T=total();if(T>.5&&W>200&&T*P.pps<W*.45){const np=Math.min(400,W*.85/T);if(np>P.pps*1.2)setPps(np,0);}}}catch(e){}return r;};
   /* 播放頭跨過關鍵影格時更新面板按鈕（只在選取的片段有關鍵影格時） */
   let lastHere=null;setInterval(()=>{const c=sel();if(!c||!c.kf||P.playing)return;const h=kfHere(c),id=h?c.id+':'+h.t:'';if(id!==lastHere){lastHere=id;buildProps();}},250);
   /* 時間軸片段上畫菱形 */

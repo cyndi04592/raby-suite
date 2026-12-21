@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pr.css?v=71">
-<link rel="stylesheet" href="shared/theme.css?v=71">
+<link rel="stylesheet" href="pr.css?v=72">
+<link rel="stylesheet" href="shared/theme.css?v=72">
 </head>
 <body>
 <div id="app">
@@ -62,17 +62,17 @@
     <span id="tc">00:00.00 / 00:00.00</span>
     <label id="pqBox" title="預覽畫質越低，播放越順。匯出永遠是完整畫質，不受影響" style="color:var(--mut);white-space:nowrap">預覽 <select id="sPq"><option value="auto">自動（建議）</option><option value="1">完整</option><option value="0.5">一半</option><option value="0.25">四分之一</option></select></label>
     <span class="sep"></span>
-    <button id="bSplit" title="S">分割</button>
+    <button id="bSplit" title="Ctrl+K｜在播放頭切開">分割</button>
     <button id="bDel" title="Delete">刪除</button>
     <button id="bRipple" title="Shift+Delete">刪除並補位</button>
-    <button id="bDup" title="Ctrl+D">複製片段</button>
+    <button id="bDup" title="複製這段（也可以 Alt 拖曳片段，或 Ctrl+C／Ctrl+V）">複製</button>
     <button id="bFx" title="加上電影感、復古、故障、綠幕去背等特效">特效</button>
-    <button id="bTrans" title="W｜兩段影片接在一起的地方加轉場。選一段影片再按，就換這段前面的轉場；沒選就全部接縫一起加">加轉場</button>
+    <button id="bTrans" title="Ctrl+D｜兩段影片接在一起的地方加轉場。選一段影片再按，就換這段前面的轉場；沒選就全部接縫一起加">加轉場</button>
     <span class="sep"></span>
     <button id="bText" title="T">＋字幕</button>
     <button id="bShot" title="把目前畫面存成 PNG">截圖</button>
     <span class="grow"></span>
-    <label style="color:var(--mut);display:flex;align-items:center;gap:6px">時間軸縮放 <input type="range" id="zoom" min="5" max="400" value="60"></label>
+    <label title="時間軸縮放（Alt＋滾輪、＝／－）" style="color:var(--mut);display:flex;align-items:center;gap:4px">⇔ <input type="range" id="zoom" min="5" max="400" value="60" style="width:90px"></label>
     <button id="bFitTL">看全部</button>
   </div>
   <div id="tl">
@@ -126,11 +126,11 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/fastexport.js?v=71"></script>
-<script src="shared/gif.js?v=71"></script>
-<script src="shared/ai-connect.js?v=71"></script>
-<script src="shared/nav.js?v=71"></script>
-<script src="shared/autosave.js?v=71"></script>
-<script src="pr.js?v=71"></script>
+<script src="shared/fastexport.js?v=72"></script>
+<script src="shared/gif.js?v=72"></script>
+<script src="shared/ai-connect.js?v=72"></script>
+<script src="shared/nav.js?v=72"></script>
+<script src="shared/autosave.js?v=72"></script>
+<script src="pr.js?v=72"></script>
 </body>
 </html>
