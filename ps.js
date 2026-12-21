@@ -1451,7 +1451,7 @@ var FILTERS={
  edge:{n:'找出邊緣（線稿）',g:'風格化',p:[['amt','強度（%）',10,400,100]]},
  denoise:{n:'減少雜訊（保留邊緣）',g:'雜訊',p:[['amt','強度',1,100,55],['r','範圍（像素）',1,20,3,.5],['keep','保留細節（%）',0,100,20]]},
  median:{n:'中間值（去斑點）',g:'雜訊',p:[['r','範圍（像素）',1,15,2]]},
- skin:{n:'磨皮（保留毛孔紋理）',g:'人像',p:[['amt','強度（%）',0,100,60],['r','斑點大小（像素）',2,60,10,.5],['tex','保留毛孔紋理（%）',0,100,70],['only','只修皮膚的顏色','chk',true]]},
+ skin:{n:'自然修膚（保留毛孔）',g:'人像',p:[['amt','強度（%）',0,100,35],['r','斑點大小（像素）',2,60,8,.5],['tex','保留毛孔紋理（%）',0,100,100],['only','只修皮膚的顏色','chk',true]]},
  lens:{n:'鏡頭模糊（散景）',g:'模糊',p:[['r','光圈大小（像素）',1,120,14,.5],['bright','亮點變光斑（%）',0,100,40],['th','亮點門檻',150,255,215]]},
 };
 const fdef=a=>a[2]==='chk'||a[2]==='sel'?a[3]:a[4];
@@ -1490,18 +1490,20 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
       for(let c=0;c<3;c++){const X=new Float32Array(N),X2=new Float32Array(N);for(let i=0;i<N;i++){const v=A[i*4+c];X[i]=v;X2[i]=v*v;}const m=box(X),m2=box(X2),a=new Float32Array(N),b=new Float32Array(N);
         for(let i=0;i<N;i++){const vr=m2[i]-m[i]*m[i],k=vr/(vr+eps);a[i]=k;b[i]=m[i]-k*m[i];}const ma=box(a),mb=box(b);for(let i=0;i<N;i++){const v=ma[i]*X[i]+mb[i];B[i*4+c]=v+(X[i]-v)*keep;}}
       for(let i=0;i<N;i++)B[i*4+3]=A[i*4+3];});}
-  case'skin':{/* 磨皮：在縮小的圖上做保留邊緣的平滑（導向濾波），算出「要修掉多少」再放大加回原圖，所以毛孔紋理本來就在；
-      tex＜100 時再拿掉一部分最細的紋理。只修膚色範圍（YCbCr）。縮小算＝大圖也快（2400 萬像素約 1 秒） */
-    const rp=Math.max(1,R(p.r)),f=Math.max(1,Math.min(8,rp/2.5)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f));
-    const sm=mk(sw,sh),sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sw,sh);
-    const lo=runFilter(sm,'denoise',{amt:Math.min(100,35+p.amt*.65),r:Math.max(1,p.r/f),keep:0},res),sd=sc.getImageData(0,0,sw,sh).data,ld=lo.getContext('2d').getImageData(0,0,sw,sh),L=ld.data;
-    for(let q=0;q<L.length;q+=4){for(let c=0;c<3;c++)L[q+c]=Math.max(0,Math.min(255,128+(L[q+c]-sd[q+c])));L[q+3]=255;}lo.getContext('2d').putImageData(ld,0,0);
-    const up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(lo,0,0,W,H);const Dd=uc.getImageData(0,0,W,H).data;
-    const t=p.tex/100,F=t<1?blurCvF(src,Math.max(.6,R(1.1))).getContext('2d').getImageData(0,0,W,H).data:null,k=p.amt/100,only=p.only!==false;
+  case'skin':{/* v69 自然修膚（高低頻分開）：照片拆成三層：細紋理（毛孔，原封不動）、中間層（斑點、泛紅、暗沉，這次要修的）、
+      大範圍明暗（臉的立體感，原封不動）。中間層＝「斑點大小」模糊 − 4 倍大的模糊，只把這層減弱：膚色變均勻但光影和毛孔都在，不會塑膠感。
+      顏色不均修得比明暗多（明暗全拿掉臉會平）。tex＜100 才會再柔一點最細的紋理。大模糊在縮小圖上算＝大圖也快。 */
+    const rp=Math.max(1,R(p.r)),k=p.amt/100,only=p.only!==false,t=p.tex/100;
+    const lowAt=(sig)=>{const f=Math.max(1,Math.min(16,sig/3)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f)),sm=mk(sw,sh),sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sw,sh);
+      const b=blurCvF(sm,sig/f),up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(b,0,0,W,H);return uc.getImageData(0,0,W,H).data;};
+    const B1=lowAt(rp*.6),B2=lowAt(rp*2.4),F=t<1?blurCvF(src,Math.max(.6,R(1.1))).getContext('2d').getImageData(0,0,W,H).data:null;
     const ss=(x,a,b)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
-    return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){let m=1;if(only){const r=A[i]+Dd[i]-128,g=A[i+1]+Dd[i+1]-128,b=A[i+2]+Dd[i+2]-128,cb=128-.168736*r-.331264*g+.5*b,cr=128+.5*r-.418688*g-.081312*b;m=ss(cb,72,84)*(1-ss(cb,124,136))*ss(cr,128,138)*(1-ss(cr,172,184));}
+    return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){let m=1;if(only){const r=B2[i],g=B2[i+1],b=B2[i+2],cb=128-.168736*r-.331264*g+.5*b,cr=128+.5*r-.418688*g-.081312*b;m=ss(cb,72,84)*(1-ss(cb,124,136))*ss(cr,128,138)*(1-ss(cr,172,184));}
       const w=k*m;if(w<=0){B[i]=A[i];B[i+1]=A[i+1];B[i+2]=A[i+2];B[i+3]=A[i+3];continue;}
-      for(let c=0;c<3;c++){let v=A[i+c]+(Dd[i+c]-128)*w;if(F)v-=(A[i+c]-F[i+c])*(1-t)*w;B[i+c]=v;}B[i+3]=A[i+3];}});}
+      const d0=B1[i]-B2[i],d1=B1[i+1]-B2[i+1],d2=B1[i+2]-B2[i+2],dl=(d0*.299+d1*.587+d2*.114);
+      /* 比周圍暗的斑點（痘疤、黑眼圈邊）多修一點，比周圍亮的（臉上的亮面）少修，保留光澤 */
+      const lw=w*(dl<0?.85:.45),cw=w*1.15;
+      for(let c=0;c<3;c++){const d=c===0?d0:c===1?d1:d2;let v=A[i+c]-dl*lw-(d-dl)*Math.min(1,cw);if(F)v-=(A[i+c]-F[i+c])*(1-t)*w;B[i+c]=v;}B[i+3]=A[i+3];}});}
   case'median':{const r=Math.max(1,Math.min(30,Math.round(R(p.r))));return pix(src,(A,B,W2,H2)=>{const h=new Int32Array(256),half=((2*r+1)*(2*r+1));
     for(let c=0;c<4;c++){if(c===3){for(let i=3;i<A.length;i+=4)B[i]=A[i];break;}for(let y=0;y<H2;y++){h.fill(0);let n=0;const y0=Math.max(0,y-r),y1=Math.min(H2-1,y+r);
         for(let yy=y0;yy<=y1;yy++)for(let xx=0;xx<=Math.min(W2-1,r);xx++){h[A[(yy*W2+xx)*4+c]]++;n++;}
@@ -2043,9 +2045,11 @@ function bgCleanMask(src,tol){const W=src.width,H=src.height,k=Math.min(1,700/Ma
   const a=mk(w,h),ac=a.getContext('2d',{willReadFrequently:true});ac.imageSmoothingQuality='high';ac.filter='blur(0.7px)';ac.drawImage(src,0,0,w,h);const D=ac.getImageData(0,0,w,h).data;
   const F=bgFit(D,w,h),mod=new Float32Array(N*3);for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let ch=0;ch<3;ch++)mod[(y*w+x)*3+ch]=F.ev(F.C[ch],x/w,y/h);
   const m=new Uint8Array(N),q=new Int32Array(N),dev=new Float32Array(N),over=new Float32Array(N),step=3.2;
-  const flood=()=>{for(let p=0;p<N;p++){let s2=0,o=0;for(let ch=0;ch<3;ch++){const d=D[p*4+ch]-mod[p*3+ch];s2=Math.max(s2,Math.abs(d));o=Math.max(o,d);}dev[p]=s2;over[p]=o;}
+  const flood=(relax)=>{for(let p=0;p<N;p++){let s2=0,o=0;for(let ch=0;ch<3;ch++){const d=D[p*4+ch]-mod[p*3+ch];s2=Math.max(s2,Math.abs(d));o=Math.max(o,d);}dev[p]=s2;over[p]=o;}
     /* 比背景面暗（影子）放寬，比背景面亮（白衣服）收緊 */
-    const okP=p=>dev[p]<tol&&over[p]<Math.max(6,tol*.25);m.fill(0);let qh=0,qt=0;
+    /* v69 relax：地板反光這種「比背景亮、但顏色（色偏）跟背景一樣、而且平滑」的地方也算背景（以前會留下一塊塊亮斑） */
+    const chr=p=>{const a=(D[p*4]+D[p*4+1]+D[p*4+2])/3,b=(mod[p*3]+mod[p*3+1]+mod[p*3+2])/3;let c=0;for(let ch=0;ch<3;ch++)c=Math.max(c,Math.abs((D[p*4+ch]-a)-(mod[p*3+ch]-b)));return c;};
+    const okP=p=>dev[p]<tol&&(over[p]<Math.max(6,tol*.25)||(relax&&over[p]<tol*.7&&chr(p)<3.5));m.fill(0);let qh=0,qt=0;
     const seed=p=>{if(!m[p]&&dev[p]<tol*.5&&okP(p)){m[p]=1;q[qt++]=p;}};for(let x=0;x<w;x++){seed(x);seed((h-1)*w+x);}for(let y=0;y<h;y++){seed(y*w);seed(y*w+w-1);}
     while(qh<qt){const p=q[qh++],x=p%w,y=(p-x)/w;for(const [dx,dy] of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=w||ny>=h)continue;const n=ny*w+nx;if(m[n]||!okP(n))continue;
         if(Math.max(Math.abs(D[n*4]-D[p*4]),Math.abs(D[n*4+1]-D[p*4+1]),Math.abs(D[n*4+2]-D[p*4+2]))>step)continue;m[n]=1;q[qt++]=n;}}};
@@ -2054,7 +2058,7 @@ function bgCleanMask(src,tol){const W=src.width,H=src.height,k=Math.min(1,700/Ma
     const mc=modelCv.getContext('2d',{willReadFrequently:true});mc.clearRect(0,0,w,h);mc.filter=`blur(${Math.max(4,Math.round(Math.max(w,h)/14))}px)`;mc.drawImage(t,0,0);mc.filter='none';
     const md=mc.getImageData(0,0,w,h).data;for(let p=0;p<N;p++){const al=md[p*4+3]/255,wq=Math.min(1,al*4);for(let ch=0;ch<3;ch++){const e=F.ev(F.C[ch],(p%w)/w,Math.floor(p/w)/h);mod[p*3+ch]=al>0.01?md[p*4+ch]*wq+e*(1-wq):e;}}
     const oid=mc.createImageData(w,h);for(let p=0;p<N;p++){for(let ch=0;ch<3;ch++)oid.data[p*4+ch]=mod[p*3+ch];oid.data[p*4+3]=255;}mc.putImageData(oid,0,0);};
-  flood();refit();flood();refit();
+  flood();refit();flood();refit();flood(true);
   /* 主體裡的小洞不要；背景裡被圍住的小塊（灰塵、小雜點）補進背景 */
   const lab=new Int32Array(N).fill(-1),sizes=[];for(let p=0;p<N;p++){if(m[p]||lab[p]>=0)continue;const id=sizes.length;let n=0;const st=[p];lab[p]=id;while(st.length){const c=st.pop();n++;const x=c%w,y=(c-x)/w;for(const [dx,dy] of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=w||ny>=h)continue;const nn=ny*w+nx;if(!m[nn]&&lab[nn]<0){lab[nn]=id;st.push(nn);}}}sizes.push(n);}
   const small=N*.0015;for(let p=0;p<N;p++)if(!m[p]&&sizes[lab[p]]<small)m[p]=1;
@@ -2066,16 +2070,19 @@ function bgCleanApply(l,o){o=o||{};const level=clamp(+o.level||245,180,255),shad
   const src=o.src||l.bmp,W=src.width,H=src.height,r=o.res||bgCleanMask(src,tol);/* 背景顏色：給 color（例如帶一點粉的白 #faf6f5）就照它，不然是中性白 */let tc=[level,level,level];if(o.color){const h=hexRgb(o.color);if(h)tc=[h[0],h[1],h[2]].map(v=>v*level/Math.max(1,Math.max(h[0],h[1],h[2])));}
   const sd=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H),md=r.mask.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,d=sd.data;
   const big=mk(W,H),bgc=big.getContext('2d',{willReadFrequently:true});bgc.imageSmoothingQuality='high';bgc.drawImage(r.model,0,0,W,H);const Md=bgc.getImageData(0,0,W,H).data;
-  for(let p=0;p<d.length;p+=4){const m=md[p+3]/255;if(m<=0)continue;for(let ch=0;ch<3;ch++){const M=Math.max(8,Md[p+ch]);let rr=d[p+ch]/M;if(rr<1)rr=1-(1-rr)*shadow;const t=tc[ch]*rr;d[p+ch]+=(t-d[p+ch])*m;}}
+  /* v69 柔光漸層 light（0-100）：像棚燈打在背景紙上，中間偏上最亮、往四角和地面慢慢暗一點（最多約 12%），背景才有空氣感，不是一片死白 */
+  const lg=clamp(+o.light||0,0,100)/100,cx=W*.5,cy=H*.36,rx=W*.75,ry=H*.8;
+  for(let p=0;p<d.length;p+=4){const m=md[p+3]/255;if(m<=0)continue;let g=1;if(lg>0){const q=p>>2,x=q%W,y=(q/W)|0,dx=(x-cx)/rx,dy=(y-cy)/ry,dd=Math.min(1.6,dx*dx+dy*dy);g=1-lg*.12*dd*(1-dd*.2);}
+    for(let ch=0;ch<3;ch++){const M=Math.max(8,Md[p+ch]);let rr=d[p+ch]/M;if(rr<1)rr=1-(1-rr)*shadow;const t=tc[ch]*rr*g;d[p+ch]+=(t-d[p+ch])*m;}}
   const out=mk(W,H);out.getContext('2d').putImageData(sd,0,0);return{cv:out,res:r};}
 function bgClean(l,o){if(l.type!=='image')throw new Error('要選照片圖層');const r=bgCleanApply(l,o);l.bmp=r.cv;cache.delete(l.id);if(typeof MIP!=='undefined'&&MIP.delete)MIP.delete(l.id);S._lbl='棚拍背景變乾淨';commit();dirty();return{share:Math.round(r.res.share*100)};}
-reg('image.cleanBackground','棚拍背景變乾淨：淺色背景變均勻的白／淺灰，去掉上亮下暗和色偏，地上影子可保留（不是 AI，白衣服貼白牆又沒有邊時可能被當成背景）','layer, level（背景亮度 180-255，預設 245）, color（背景色調，例如 #faf6f5 帶一點粉，不給＝中性白）, shadow（保留影子 0-100，預設 70）, tol（多像背景才算背景 10-90，預設 40）',a=>bgClean(cmdLayer(a),a));
+reg('image.cleanBackground','棚拍背景變乾淨：淺色背景變均勻的白／淺灰，去掉上亮下暗和色偏，地上影子可保留（不是 AI，白衣服貼白牆又沒有邊時可能被當成背景）','layer, level（背景亮度 180-255，預設 245）, color（背景色調，例如 #faf6f5 帶一點粉，不給＝中性白）, shadow（保留影子 0-100，預設 70）, light（柔光漸層 0-100，中間亮四周微暗，預設 0）, tol（多像背景才算背景 10-90，預設 40）',a=>bgClean(cmdLayer(a),a));
 function bgCleanUI(){const l=sel();if(!l||l.type!=='image'){toast('先選一張照片圖層');return;}if(fdlg)fdlg.remove();
-  const orig=l.bmp,P={level:245,shadow:70,tol:40};let res=null,tm=null;
+  const orig=l.bmp,P={level:245,shadow:70,tol:40,light:40};let res=null,tm=null;
   const d=el('div','');fdlg=d;d.id='fDlg';d.style.cssText='position:fixed;right:300px;top:110px;z-index:60;width:320px;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:14px;padding:12px;color:var(--tx,#eee);font-size:13px;box-shadow:0 12px 40px #0008';
   d.append(el('h4','','棚拍背景變乾淨'));const tip=el('div','','把灰灰、不均勻、偏色的淺色背景變成乾淨的白。照片背景要是單純的淺色牆或背景紙。');tip.style.cssText='opacity:.75;margin-bottom:6px;line-height:1.5';d.append(tip);
   const prev=()=>{clearTimeout(tm);tm=setTimeout(()=>{const r=bgCleanApply(l,{...P,src:orig,res});res=r.res;l.bmp=r.cv;cache.delete(l.id);dirty();},80);};
-  [['level','背景亮度',200,255],['shadow','保留地上影子（%）',0,100],['tol','背景範圍（越大吃越多）',10,90]].forEach(([k,t,a,b])=>{const r=el('div','row');r.style.cssText='display:flex;align-items:center;gap:6px;margin:6px 0';const lb=el('label','',t);lb.style.minWidth='120px';const rg=el('input');rg.type='range';rg.min=a;rg.max=b;rg.value=P[k];rg.style.flex='1';const n=el('span','',P[k]);
+  [['level','背景亮度',200,255],['light','柔光漸層（中間亮、四周微暗）',0,100],['shadow','保留地上影子（%）',0,100],['tol','背景範圍（越大吃越多）',10,90]].forEach(([k,t,a,b])=>{const r=el('div','row');r.style.cssText='display:flex;align-items:center;gap:6px;margin:6px 0';const lb=el('label','',t);lb.style.minWidth='120px';const rg=el('input');rg.type='range';rg.min=a;rg.max=b;rg.value=P[k];rg.style.flex='1';const n=el('span','',P[k]);
     rg.oninput=()=>{P[k]=+rg.value;n.textContent=rg.value;if(k==='tol')res=null;prev();};r.append(lb,rg,n);d.append(r);});
   {const r=el('div','row');r.style.cssText='display:flex;align-items:center;gap:6px;margin:6px 0';const lb=el('label','','背景色調');lb.style.minWidth='120px';const c=el('input');c.type='color';c.value='#ffffff';c.oninput=()=>{P.color=c.value;prev();};const w2=el('button','','白');w2.onclick=()=>{c.value='#ffffff';P.color=null;prev();};const pk=el('button','','粉白');pk.onclick=()=>{c.value='#fbf5f4';P.color='#fbf5f4';prev();};const gy=el('button','','淺灰藍');gy.onclick=()=>{c.value='#eef1f6';P.color='#eef1f6';prev();};r.append(lb,c,w2,pk,gy);d.append(r);}
   const b=el('div','btns');b.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:8px';const ok=el('button','pri','確定'),no=el('button','','取消');b.append(no,ok);d.append(b);document.body.append(d);
