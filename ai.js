@@ -65,7 +65,7 @@ function boxOf(o){
   return{cx:b.x+b.width/2,cy:b.y+b.height/2,w:b.width,h:b.height,rot:o.type==='text'?o.rot:0};}
 function corners(b){const a=rad(b.rot);return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([hx,hy])=>rotP(b.cx+hx*b.w/2,b.cy+hy*b.h/2,b.cx,b.cy,a));}
 /* v38：物件縮圖（把畫面上那個物件複製一份縮小），一眼看出哪個是哪個 */
-function objThumb(o){const e=els.get(o.id);if(!e||o.isMask||o.type==='text')return null;let b;try{b=o.type==='text'?tboxes.get(o.id):e.getBBox();}catch(er){return null;}if(!b||!(b.width>0||b.height>0))return null;
+function objThumb(o){const e=els.get(o.id);if(!e||o.isMask||o.type==='text')return null;let b;try{if(o.type==='path'&&!o.rot){const a=aabb([o]);b={x:a.x,y:a.y,width:a.w,height:a.h};}else b=e.getBBox();}catch(er){return null;}if(!b||!(b.width>0||b.height>0))return null;
   const pad=Math.max(b.width,b.height)*.08+1,t=document.createElementNS('http://www.w3.org/2000/svg','svg');t.setAttribute('viewBox',`${b.x-pad} ${b.y-pad} ${b.width+pad*2} ${b.height+pad*2}`);t.setAttribute('class','lthumb');
   t.style.cssText='width:34px;height:26px;flex:none;border-radius:4px;background:repeating-conic-gradient(#3a3a40 0 25%,#2a2a2e 0 50%) 0 0/8px 8px';const c=e.cloneNode(true);c.removeAttribute('id');c.style.display='';c.setAttribute('pointer-events','none');t.append(c);return t;}
 function aabb(list){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const o of list)for(const[x,y]of corners(boxOf(o))){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}return{x:x0,y:y0,w:x1-x0,h:y1-y0};}
@@ -333,7 +333,7 @@ svg.addEventListener('pointerdown',e=>{
       else{const[hx,hy]=ds.h.split(',').map(Number);drag={mode:'resize',orig,boxes,hx,hy};}
       return;}
     const o=hitObj(e,raw);
-    if(o){const gi=expand([o.id]);if(e.shiftKey){setSel(S.sel.includes(o.id)?S.sel.filter(x=>!gi.includes(x)):[...new Set([...S.sel,...gi])]);}else if(!S.sel.includes(o.id))setSel(gi);
+    if(o){if(S.inGrp&&o.g!==S.inGrp)S.inGrp=null;const gi=(o.g&&S.inGrp===o.g)||e.ctrlKey&&o.g?[o.id]:expand([o.id]);if(e.shiftKey){setSel(S.sel.includes(o.id)?S.sel.filter(x=>!gi.includes(x)):[...new Set([...S.sel,...gi])]);}else if(!S.sel.includes(o.id))setSel(gi);
       const list=selObjs().filter(x=>!x.locked);drag={mode:'move',p0:p,orig:list.map(clone),moved:false,alt:e.altKey,bb:list.length?aabb(list):null,sn:snapTargets(list)};}
     else{if(!e.shiftKey)setSel([]);drag={mode:'marquee',p0:raw,base:[...S.sel]};}
     return;}
@@ -441,8 +441,8 @@ function cssHex(v){if(!v||v==='none')return null;const m=v.match(/rgba?\(([^)]+)
 function importSVG(txt,fitIn){const docu=new DOMParser().parseFromString(txt,'image/svg+xml'),root=docu.documentElement;if(root.nodeName!=='svg')return toast('這不是有效的 SVG');
   const host=el('div');host.style.cssText='position:fixed;left:-99999px;top:0;opacity:0;pointer-events:none';const s=document.importNode(root,true);host.append(s);document.body.append(host);
   const vb=s.viewBox&&s.viewBox.baseVal,W=parseFloat(s.getAttribute('width'))||(vb&&vb.width)||1000,H=parseFloat(s.getAttribute('height'))||(vb&&vb.height)||1000;s.setAttribute('width',W);s.setAttribute('height',H);
-  const ids=[];
-  s.querySelectorAll('rect,circle,ellipse,line,polyline,polygon,path,text,image').forEach(e=>{if(e.closest('defs,clipPath,mask,pattern,symbol,marker'))return;const m=e.getCTM();if(!m)return;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')return;
+  const ids=[],gmap=new Map();
+  s.querySelectorAll('rect,circle,ellipse,line,polyline,polygon,path,text,image').forEach(e=>{let top=e;while(top.parentNode&&top.parentNode!==s)top=top.parentNode;if(e.closest('defs,clipPath,mask,pattern,symbol,marker'))return;const m=e.getCTM();if(!m)return;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden')return;
     const g=n=>parseFloat(e.getAttribute(n))||0,T=(x,y)=>[m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f],sc=Math.sqrt(Math.abs(m.a*m.d-m.b*m.c))||1,tag=e.tagName.toLowerCase();let o;
     if(tag==='text'){const[x,y]=T(g('x'),g('y'));o=newObj('text',{x,y,text:e.textContent.trim()||' ',font:cs.fontFamily||FONTS[0][1],size:(parseFloat(cs.fontSize)||16)*sc,weight:String(parseInt(cs.fontWeight)>=600?700:400),anchor:cs.textAnchor||'start'});}
     else if(tag==='image'){const[x,y]=T(g('x'),g('y'));o=newObj('image',{x,y,w:g('width')*Math.hypot(m.a,m.b),h:g('height')*Math.hypot(m.c,m.d),href:e.getAttribute('href')||e.getAttributeNS('http://www.w3.org/1999/xlink','href')||''});}
@@ -454,7 +454,7 @@ function importSVG(txt,fitIn){const docu=new DOMParser().parseFromString(txt,'im
       else{const pts=(e.getAttribute('points')||'').trim().split(/[\s,]+/).map(parseFloat);if(pts.length<4)return;d='M'+pts.join(' ')+(tag==='polygon'?'Z':'');}
       const subs=parseD(d);if(!subs.length)return;o=newObj('path',{subs});mapSubs(o,o,T);}
     if(o.type!=='image'){const f=cssHex(cs.fill),st=cssHex(cs.stroke);o.fill={t:f?'solid':(/url/.test(cs.fill)?'solid':'none'),c:f||'#888888',c2:'#ffffff',a:0};o.stroke={on:!!st,c:st||'#000000',w:(parseFloat(cs.strokeWidth)||1)*sc,dash:'',cap:cs.strokeLinecap||'butt',join:cs.strokeLinejoin||'miter'};}
-    o.opacity=clamp(parseFloat(cs.opacity)||1,0,1);S.objs.push(o);ids.push(o.id);});
+    o.opacity=clamp(parseFloat(cs.opacity)||1,0,1);if(top!==e&&top.tagName&&top.tagName.toLowerCase()==='g'&&top.childElementCount>1){if(!gmap.has(top))gmap.set(top,uid++);o.g=gmap.get(top);}S.objs.push(o);ids.push(o.id);});
   host.remove();if(!ids.length)return toast('SVG 裡沒有可以匯入的圖形');
   if(fitIn){render();fitObjs(ids,.62);}else if(S.objs.length===ids.length){S.doc.w=Math.round(W);S.doc.h=Math.round(H);}
   S.sel=ids;setTool('select');commit();fit();toast(`已匯入 ${ids.length} 個物件`);}
@@ -496,15 +496,15 @@ async function aiDraw(prompt){const txt=await callLLM(ICON_SYS,'請畫：'+promp
 /* ---------- 範例作品（v29）：學 RA 給的參考的「手法」（半調網點、包浩斯幾何、刻度介面、放射扭曲線條），
    全部用程式自己算出來，匯入後每一塊都是可以改的向量。 ---------- */
 const f1=v=>Math.round(v*10)/10;
-const dot=(x,y,r)=>`M${f1(x-r)} ${f1(y)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(x+r)} ${f1(y)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(x-r)} ${f1(y)}Z`;
+const dot=(x,y,r)=>`<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}"/>`;/* v53：每個網點是自己的圓（整組放在群組裡，點兩下進群組可以單獨改） */
 const svgWrap=(w,h,body)=>`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 function seeded(n){let s=n;return()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648;};}
 const EXAMPLES=[
  ['半調漫波',()=>{let d='';const C=[[300,330],[770,720]];for(let r=14;r<780;r+=17){const n=Math.max(6,Math.round(2*Math.PI*r/17));for(let i=0;i<n;i++){const a=i/n*Math.PI*2,x=540+r*Math.cos(a),y=540+r*Math.sin(a);if(x<-10||y<-10||x>1090||y>1090)continue;const g=C.reduce((s,[cx,cy])=>s+Math.exp(-((x-cx)**2+(y-cy)**2)/(250*250)),0);const rr=7.6*Math.pow(Math.min(1,g),.75);if(rr>.7)d+=dot(x,y,rr);}}
-   return{w:1080,h:1080,bg:'#ffffff',body:`<path d="${d}" fill="#111111"/>`};}],
+   return{w:1080,h:1080,bg:'#ffffff',body:`<g fill="#111111">${d}</g>`};}],
  ['半調星芒',()=>{const st=[[330,330,270],[180,600,120],[790,330,150],[900,215,95],[640,830,180]];let d='';const sp=17;
    for(let y=sp/2;y<1080;y+=sp)for(let x=sp/2;x<1080;x+=sp){let v=0;for(const[cx,cy,s]of st){const q=Math.pow(Math.abs(x-cx)/s,2/3)+Math.pow(Math.abs(y-cy)/s,2/3);v=Math.max(v,1-q);}const rr=8.2*Math.min(1,v*1.5);if(rr>.8)d+=dot(x,y,rr);}
-   return{w:1080,h:1080,bg:'#f4f1ea',body:`<path d="${d}" fill="#161616"/>`};}],
+   return{w:1080,h:1080,bg:'#f4f1ea',body:`<g fill="#161616">${d}</g>`};}],
  ['刻度介面',()=>{const cx=-300,cy=540,R=760;const A0=Math.acos((0-cx)/R)*0+Math.asin(540/R)*.98,ax=a=>f1(cx+R*Math.cos(a)),ay=a=>f1(cy+R*Math.sin(a));let b=`<path d="M${ax(-A0)} ${ay(-A0)}A${R} ${R} 0 0 1 ${ax(A0)} ${ay(A0)}" fill="none" stroke="#cfcfcf" stroke-width="2"/>`;
    [-2,-1,0,1,2].forEach(k=>{const a=k*0.36,x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);b+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${k?6:8}" fill="${k?'#c4c4c4':'#222222'}"/>`;
      if(k)b+=`<text x="${f1(x+44)}" y="${f1(y+22)}" font-family="Georgia,serif" font-size="64" fill="#d2d2d2">0${k+3}</text>`;});
@@ -519,13 +519,13 @@ const EXAMPLES=[
    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){const x=ox+i*c,y=oy+j*c;
      if(i===0&&j===1){b+=`<path d="${half(x,y,'u')}" fill="#b5653a"/><path d="${half(x,y+6,'d')}" fill="#b5653a"/>`;continue;}
      if(i===2&&j===3){b+=`<circle cx="${x+c/2}" cy="${y+c/2}" r="${r}" fill="#ffffff"/><path d="M${x+c/2-r} ${y+c/2}H${x+c/2+r}" stroke="#e8e2d6" stroke-width="5" fill="none"/>`;continue;}
-     const p=rnd();if(p<.5){blk+=half(x-6,y,'l')+half(x+6,y,'r');}else{blk+=half(x,y-6,'u')+half(x,y+6,'d');}}
-   return{w:1080,h:1350,bg:'#e8e2d6',body:`<path d="${blk}" fill="#121212"/>`+b};}],
+     const p=rnd(),P2=(a,b)=>`<path d="${a}"/><path d="${b}"/>`;if(p<.5){blk+=P2(half(x-6,y,'l'),half(x+6,y,'r'));}else{blk+=P2(half(x,y-6,'u'),half(x,y+6,'d'));}}
+   return{w:1080,h:1350,bg:'#e8e2d6',body:`<g fill="#121212">${blk}</g>`+b};}],
  ['放射彎線',()=>{const cx=540,cy=470,N=34;let d='';
    for(let i=0;i<N;i++){const a1=i/N*Math.PI*2,a2=a1+Math.PI*2/N*(.42+.2*Math.sin(i*1.7));const P=(a,rx,ry)=>[cx+rx*Math.cos(a),cy+ry*Math.sin(a)];
      const E=(a)=>{const dx=Math.cos(a),dy=Math.sin(a)*1.27;let t=1e9;if(dx>0)t=Math.min(t,(1080-cx)/dx);if(dx<0)t=Math.min(t,-cx/dx);if(dy>0)t=Math.min(t,(1350-cy)/dy);if(dy<0)t=Math.min(t,-cy/dy);return[cx+dx*t,cy+dy*t];};const [x1,y1]=P(a1,150,62),[x2,y2]=P(a2,150,62),[X1,Y1]=E(a1+.18),[X2,Y2]=E(a2+.22),[q1x,q1y]=P(a1-.32,520,560),[q2x,q2y]=P(a2-.28,520,560);
-     const cor=(Math.abs(X1-X2)>1&&Math.abs(Y1-Y2)>1)?`L${(Math.abs(X1)<1||Math.abs(X2)<1)?0:1080} ${(Math.abs(Y1)<1||Math.abs(Y2)<1)?0:1350}`:'';d+=`M${f1(x1)} ${f1(y1)}Q${f1(q1x)} ${f1(q1y)} ${f1(X1)} ${f1(Y1)}${cor}L${f1(X2)} ${f1(Y2)}Q${f1(q2x)} ${f1(q2y)} ${f1(x2)} ${f1(y2)}Z`;}
-   return{w:1080,h:1350,bg:'#2853a3',body:`<path d="${d}" fill="#e8476b"/><ellipse cx="${cx}" cy="${cy+4}" rx="150" ry="62" fill="#2853a3"/>`};}],
+     const cor=(Math.abs(X1-X2)>1&&Math.abs(Y1-Y2)>1)?`L${(Math.abs(X1)<1||Math.abs(X2)<1)?0:1080} ${(Math.abs(Y1)<1||Math.abs(Y2)<1)?0:1350}`:'';d+=`<path d="M${f1(x1)} ${f1(y1)}Q${f1(q1x)} ${f1(q1y)} ${f1(X1)} ${f1(Y1)}${cor}L${f1(X2)} ${f1(Y2)}Q${f1(q2x)} ${f1(q2y)} ${f1(x2)} ${f1(y2)}Z"/>`;}
+   return{w:1080,h:1350,bg:'#2853a3',body:`<g fill="#e8476b">${d}</g><ellipse cx="${cx}" cy="${cy+4}" rx="150" ry="62" fill="#2853a3"/>`};}],
  ['幾何色塊',()=>{const C=['#d8432c','#f2b632','#1f4e9c','#151515','#f1ece1'],rnd=seeded(21),n=3,s=300,o=90;let b='';
    for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=o+i*s,y=o+j*s,bg=C[Math.floor(rnd()*4)];let fg=C[Math.floor(rnd()*5)];if(fg===bg)fg='#f1ece1';b+=`<rect x="${x}" y="${y}" width="${s}" height="${s}" fill="${bg}"/>`;const t=Math.floor(rnd()*4);
      if(t===0)b+=`<circle cx="${x+s/2}" cy="${y+s/2}" r="${s*.36}" fill="${fg}"/>`;
@@ -537,7 +537,7 @@ const EXAMPLES=[
    for(let k=0;k<17;k++){const r=24+k*22;b+=`<circle cx="${f1(640-k*2)}" cy="${f1(560+k*1.5)}" r="${r}" fill="none" stroke="#ff5a36" stroke-width="3"/>`;}
    return{w:1080,h:1080,bg:'#f6f3ee',body:b};}],
  ['網點漸層',()=>{let d='';const sp=20;for(let j=-60;j<60;j++)for(let i=-60;i<60;i++){const x=540+(i-j)*sp*.7071,y=540+(i+j)*sp*.7071;if(x<-10||y<-10||x>1090||y>1090)continue;const t=Math.min(1,Math.max(0,(x+y-200)/1700));const rr=sp*.62*Math.pow(t,1.3);if(rr>.7)d+=dot(x,y,rr);}
-   return{w:1080,h:1080,bg:'#141414',body:`<path d="${d}" fill="#ff4d2e"/>`};}]
+   return{w:1080,h:1080,bg:'#141414',body:`<g fill="#ff4d2e">${d}</g>`};}]
 ];
 const exCache=new Map();function exSpec(i){if(!exCache.has(i))exCache.set(i,EXAMPLES[i][1]());return exCache.get(i);}
 function applyExample(i){const e=exSpec(i);S.objs=[];S.sel=[];S.doc={w:e.w,h:e.h,bg:e.bg,bgOn:true};S.noWelcome=true;showWelcome();importSVG(svgWrap(e.w,e.h,e.body),false);S.doc.bg=e.bg;S.doc.bgOn=true;commit();fit();toast('已開啟範例「'+EXAMPLES[i][0]+'」。每一塊都可以點選改顏色、拉形狀');}
@@ -834,7 +834,7 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
     B('↑','圖層往上',()=>moveLayer(S.curL,1));B('↓','圖層往下',()=>moveLayer(S.curL,-1));
     B('移出','子圖層移到外面一層',()=>{const L=layerById(S.curL);if(!L||L.parent==null)throw new Error('這已經是最上層的圖層');const P=layerById(L.parent);nestLayer(L.id,P.parent??null);});
     B('移到這層','把選取的物件移到目前的圖層',()=>{if(!S.sel.length)throw new Error('先選物件');toLayer(S.curL);});}
-  S.lcol=S.lcol||new Set();S.gcol=S.gcol||new Set();
+  S.lcol=S.lcol||new Set();S.gcol=S.gcol||new Set();S.gopen=S.gopen||new Set();const gShut=(k,n)=>n>40?!S.gopen.has(k):S.gcol.has(k);/* 成員很多的群組（例如網點）預設收合，面板才不會卡 */
   const objRow=(o,L,pad)=>{const r=el('div','layer sub'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;r.style.paddingLeft=pad+'px';
     const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
     const tp=el('span','tp',o.isMask?'遮':o.tp?'沿':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
@@ -845,7 +845,7 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
     r.ondrop=e=>{e.preventDefault();e.stopPropagation();const d=e.dataTransfer.getData('text/plain');if(d[0]==='L')return;const src=byId(+d);if(!src||src===o)return;const mv=(S.sel.includes(src.id)?selObjs():[src]).filter(x=>x!==o);mv.forEach(x=>{x.L=o.L;S.objs.splice(S.objs.indexOf(x),1);});S.objs.splice(S.objs.indexOf(o)+1,0,...mv);commit();};
     return r;};
   const groupRow=(g,mem,L,pad)=>{const k=L.id+':'+g,r=el('div','layer sub grp'+(mem.every(o=>S.sel.includes(o.id))?' on':'')+(mem.some(o=>o.visible)?'':' off'));r.style.paddingLeft=pad+'px';
-    const tw=el('span','tw',S.gcol.has(k)?'▸':'▾');tw.title='展開／收合群組';tw.onclick=e=>{e.stopPropagation();S.gcol.has(k)?S.gcol.delete(k):S.gcol.add(k);buildLayers();};
+    const tw=el('span','tw',gShut(k,mem.length)?'▸':'▾');tw.title='展開／收合群組';tw.onclick=e=>{e.stopPropagation();const set=mem.length>40?S.gopen:S.gcol;set.has(k)?set.delete(k):set.add(k);buildLayers();};
     const eye=el('span','eye',mem.some(o=>o.visible)?'●':'○');eye.onclick=e=>{e.stopPropagation();const v=!mem.some(o=>o.visible);mem.forEach(o=>o.visible=v);commit();};
     const nm=el('span','nm','群組（'+mem.length+'）');const lk=el('span','lock',mem.every(o=>o.locked)?'鎖':'·');lk.onclick=e=>{e.stopPropagation();const v=!mem.every(o=>o.locked);mem.forEach(o=>o.locked=v);commit();};
     r.append(tw,eye,nm,lk);r.onclick=e=>{if(llock(L))return toast('這個圖層鎖住了');S.curL=L.id;rowPick(e,mem.map(o=>o.id));};r.draggable=true;r.ondragstart=e=>{setSel(mem.map(o=>o.id));e.dataTransfer.setData('text/plain',String(mem[0].id));};return r;};
@@ -866,7 +866,7 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
     layerKids(L.id).slice().reverse().forEach(drawLayer);
     const pad=10+dep*14,done=new Set();
     for(let i=objs.length-1;i>=0;i--){const o=objs[i];if(done.has(o.id))continue;
-      if(o.g){const mem=objs.filter(x=>x.g===o.g).reverse();if(mem.length>1){mem.forEach(x=>done.add(x.id));box.append(groupRow(o.g,mem,L,pad));if(!S.gcol.has(L.id+':'+o.g))mem.forEach(x=>box.append(objRow(x,L,pad+16)));continue;}}
+      if(o.g){const mem=objs.filter(x=>x.g===o.g).reverse();if(mem.length>1){mem.forEach(x=>done.add(x.id));box.append(groupRow(o.g,mem,L,pad));if(!gShut(L.id+':'+o.g,mem.length)){const sh=mem.length>300?[...mem.filter(x=>S.sel.includes(x.id)).slice(0,50),...mem.filter(x=>!S.sel.includes(x.id))].slice(0,300):mem;sh.forEach(x=>box.append(objRow(x,L,pad+16)));if(mem.length>sh.length)box.append(el('div','layer sub more',`…還有 ${mem.length-sh.length} 個（在畫面上點兩下進入群組選取）`));}continue;}}
       box.append(objRow(o,L,pad));}};
   layerKids(null).slice().reverse().forEach(drawLayer);
   const tail=el('div','ltail','把圖層拖到這裡＝移到最外層');tail.ondragover=e=>{e.preventDefault();tail.classList.add('over');};tail.ondragleave=()=>tail.classList.remove('over');
@@ -1508,3 +1508,11 @@ function x3UI(){const t=x3Targets();if(!t.length)return toast('先選形狀或�
   no.onclick=()=>{if(pend){cancelAnimationFrame(pend);pend=0;}close();S.objs=before;t.forEach(restore);S.sel=t.map(s=>s.id).filter(id=>byId(id)&&V(byId(id)));render();buildLayers();buildProps();};
   document.body.append(pan);go();}
 (function(){try{const m=MENUS.find(m=>m[0]==='效果');if(m&&!m[1].some(it=>it&&/立體/.test(it[0])))m[1].push(null,['立體（3D 擠出）…','',x3UI],['拿掉立體（變回原本）','',()=>{runCmd('object.extrude3d',{release:true});commit();}],['展開立體（變成一般路徑）','',()=>{runCmd('object.extrude3d',{expand:true});commit();}]);}catch(e){}})();
+
+/* v53：群組裡面單獨改（像專業軟體的「隔離群組」）：選取工具點兩下群組裡的東西＝進入群組，之後點裡面的東西只選那一個；
+   按 Esc、點群組外面或點空白離開。按住 Ctrl 點也可以直接選群組裡的單一個。 */
+(function(){const under=e=>{for(const n of document.elementsFromPoint(e.clientX,e.clientY)){const t=n.closest&&n.closest('[data-id]');if(t&&svg.contains(t)){const o=byId(+t.dataset.id);if(o&&V(o)&&!Lk(o))return o;}}return hitObj(e,toDoc(e));};
+  svg.addEventListener('dblclick',e=>{if(S.tool!=='select')return;const o=under(e);if(!o||!o.g||o.type==='text')return;e.stopImmediatePropagation();S.inGrp=o.g;setSel([o.id]);render();toast('已進入群組：現在點裡面的東西可以單獨選取、移動、改顏色。按 Esc 或點群組外面離開');},true);
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='select'||!S.inGrp||e.button)return;const o=under(e);if(!o||o.g!==S.inGrp){S.inGrp=null;}else if(!S.sel.includes(o.id)&&!e.shiftKey){S.sel=[o.id];render();}},true);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&S.inGrp){S.inGrp=null;toast('已離開群組');}});
+  reg('group.enter','進入群組，之後可以單獨選取裡面的物件','id（群組裡任一物件的 id），不給＝離開群組',a=>{if(a&&a.id!=null){const o=byId(+a.id);if(!o||!o.g)throw new Error('這個物件不在群組裡');S.inGrp=o.g;S.sel=[o.id];}else S.inGrp=null;});})();
