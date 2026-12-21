@@ -903,7 +903,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
   let afs='';if(!opt.formFlat&&!opt.noForm){const flds=[],extra=[];let da=null,dr=null;for(const[doc,cp]of copiers){const F=formOf(doc);if(!F)continue;const top=doc.res(F.af.get('Fields'));
       for(const r of Array.isArray(top)?top:[])if(r instanceof Ref)flds.push(cp.mapRef(r));
       if(!da&&F.af.get('DA')){const o=[];ser(F.af.get('DA'),o,cp.mapRef);da=o;}if(!dr&&F.af.get('DR')){const o=[];ser(F.af.get('DR'),o,cp.mapRef);dr=o;}await cp.flush();}
-    const nf=W._flds||[];nf.forEach(n=>flds.push(n+' 0 R'));if(nf.length){const fo=fldFonts(W);if(!da)da=['(/Helv 0 Tf 0 g)'];if(!dr)dr=[`<< /Font << /Helv ${fo.helv} 0 R /ZaDb ${fo.zadb} 0 R >> >>`];}
+    fldFinish(W);const nf=W._flds||[];nf.forEach(n=>flds.push(n+' 0 R'));if(nf.length){const fo=fldFonts(W);if(!da)da=['(/Helv 0 Tf 0 g)'];if(!dr)dr=[`<< /Font << /Helv ${fo.helv} 0 R /ZaDb ${fo.zadb} 0 R >> >>`];}
     if(flds.length){const o=[`<< /Fields [${flds.join(' ')}]`];if(da)o.push(' /DA ',...da);if(dr)o.push(' /DR ',...dr);o.push(' >>');afs=' /AcroForm '+W.add(o)+' 0 R';}}
   const ol=opt.bm===false?'':outlineObjs(W,items,nums,opt);
   const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol} >>`]),info=W.add(['<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
@@ -1201,7 +1201,7 @@ function renderMarksDom(){const ov=$('#edOv'),it=A.items[E.i];ov.textContent='';
     if(m.k==='img'){const im=assetImg(m.asset);if(im){const c=im.cloneNode();c.draggable=false;if(m.blend==='multiply')c.style.mixBlendMode='multiply';d.append(c);}}
     else if(m.k==='ink'){const c=mkCanvas(Math.max(2,w*s*2),Math.max(2,h*s*2)),x=c.getContext('2d');x.scale(c.width/m.w,c.height/m.h);x.strokeStyle=m.color;x.lineWidth=m.lw||1.6;x.lineCap='round';x.lineJoin='round';for(const st of m.strokes||[]){x.beginPath();for(let i=0;i<st.length;i+=2){i?x.lineTo(st[i]*m.w,st[i+1]*m.h):x.moveTo(st[i]*m.w,st[i+1]*m.h);}x.stroke();}d.append(c);}
     else if(m.k==='note'){d.innerHTML=`<svg viewBox="0 0 18 18"><path d="${NOTE_PATH}" transform="translate(0 18) scale(1 -1)" fill="${m.color||'#ffd43b'}" stroke="#40381a" stroke-width=".8"/><path d="M4.5 4h9M4.5 7h9M4.5 10h6" stroke="#665a33"/></svg>`;d.title=m.text||'（空白便利貼，點一下寫字）';}
-    else if(m.k==='fld'){d.classList.add('fld');d.style.cssText+=';border:1.5px dashed #3b82f6;background:#3b82f622;color:#1d4ed8;font:600 11px sans-serif;display:flex;align-items:center;padding-left:4px;overflow:hidden;white-space:nowrap;box-sizing:border-box';d.textContent=(m.ft==='check'?'☐ ':m.ft==='multi'?'¶ ':'')+m.name;d.title='表單欄位「'+m.name+'」：點兩下改名字，拖曳移動'+(m.ft==='check'?'':'、拉右下角改大小');}
+    else if(m.k==='fld'){d.classList.add('fld');d.style.cssText+=';border:1.5px dashed #3b82f6;background:#3b82f622;color:#1d4ed8;font:600 11px sans-serif;display:flex;align-items:center;padding-left:4px;overflow:hidden;white-space:nowrap;box-sizing:border-box';d.textContent=(m.ft==='check'?'☐ ':m.ft==='multi'?'¶ ':m.ft==='radio'?'◉ ':m.ft==='combo'?'▾ ':'')+m.name+(m.ft==='radio'?'：'+(m.val||''):'');d.title='表單欄位「'+m.name+'」：點兩下改名字，拖曳移動'+(m.ft==='check'?'':'、拉右下角改大小');}
     else if(m.k==='box'){d.style.background=m.color||'#fff';if(m.redact){d.classList.add('red');d.title='塗黑：匯出時底下的字會刪掉';}}
     if(idx===E.sel){const del=el('button','mkdel','✕');del.title='刪除（Delete）';del.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(del);if(m.k!=='text'&&m.k!=='note'){const rz=el('i','mkrz');rz.title='拉這裡改大小';rz.dataset.rz='1';d.append(rz);}}
     ov.append(d);});}
@@ -1231,7 +1231,7 @@ function edMove(e){if(!E.cssBase)return;const p=toPage(e);
   renderMarksDom();if(o.k==='text')compose();}
 function edUp(e){if(!drag)return;const d=drag;drag=null;const it=A.items[E.i];
   if(d.hl){const m=it.marks&&it.marks[d.idx];if(!m||!m.rs.length){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));renderMarksDom();if(!m)toast('從字的開頭拖到結尾，就會畫上記號');return;}commit();compose();renderMarksDom();return;}
-  if(d.box){const m=it.marks&&it.marks[d.idx];if(m&&m.k==='fld'&&!m.name)m.name=fldName(m.ft);if(!m||m.w*E.scale<4||m.h*E.scale<4){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));E.sel=-1;renderMarksDom();return;}E.sel=d.idx;commit();renderMarksDom();return;}
+  if(d.box){const m=it.marks&&it.marks[d.idx];if(m&&m.k==='fld'&&!m.name){if(m.ft==='radio'){m.name=E.radioGrp||fldName('radio');E.radioGrp=m.name;m.val=radioVal(m.name);}else m.name=fldName(m.ft);if(m.ft==='combo')setTimeout(()=>fldOpts(it,m),50);}if(!m||m.w*E.scale<4||m.h*E.scale<4){if(m)setMarks(it.marks.filter((_,j)=>j!==d.idx));E.sel=-1;renderMarksDom();return;}E.sel=d.idx;commit();renderMarksDom();return;}
   if(d.moved){commit();}else if(it.marks[d.idx]&&it.marks[d.idx].k==='text')openPop(d.idx);else if(it.marks[d.idx]&&it.marks[d.idx].k==='note')openNote(d.idx);}
 /* 選字：從按下的地方到放開的地方，照原本文字的順序一行一行選 */
 const HLC={yellow:'#ffe14d',green:'#7ee08a',pink:'#ff8fc7',blue:'#7cc4ff',red:'#e5484d'};
@@ -2271,13 +2271,20 @@ reg('page.insertBlank','插入空白頁','after（插在第幾頁後面，0＝�
 function fldFonts(W){if(!W._fo)W._fo={helv:W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']),zadb:W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>'])};return W._fo;}
 function fldWidget(W,m,pageNum){const fo=fldFonts(W),x0=m.cx-m.w/2,y0=m.cy-m.h/2,x1=x0+m.w,y1=y0+m.h,R=`[${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}]`,w=fx(m.w),h=fx(m.h);
   const box=`q 1 g 0 0 ${w} ${h} re f 0.55 0.55 0.55 RG 0.75 w 0.375 0.375 ${fx(m.w-.75)} ${fx(m.h-.75)} re S Q\n`;
+  if(m.ft==='radio')return radioWidget(W,m,pageNum,R);
+  if(m.ft==='combo'){const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}] /Resources << /Font << /Helv ${fo.helv} 0 R >> >>`,enc(box+`q 0.4 g ${fx(m.w-m.h*.75)} ${fx(m.h*.62)} m ${fx(m.w-m.h*.25)} ${fx(m.h*.62)} l ${fx(m.w-m.h*.5)} ${fx(m.h*.32)} l f Q\n/Tx BMC EMC\n`));
+    const opts=(m.opts||[]).map(o=>pdfText(o)).join(' ');
+    return W.add([`<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T ${pdfText(m.name)} /Opt [${opts}] /V () /Rect ${R} /F 4 /P ${pageNum} 0 R /DA (/Helv 0 Tf 0 g) /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] >> /AP << /N ${ap} 0 R >> >>`]);}
   if(m.ft==='check'){const sz=Math.min(m.w,m.h)*.8,on=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}] /Resources << /Font << /ZaDb ${fo.zadb} 0 R >> >>`,enc(box+(()=>{const W2=m.w,H2=m.h,k=Math.min(W2,H2);const P=(u,v)=>fx(W2/2+(u-.5)*k*.8)+' '+fx(H2/2+(v-.5)*k*.8);return`q 0 G ${fx(Math.max(1,k*.12))} w 1 J 1 j ${P(.12,.52)} m ${P(.4,.2)} l ${P(.9,.85)} l S Q\n`;})())),off=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}]`,enc(box));
     return W.add([`<< /Type /Annot /Subtype /Widget /FT /Btn /T ${pdfText(m.name)} /V /Off /AS /Off /Rect ${R} /F 4 /P ${pageNum} 0 R /DA (/ZaDb 0 Tf 0 g) /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] /CA (4) >> /AP << /N << /Yes ${on} 0 R /Off ${off} 0 R >> >> >>`]);}
   const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}] /Resources << /Font << /Helv ${fo.helv} 0 R >> >>`,enc(box+'/Tx BMC EMC\n'));
   return W.add([`<< /Type /Annot /Subtype /Widget /FT /Tx /T ${pdfText(m.name)}${m.ft==='multi'?' /Ff 4096':''} /V () /Rect ${R} /F 4 /P ${pageNum} 0 R /DA (/Helv 0 Tf 0 g) /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] >> /AP << /N ${ap} 0 R >> >>`]);}
 function allFldNames(){const n=new Set();A.items.forEach(it=>(it.marks||[]).forEach(m=>{if(m.k==='fld')n.add(m.name);}));return n;}
-function fldName(ft){const base=ft==='check'?'勾選':ft==='multi'?'多行文字':'文字',used=allFldNames();let i=1;while(used.has(base+i))i++;return base+i;}
-async function fldRename(idx){const it=A.items[E.i],m=it.marks[idx];if(!m)return;const v=await rabyAsk('欄位名稱（填完表單後用來辨認是哪一格，不會印出來）',m.name);if(v==null)return;const nv=String(v).trim().slice(0,60);if(!nv)return;
+function fldName(ft){const base=ft==='check'?'勾選':ft==='multi'?'多行文字':ft==='radio'?'單選':ft==='combo'?'下拉選單':'文字',used=allFldNames();let i=1;while(used.has(base+i))i++;return base+i;}
+async function fldRename(idx){const it=A.items[E.i],m=it.marks[idx];if(!m)return;
+  if(m.ft==='combo'||m.ft==='radio'){const w=await rabyChoose('要改什麼？',m.ft==='combo'?[['name','名字'],['opts','選項']]:[['grp','這一組的名字'],['val','這個選項的值']]);if(!w)return;
+    if(w==='opts')return fldOpts(it,m);if(w==='val'){const v=await rabyAsk('這個選項的值（填表後會記成這個）',m.val||'');if(v==null||!String(v).trim())return;const nv=String(v).trim().slice(0,40);if(radioVals(m.name).has(nv)&&nv!==m.val)return toast('這一組已經有「'+nv+'」');const list=it.marks.slice();list[idx]={...m,val:nv};setMarks(list,true);commit();renderMarksDom();return;}
+    if(w==='grp'){const v=await rabyAsk('這一組單選的名字（同一組只能選一個）',m.name);if(v==null)return;const nv=String(v).trim().slice(0,60);if(!nv||nv===m.name)return;if(allFldNames().has(nv)&&!radioGroups().has(nv))return toast('已經有叫「'+nv+'」的別種欄位');const old=m.name;A.items.forEach(t=>{if((t.marks||[]).some(x=>x.k==='fld'&&x.ft==='radio'&&x.name===old))t.marks=t.marks.map(x=>x.k==='fld'&&x.ft==='radio'&&x.name===old?{...x,name:nv}:x);});E.radioGrp=nv;commit();renderMarksDom();return;}}const v=await rabyAsk('欄位名稱（填完表單後用來辨認是哪一格，不會印出來）',m.name);if(v==null)return;const nv=String(v).trim().slice(0,60);if(!nv)return;
   if(nv!==m.name&&allFldNames().has(nv))return toast('已經有一個叫「'+nv+'」的欄位，換個名字');const list=it.marks.slice();list[idx]={...m,name:nv};setMarks(list,true);commit();renderMarksDom();}
 (function(){
   const _sm=setMode;setMode=async function(m){_sm.apply(this,arguments);if(m!=='fld')return;
@@ -2288,4 +2295,34 @@ async function fldRename(idx){const it=A.items[E.i],m=it.marks[idx];if(!m)return
     const name=a.name?String(a.name):fldName(ft);if(allFldNames().has(name))throw new Error('已經有叫「'+name+'」的欄位');
     it.marks=[...(it.marks||[]),{k:'fld',ft,name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0}];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return name;});
   reg('form.newFields','列出自己做的表單欄位','',()=>{const out=[];A.items.forEach((it,i)=>(it.marks||[]).forEach(m=>{if(m.k==='fld')out.push({page:i+1,type:m.ft,name:m.name});}));return out;});
+})();
+
+/* v84：表單欄位多了「單選」（同一組只能選一個，PDF 的 Radio：一個上層欄位＋每個選項一個 Widget）和「下拉選單」（Combo，/Opt 選項）。
+   單選的上層欄位在 fldFinish() 才寫（要等所有頁的選項都收齊）；選項的狀態名稱用 UTF-8 加 #XX 編成 PDF 名稱。 */
+function pdfName(t){return '/'+[...new TextEncoder().encode(String(t))].map(b=>(b>0x20&&b<0x7f&&!'#()<>[]{}/%'.includes(String.fromCharCode(b)))?String.fromCharCode(b):'#'+b.toString(16).padStart(2,'0')).join('');}
+function radioGroups(){const g=new Set();A.items.forEach(it=>(it.marks||[]).forEach(m=>{if(m.k==='fld'&&m.ft==='radio')g.add(m.name);}));return g;}
+function radioVals(name){const v=new Set();A.items.forEach(it=>(it.marks||[]).forEach(m=>{if(m.k==='fld'&&m.ft==='radio'&&m.name===name)v.add(m.val);}));return v;}
+function radioVal(name){const v=radioVals(name);let i=1;while(v.has('選項'+i))i++;return '選項'+i;}
+function radioWidget(W,m,pageNum,R){const g=(W._radio=W._radio||new Map());let e=g.get(m.name);if(!e){e={num:W.alloc(),kids:[],name:m.name};g.set(m.name,e);(W._flds=W._flds||[]).push(e.num);}
+  const w=fx(m.w),h=fx(m.h),k=Math.min(m.w,m.h),cx=m.w/2,cy=m.h/2,K=.5523;
+  const circ=(r)=>`${fx(cx+r)} ${fx(cy)} m ${fx(cx+r)} ${fx(cy+r*K)} ${fx(cx+r*K)} ${fx(cy+r)} ${fx(cx)} ${fx(cy+r)} c ${fx(cx-r*K)} ${fx(cy+r)} ${fx(cx-r)} ${fx(cy+r*K)} ${fx(cx-r)} ${fx(cy)} c ${fx(cx-r)} ${fx(cy-r*K)} ${fx(cx-r*K)} ${fx(cy-r)} ${fx(cx)} ${fx(cy-r)} c ${fx(cx+r*K)} ${fx(cy-r)} ${fx(cx+r)} ${fx(cy-r*K)} ${fx(cx+r)} ${fx(cy)} c`;
+  const ring=`q 1 g ${circ(k/2-.5)} f 0.55 0.55 0.55 RG 0.75 w ${circ(k/2-.5)} S Q\n`;
+  const off=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}]`,enc(ring)),on=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}]`,enc(ring+`q 0 g ${circ(k*.22)} f Q\n`));
+  const st=pdfName(m.val||'選項');const n=W.add([`<< /Type /Annot /Subtype /Widget /Parent ${e.num} 0 R /Rect ${R} /F 4 /P ${pageNum} 0 R /AS /Off /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] /CA (l) >> /AP << /N << ${st} ${on} 0 R /Off ${off} 0 R >> /D << ${st} ${on} 0 R /Off ${off} 0 R >> >> >>`]);e.kids.push(n);return n;}
+function fldFinish(W){if(!W._radio)return;for(const e of W._radio.values()){if(W.objs[e.num])continue;W.objs[e.num]=[`<< /FT /Btn /Ff 49152 /T ${pdfText(e.name)} /V /Off /DA (/ZaDb 0 Tf 0 g) /Kids [${e.kids.map(n=>n+' 0 R').join(' ')}] >>`];}}
+async function fldOpts(it,m){const v=await rabyAsk('下拉選單的選項（用逗號或「、」分開）',(m.opts||['選項一','選項二','選項三']).join('、'));if(v==null)return;const o=String(v).split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean).slice(0,100);if(!o.length)return toast('至少要一個選項');
+  const idx=it.marks.indexOf(m);if(idx<0)return;const list=it.marks.slice();list[idx]={...m,opts:o};it.marks=list;commit();if(typeof renderMarksDom==='function'&&$('#editor')&&$('#editor').open)renderMarksDom();toast('已設定 '+o.length+' 個選項');}
+(function(){
+  const _sm=setMode;setMode=async function(m){if(m!=='fld')return _sm.apply(this,arguments);
+    /* 用新的選單取代 v77 的（多了單選、下拉） */
+    const _rc=window.rabyChoose;window.rabyChoose=async function(q,opts,o){if(q==='要做哪一種欄位？'){window.rabyChoose=_rc;const g=E.radioGrp&&radioGroups().has(E.radioGrp)?E.radioGrp:null;
+        const list=[['text','一行文字','姓名、電話、日期'],['multi','多行文字','備註、意見'],['check','勾選框','同意、是否'],['radio','單選（新的一組）','男／女、方案 A／B，一組只能選一個'],['combo','下拉選單','從清單挑一個']];if(g)list.splice(4,0,['radio+','單選（加到「'+g+'」）','同一組再加一個選項']);
+        const v=await _rc.call(this,q,list,{def:Math.max(0,list.findIndex(x=>x[0]===(E.fldType||'text')))});if(v==='radio')E.radioGrp=null;return v==='radio+'?'radio':v;}return _rc.apply(this,arguments);};
+    try{return await _sm.apply(this,arguments);}finally{window.rabyChoose=_rc;}};
+  const C=CMDS['form.addField'];if(C){const run0=C.run;C.params='page, type（text／multi／check／radio／combo）, name（單選＝組名，同一組用同一個名字）, value（單選這個選項的值）, options（下拉的選項陣列）, x, y, w, h（pt，從左上角）';
+    C.run=a=>{if(a.type!=='radio'&&a.type!=='combo')return run0(a);const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');const ft=a.type,[PW,PH]=itemSize(it);
+      const w=+a.w||(ft==='radio'?14:160),h=+a.h||(ft==='radio'?14:20),x=a.x!=null?+a.x:72,y=a.y!=null?+a.y:72;let name=a.name?String(a.name):(ft==='radio'?(E.radioGrp||fldName('radio')):fldName(ft));
+      if(ft==='combo'&&allFldNames().has(name))throw new Error('已經有叫「'+name+'」的欄位');if(ft==='radio'&&allFldNames().has(name)&&!radioGroups().has(name))throw new Error('「'+name+'」已經是別種欄位');
+      const m={k:'fld',ft,name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0};if(ft==='radio'){E.radioGrp=name;m.val=a.value?String(a.value):radioVal(name);if(radioVals(name).has(m.val))throw new Error('這一組已經有「'+m.val+'」');}else m.opts=(Array.isArray(a.options)?a.options:['選項一','選項二']).map(String);
+      it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return name;};}
 })();

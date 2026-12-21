@@ -2115,14 +2115,14 @@ reg('select.background','選取淺色棚拍的背景（純色牆、背景紙；�
   /* 快速遮色片：紅色＝會被選取。用筆刷塗＝加進選取、橡皮擦擦＝拿掉，再按 Q 變回選取範圍 */
   const qmLayer=()=>S.layers.find(l=>l.qm);
   function qmOn(){if(qmLayer())return qmOff();const W=S.doc.w,H=S.doc.h,bmp=mk(W,H),c=bmp.getContext('2d');
-    if(S.selA){c.drawImage(selToCv(),0,0);c.globalCompositeOperation='source-in';c.fillStyle='#ff2a2a';c.fillRect(0,0,W,H);}
+    if(S.selA){c.fillStyle='#ff2a2a';c.fillRect(0,0,W,H);c.globalCompositeOperation='destination-out';c.drawImage(selToCv(),0,0);c.globalCompositeOperation='source-over';}
     const l=newLayer('image',{bmp,w:W,h:H,x:W/2,y:H/2,name:'快速遮色片（按 Q 變回選取）',opacity:.5,qm:true});S.layers.push(l);S.sel=l.id;S.selA=null;
     S.qmPrev={color:S.brush.color,tool:S.tool};S.brush.color='#ff2a2a';setTool('brush');S._lbl='快速遮色片';commit();buildLayers&&buildLayers();
-    toast('快速遮色片：用筆刷塗紅色＝要選的地方，用橡皮擦（E）擦掉＝不要選。好了再按 Q（注意：Adobe 是紅色＝不選，這裡反過來比較直覺）');}
-  function qmOff(){const l=qmLayer();if(!l)return;const W=S.doc.w,H=S.doc.h,cv=mk(W,H),c=cv.getContext('2d');c.drawImage(l.bmp,l.x-l.w/2,l.y-l.h/2,l.w,l.h);
+    toast('快速遮色片（跟 Photoshop 一樣）：紅色＝不選的地方。用筆刷塗紅色＝排除，用橡皮擦（E）擦掉紅色＝選進來。好了再按 Q');}
+  function qmOff(){const l=qmLayer();if(!l)return;const W=S.doc.w,H=S.doc.h,cv=mk(W,H),c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);c.globalCompositeOperation='destination-out';c.drawImage(l.bmp,l.x-l.w/2,l.y-l.h/2,l.w,l.h);c.globalCompositeOperation='source-over';
     S.layers.splice(S.layers.indexOf(l),1);if(S.qmPrev){S.brush.color=S.qmPrev.color;setTool(S.qmPrev.tool==='brush'?'move':S.qmPrev.tool);S.qmPrev=null;}
     S.sel=S.layers.length?S.layers[S.layers.length-1].id:null;S._lbl='快速遮色片變成選取';commit();setMaskSel(cv,'已變成選取範圍');}
-  reg('select.quickMask','快速遮色片（開／關）：用筆刷塗出要選的地方','',()=>qmOn());
+  reg('select.quickMask','快速遮色片（開／關）：紅色＝不選，用筆刷塗紅色排除、橡皮擦擦掉選進來','',()=>qmOn());
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable)return;if(document.querySelector('dialog[open]'))return;
     const k=rabyKey(e),mod=e.ctrlKey||e.metaKey,stop=()=>{e.preventDefault();e.stopImmediatePropagation();};
     if(mod&&e.shiftKey&&!e.altKey&&k==='d'){stop();try{reselect();toast('已重新選取');}catch(er){toast(er.message);}return;}
@@ -2131,7 +2131,7 @@ reg('select.background','選取淺色棚拍的背景（純色牆、背景紙；�
     if(!mod&&!e.altKey&&e.shiftKey&&e.key==='F6'){stop();featherUI();return;}
     if(!mod&&!e.altKey&&e.shiftKey&&e.key==='F5'){stop();fillUI();return;}
     if(!mod&&!e.altKey&&!e.shiftKey&&k==='q'&&!S.pen&&!S.liq&&!S.warp){stop();qmOn();return;}},true);
-  if(window.RABY_KEYS)RABY_KEYS.push(['Q','快速遮色片：用筆刷塗出要選的地方，再按 Q 變成選取'],['Shift+F6','羽化選取範圍'],['Ctrl+Shift+D','重新選取'],['Shift+F5','填滿（選顏色）'],['Ctrl+Alt+Shift+S','匯出']);
+  if(window.RABY_KEYS)RABY_KEYS.push(['Q','快速遮色片：紅色＝不選（跟 Photoshop 一樣），塗好再按 Q 變成選取'],['Shift+F6','羽化選取範圍'],['Ctrl+Shift+D','重新選取'],['Shift+F5','填滿（選顏色）'],['Ctrl+Alt+Shift+S','匯出']);
 })();
 
 /* v74：智慧參考線用的「看得到的範圍」：圖片圖層算不透明像素的外框（縮小算、快取），其他用外框；有旋轉用四角的外接框 */
