@@ -2209,3 +2209,51 @@ var TWARP=[['none','不變形'],['arc','圓弧'],['arch','拱形'],['bulge','膨
       if(l.tw)P.append(uiRow('彎曲',uiRange(l,()=>tw().b,v=>{l.tw={...tw(),b:v};},-100,100,1)));}
     return _at.apply(this,arguments);};
 })();
+
+/* v88：色彩範圍（像 Photoshop 的「選取 > 色彩範圍」）：柔和選取（邊緣是漸層，不是一刀切），可以選
+   取樣顏色（在畫面上點，Shift 點加更多顏色）、紅黃綠青藍洋紅、亮部／中間調／暗部、膚色。「朦朧度」控制範圍多寬。
+   預覽在縮小圖上算（黑白小圖），按確定才用整張解析度算。 */
+var CRANGE=[['sample','取樣顏色（在畫面上點）'],['red','紅色'],['yellow','黃色'],['green','綠色'],['cyan','青色'],['blue','藍色'],['magenta','洋紅'],['hi','亮部'],['mid','中間調'],['sh','暗部'],['skin','膚色']];
+function crWeights(d,n,o){const out=new Uint8ClampedArray(n),f=Math.max(1,+o.fuzz||40),S2=(o.samples||[]).map(c=>[c[0],c[1],c[2]]),ss=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+  const HUE={red:0,yellow:60,green:120,cyan:180,blue:240,magenta:300};
+  for(let p=0,i=0;p<n;p++,i+=4){const r=d[i],g=d[i+1],b=d[i+2];let w=0;
+    if(o.k==='sample'){let best=1e9;for(const c of S2){const dr=r-c[0],dg=g-c[1],db=b-c[2];const dd=Math.sqrt(.3*dr*dr+.59*dg*dg+.11*db*db);if(dd<best)best=dd;}w=1-ss(best/(f*1.2));}
+    else if(HUE[o.k]!=null){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;if(c>8){let h;if(mx===r)h=((g-b)/c+6)%6;else if(mx===g)h=(b-r)/c+2;else h=(r-g)/c+4;h*=60;let dh=Math.abs(h-HUE[o.k]);if(dh>180)dh=360-dh;const width=20+f*.5;w=(1-ss(dh/width))*ss(c/60);}}
+    else{const L=(.299*r+.587*g+.114*b)/255,s=f/400;
+      if(o.k==='hi')w=ss((L-(.62-s))/(.2+s));else if(o.k==='sh')w=1-ss((L-(.18+s))/(.2+s));else if(o.k==='mid')w=1-ss(Math.abs(L-.5)/(.22+s));
+      else if(o.k==='skin'){const Y=.299*r+.587*g+.114*b,cb=128-.168736*r-.331264*g+.5*b,cr=128+.5*r-.418688*g-.081312*b;const dc=Math.hypot((cb-110)/(12+f*.25),(cr-152)/(10+f*.2));w=(1-ss(dc-.3))*ss((Y-40)/40);}}
+    out[p]=Math.round(w*255*(d[i+3]/255));}
+  return out;}
+function colorRange(o){const W=S.doc.w,H=S.doc.h;if(W*H>60e6)throw new Error('這張圖太大了，請先縮小再試');if(o.k==='sample'&&!(o.samples||[]).length)throw new Error('先在畫面上點一個顏色');
+  const cv=mk(W,H);renderDoc(cv,1,false);const d=cv.getContext('2d').getImageData(0,0,W,H).data,w=crWeights(d,W*H,o);const out=mk(W,H),oc=out.getContext('2d'),od=oc.createImageData(W,H),q=od.data;
+  for(let p=0;p<W*H;p++){const k=p*4;q[k]=q[k+1]=q[k+2]=255;q[k+3]=o.inv?255-w[p]:w[p];}oc.putImageData(od,0,0);
+  const mode=o.mode||'new';if(S.selA&&mode!=='new'){const base=selToCv(),bc=base.getContext('2d');bc.globalCompositeOperation=mode==='sub'?'destination-out':mode==='and'?'destination-in':'source-over';bc.drawImage(out,0,0);return setMaskSel(base,'已更新選取範圍');}
+  return setMaskSel(out,'已用色彩範圍選取（邊緣是柔和的）');}
+reg('select.colorRange','色彩範圍：依顏色、亮暗、膚色做柔和選取','range（'+CRANGE.map(x=>x[0]).join('、')+'）, colors（取樣顏色陣列，例如 ["#ff0000"]）, fuzz（朦朧度 0-200，預設 40）, invert, mode（new、add、sub、and）',a=>{
+  const k=CRANGE.some(x=>x[0]===a.range)?a.range:(a.colors?'sample':'hi');const samples=(a.colors||[]).map(h=>{const m=/^#?([0-9a-f]{6})$/i.exec(String(h).trim());if(!m)throw new Error('顏色要像 #ff8800');const v=parseInt(m[1],16);return[v>>16,(v>>8)&255,v&255];});
+  return colorRange({k,samples,fuzz:a.fuzz!=null?clamp(+a.fuzz,0,200):40,inv:!!a.invert,mode:a.mode});});
+function colorRangeUI(){document.querySelector('.crPan')?.remove();const W=S.doc.w,H=S.doc.h,k=Math.min(1,520/Math.max(W,H)),pw=Math.max(1,Math.round(W*k)),ph=Math.max(1,Math.round(H*k));
+  const small=mk(pw,ph);{const full=mk(W,H);renderDoc(full,1,false);small.getContext('2d').drawImage(full,0,0,pw,ph);}const sd=small.getContext('2d').getImageData(0,0,pw,ph).data;
+  const st={k:'sample',samples:[],fuzz:40,inv:false,mode:S.selA?'add':'new'};
+  const pan=document.createElement('div');pan.className='crPan';pan.style.cssText='position:fixed;right:330px;top:80px;z-index:80;width:300px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+  pan.innerHTML='<b style="display:block;margin-bottom:8px">色彩範圍</b>';const sel=document.createElement('select');CRANGE.forEach(([v,t])=>sel.append(new Option(t,v)));sel.style.width='100%';
+  const fz=document.createElement('input');fz.type='range';fz.min=0;fz.max=200;fz.value=40;fz.style.flex='1';const fv=document.createElement('span');fv.textContent='40';fv.style.width='30px';
+  const fr=document.createElement('div');fr.style.cssText='display:flex;gap:8px;align-items:center;margin:8px 0';fr.append(Object.assign(document.createElement('span'),{textContent:'朦朧度'}),fz,fv);
+  const chips=document.createElement('div');chips.style.cssText='display:flex;flex-wrap:wrap;gap:4px;min-height:20px;margin:4px 0';
+  const tip=document.createElement('div');tip.style.cssText='font-size:11px;color:var(--mut,#999)';tip.textContent='在畫面上點要選的顏色，按住 Shift 點加更多顏色、Alt 點拿掉。';
+  const pv=document.createElement('canvas');pv.width=pw;pv.height=ph;pv.style.cssText='width:100%;border-radius:8px;background:#000;margin:6px 0;display:block';
+  const inv=document.createElement('label');inv.style.cssText='display:flex;gap:6px;align-items:center';const ic=document.createElement('input');ic.type='checkbox';inv.append(ic,document.createTextNode('反轉（選沒被選到的地方）'));
+  const md=document.createElement('select');[['new','新的選取'],['add','加到目前選取'],['sub','從目前選取減掉'],['and','跟目前選取交集']].forEach(([v,t])=>md.append(new Option(t,v)));md.value=st.mode;if(!S.selA)md.disabled=true;
+  const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:10px';const no=document.createElement('button');no.textContent='取消';const ok=document.createElement('button');ok.textContent='確定';ok.className='pri';bt.append(no,ok);
+  pan.append(sel,fr,chips,tip,pv,inv,md,bt);document.body.append(pan);
+  let raf=0;const draw=()=>{raf=0;const x=pv.getContext('2d'),im=x.createImageData(pw,ph);if(st.k==='sample'&&!st.samples.length){x.fillStyle='#000';x.fillRect(0,0,pw,ph);return;}const w=crWeights(sd,pw*ph,st);for(let p=0;p<pw*ph;p++){const v=st.inv?255-w[p]:w[p];im.data[p*4]=im.data[p*4+1]=im.data[p*4+2]=v;im.data[p*4+3]=255;}x.putImageData(im,0,0);};
+  const redraw=()=>{if(!raf)raf=requestAnimationFrame(draw);};
+  const chipsDraw=()=>{chips.textContent='';st.samples.forEach((c,i)=>{const s=document.createElement('span');s.style.cssText=`width:18px;height:18px;border-radius:5px;border:1px solid #fff6;background:rgb(${c})`;s.title='點一下拿掉';s.onclick=()=>{st.samples.splice(i,1);chipsDraw();redraw();};chips.append(s);});tip.style.display=st.k==='sample'?'':'none';chips.style.display=st.k==='sample'?'flex':'none';};
+  sel.onchange=()=>{st.k=sel.value;sel.blur();chipsDraw();redraw();};fz.oninput=()=>{st.fuzz=+fz.value;fv.textContent=fz.value;redraw();};ic.onchange=()=>{st.inv=ic.checked;redraw();};md.onchange=()=>{st.mode=md.value;md.blur();};
+  const pick=e=>{if(!document.body.contains(pan))return;if(e.button)return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);const x=Math.round(p.x*k),y=Math.round(p.y*k);if(x<0||y<0||x>=pw||y>=ph)return;
+    const i=(y*pw+x)*4,c=[sd[i],sd[i+1],sd[i+2]];if(st.k!=='sample'){st.k='sample';sel.value='sample';}
+    if(e.altKey){let bi=-1,bd=1e9;st.samples.forEach((s,j)=>{const dd=Math.hypot(s[0]-c[0],s[1]-c[1],s[2]-c[2]);if(dd<bd){bd=dd;bi=j;}});if(bi>=0)st.samples.splice(bi,1);}else if(e.shiftKey||!st.samples.length)st.samples.push(c);else st.samples=[c];chipsDraw();redraw();};
+  view.addEventListener('pointerdown',pick,true);const close=()=>{view.removeEventListener('pointerdown',pick,true);view.style.cursor='';pan.remove();};view.style.cursor='crosshair';
+  no.onclick=close;ok.onclick=()=>{try{colorRange(st);}catch(e){toast(e.message);return;}close();};
+  pan.addEventListener('keydown',e=>{if(e.key==='Escape'){close();}e.stopPropagation();});chipsDraw();draw();}
+(function(){const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b)b.prepend(uiBtn('色彩範圍…',colorRangeUI,'像 Photoshop 的色彩範圍：點顏色或選亮部、暗部、膚色，做邊緣柔和的選取'));return v;};})();
