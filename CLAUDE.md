@@ -145,3 +145,9 @@
   - PDF 改字：點兩下時游標放在點的位置（`E.clickPt`＋`pdfCaretAt()`），不是跳到最後。在原本文字旁邊打新字 `pdfNearStyle(p)`：字級、顏色、襯線／粗體跟最近那一行一樣，同一行就對齊基準線。簽名／印章放上去 `pdfSignSpot(item)`：找「簽名、簽章、立約人、signature…」（印章找「蓋章、印鑑…」）那一行，放在後面的底線上，找不到才放頁面中間。
   - PR 調色：片段 `f.tp`（色溫）、`f.tn`（色調）、`f.hi`（亮部）、`f.sh`（陰影），`prGradeUrl(f)` 做成藏起來的 SVG 濾鏡（feColorMatrix＋feComponentTransfer 曲線，亮部／陰影曲線峰值在 0.75／0.25），在 `renderClip()` 的 filter 用 url(#id)，預覽和匯出一樣。調色區有「複製調色／貼上調色／套用到全部影片」；指令 `clip.color`（br、ct、sa、temp、tint、highlights、shadows、toAll）。
   - PR 字幕清單：字幕工作區按「＋加一句」直接在清單那句打字（以前焦點跑到屬性面板，按 Enter 變換行）；最後一句按 Enter＝從這句結尾加下一句並跳過去（`subNext()`），按 Enter 加出來但沒打字就離開的那句會自動拿掉（`_fresh`）。
+- v62 真實流程實測第四輪（AI 畫 Logo、AE 直式商品輪播、LR 人像修圖，腳本 /home/user/t/v62：ai1.mjs、ae1.mjs、ae2.mjs、lr2.mjs、fitchk.mjs）：
+  - AI 曲線擬合 `fitNodes(點,誤差,轉角度數)`（ai.js 最後）：先把點加密（間距 ≤ 誤差×4，避免點太稀時曲線鼓出去），找轉角，轉角之間用 Schneider 最小平方法擬合三次貝茲，超過誤差就在最遠點切開。形狀運算 `polysToObj()` 用它（誤差 0.3，杯子 295→21 個錨點，橢圓 6 個）；結果命名「路徑 N／複合路徑 N」。文字轉外框、線條轉形狀、位移路徑（點陣描出來的）用 `fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)`（k＝描圖放大倍率）。點陣描圖直接擬合會變更不準，所以誤差不能太大；影像描圖、形狀組合工具還是舊的 `curveNodes()`。
+  - AI 對齊 `alignSel(m,to)`：同一群組（o.g）算一個單位（`alignUnits()`），只有一個單位＝對齊目前畫板（`curBoard()`，以前是第一個畫板、而且群組會被拆開各自置中）；多個單位時屬性面板有「互相對齊」和「整組對齊畫板」兩列。分布也以單位計。指令 `objects.align`（how、to:'board'、objects）。
+  - AE 圖片：大張照片（長邊 ≥800、沒有透明）放進來預設填滿畫面（`aePhotoW()`／`aeFitW(im,'cover'|'contain')`，w 是畫面寬的 %），去背圖、Logo 照舊 50%。屬性面板「填滿畫面／整張放進畫面」，指令 `layer.fit`（layer、mode）。寬度滑桿上限 400。一次選 2 張以上照片＝排成輪播（`addImages()`：每張接在上一張後面，總長不夠自動加長，最多 60 秒）。
+  - LR 拖曳裁切（lr.js 最後 v62 區塊）：R 或「在照片上拖曳裁切（R）」進入 `L.cropMode`，`render()` 被包一層：裁切模式時畫整張（asp orig、zoom 1、不畫遮罩）再疊 `#cropOv`（fixed、比畫面大 12px 讓控制點抓得到，框用大 box-shadow 壓暗外面＋三分線）。框↔數值：`boxOf(p)`／`applyBox(p,b)`，還是用 s.asp／s.zoom／s.cx／s.cy；新比例「自由」＝`s.asp='free'`＋`s.far`（寬÷高），`geomM()` 讀它。固定比例時拖角落鎖比例、拖邊兩邊一起改；Enter／點兩下完成（整段記一步），Esc 取消。指令 `crop.box`（x,y,w,h 0-1、keepRatio）、`crop.mode`、`crop.set` 多了 ratio、cx、cy。
+  - LR 加完遮罩後屬性面板自動捲到「這一塊的調整」。

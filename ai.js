@@ -242,11 +242,16 @@ function boolOp(op){try{pathfinder(op);commit();}catch(e){toast(e.message);}}
 function simplifyClosed(pts,tol){if(pts.length<4)return pts;let m=1,md=0;for(let i=1;i<pts.length;i++){const d=Math.hypot(pts[i].x-pts[0].x,pts[i].y-pts[0].y);if(d>md){md=d;m=i;}}return simplify(pts.slice(0,m+1),tol).slice(0,-1).concat(simplify(pts.slice(m).concat([pts[0]]),tol).slice(0,-1));}
 function snapTargets(list){const GL=window.rabyRulers?rabyRulers.snapLines():{xs:[],ys:[]},xs=[0,S.doc.w/2,S.doc.w,...GL.xs],ys=[0,S.doc.h/2,S.doc.h,...GL.ys];S.objs.filter(o=>V(o)&&!list.includes(o)).slice(-60).forEach(o=>{const b=aabb([o]);xs.push(b.x,b.x+b.w/2,b.x+b.w);ys.push(b.y,b.y+b.h/2,b.y+b.h);});return{xs,ys};}
 function delSel(){if(!S.sel.length)return;S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];S.edit=null;S.node=null;commit();}
-function alignSel(m){const list=selObjs();if(!list.length)return;const ref=list.length>1?aabb(list):{x:0,y:0,w:S.doc.w,h:S.doc.h};
-  for(const o of list){const b=aabb([o]),src=clone(o);let dx=0,dy=0;if(m==='l')dx=ref.x-b.x;if(m==='c')dx=ref.x+ref.w/2-(b.x+b.w/2);if(m==='r')dx=ref.x+ref.w-(b.x+b.w);if(m==='t')dy=ref.y-b.y;if(m==='m')dy=ref.y+ref.h/2-(b.y+b.h/2);if(m==='b')dy=ref.y+ref.h-(b.y+b.h);translate(o,src,dx,dy);}commit();}
-function distribute(ax){const list=selObjs();if(list.length<3)return toast('要選 3 個以上才能平均分布');const it=list.map(o=>({o,b:aabb([o])})).sort((p,q)=>ax==='h'?p.b.x-q.b.x:p.b.y-q.b.y);
+// 對齊：同一個群組算一個單位（整組一起動，不會把群組裡面拆散）；只有一個單位或 to==='board' 時對齊目前畫板
+function alignUnits(list){const m=new Map();for(const o of list){const k=o.g?'g'+o.g:'o'+o.id;if(!m.has(k))m.set(k,[]);m.get(k).push(o);}return[...m.values()];}
+function alignSel(m,to){const list=selObjs();if(!list.length)return;const units=alignUnits(list);const toB=to==='board'||units.length<2;
+  const bd=curBoard(),ref=toB?{x:bd.x||0,y:bd.y||0,w:bd.w,h:bd.h}:aabb(list);
+  const groups=toB&&to==='board'&&units.length>1?[list]:units;
+  for(const u of groups){const b=aabb(u);let dx=0,dy=0;if(m==='l')dx=ref.x-b.x;if(m==='c')dx=ref.x+ref.w/2-(b.x+b.w/2);if(m==='r')dx=ref.x+ref.w-(b.x+b.w);if(m==='t')dy=ref.y-b.y;if(m==='m')dy=ref.y+ref.h/2-(b.y+b.h/2);if(m==='b')dy=ref.y+ref.h-(b.y+b.h);
+    for(const o of u)translate(o,clone(o),dx,dy);}commit();}
+function distribute(ax){const list=alignUnits(selObjs());if(list.length<3)return toast('要選 3 個以上才能平均分布');const it=list.map(o=>({o,b:aabb(o)})).sort((p,q)=>ax==='h'?p.b.x-q.b.x:p.b.y-q.b.y);
   const k=ax==='h'?'x':'y',s=ax==='h'?'w':'h',first=it[0].b[k]+it[0].b[s]/2,last=it[it.length-1].b[k]+it[it.length-1].b[s]/2;
-  it.forEach((t,i)=>{const want=first+(last-first)*i/(it.length-1),d=want-(t.b[k]+t.b[s]/2);translate(t.o,clone(t.o),ax==='h'?d:0,ax==='h'?0:d);});commit();}
+  it.forEach((t,i)=>{const want=first+(last-first)*i/(it.length-1),d=want-(t.b[k]+t.b[s]/2);for(const o of t.o)translate(o,clone(o),ax==='h'?d:0,ax==='h'?0:d);});commit();}
 function convertSel(){let n=0;S.objs=S.objs.map(o=>{if(S.sel.includes(o.id)&&(o.type==='rect'||o.type==='ellipse')){n++;return toPath(o);}return o;});if(n)commit();return n;}
 function compound(){const list=selObjs().map(o=>toPath(o)).filter(o=>o.type==='path');if(list.length<2)return toast('請選 2 個以上的形狀或路徑');const base=list[0];base.subs=list.flatMap(o=>o.subs);
   const ids=list.map(o=>o.id);S.objs=S.objs.filter(o=>!ids.includes(o.id)||o.id===base.id).map(o=>o.id===base.id?base:o);S.sel=[base.id];commit();toast('已合併成複合路徑，重疊處會鏤空');}
@@ -308,8 +313,9 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
       if(o.subs.length===1)P.append(uiRow('',uiCheck(()=>o.subs[0].closed,v=>o.subs[0].closed=v,'封閉路徑')));}}
   P.append(el('h4','','排列'));
   const al=el('div','btns');[['l','靠左'],['c','水平置中'],['r','靠右'],['t','靠上'],['m','垂直置中'],['b','靠下']].forEach(([m,t])=>al.append(uiBtn(t,()=>alignSel(m))));
-  P.append(uiRow(list.length>1?'互相對齊':'對齊畫板',al));
-  if(list.length>2){const d=el('div','btns');d.append(uiBtn('水平平均',()=>distribute('h')),uiBtn('垂直平均',()=>distribute('v')));P.append(uiRow('分布',d));}
+  const nU=alignUnits(list).length;P.append(uiRow(nU>1?'互相對齊':'對齊畫板',al));
+  if(nU>1){const ab=el('div','btns');[['l','靠左'],['c','水平置中'],['r','靠右'],['t','靠上'],['m','垂直置中'],['b','靠下']].forEach(([m,t])=>ab.append(uiBtn(t,()=>alignSel(m,'board'))));P.append(uiRow('整組對齊畫板',ab));}
+  if(nU>2){const d=el('div','btns');d.append(uiBtn('水平平均',()=>distribute('h')),uiBtn('垂直平均',()=>distribute('v')));P.append(uiRow('分布',d));}
   const ob=el('div','btns');
   if(list.some(x=>x.type==='rect'||x.type==='ellipse'))ob.append(uiBtn('轉成路徑',()=>{convertSel();},'轉成可以編輯錨點的路徑'));
   if(list.length>1)ob.append(uiBtn('合併成複合路徑',compound,'重疊的地方會鏤空'));
@@ -632,8 +638,8 @@ function selFrom(a){if(a&&Array.isArray(a.objects)){const ids=a.objects.map(Numb
 const shapesOf=list=>list.filter(o=>o.type!=='text'&&o.type!=='image');
 
 /* --- 形狀運算（路徑管理）：聯集、減去上層、減去下層、交集、差集、分割 --- */
-function polysToObj(src,polys,label){const b=toPath(clone(src));b.id=uid++;b.rot=0;delete b.g;delete b.clipBy;delete b.isMask;b.name=label+' '+b.id;
-  b.subs=polys.map(pts=>({closed:true,nodes:curveNodes(simplifyClosed(pts,.02))})).filter(x=>x.nodes.length>2);return b;}
+function polysToObj(src,polys,label){const b=toPath(clone(src));b.id=uid++;b.rot=0;delete b.g;delete b.clipBy;delete b.isMask;
+  b.subs=polys.map(pts=>({closed:true,nodes:fitNodes(pts,.3)})).filter(x=>x.nodes.length>2);b.name=(b.subs.length>1?'複合路徑 ':'路徑 ')+b.id;return b;}
 const PF={or:'聯集',sub:'減去上層',back:'減去下層',and:'交集',xor:'差集',divide:'分割'};
 function pathfinder(op){if(!PF[op])throw new Error('沒有這種運算：'+op);const list=shapesOf(selObjs());
   if(list.length<2)throw new Error('請選 2 個以上的形狀（文字、圖片不能運算）');
@@ -961,7 +967,7 @@ function outlineText(o){if(!o||o.type!=='text')throw new Error('先選文字');i
   lines.forEach((s,i)=>{const y=OY+i*fs*lh;x.fillText(s,OX,y);if(o.ul){const w=ws[i];x.fillRect(OX-w*al,y+fs*.1,w,Math.max(1,fs*.06));}});
   const d=x.getImageData(0,0,c.width,c.height).data,m=new Uint8Array(c.width*c.height);for(let i=0;i<m.length;i++)m[i]=d[i*4+3]>=128?1:0;
   const loops=traceMask(m,c.width,c.height,4);if(!loops.length)throw new Error('這段文字沒有可以轉的筆畫');
-  const subs=loops.map(lp=>({closed:true,nodes:curveNodes(simplifyClosed(lp,.6))})).filter(s=>s.nodes.length>2),bo=tboxes.get(o.id);
+  const subs=loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)})).filter(s=>s.nodes.length>2),bo=tboxes.get(o.id);
   const n={...clone(o),type:'path',subs,name:'外框 '+o.text.slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot'].forEach(kk=>delete n[kk]);n.rot=0;
   mapSubs(n,n,(px,py)=>[o.x+(px-OX)/k,o.y+(py-OY)/k]);if(o.rot&&bo)mapSubs(n,n,(px,py)=>rotP(px,py,bo.x+bo.width/2,bo.y+bo.height/2,rad(o.rot)));
   S.objs[S.objs.indexOf(o)]=n;S.sel=[n.id];return n;}
@@ -1272,7 +1278,7 @@ function outlineStroke(o){if(!o||!['rect','ellipse','path'].includes(o.type))thr
   x.lineWidth=w;x.lineJoin=o.stroke.join||'miter';x.lineCap=o.stroke.cap||'butt';if(o.stroke.dash)x.setLineDash(o.stroke.dash.split(',').map(v=>+v*w));x.strokeStyle='#000';x.stroke(new Path2D(d));
   const im=x.getImageData(0,0,c.width,c.height).data,m=new Uint8Array(c.width*c.height);for(let i=0;i<m.length;i++)m[i]=im[i*4+3]>=128?1:0;
   const loops=traceMask(m,c.width,c.height,4);if(!loops.length)throw new Error('線條太細，轉不出形狀');
-  const n=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:curveNodes(simplifyClosed(lp,.6))})).filter(s=>s.nodes.length>2)});
+  const n=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)})).filter(s=>s.nodes.length>2)});
   mapSubs(n,n,(px,py)=>[X0+px/k,Y0+py/k]);n.fill={...n.fill,t:'solid',c:o.stroke.c};delete n.fill.st;n.stroke={...n.stroke,on:false};n.opacity=o.opacity;n.L=o.L;n.name='線條形狀 '+n.id;if(o.clipBy)n.clipBy=o.clipBy;
   const i=S.objs.indexOf(o),hasFill=o.fill&&o.fill.t&&o.fill.t!=='none';if(hasFill){o.stroke={...o.stroke,on:false};S.objs.splice(i+1,0,n);return[o.id,n.id];}S.objs.splice(i,1,n);return[n.id];}
 function outlineSelStroke(){const l=selObjs().filter(o=>['rect','ellipse','path'].includes(o.type)&&o.stroke&&o.stroke.on);if(!l.length)throw new Error('先選有線條（外框）的形狀或路徑');const ids=[];l.forEach(o=>ids.push(...outlineStroke(o)));setSel(ids);commit();toast('已把線條轉成形狀（是高解析描出來的近似形狀）');}
@@ -1307,7 +1313,7 @@ function offsetPath(o,dist,join){if(!o||!['rect','ellipse','path'].includes(o.ty
   if(dist>0)x.stroke(P);else{x.globalCompositeOperation='destination-out';x.stroke(P);}
   const im=x.getImageData(0,0,c.width,c.height).data,mk=new Uint8Array(c.width*c.height);for(let i=0;i<mk.length;i++)mk[i]=im[i*4+3]>=128?1:0;
   const loops=traceMask(mk,c.width,c.height,4);if(!loops.length)throw new Error('往內縮太多，形狀不見了');
-  const n=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:curveNodes(simplifyClosed(lp,.6))})).filter(s=>s.nodes.length>2)});
+  const n=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)})).filter(s=>s.nodes.length>2)});
   mapSubs(n,n,(px,py)=>[X0+px/k,Y0+py/k]);n.fill=JSON.parse(JSON.stringify(o.fill||n.fill));n.stroke={...o.stroke};n.opacity=o.opacity;n.L=o.L;n.name='位移 '+(dist>0?'+':'')+dist+' '+n.id;if(o.clipBy)n.clipBy=o.clipBy;
   S.objs.splice(S.objs.indexOf(o),0,n);return n.id;}
 async function offsetSel(a){const l=selObjs().filter(o=>['rect','ellipse','path'].includes(o.type));if(!l.length)throw new Error('先選矩形、橢圓或路徑');
@@ -1565,3 +1571,48 @@ async function addBoardUI(){const c=curBoard();const v=await rabyChoose('新增�
 reg('artboard.preset','用常用尺寸新增畫板','size（IG 貼文、IG／FB 限動、IG 直式貼文、FB 廣告、YouTube 縮圖、官網橫幅、名片、A4 直式）, name',a=>{const sz=BOARD_SIZES.find(q=>q[0].startsWith(String(a.size||'')));if(!sz)throw new Error('沒有這個尺寸，可用：'+BOARD_SIZES.map(q=>q[0]).join('、'));const b=addBoard({w:sz[1],h:sz[2],name:a.name||sz[0]});b.ppi=sz[3]||96;fit();return b.id;});
 reg('edit.paste','貼上（看得到的地方；換了畫板會貼在畫面中間）','',()=>{pasteClip();});
 reg('doc.ppi','設定畫板的印刷解析度（每英寸幾個單位，決定 PDF 印出來的實際大小）','ppi（96 螢幕、300 印刷）, board（畫板 id，不給＝目前畫板）',a=>{const v=+a.ppi;if(!(v>=10&&v<=2400))throw new Error('ppi 要在 10 到 2400 之間');const b=a.board!=null?boardsAll().find(x=>x.id===+a.board):curBoard();if(!b)throw new Error('找不到畫板');setPpi(b,v);});
+
+// v62 對齊指令：how（l/c/r/t/m/b 或 left…）、to（'board'＝整組對齊目前畫板，不給＝跟 Illustrator 一樣：一個物件／一個群組對齊畫板，多個互相對齊）
+reg('objects.align','對齊選取的物件（群組整組一起動）','how（left、center、right、top、middle、bottom）, to（board＝整組對齊畫板）, objects（id 陣列，不給＝目前選取）',a=>{if(a.objects)setSel(a.objects);const M={left:'l',center:'c',right:'r',top:'t',middle:'m',bottom:'b'};const m=M[a.how]||a.how;if(!'lcrtmb'.includes(m)||!m)throw new Error('how 要是 left、center、right、top、middle、bottom');alignSel(m,a.to);return{ok:true};});
+
+/* v62 曲線擬合：把很多點的折線變成少量錨點的貝茲曲線（像 Illustrator 運算後的錨點數）。
+   先找轉角（折角大於 cornerDeg），轉角之間用最小平方法擬合三次貝茲（Schneider），誤差超過 tol 就在誤差最大處切開再擬合。 */
+function fitNodes(pts,tol=.25,cornerDeg=32){
+  let p=[];for(const q of pts){const l=p[p.length-1];if(!l||Math.hypot(q.x-l.x,q.y-l.y)>.02)p.push({x:q.x,y:q.y});}
+  while(p.length>2&&Math.hypot(p[0].x-p[p.length-1].x,p[0].y-p[p.length-1].y)<.02)p.pop();
+  if(p.length<4)return p.map(q=>N(q.x,q.y));
+  {const st=Math.max(1,tol*4),q=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],L=Math.hypot(b.x-a.x,b.y-a.y),k=Math.ceil(L/st);q.push(a);for(let j=1;j<k;j++)q.push({x:a.x+(b.x-a.x)*j/k,y:a.y+(b.y-a.y)*j/k});}p=q;}
+  const n=p.length;
+  const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y}),add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}),mul=(a,k)=>({x:a.x*k,y:a.y*k}),dot=(a,b)=>a.x*b.x+a.y*b.y,len=a=>Math.hypot(a.x,a.y),nrm=a=>{const l=len(a)||1;return{x:a.x/l,y:a.y/l};};
+  const turn=i=>{const a=p[(i-1+n)%n],q=p[i],b=p[(i+1)%n];const u=nrm(sub(q,a)),v=nrm(sub(b,q));return Math.acos(Math.max(-1,Math.min(1,dot(u,v))))*180/Math.PI;};
+  let C=[];for(let i=0;i<n;i++)if(turn(i)>cornerDeg)C.push(i);
+  const smooth=!C.length;if(smooth)C=[0];
+  const off=C[0];p=p.slice(off).concat(p.slice(0,off));C=C.map(i=>(i-off+n)%n).sort((a,b)=>a-b);
+  const segs=[];for(let k=0;k<C.length;k++){const a=C[k],b=k+1<C.length?C[k+1]:n;const arr=[];for(let i=a;i<=b;i++)arr.push(p[i%n]);segs.push(arr);}
+  const B=(c,t)=>{const m=1-t;return{x:m*m*m*c[0].x+3*m*m*t*c[1].x+3*m*t*t*c[2].x+t*t*t*c[3].x,y:m*m*m*c[0].y+3*m*m*t*c[1].y+3*m*t*t*c[2].y+t*t*t*c[3].y};};
+  const B1=(c,t)=>{const m=1-t;return{x:3*(m*m*(c[1].x-c[0].x)+2*m*t*(c[2].x-c[1].x)+t*t*(c[3].x-c[2].x)),y:3*(m*m*(c[1].y-c[0].y)+2*m*t*(c[2].y-c[1].y)+t*t*(c[3].y-c[2].y))};};
+  const B2=(c,t)=>{const m=1-t;return{x:6*(m*(c[2].x-2*c[1].x+c[0].x)+t*(c[3].x-2*c[2].x+c[1].x)),y:6*(m*(c[2].y-2*c[1].y+c[0].y)+t*(c[3].y-2*c[2].y+c[1].y))};};
+  function gen(d,u,t1,t2){const p0=d[0],p3=d[d.length-1];let c00=0,c01=0,c11=0,x0=0,x1=0;
+    for(let i=0;i<d.length;i++){const t=u[i],m=1-t,b1=3*t*m*m,b2=3*t*t*m,A1=mul(t1,b1),A2=mul(t2,b2);c00+=dot(A1,A1);c01+=dot(A1,A2);c11+=dot(A2,A2);
+      const tmp=sub(d[i],add(mul(p0,m*m*m+b1),mul(p3,b2+t*t*t)));x0+=dot(A1,tmp);x1+=dot(A2,tmp);}
+    const det=c00*c11-c01*c01;let al=det?(x0*c11-x1*c01)/det:0,ar=det?(c00*x1-c01*x0)/det:0;const sl=len(sub(p3,p0)),eps=1e-6*sl;
+    if(al<eps||ar<eps||al>sl*3||ar>sl*3){al=ar=sl/3;}return[p0,add(p0,mul(t1,al)),add(p3,mul(t2,ar)),p3];}
+  function chord(d){const u=[0];for(let i=1;i<d.length;i++)u.push(u[i-1]+len(sub(d[i],d[i-1])));const L=u[u.length-1]||1;return u.map(v=>v/L);}
+  function maxErr(d,c,u){let m=0,sp=Math.floor(d.length/2);for(let i=1;i<d.length-1;i++){const e=len(sub(B(c,u[i]),d[i]));if(e>m){m=e;sp=i;}}return[m,sp];}
+  function repar(d,c,u){return u.map((t,i)=>{const q=sub(B(c,t),d[i]),q1=B1(c,t),q2=B2(c,t),num=dot(q,q1),den=dot(q1,q1)+dot(q,q2);return den?Math.max(0,Math.min(1,t-num/den)):t;});}
+  function fit(d,t1,t2,out){if(d.length===2){const dist=len(sub(d[1],d[0]))/3;out.push([d[0],add(d[0],mul(t1,dist)),add(d[1],mul(t2,dist)),d[1]]);return;}
+    let u=chord(d),c=gen(d,u,t1,t2),[e,sp]=maxErr(d,c,u);if(e<tol){out.push(c);return;}
+    if(e<tol*4)for(let it=0;it<6;it++){u=repar(d,c,u);c=gen(d,u,t1,t2);[e,sp]=maxErr(d,c,u);if(e<tol){out.push(c);return;}}
+    if(sp<1)sp=1;if(sp>d.length-2)sp=d.length-2;const tc=nrm(sub(d[sp-1],d[sp+1]));fit(d.slice(0,sp+1),t1,tc,out);fit(d.slice(sp),mul(tc,-1),t2,out);}
+  const lineLike=d=>{const a=d[0],b=d[d.length-1],L=len(sub(b,a));if(L<1e-9)return false;for(const q of d){const cr=Math.abs((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x))/L;if(cr>tol*.6)return false;}return true;};
+  const endTan=(d,rev)=>{const a=rev?d[d.length-1]:d[0];let k=rev?d.length-2:1;let v=sub(d[k],a);const L0=len(sub(d[rev?0:d.length-1],a));
+    for(let j=1;j<4&&j<d.length-1;j++){const q=d[rev?d.length-1-j:j];if(len(sub(q,a))>L0*.25)break;v=sub(q,a);}return nrm(v);};
+  const cubics=[];
+  for(const d of segs){if(lineLike(d)){const a=d[0],b=d[d.length-1];cubics.push([a,a,b,b]);continue;}
+    let t1,t2;if(smooth){const tc=nrm(sub(d[1],d[d.length-2]));t1=tc;t2=mul(tc,-1);}else{t1=endTan(d,false);t2=endTan(d,true);}
+    fit(d,t1,t2,cubics);}
+  const nodes=cubics.map(c=>{const nd=N(c[0].x,c[0].y);nd.ox=c[1].x;nd.oy=c[1].y;return nd;});
+  for(let i=0;i<cubics.length;i++){const nx=nodes[(i+1)%nodes.length],c=cubics[i];nx.ix=c[2].x;nx.iy=c[2].y;}
+  const cset=new Set(C.map(i=>p[i]));
+  for(let i=0;i<nodes.length;i++){const nd=nodes[i],q=cubics[i][0];if(!cset.has(q)||smooth&&i===0){const a=nrm(sub({x:nd.x,y:nd.y},{x:nd.ix,y:nd.iy})),b=nrm(sub({x:nd.ox,y:nd.oy},{x:nd.x,y:nd.y}));if(dot(a,b)>.99)nd.t='s';}}
+  return nodes;}

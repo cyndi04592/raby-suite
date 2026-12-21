@@ -95,8 +95,8 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4);},
     pixel(x,y){const b=new Uint8Array(4);gl.readPixels(x,canvas.height-1-y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;},
     pixels(){const w=canvas.width,h=canvas.height,b=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;}};}
-const ASPECTS={orig:0,'1:1':1,'4:5':.8,'5:4':1.25,'9:16':9/16,'16:9':16/9,'3:2':1.5,'2:3':2/3};
-function geomM(ph,s,maxSide){const q=((s.rot%360)+360)%360,sw=q%180!==0,W0=sw?ph.h:ph.w,H0=sw?ph.w:ph.h,ar=ASPECTS[s.asp]||W0/H0;
+const ASPECTS={free:0,orig:0,'1:1':1,'4:5':.8,'5:4':1.25,'9:16':9/16,'16:9':16/9,'3:2':1.5,'2:3':2/3};
+function geomM(ph,s,maxSide){const q=((s.rot%360)+360)%360,sw=q%180!==0,W0=sw?ph.h:ph.w,H0=sw?ph.w:ph.h,ar=(s.asp==='free'&&s.far)?s.far:(ASPECTS[s.asp]||W0/H0);
   let cw=W0,ch=W0/ar;if(ch>H0){ch=H0;cw=H0*ar;}const z=clamp(s.zoom||1,1,4);cw/=z;ch/=z;const ox=(s.cx||0)*(W0-cw)/2,oy=(s.cy||0)*(H0-ch)/2;
   const k=Math.min(1,maxSide/Math.max(cw,ch)),w=Math.max(2,Math.round(cw*k)),h=Math.max(2,Math.round(ch*k));
   const a=(s.str||0)*Math.PI/180,fill=Math.cos(Math.abs(a))+Math.sin(Math.abs(a))*Math.max(W0/H0,H0/W0);
@@ -112,7 +112,7 @@ function commit(){hist=hist.slice(0,hi+1);hist.push({cur:L.cur,ids:L.photos.map(
 function restore(i){const h=hist[i];if(!h)return;hi=i;h.ids.forEach((id,k)=>{const p=L.photos.find(x=>x.id===id);if(p)p.s=cps(h.s[k]);});if(L.photos.some(p=>p.id===h.cur))L.cur=h.cur;render();syncUI();buildStrip();}
 const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi+1);};
 function render(){const p=cur();$('#welcome').style.display=(!L.photos.length&&!L.noWelcome)?'grid':'none';$('#view').style.display=p?'':'none';if(!p||!G)return;
-  const s=p.s,key=[p.id,s.asp,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
+  const s=p.s,key=[p.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
   G.draw(s,L.before);$('#badge').style.display=L.before?'':'none';clearTimeout(render.t);render.t=setTimeout(histogram,120);}
 function histogram(){if(!G||!cur())return;const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/60000)*4);for(let i=0;i<b.length;i+=step)h[Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722)]++;
   const c=$('#hist'),x=c.getContext('2d'),mx=Math.max(...h.slice(2,254))||1;x.clearRect(0,0,c.width,c.height);x.fillStyle='#9a9ca6';for(let i=0;i<256;i++){const v=Math.min(1,h[i]/mx)*c.height;x.fillRect(i*c.width/256,c.height-v,c.width/256+.5,v);}}
@@ -207,7 +207,7 @@ reg('develop.whiteBalance','白平衡吸管：用照片上應該是白／灰色�
   s.temp=Math.round(t);s.tint=Math.round(n);if(s.base){s.base.temp=s.temp;s.base.tint=s.tint;}if(!isFinite(s.temp)){s.temp=keepT;s.tint=keepN;}});
 reg('develop.auto','一鍵自動調整目前這張的亮度、對比和顏色（會蓋掉原本的調色，構圖不變）','無',()=>{autoEnhance(need());});
 reg('develop.reset','把目前這張的調色全部還原','無',()=>{const p=need();p.s=cps(D);});
-reg('crop.set','裁切與轉正','aspect（orig、1:1、4:5、5:4、9:16、16:9、3:2、2:3）, rotate（順時針轉幾度，90 的倍數）, straighten（拉正 -15 到 15 度）, flip（左右翻轉 true/false）, zoom（1 到 4）',a=>{const s=need().s;if(a.aspect in ASPECTS)s.asp=a.aspect;if(a.rotate!=null)s.rot=((s.rot+Math.round(+a.rotate/90)*90)%360+360)%360;if(a.straighten!=null)s.str=clamp(+a.straighten||0,-15,15);if(a.flip!=null)s.flip=!!a.flip;if(a.zoom!=null)s.zoom=clamp(+a.zoom||1,1,4);});
+reg('crop.set','裁切與轉正','aspect（orig、free（自由，搭配 ratio 寬÷高）、1:1、4:5、5:4、9:16、16:9、3:2、2:3）, rotate（順時針轉幾度，90 的倍數）, straighten（拉正 -15 到 15 度）, flip（左右翻轉 true/false）, zoom（1 到 4）',a=>{const s=need().s;if(a.aspect in ASPECTS)s.asp=a.aspect;if(a.ratio!=null){s.asp='free';s.far=clamp(+a.ratio||1,.1,10);}if(a.cx!=null)s.cx=clamp(+a.cx||0,-1,1);if(a.cy!=null)s.cy=clamp(+a.cy||0,-1,1);if(a.rotate!=null)s.rot=((s.rot+Math.round(+a.rotate/90)*90)%360+360)%360;if(a.straighten!=null)s.str=clamp(+a.straighten||0,-15,15);if(a.flip!=null)s.flip=!!a.flip;if(a.zoom!=null)s.zoom=clamp(+a.zoom||1,1,4);});
 reg('sync.all','把目前這張的調色套用到所有照片（不含裁切）','無',()=>{const p=need();L.photos.forEach(q=>{if(q!==p){const g={sp:q.s.sp,asp:q.s.asp,rot:q.s.rot,flip:q.s.flip,str:q.s.str,zoom:q.s.zoom,cx:q.s.cx,cy:q.s.cy};q.s=Object.assign(cps(p.s),g);}});});
 function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==="object"?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,30)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();render();syncUI();}return{ok,fail};}
@@ -321,7 +321,7 @@ function syncColorUI(){document.querySelectorAll('.mixTabs button[data-m]').forE
     if(title==='光線')P.append(curveUI());
     if(title==='色彩'){const r=el('div','srow');const lb=el('label','chk');const c=el('input');c.type='checkbox';c.id='bw';c.onchange=()=>{if(cur()){cur().s.bw=c.checked;commit();render();}};lb.append(c,' 黑白');r.append(el('label','',''),lb);P.append(r);}});
   buildColorUI(P);
-  P.append(el('h4','','裁切與轉正'));const cr=el('div','srow');const as=el('select');as.id='asp';[['orig','原始比例'],['1:1','1:1 正方'],['4:5','4:5 IG 直式'],['9:16','9:16 限動'],['16:9','16:9 橫式'],['3:2','3:2'],['2:3','2:3'],['5:4','5:4']].forEach(([v,t])=>as.append(new Option(t,v)));as.onchange=()=>act('crop.set',{aspect:as.value});
+  P.append(el('h4','','裁切與轉正'));const cr=el('div','srow');const as=el('select');as.id='asp';[['orig','原始比例'],['free','自由（隨意拉）'],['1:1','1:1 正方'],['4:5','4:5 IG 直式'],['9:16','9:16 限動'],['16:9','16:9 橫式'],['3:2','3:2'],['2:3','2:3'],['5:4','5:4']].forEach(([v,t])=>as.append(new Option(t,v)));as.onchange=()=>act('crop.set',{aspect:as.value});
   cr.append(el('label','','比例'),as,Object.assign(el('button','','轉 90°'),{onclick:()=>act('crop.set',{rotate:90})}),Object.assign(el('button','','翻轉'),{onclick:()=>cur()&&act('crop.set',{flip:!cur().s.flip})}));P.append(cr);
   ctl.str=slider('拉正',-15,15,()=>cur().s.str,v=>cur().s.str=v);ctl.zoom=slider('放大',100,400,()=>Math.round(cur().s.zoom*100),v=>cur().s.zoom=v/100);ctl.cx=slider('左右',-100,100,()=>Math.round(cur().s.cx*100),v=>cur().s.cx=v/100);ctl.cy=slider('上下',-100,100,()=>Math.round(cur().s.cy*100),v=>cur().s.cy=v/100);P.append(ctl.str.r,ctl.zoom.r,ctl.cx.r,ctl.cy.r);
   P.append(el('h4','','匯出設定'));const er=el('div','srow');er.innerHTML='<label>大小</label><select id="expSide"><option value="99999">原尺寸</option><option value="2048">長邊 2048</option><option value="1350">長邊 1350</option><option value="1080">長邊 1080</option></select><select id="expFmt"><option value="image/jpeg">JPG</option><option value="image/png">PNG</option></select>';P.append(er);
@@ -456,7 +456,7 @@ window.__lr.auto=auto;
     const t=L.mkNew,R=vr(),fx=ev=>clamp((ev.clientX-R.sl-R.x)/R.w,0,1),fy=ev=>clamp((ev.clientY-R.st-R.y)/R.h,0,1),x0=fx(e),y0=fy(e);let made=false;
     const geo=ev=>{const x=fx(ev),y=fy(ev);return t==='linear'?{x0,y0,x1:x,y1:y}:{cx:x0,cy:y0,rx:Math.max(.02,Math.abs(x-x0)*1.15),ry:Math.max(.02,Math.abs(y-y0)*1.15)};};
     const mv=ev=>{if(!made&&Math.hypot(ev.clientX-e.clientX,ev.clientY-e.clientY)<6)return;if(!made){made=true;try{runCmd('mask.add',{type:t,...geo(ev)});}catch(er){toast(er.message);cleanup();return;}}else{const m=selM();if(m)Object.assign(m,geo(ev));}render();},
-      up=ev=>{cleanup();if(!made){if(t==='linear')act('mask.add',{type:t,x0,y0:Math.max(0,y0-.25),x1:x0,y1:Math.min(1,y0+.25)});else act('mask.add',{type:t,cx:x0,cy:y0});}else{commit();render();syncUI();}endNew();buildMk();box.scrollIntoView({block:'nearest',behavior:'smooth'});toast('好了：用右邊滑桿調這一塊，拖照片上的圓點改位置');},
+      up=ev=>{cleanup();if(!made){if(t==='linear')act('mask.add',{type:t,x0,y0:Math.max(0,y0-.25),x1:x0,y1:Math.min(1,y0+.25)});else act('mask.add',{type:t,cx:x0,cy:y0});}else{commit();render();syncUI();}endNew();buildMk();setTimeout(()=>{const t=[...box.querySelectorAll('h5,h4,div,span,label')].find(e=>e.childElementCount===0&&e.textContent.trim()==='這一塊的調整')||box;t.scrollIntoView({block:'start'});},60);toast('好了：用右邊滑桿調這一塊，拖照片上的圓點改位置');},
       cleanup=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};
     addEventListener('pointermove',mv);addEventListener('pointerup',up);},true);
   addEventListener('keydown',e=>{if(e.key==='Escape'&&L.mkNew)endNew();if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&document.activeElement.type!=='range'&&document.activeElement.type!=='checkbox')return;
@@ -610,4 +610,61 @@ window.__lr.auto=auto;
     if(a.noDownload){const fs=[];for(const p of list)fs.push(await renderBlob(p));return a.zip===false?fs:zip(fs);}return batch(list,a.zip!==false&&list.length>1);});
   window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl／Shift 點底片條','多選照片（同步、匯出用）']);
   buildStrip();
+})();
+
+/* v62 在照片上拖曳裁切（像 Lightroom 的裁切框）：R 或按鈕進入，畫面暫時顯示整張照片＋裁切框；
+   拖角落／邊改大小（比例是固定的就鎖比例；「自由」可隨意拉），拖框內移動；Enter、Esc、R 或點兩下完成。
+   只是改 s.asp／s.far／s.zoom／s.cx／s.cy，跟面板滑桿是同一組數值。 */
+(function(){
+  const ov=document.createElement('div');ov.id='cropOv';ov.style.cssText='position:fixed;display:none;overflow:hidden;z-index:30;cursor:default;touch-action:none';
+  const box=document.createElement('div');box.style.cssText='position:absolute;box-shadow:0 0 0 9999px rgba(0,0,0,.55);outline:1px solid rgba(255,255,255,.9);cursor:move;background-image:linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.35));background-size:100% 1px,100% 1px,1px 100%,1px 100%;background-position:0 33.33%,0 66.67%,33.33% 0,66.67% 0;background-repeat:no-repeat';
+  ov.append(box);const H={};
+  for(const h of ['nw','n','ne','e','se','s','sw','w']){const d=document.createElement('div');d.dataset.h=h;d.style.cssText='position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;background:#fff;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.5);cursor:'+h+'-resize';box.append(d);H[h]=d;}
+  const tip=document.createElement('div');tip.style.cssText='position:absolute;left:50%;bottom:8px;transform:translateX(-50%);background:rgba(0,0,0,.7);color:#fff;font-size:12px;padding:4px 10px;border-radius:10px;pointer-events:none;white-space:nowrap';tip.textContent='拖角落或邊改大小，拖框內移動；Enter 完成、Esc 取消';ov.append(tip);
+  document.body.append(ov);
+  const P={nw:[0,0],n:[.5,0],ne:[1,0],e:[1,.5],se:[1,1],s:[.5,1],sw:[0,1],w:[0,.5]};
+  function dims(p){const q=((p.s.rot%360)+360)%360,sw=q%180!==0;return{W0:sw?p.h:p.w,H0:sw?p.w:p.h};}
+  // 目前裁切 → 框（整張的 0-1）
+  function boxOf(p){const s=p.s,{W0,H0}=dims(p),ar=(s.asp==='free'&&s.far)?s.far:(ASPECTS[s.asp]||W0/H0);let cw=W0,ch=W0/ar;if(ch>H0){ch=H0;cw=H0*ar;}const z=clamp(s.zoom||1,1,4);cw/=z;ch/=z;
+    const cx=W0/2+(s.cx||0)*(W0-cw)/2,cy=H0/2+(s.cy||0)*(H0-ch)/2;return{x:(cx-cw/2)/W0,y:(cy-ch/2)/H0,w:cw/W0,h:ch/H0};}
+  // 框 → 裁切數值
+  function applyBox(p,b){const s=p.s,{W0,H0}=dims(p),bw=b.w*W0,bh=b.h*H0;if(s.asp==='free'||s.asp==='orig'&&Math.abs(bw/bh-W0/H0)>.002){s.asp='free';s.far=bw/bh;}
+    const ar=(s.asp==='free'&&s.far)?s.far:(ASPECTS[s.asp]||W0/H0);let cw0=W0,ch0=W0/ar;if(ch0>H0){ch0=H0;cw0=H0*ar;}s.zoom=clamp(cw0/bw,1,4);const cw=cw0/s.zoom,ch=ch0/s.zoom;
+    const mx=(b.x+b.w/2)*W0,my=(b.y+b.h/2)*H0;s.cx=W0-cw>.5?clamp((mx-W0/2)/((W0-cw)/2),-1,1):0;s.cy=H0-ch>.5?clamp((my-H0/2)/((H0-ch)/2),-1,1):0;}
+  function place(){const p=cur();if(!L.cropMode||!p){ov.style.display='none';return;}const v=$('#view').getBoundingClientRect();if(!v.width){ov.style.display='none';return;}
+    const PD=12;Object.assign(ov.style,{display:'block',left:v.left-PD+'px',top:v.top-PD+'px',width:v.width+PD*2+'px',height:v.height+PD*2+'px'});const b=boxOf(p);
+    Object.assign(box.style,{left:PD+b.x*v.width+'px',top:PD+b.y*v.height+'px',width:b.w*v.width+'px',height:b.h*v.height+'px'});for(const h in H){H[h].style.left=P[h][0]*100+'%';H[h].style.top=P[h][1]*100+'%';}}
+  const r0=render;render=function(){const p=cur();if(L.cropMode&&p){const real=p.s;p.s={...real,asp:'orig',far:0,zoom:1,cx:0,cy:0,mk:[]};try{r0();}finally{p.s=real;}}else r0();place();};
+  addEventListener('resize',place);addEventListener('scroll',place,true);
+  let snap=null;
+  window.lrCrop=function(on){const p=cur();if(on==null)on=!L.cropMode;if(on&&!p)return toast('先加入照片');if(on===!!L.cropMode)return;
+    if(on){if(L.pick&&window.stopPick)stopPick();snap=JSON.stringify(cps(p.s));L.cropMode=true;geoKey=null;}else{L.cropMode=false;geoKey=null;if(snap&&snap!==JSON.stringify(cps(p.s)))commit();snap=null;}
+    const b=$('#bCropOn');if(b)b.classList.toggle('pri',!!L.cropMode);render();syncUI();};
+  function cancel(){const p=cur();if(p&&snap){const o=JSON.parse(snap);Object.assign(p.s,{asp:o.asp,far:o.far,zoom:o.zoom,cx:o.cx,cy:o.cy});}snap=null;L.cropMode=false;geoKey=null;const b=$('#bCropOn');if(b)b.classList.remove('pri');render();syncUI();}
+  let drag=null;
+  ov.addEventListener('pointerdown',e=>{const p=cur();if(!p)return;e.preventDefault();e.stopPropagation();const v=$('#view').getBoundingClientRect(),h=e.target.dataset.h||(e.target===box?'move':null);if(!h)return;
+    drag={h,x0:e.clientX,y0:e.clientY,v,b:boxOf(p),lock:p.s.asp!=="free"||e.shiftKey};drag.ra=drag.b.w/drag.b.h;ov.setPointerCapture(e.pointerId);});
+  ov.addEventListener('pointermove',e=>{if(!drag)return;const p=cur(),{v,b,h}=drag,dx=(e.clientX-drag.x0)/v.width,dy=(e.clientY-drag.y0)/v.height,MIN=.04;let x0=b.x,y0=b.y,x1=b.x+b.w,y1=b.y+b.h;
+    if(h==='move'){const nx=clamp(x0+dx,0,1-b.w),ny=clamp(y0+dy,0,1-b.h);x0=nx;y0=ny;x1=nx+b.w;y1=ny+b.h;}
+    else{if(h.includes('w'))x0=clamp(x0+dx,0,x1-MIN);if(h.includes('e'))x1=clamp(x1+dx,x0+MIN,1);if(h.includes('n'))y0=clamp(y0+dy,0,y1-MIN);if(h.includes('s'))y1=clamp(y1+dy,y0+MIN,1);
+      if(drag.lock&&(p.s.asp!=='free'||e.shiftKey)){const ra=drag.ra;let w=x1-x0,hh=y1-y0;
+        if(h==='n'||h==='s'){w=hh*ra;const c=(b.x+b.w/2);x0=c-w/2;x1=c+w/2;}else if(h==='e'||h==='w'){hh=w/ra;const c=(b.y+b.h/2);y0=c-hh/2;y1=c+hh/2;}
+        else{if(w/hh>ra)w=hh*ra;else hh=w/ra;if(h.includes('w'))x0=x1-w;else x1=x0+w;if(h.includes('n'))y0=y1-hh;else y1=y0+hh;}
+        // 超出照片就整個縮回來（維持比例）
+        const k=Math.min(1,...[x0<0?(x1-0)/(x1-x0):1,x1>1?(1-x0)/(x1-x0):1,y0<0?(y1-0)/(y1-y0):1,y1>1?(1-y0)/(y1-y0):1].map(v=>Math.max(.01,v)));
+        if(k<1){const w2=(x1-x0)*k,h2=(y1-y0)*k;if(h.includes('w')||h==='n'||h==='s')x0=x1-w2;else x1=x0+w2;if(h.includes('n')||h==='e'||h==='w')y0=y1-h2;else y1=y0+h2;if(h==='n'||h==='s'){const c=(b.x+b.w/2);x0=c-w2/2;x1=c+w2/2;}if(h==='e'||h==='w'){const c=(b.y+b.h/2);y0=c-h2/2;y1=c+h2/2;}}
+        x0=clamp(x0,0,1);y0=clamp(y0,0,1);x1=clamp(x1,0,1);y1=clamp(y1,0,1);}}
+    applyBox(p,{x:x0,y:y0,w:x1-x0,h:y1-y0});place();syncUI();});
+  const up=e=>{if(!drag)return;drag=null;};ov.addEventListener('pointerup',up);ov.addEventListener('pointercancel',up);
+  ov.addEventListener('dblclick',()=>lrCrop(false));
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    if(e.ctrlKey||e.metaKey||e.altKey)return;const k=rabyKey(e);
+    if(k==='r'&&!e.repeat){e.preventDefault();lrCrop();}else if(L.cropMode&&e.key==='Enter'){e.preventDefault();lrCrop(false);}else if(L.cropMode&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();cancel();}},true);
+  // 面板加按鈕（放在「比例」那一列前面）
+  const tryBtn=()=>{const as=$('#asp');if(!as||$('#bCropOn'))return;const b=document.createElement('button');b.id='bCropOn';b.textContent='在照片上拖曳裁切（R）';b.title='顯示整張照片和裁切框，直接拖角落、邊或框內';b.onclick=()=>lrCrop();
+    const row=as.closest('.srow');const wrap=document.createElement('div');wrap.className='srow';wrap.append(b);row.parentNode.insertBefore(wrap,row);};
+  tryBtn();setTimeout(tryBtn,0);
+  reg('crop.box','用框裁切：x、y、w、h 是整張照片的 0-1（拉正、轉向之後的畫面）','x, y, w, h, keepRatio（true＝維持目前比例，只用 w 和位置）',a=>{const p=need();let b={x:+a.x||0,y:+a.y||0,w:+a.w||1,h:+a.h||1};if(a.keepRatio){const r=boxOf(p);b.h=b.w*r.h/r.w;}else if(p.s.asp!=='free'){p.s.asp='free';}
+    b.w=clamp(b.w,.02,1);b.h=clamp(b.h,.02,1);b.x=clamp(b.x,0,1-b.w);b.y=clamp(b.y,0,1-b.h);applyBox(p,b);return boxOf(p);});
+  reg('crop.mode','打開或關掉「在照片上拖曳裁切」','on（true／false，不給＝切換）',a=>{lrCrop(a.on==null?undefined:!!a.on);return{on:!!L.cropMode};});
 })();
