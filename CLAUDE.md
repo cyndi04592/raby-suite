@@ -175,3 +175,4 @@
   - 為什麼要做：白衣服貼淺色牆時「選取主體」抓不到，魔術棒容差小背景漸層選不完、容差大會吃進白衣服；整張調亮又會把白衣服一起爆掉。
   - `bgCleanMask(src,tol)`（ps.js 最後 v67 區塊）：縮到長邊 700，`bgFit()` 用四邊 5% 的點配二次曲面背景（排除差很多的點再配 5 次）；從四邊往內長（相鄰點差 ≤3.2、跟背景面差 < tol、比背景面亮不超過 tol/4（白衣服反光）），再用「只平均背景點的大模糊」重做背景亮度圖（canvas 透明度模糊＝自動除以權重）再長一次，補背景裡的小洞，`refineMask()` 貼齊邊緣。回傳 {mask, model, share}。
   - `bgCleanApply(l,{level,color,shadow,tol})`：背景範圍裡每點＝目標色 ×（原本 ÷ 背景亮度圖），影子照比例保留（shadow 0-100）。`bgCleanUI()` 對話框（亮度、保留影子、範圍、背景色調：白／粉白／淺灰藍／自選），即時預覽，取消還原。指令 `image.cleanBackground`、`select.background`（invert:true＝選人物）。圖片圖層屬性面板「棚拍背景變乾淨」「選取棚拍背景」。不是 AI：白衣服貼白牆又完全沒有邊時可能被當背景，要照實講。
+- PS 指令 `select.none`（取消選取）、`select.all`（全選）（v69）：以前沒有，用 raby.run 做完 select.rect＋image.repair 後選取還在，接下來的仿製、修補都被限制在舊選取裡（看起來像沒作用）。

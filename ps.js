@@ -1149,6 +1149,8 @@ reg('select.modify','修改目前的選取範圍：擴大、縮小、羽化、�
 reg('select.byColor','依顏色選取（整張圖相近顏色，或只選相連的）','x, y（畫布像素）, tol（容差0到255）, contiguous（true只選相連的）, mode（new、add、sub）',a=>{selByColor(+a.x,+a.y,a);});
 reg('select.save','把目前選取範圍存起來','name',a=>{selSave(a.name);});
 reg('select.load','載入存起來的選取範圍','name',a=>{selLoad(a.name);});
+reg('select.none','取消選取（Ctrl+D）','',()=>{selNone();});
+reg('select.all','全選（Ctrl+A）','',()=>{selAll();});
 reg('select.invert','反轉選取範圍','',()=>{if(!S.selA)throw new Error('沒有選取範圍');S.selA.inv=!S.selA.inv;dirtyView=true;});
 reg('layer.add','新增空白圖層（放在選取的圖層上面）','name',a=>{const l=newLayer('image',{bmp:mk(S.doc.w,S.doc.h),w:S.doc.w,h:S.doc.h,name:a.name?String(a.name).slice(0,40):'空白圖層'});addAbove(l);S.sel=l.id;S._lbl='新增空白圖層';return l.id;});
 reg('layer.select','選取圖層（layers 給陣列＝一次選多層）','layer 或 layers（圖層 id 陣列）',a=>{if(Array.isArray(a.layers)){selectMany(a.layers.map(Number));return selIds();}select(cmdLayer(a).id);});
