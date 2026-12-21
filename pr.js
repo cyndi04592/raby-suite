@@ -1319,3 +1319,17 @@ reg('audio.normalize','音量統一：把聲音片段調到差不多一樣大聲
     const go=all=>{try{const r=runCmd('audio.normalize',{clips:all?'all':'selected',target:+tg.value});buildProps();toast(r.done?`已調整 ${r.done} 段的音量`+(r.capped?`，其中 ${r.capped} 段原本太小聲，最多只能放大到 2 倍`:'')+(r.none?`（${r.none} 段沒有聲音或還在分析）`:'')+'。是約略響度，請再聽一次':'這些片段還在分析聲音或沒有聲音');}catch(e){toast(e.message);}};
     const row=uiRow('音量統一',tg);sec.append(row);sec.append(uiRow('',uiBtn('這段',()=>go(false)),uiBtn('全部片段',()=>go(true))));
     refreshProps&&refreshProps();};})();
+
+/* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
+(function(){
+  const nm=c=>c.kind==='text'?(c.text||'字幕'):c.kind==='nest'?(c.name||'巢狀'):((mediaOf(c)||{}).name||'片段');
+  const KEYS=[[c=>c.text,'改字'],[c=>[c.start,c.track],'移動'],[c=>[c.in,c.dur,c.speed,c.trimL,c.trimR],'剪輯長度'],[c=>JSON.stringify(c.kf||null),'關鍵影格'],[c=>[c.x,c.y,c.scale,c.rot,c.fit,c.cropL,c.cropR,c.cropT,c.cropB],'位置大小'],
+    [c=>[c.vol,c.mute,JSON.stringify(c.vk||null),JSON.stringify(c.duck||null),c.dlg,c.fadeIn,c.fadeOut],'聲音'],[c=>[c.br,c.ct,c.sa,c.tp,c.tn,c.hi,c.sh,JSON.stringify(c.lut||null),JSON.stringify(c.f||null)],'調色'],[c=>[c.inT,c.outT,c.tr,c.trD],'轉場'],[c=>JSON.stringify(c),'修改']];
+  function label(a,b){if(!a)return'開始';let t=window.rabyHist?rabyHist.diff(a.clips,b.clips,c=>c.id,nm,KEYS):'編輯';if(t)return t;
+    if(a.w!==b.w||a.h!==b.h)return'改畫面比例';if(JSON.stringify(a.tracks)!==JSON.stringify(b.tracks))return'改軌道';return null;}
+  const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
+    /* 標記、入出點等不在記錄裡的東西改了也算一步，所以只在連 sel 以外都一樣時才丟掉 */
+    if(lab===null&&prev&&h!==prev&&h.sel===prev.sel){hist.pop();hi=hist.length-1;}else h.label=lab||'選取';window.rabyHist&&rabyHist.refresh();};
+  const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
+  window.RABY_HIST={list:()=>{hist.forEach((h,i)=>{if(!h.label)h.label=i?'編輯':'開始';});return hist;},cur:()=>hi,go:i=>restore(i),max:100};
+})();

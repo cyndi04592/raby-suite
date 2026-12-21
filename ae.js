@@ -302,3 +302,14 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
     const box=el('div');box.append(h,row('',s),tip);if(dn&&dn.matte){const t2=el('div');t2.style.cssText='font-size:11px;color:#f5b301;margin:0 0 6px';t2.textContent='這層是「'+dn.name+'」的遮罩，畫面上不會直接出現';box.append(t2);}
     const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/跟著別的圖層/.test(x.textContent))||h4s.find(x=>/進場|動畫/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
+
+/* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
+(function(){
+  const KEYS=[[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
+  function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
+    if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';return null;}
+  const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
+    if(lab===null&&prev&&h!==prev){hist.pop();hi=hist.length-1;}else h.label=lab||'編輯';window.rabyHist&&rabyHist.refresh();};
+  const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
+  window.RABY_HIST={list:()=>{hist.forEach((h,i)=>{if(!h.label)h.label=i?'編輯':'開始';});return hist;},cur:()=>hi,go:i=>restore(i),max:80};
+})();

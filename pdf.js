@@ -2326,3 +2326,16 @@ async function fldOpts(it,m){const v=await rabyAsk('下拉選單的選項（用�
       const m={k:'fld',ft,name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0};if(ft==='radio'){E.radioGrp=name;m.val=a.value?String(a.value):radioVal(name);if(radioVals(name).has(m.val))throw new Error('這一組已經有「'+m.val+'」');}else m.opts=(Array.isArray(a.options)?a.options:['選項一','選項二']).map(String);
       it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return name;};}
 })();
+
+/* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）。PDF 的頁面物件很大，所以只比對頁面順序、旋轉、記號陣列（換新陣列才算改）、浮水印、頁碼、表單值。 */
+(function(){
+  function label(a,b){if(!a)return'開始';const ia=a.items.map(i=>i.id),ib=b.items.map(i=>i.id);
+    if(ib.length>ia.length)return'加入 '+(ib.length-ia.length)+' 頁';if(ib.length<ia.length)return'刪除 '+(ia.length-ib.length)+' 頁';if(ia.join()!==ib.join())return'調整頁面順序';
+    const A0=new Map(a.items.map(i=>[i.id,i]));let rot=0,mk=0,pg=0;b.items.forEach((x,k)=>{const y=A0.get(x.id);if(!y)return;if(y.rot!==x.rot)rot++;if(y.marks!==x.marks){mk++;pg=k+1;}});
+    if(rot)return'旋轉 '+rot+' 頁';if(mk)return mk>1?'編輯 '+mk+' 頁':'編輯第 '+pg+' 頁';
+    if(JSON.stringify(a.wm)!==JSON.stringify(b.wm))return'浮水印';if(JSON.stringify(a.pn)!==JSON.stringify(b.pn))return'頁碼';
+    const fa=JSON.stringify([...a.fills].map(([d,o])=>o)),fb=JSON.stringify([...b.fills].map(([d,o])=>o));if(fa!==fb)return'填表單';if(a.img!==b.img)return'圖片設定';return null;}
+  const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}h.label=lab||'編輯';window.rabyHist&&rabyHist.refresh();};
+  const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
+  window.RABY_HIST={list:()=>{hist.forEach((h,i)=>{if(!h.label)h.label=i?'編輯':'開始';});return hist;},cur:()=>hi,go:i=>restore(i),max:60};
+})();

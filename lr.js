@@ -858,3 +858,16 @@ function autoLevelAngle(p){const bm=p.bm,k=Math.min(1,800/Math.max(bm.width,bm.h
     add.onclick=async()=>{if(!cur())return toast('請先加入照片');const n=await rabyAsk('幫這個風格取個名字（存在這台電腦，下次所有照片都能用）','我的風格 '+(load().length+1));if(n==null)return;try{runCmd('preset.save',{name:n});toast('已存成「'+String(n).trim()+'」');}catch(e){toast(e.message);}};
     g.append(add);if(!load().length){const t=el('div');t.style.cssText='grid-column:1/-1;font-size:11px;color:var(--mut,#999);padding:4px 2px';t.textContent='把一張照片調到喜歡的樣子，按「＋」存起來，之後其他照片點一下就套用。';g.prepend(t);}};
 })();
+
+/* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：commit 後幫這一步取名字（改了哪個滑桿），完全沒改到東西就不記成一步。 */
+(function(){
+  const NAMES={};SL.forEach(g=>g[1].forEach(x=>NAMES[x[0]]=x[1]));Object.assign(NAMES,{asp:'裁切',rot:'拉正',str:'拉正',flip:'翻轉',zoom:'裁切',cx:'裁切',cy:'裁切',far:'裁切',cg:'分區上色',cv:'曲線',hs:'顏色混合',hl:'顏色混合',hh:'顏色混合',pc:'自選顏色',cal:'原色校正',mk:'遮罩',sp:'去除雜物',pre:'套用風格',lut:'LUT 色彩檔',bw:'黑白',base:'一鍵變好看'});
+  const J=v=>JSON.stringify(v===undefined?null:v);
+  function label(a,b){if(!a)return'開始';if(a.ids.join()!==b.ids.join())return b.ids.length>a.ids.length?'加入照片':b.ids.length<a.ids.length?'移除照片':'調整照片順序';
+    const changed=[];b.ids.forEach((id,k)=>{const j=a.ids.indexOf(id);if(j<0)return;const sa=a.s[j]||{},sb=b.s[k]||{};const keys=new Set([...Object.keys(sa),...Object.keys(sb)]);const ks=[];for(const x of keys)if(J(sa[x])!==J(sb[x]))ks.push(x);if(ks.length)changed.push(ks);});
+    if(!changed.length)return null;if(changed.length>1)return'同步 '+changed.length+' 張';const ks=changed[0];if(ks.includes('pre'))return'套用風格';if(ks.includes('base'))return'一鍵變好看';
+    const ns=[...new Set(ks.map(k=>NAMES[k]||'調整'))];return ns.length>2?'調整 '+ns.length+' 項':ns.join('、');}
+  const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;const lab=label(prev,h);if(lab===null&&prev&&h!==prev){hist.pop();hi=hist.length-1;}else h.label=lab||'調整';window.rabyHist&&rabyHist.refresh();};
+  const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
+  window.RABY_HIST={list:()=>{hist.forEach((h,i)=>{if(!h.label)h.label=i?'編輯':'開始';});return hist;},cur:()=>hi,go:i=>restore(i),max:80};
+})();
