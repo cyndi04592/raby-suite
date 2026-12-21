@@ -2257,3 +2257,28 @@ function colorRangeUI(){document.querySelector('.crPan')?.remove();const W=S.doc
   no.onclick=close;ok.onclick=()=>{try{colorRange(st);}catch(e){toast(e.message);return;}close();};
   pan.addEventListener('keydown',e=>{if(e.key==='Escape'){close();}e.stopPropagation();});chipsDraw();draw();}
 (function(){const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b)b.prepend(uiBtn('色彩範圍…',colorRangeUI,'像 Photoshop 的色彩範圍：點顏色或選亮部、暗部、膚色，做邊緣柔和的選取'));return v;};})();
+
+/* v89：混合範圍（像 Photoshop 圖層樣式裡的「如果混合」）：l.bif={tl,th,ul,uh,soft}（0-255）。
+   本圖層：比 tl 暗、比 th 亮的地方藏起來；下面的圖層：下面比 ul 暗、比 uh 亮的地方，這層藏起來。soft＝邊界柔和的寬度（像 Alt 拆開滑桿）。
+   做法：drawLayer 包一層，有 bif 時把這層畫到暫存畫布，跟畫好的下面比亮度，乘上權重再疊回去（混合模式、不透明照舊）。 */
+(function(){
+  LKEYS.unshift([l=>l.bif?JSON.stringify(l.bif):'','混合範圍']);
+  const on=b=>b&&(b.tl>0||b.th<255||b.ul>0||b.uh<255);
+  const wOf=(v,lo,hi,s)=>{let w=1;if(lo>0){const a=lo-s,b=lo+s;w*=v<=a?0:v>=b?1:(v-a)/Math.max(1,b-a);}if(hi<255){const a=hi-s,b=hi+s;w*=v>=b?0:v<=a?1:(b-v)/Math.max(1,b-a);}return w;};
+  const _dl=drawLayer;drawLayer=function(c,l,k){if(!l||!on(l.bif)||l.type==='adjust'||l.type==='group')return _dl.apply(this,arguments);
+    const[t,tc]=subCv(c.canvas,k);_dl.call(this,tc,{...l,opacity:1,blend:'source-over',bif:null},k);const W=t.width,H=t.height;if(!W||!H)return;
+    const[ox,oy]=cvO(c.canvas),dx=t.__ox-ox,dy=t.__oy-oy;const ti=tc.getImageData(0,0,W,H),td=ti.data;let ud=null;
+    const b=l.bif,s=Math.max(0,+b.soft||0)*1.275;if(b.ul>0||b.uh<255){try{ud=c.getImageData(dx,dy,W,H).data;}catch(e){ud=null;}}
+    const LUT=new Float32Array(256),ULUT=new Float32Array(256);for(let v=0;v<256;v++){LUT[v]=wOf(v,b.tl||0,b.th==null?255:b.th,s);ULUT[v]=wOf(v,b.ul||0,b.uh==null?255:b.uh,s);}
+    for(let i=0;i<td.length;i+=4){if(!td[i+3])continue;let w=LUT[(td[i]*77+td[i+1]*150+td[i+2]*29)>>8];if(ud&&ud[i+3])w*=ULUT[(ud[i]*77+ud[i+1]*150+ud[i+2]*29)>>8];if(w<1)td[i+3]=Math.round(td[i+3]*w);}
+    tc.putImageData(ti,0,0);putSub(c,t,l.opacity,l.blend||'source-over');};
+  reg('layer.blendIf','混合範圍（如果混合）：依亮暗把這層的一部分藏起來','layer, thisLow、thisHigh（本圖層 0-255）, underLow、underHigh（下面的圖層 0-255）, soft（邊界柔和 0-100）, reset',a=>{const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('沒有選圖層');if(l.type==='adjust'||l.type==='group')throw new Error('調整圖層、群組不能用混合範圍');
+    if(a.reset){delete l.bif;commit();return null;}const o=l.bif||{tl:0,th:255,ul:0,uh:255,soft:0},n=(v,d)=>v==null?d:clamp(Math.round(+v),0,255);
+    l.bif={tl:n(a.thisLow,o.tl),th:n(a.thisHigh,o.th),ul:n(a.underLow,o.ul),uh:n(a.underHigh,o.uh),soft:a.soft==null?o.soft:clamp(+a.soft,0,100)};dirty();commit();return l.bif;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='adjust'||l.type==='group')return;const P=$('#props');
+    const box=el('div');box.append(el('h4','','混合範圍（依亮暗藏起來）'));const tip=el('p','','往右拉「暗部」＝比這個暗的藏起來，往左拉「亮部」＝比這個亮的藏起來。「下面的圖層」看的是下面畫面的亮暗（例如字只出現在暗的地方）。');tip.style.cssText='color:var(--mut);font-size:12px;margin:2px 0 6px';box.append(tip);
+    const g=()=>l.bif||{tl:0,th:255,ul:0,uh:255,soft:0},st=(k)=>v=>{l.bif={...g(),[k]:v};};
+    box.append(uiRow('本圖層 暗部',uiRange(l,()=>g().tl,st('tl'),0,255,1)),uiRow('本圖層 亮部',uiRange(l,()=>g().th,st('th'),0,255,1)),uiRow('下面 暗部',uiRange(l,()=>g().ul,st('ul'),0,255,1)),uiRow('下面 亮部',uiRange(l,()=>g().uh,st('uh'),0,255,1)),uiRow('柔和',uiRange(l,()=>g().soft,st('soft'),0,100,1)));
+    if(on(l.bif)){const b=el('div','btns');b.append(uiBtn('重設',()=>{delete l.bif;dirty();commit();buildProps();},'回到全部顯示'));box.append(b);}
+    const h=[...P.querySelectorAll('h4')].find(x=>/圖層樣式/.test(x.textContent));if(h)h.before(box);else P.append(box);refreshProps();};
+})();
