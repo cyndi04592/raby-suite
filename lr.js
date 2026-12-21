@@ -762,3 +762,27 @@ window.__lr.auto=auto;
     if(bad.length)toast(bad.join('；'));if(last&&cur()){applyLut(last.id);commit();render();toast('已載入並套用「'+last.name+'」，下方可調強度');}buildSel();};
   const _s=syncUI;syncUI=function(){_s.apply(this,arguments);buildSel();};buildSel();
 })();
+/* v75：調整前後對照（Y）：左半邊原圖、右半邊調整後，中間的線可以拖 */
+(function(){
+  const ov=el('canvas');ov.id='baOv';ov.style.cssText='position:fixed;pointer-events:none;z-index:4;display:none';document.body.append(ov);
+  const bar=el('div');bar.id='baBar';bar.style.cssText='position:fixed;z-index:6;width:14px;margin-left:-7px;cursor:ew-resize;display:none;touch-action:none';
+  bar.innerHTML='<div style="position:absolute;left:6px;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 4px #0008"></div><div style="position:absolute;left:-9px;top:50%;width:32px;height:32px;margin-top:-16px;border-radius:50%;background:#fff;color:#222;font:700 13px sans-serif;display:grid;place-items:center;box-shadow:0 1px 6px #0009">⇔</div>';
+  const tag=t=>{const d=el('div','',t);d.style.cssText='position:fixed;z-index:6;display:none;padding:3px 9px;border-radius:99px;background:#000a;color:#fff;font-size:12px;pointer-events:none';document.body.append(d);return d;};
+  const tA=tag('原圖'),tB=tag('調整後');document.body.append(bar);
+  let on=false,pos=.5,pend=0;
+  function hide(){[ov,bar,tA,tB].forEach(x=>x.style.display='none');}
+  function draw(){const p=cur(),v=$('#view');if(!on||!p||!G||L.cropMode||L.before||v.style.display==='none'){hide();return;}const r=v.getBoundingClientRect();if(!r.width){hide();return;}
+    G.draw(p.s,true);if(ov.width!==v.width||ov.height!==v.height){ov.width=v.width;ov.height=v.height;}const c=ov.getContext('2d');c.clearRect(0,0,ov.width,ov.height);c.drawImage(v,0,0);G.draw(p.s,false);
+    Object.assign(ov.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px',clipPath:`inset(0 ${(1-pos)*100}% 0 0)`});
+    const x=r.left+r.width*pos;Object.assign(bar.style,{display:'block',left:x+'px',top:r.top+'px',height:r.height+'px'});
+    Object.assign(tA.style,{display:pos>.12?'block':'none',left:(r.left+10)+'px',top:(r.top+10)+'px'});Object.assign(tB.style,{display:pos<.88?'block':'none',left:(r.right-10-tB.offsetWidth)+'px',top:(r.top+10)+'px'});}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(on&&!pend)pend=requestAnimationFrame(()=>{pend=0;draw();});else if(!on)hide();return x;};
+  addEventListener('resize',()=>on&&draw());
+  bar.onpointerdown=e=>{e.preventDefault();bar.setPointerCapture(e.pointerId);const mv=ev=>{const r=$('#view').getBoundingClientRect();pos=clamp((ev.clientX-r.left)/r.width,0,1);draw();};bar.onpointermove=mv;bar.onpointerup=()=>{bar.onpointermove=null;};};
+  function set(v){on=v;if(on){pos=.5;draw();toast('調整前後對照：左邊原圖、右邊調整後，拖中間的線比較（再按 Y 關掉）');}else hide();}
+  reg('view.beforeAfter','調整前後對照（左原圖、右調整後）','on（true/false，不給＝切換）, pos（分隔線位置 0-1）',a=>{if(a.pos!=null)pos=clamp(+a.pos,0,1);on=a.on!=null?!!a.on:!on;if(on)draw();else hide();return on;});
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||L.cropMode||L.pick)return;
+    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;if(rabyKey(e)==='y'&&cur()){e.preventDefault();set(!on);}},true);
+  const bb=$('#bBefore');if(bb){const b=el('button','','前後對照');b.title='左右對照調整前後（Y）';b.onclick=()=>set(!on);bb.after(b);}
+  window.RABY_KEYS&&window.RABY_KEYS.push(['Y','調整前後對照（拖中間的線）']);
+})();

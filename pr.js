@@ -1182,3 +1182,85 @@ window.duckK=duckK;
     if(c.lut){sec.append(uiRow('LUT 強度',uiRange(()=>c.lut?Math.round(c.lut.amt):100,v=>{if(c.lut)c.lut={...c.lut,amt:v};},0,150,1)));
       sec.append(uiRow('',uiBtn('這個 LUT 套到全部影片',()=>{const v=rabyLut.list().find(x=>x.id===c.lut.id);let n=0;P.clips.forEach(k=>{if(kindOf(k)==='v'&&k.kind!=='text'&&k!==c){setLut(k,v,c.lut.amt);n++;}});commit();toast('已套到另外 '+n+' 段');})));}};
 })();
+/* v75：字幕動畫和文字模板（學剪映的「文字模板」做法，樣式和動畫自己配） c.anim（進場）、c.animOut（出場）、c.animD（秒） */
+(function(){
+  const ANIMS=[['none','沒有'],['fade','淡入'],['pop','彈出'],['up','往上浮出'],['left','從左滑入'],['zoom','由大縮小'],['type','打字機']];
+  const eo=u=>1-Math.pow(1-u,3),back=u=>{const s=1.70158;u=u-1;return u*u*((s+1)*u+s)+1;};
+  function prog(c,t){const d=Math.max(.05,c.animD||.5);const a=c.anim&&c.anim!=='none'?clamp((t-c.start)/d,0,1):1,b=c.animOut&&c.animOut!=='none'?clamp((c.start+c.dur-t)/d,0,1):1;return{a,b};}
+  const alphaOf=(type,u)=>type==='fade'||type==='up'||type==='left'||type==='zoom'?eo(u):1;
+  const _fk=fadeK;fadeK=function(c,t){let k=_fk.apply(this,arguments);if(c&&c.kind==='text'&&(c.anim||c.animOut)){const{a,b}=prog(c,t);if(a<1)k*=alphaOf(c.anim,a);if(b<1)k*=alphaOf(c.animOut,b);}return k;};
+  function shape(c,type,u,dir){if(u>=1||!type||type==='none')return c;const o={...c};
+    if(type==='pop')o.size=c.size*Math.max(.05,dir>0?back(u):eo(u));
+    else if(type==='up')o.y=c.y+(1-eo(u))*6*dir;
+    else if(type==='left')o.x=c.x-(1-eo(u))*25*dir;
+    else if(type==='zoom')o.size=c.size*(1+(1-eo(u))*.6);
+    else if(type==='type'){const s=String(c.text),n=Math.ceil(s.length*u);o.text=s.slice(0,n);}
+    return o;}
+  const _dt=drawText;drawText=function(c,X,TT){const t=typeof TT==='number'?TT:P.t;if(c&&(c.anim||c.animOut)){const{a,b}=prog(c,t);c=shape(c,c.anim,a,1);c=shape(c,c.animOut,b,-1);if(!c.text)return;}return _dt.call(this,c,X,TT);};
+  /* 模板：樣式＋動畫 */
+  const sw=k=>Math.max(2,Math.round(P.w/k));
+  const TPL=[['綜藝黃字',()=>({color:'#ffe600',stroke:'#000000',strokeW:sw(130),bgOn:false,weight:'900',anim:'pop',animOut:'fade'})],
+    ['黑條白字',()=>({color:'#ffffff',strokeW:0,bgOn:true,bg:'#000000',weight:'700',anim:'up',animOut:'fade'})],
+    ['打字機',()=>({color:'#ffffff',stroke:'#000000',strokeW:sw(240),bgOn:false,weight:'700',anim:'type',animOut:'none',animD:Math.min(1.2,Math.max(.4,(this_len()||8)*.07))})],
+    ['粗體大標',()=>({color:'#ffffff',stroke:'#111111',strokeW:sw(90),bgOn:false,weight:'900',size:Math.round(P.w/9),anim:'zoom',animOut:'fade'})],
+    ['新聞字卡',()=>({color:'#ffffff',strokeW:0,bgOn:true,bg:'#d7263d',weight:'700',anim:'left',animOut:'left'})],
+    ['重點粉紅',()=>({color:'#ffffff',strokeW:0,bgOn:true,bg:'#ff2d8a',weight:'900',anim:'pop',animOut:'pop'})],
+    ['極簡細字',()=>({color:'#ffffff',strokeW:0,bgOn:false,weight:'400',anim:'fade',animOut:'fade',animD:.8})],
+    ['電影字幕',()=>({color:'#f3f0e6',stroke:'#000000',strokeW:sw(400),bgOn:false,weight:'400',size:Math.round(P.w/22),y:88,anim:'fade',animOut:'fade'})]];
+  let curText=null;const this_len=()=>curText?String(curText.text).length:8;
+  function applyTpl(c,name){const t=TPL.find(x=>x[0]===name);if(!t)throw new Error('沒有這個模板：'+name+'（有：'+TPL.map(x=>x[0]).join('、')+'）');curText=c;Object.assign(c,t[1]());c.tpl=name;}
+  reg('text.template','字幕套用文字模板（樣式＋進出場動畫）','clip, name（'+TPL.map(x=>x[0]).join('、')+'）, toAll（true＝全部字幕）',a=>{const c=cmdClip(a);if(c.kind!=='text')throw new Error('請選一段字幕');const list=a.toAll?P.clips.filter(k=>k.kind==='text'):[c];list.forEach(k=>applyTpl(k,a.name));return list.length;});
+  reg('text.anim','字幕進場／出場動畫','clip, in（'+ANIMS.map(x=>x[0]).join('、')+'）, out, dur（動畫秒數，預設 0.5）',a=>{const c=cmdClip(a);if(c.kind!=='text')throw new Error('請選一段字幕');const ok=v=>ANIMS.some(x=>x[0]===v);if(a.in!=null){if(!ok(a.in))throw new Error('進場動畫不對');c.anim=a.in;}if(a.out!=null){if(!ok(a.out))throw new Error('出場動畫不對');c.animOut=a.out;}if(a.dur!=null)c.animD=clamp(+a.dur,.1,3);});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind!=='text')return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^字幕/.test(s.dataset.sec||''))||$('#props');
+    const g=el('div','tplGrid');g.style.cssText='display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0';
+    TPL.forEach(([n,f])=>{const st=f(),b=el('button','',n);b.title='套用「'+n+'」（樣式＋動畫）';b.style.cssText=`font-weight:${st.weight};color:${st.color};background:${st.bgOn?st.bg:'#2a2b31'};${st.strokeW?`-webkit-text-stroke:1px ${st.stroke};paint-order:stroke fill;`:''}font-size:12px;padding:6px 2px;white-space:nowrap;overflow:hidden`;if(c.tpl===n)b.style.outline='2px solid var(--acc)';
+      b.onclick=()=>{applyTpl(c,n);commit();seek(c.start);if(!P.playing)play();setTimeout(()=>{if(P.playing&&P.t>c.start+Math.min(c.dur,1.6))pause();},1700);};g.append(b);});
+    const h=el('div','hint','文字模板（點一下套用，會自動播一次給你看）');h.style.cssText='font-size:11px;color:var(--mut);margin-top:6px';
+    const first=sec.querySelector('.row');const wrap=el('div');wrap.append(h,g,uiRow('進場動畫',uiSelect(()=>c.anim||'none',v=>c.anim=v,ANIMS)),uiRow('出場動畫',uiSelect(()=>c.animOut||'none',v=>c.animOut=v,ANIMS)),uiRow('動畫秒數',uiRange(()=>c.animD||.5,v=>c.animD=v,.1,2,.1)));
+    if(first)first.before(wrap);else sec.append(wrap);refreshProps();};
+  /* 新字幕跟著上一句的動畫 */
+  const _at=addText;addText=function(){const base=P.clips.filter(k=>k.kind==='text').pop(),c=_at.apply(this,arguments);if(base&&c){['anim','animOut','animD','tpl'].forEach(k=>{if(base[k]!=null)c[k]=base[k];});}return c;};
+})();
+/* v75：音量關鍵影格（像專業剪輯軟體的音量線）：c.vk=[{m（素材裡的秒數）,db}]。用素材時間記，所以剪頭、切開、移動都跟著聲音走。
+   時間軸：Ctrl 點片段＝在那裡加一點，上下拖點＝改音量、左右拖＝改時間，點兩下或 Alt 點＝刪 */
+(function(){
+  const TOP=6,BOT=-40,yOf=db=>8+(TOP-db)/(TOP-BOT)*80,dbOfY=y=>clamp(TOP-(y-8)/80*(TOP-BOT),BOT,TOP);
+  const lt=(c,p)=>(p.m-c.in)/(c.speed||1);
+  function vkDb(c,t){const v=c.vk;if(!v||!v.length)return 0;const m=c.in+(t-c.start)*(c.speed||1);if(m<=v[0].m)return v[0].db;if(m>=v[v.length-1].m)return v[v.length-1].db;for(let i=1;i<v.length;i++)if(m<=v[i].m){const a=v[i-1],b=v[i],f=(m-a.m)/Math.max(1e-6,b.m-a.m);return a.db+(b.db-a.db)*f;}return 0;}
+  const gainAt=(c,t)=>{const d=vkDb(c,t);return d<=BOT+.01?0:Math.pow(10,d/20);};
+  window.vkGain=gainAt;
+  const _dk=duckK;duckK=function(c,t){const k=_dk.apply(this,arguments);return c&&c.vk&&c.vk.length?k*gainAt(c,t):k;};
+  const _dc=duckCurve;duckCurve=function(c,s,e){if(!(c.vk&&c.vk.length))return _dc.apply(this,arguments);const n=Math.max(2,Math.ceil((e-s)*40)+1),a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=duckK(c,s+(e-s)*i/(n-1));return a;};
+  const sorted=v=>v.slice().sort((a,b)=>a.m-b.m);
+  function addPt(c,t,db){const m=c.in+(t-c.start)*(c.speed||1);const v=(c.vk||[]).filter(p=>Math.abs(p.m-m)>.02);v.push({m:+m.toFixed(3),db:+(db==null?vkDb(c,t):db).toFixed(1)});c.vk=sorted(v);}
+  const audible=c=>c&&c.kind!=='text'&&c.kind!=='nest'&&hasSrc(c);
+  reg('audio.volumeKey','音量關鍵影格（讓聲音在某個時間慢慢變大變小）','clip, action（add／remove／clear／list）, at（時間軸秒數，預設播放頭）, db（音量 dB，-40 到 6，0＝原本；-40＝無聲）',a=>{const c=cmdClip(a);if(!audible(c))throw new Error('這段沒有聲音');const act=a.action||'add',t=a.at!=null?+a.at:P.t;
+    if(act==='list')return (c.vk||[]).filter(p=>{const x=lt(c,p);return x>=-1e-3&&x<=c.dur+1e-3;}).map(p=>({at:+(c.start+lt(c,p)).toFixed(3),db:p.db}));
+    if(act==='clear'){c.vk=[];return 0;}
+    if(act==='remove'){const m=c.in+(t-c.start)*(c.speed||1);const v=c.vk||[];if(!v.length)throw new Error('沒有音量點');let bi=0;v.forEach((p,i)=>{if(Math.abs(p.m-m)<Math.abs(v[bi].m-m))bi=i;});c.vk=v.filter((_,i)=>i!==bi);return c.vk.length;}
+    if(t<c.start-1e-6||t>c.start+c.dur+1e-6)throw new Error('時間不在這段片段裡');addPt(c,t,a.db!=null?clamp(+a.db,BOT,TOP):null);return c.vk.length;});
+  /* 時間軸畫線和點 */
+  const _t=buildTL;buildTL=function(){_t.apply(this,arguments);for(const d of document.querySelectorAll('.clip')){const c=P.clips.find(k=>k.id===+d.dataset.id);if(!c||!c.vk||!c.vk.length)continue;draw(d,c);}};
+  function draw(d,c){d.querySelectorAll('.vkLine,.vkDot').forEach(x=>x.remove());const ns='http://www.w3.org/2000/svg',sv=document.createElementNS(ns,'svg');sv.setAttribute('class','vkLine');sv.setAttribute('viewBox','0 0 1000 100');sv.setAttribute('preserveAspectRatio','none');
+    sv.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible';const pl=document.createElementNS(ns,'polyline');const X=t=>clamp(t/c.dur,0,1)*1000;
+    let pts='0,'+yOf(vkDb(c,c.start)).toFixed(1)+' ';c.vk.forEach(p=>{const x=lt(c,p);if(x>=0&&x<=c.dur)pts+=X(x).toFixed(1)+','+yOf(p.db).toFixed(1)+' ';});pts+='1000,'+yOf(vkDb(c,c.start+c.dur)).toFixed(1);
+    pl.setAttribute('points',pts);pl.setAttribute('vector-effect','non-scaling-stroke');pl.style.cssText='fill:none;stroke:#fff;stroke-width:1.5;opacity:.9';sv.append(pl);d.append(sv);
+    c.vk.forEach((p,i)=>{const x=lt(c,p);if(x<-1e-6||x>c.dur+1e-6)return;const s=el('span','vkDot');s.dataset.i=i;s.title=p.db.toFixed(1)+' dB（上下拖改音量、左右拖改時間、點兩下刪掉）';s.style.cssText=`position:absolute;left:${x/c.dur*100}%;top:${yOf(p.db)}%;width:9px;height:9px;margin:-5px 0 0 -5px;border-radius:50%;background:#fff;border:1.5px solid #222;z-index:3;cursor:move`;d.append(s);});}
+  document.addEventListener('pointerdown',e=>{const dot=e.target.closest&&e.target.closest('.vkDot');const cd=e.target.closest&&e.target.closest('.clip');if(!cd)return;const c=P.clips.find(k=>k.id===+cd.dataset.id);if(!c)return;
+    if(dot){e.preventDefault();e.stopPropagation();const i=+dot.dataset.i;if(e.altKey){c.vk=c.vk.filter((_,j)=>j!==i);commit();return;}
+      const r=cd.getBoundingClientRect(),v=c.vk.map(p=>({...p})),lo=i>0?v[i-1].m+.01:c.in,hi=i<v.length-1?v[i+1].m-.01:c.in+c.dur*(c.speed||1);let moved=false;
+      const tip=el('div','vkTip');tip.style.cssText='position:fixed;z-index:99;background:#000c;color:#fff;font-size:11px;padding:2px 6px;border-radius:6px;pointer-events:none';document.body.append(tip);
+      const mv=ev=>{moved=true;const fx=clamp((ev.clientX-r.left)/r.width,0,1),fy=(ev.clientY-r.top)/r.height*100;v[i].m=+clamp(c.in+fx*c.dur*(c.speed||1),lo,hi).toFixed(3);v[i].db=+dbOfY(ev.shiftKey?yOf(v[i].db):fy).toFixed(1);c.vk=v;draw(cd,c);tip.textContent=(v[i].db<=BOT+.01?'無聲':(v[i].db>0?'+':'')+v[i].db.toFixed(1)+' dB');tip.style.left=ev.clientX+12+'px';tip.style.top=ev.clientY-24+'px';};
+      const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);tip.remove();if(moved)commit();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);return;}
+    if((e.ctrlKey||e.metaKey)&&audible(c)&&!e.target.closest('.hl,.hr')){e.preventDefault();e.stopPropagation();const r=cd.getBoundingClientRect(),t=c.start+clamp((e.clientX-r.left)/r.width,0,1)*c.dur;addPt(c,t,null);P.sel=c.id;commit();toast('已加音量點：上下拖改音量，點兩下刪掉');}},true);
+  document.addEventListener('dblclick',e=>{const dot=e.target.closest&&e.target.closest('.vkDot');if(!dot)return;e.preventDefault();e.stopPropagation();const c=P.clips.find(k=>k.id===+dot.closest('.clip').dataset.id);if(!c)return;const i=+dot.dataset.i;c.vk=c.vk.filter((_,j)=>j!==i);commit();},true);
+  /* 屬性面板：聲音段落 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!audible(c))return;const sec=[...document.querySelectorAll('#props .psec')].find(s=>(s.dataset.sec||'')==='聲音');if(!sec)return;
+    const n=(c.vk||[]).length,box=el('div');box.style.cssText='display:flex;gap:4px;flex-wrap:wrap;margin:4px 0';
+    const inC=P.t>=c.start&&P.t<=c.start+c.dur;
+    box.append(uiBtn('在播放頭加音量點',()=>{if(!(P.t>=c.start&&P.t<=c.start+c.dur))return toast('播放頭要在這段片段上');addPt(c,P.t,null);commit();toast('已加音量點：在時間軸上下拖它改音量');}));
+    if(n)box.append(uiBtn('清掉音量點（'+n+'）',()=>{c.vk=[];commit();}));
+    const h=el('div','hint',n?'音量點 '+n+' 個：時間軸上白色的線，拖點改音量；Ctrl 點片段再加一點。':'要讓聲音在某處慢慢變大變小：Ctrl 點時間軸上的片段加點，或按下面的按鈕。');h.style.cssText='font-size:11px;color:var(--mut);margin-top:6px';
+    sec.append(h,box);if(!inC)box.firstChild.title='播放頭要在這段片段上';};
+  window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl＋點片段','加音量點（上下拖改音量）']);
+})();
