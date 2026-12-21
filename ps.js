@@ -2005,15 +2005,16 @@ reg('select.path','用鋼筆路徑做選取範圍（商品去背最準）','pts:
 
 /* v65 加亮／加深／海綿：一筆之內不會一直疊加（跟專業軟體的「不透明度」一樣，同一筆刷過兩次不會更深），筆刷邊緣一律柔和。
    以前每個點各自疊上去，大筆刷會出現一圈一圈的條紋。做法：記錄這一筆每個像素的「覆蓋量」（取最大值），從刷之前的原圖算結果。 */
-{const _ra=rtApply;rtApply=function(st,c){if(!/^(dodge|burn|sat|desat)$/.test(st.mode))return _ra(st,c);
+{const _ra=rtApply;rtApply=function(st,c){if(!/^(dodge|burn|sat|desat|sharp)$/.test(st.mode))return _ra(st,c);
   const l=st.l,W=l.bmp.width,H=l.bmp.height,r=st.r,x0=Math.max(0,Math.floor(c.x-r)),y0=Math.max(0,Math.floor(c.y-r)),x1=Math.min(W,Math.ceil(c.x+r)),y1=Math.min(H,Math.ceil(c.y+r)),w=x1-x0,h=y1-y0;if(w<1||h<1)return;
   if(!st.base)st.base=cloneCv(l.bmp);if(!st.cov||st.cov.length!==W*H)st.cov=new Uint8Array(W*H);if(!st.bctx)st.bctx=st.base.getContext('2d',{willReadFrequently:true});
-  const ctx=l.bmp.getContext('2d',{willReadFrequently:true}),id=ctx.getImageData(x0,y0,w,h),d=id.data,bd=st.bctx.getImageData(x0,y0,w,h).data,hard=Math.min(S.brush.hard,.5),cap=clamp(st.k/.35,0,1),mode=st.mode,sel=st.sel,sk=st.selK,cov=st.cov;
+  const ctx=l.bmp.getContext('2d',{willReadFrequently:true}),id=ctx.getImageData(x0,y0,w,h),d=id.data,bd=st.bctx.getImageData(x0,y0,w,h).data,hard=Math.min(S.brush.hard,.15),cap=clamp(st.k/.35,0,1),mode=st.mode,sel=st.sel,sk=st.selK,cov=st.cov;let rf=null;if(mode==='sharp'){const pad=Math.ceil(Math.max(2,r*.12)*3)+2,bx=Math.max(0,x0-pad),by=Math.max(0,y0-pad),bw=Math.min(W,x1+pad)-bx,bh=Math.min(H,y1+pad)-by,t=mk(bw,bh),tc=t.getContext('2d',{willReadFrequently:true});tc.filter=`blur(${Math.max(.8,Math.min(3,r*.05))}px)`;tc.drawImage(st.base,bx,by,bw,bh,0,0,bw,bh);rf=tc.getImageData(x0-bx,y0-by,w,h).data;}
   for(let j=0;j<h;j++)for(let i=0;i<w;i++){const dx=x0+i+.5-c.x,dy=y0+j+.5-c.y,dist=Math.hypot(dx,dy)/r;if(dist>=1)continue;let wt=dist<=hard?1:1-(dist-hard)/Math.max(1e-3,1-hard);wt=wt*wt*(3-2*wt)*cap;
     if(sel){const sx=Math.min(sel.w-1,Math.floor((x0+i)*sk.x)),sy=Math.min(sel.h-1,Math.floor((y0+j)*sk.y));wt*=sel.d[(sy*sel.w+sx)*4+3]/255;}
     const ci=(y0+j)*W+x0+i,v=Math.round(wt*255);if(v<=cov[ci])continue;cov[ci]=v;const a0=v/255,p=(j*w+i)*4;let R=bd[p],G=bd[p+1],B=bd[p+2];
-    if(mode==='dodge'||mode==='burn'){const L=(.299*R+.587*G+.114*B)/255,rw=st.range==='sh'?Math.max(0,1-L*2.2):st.range==='hi'?Math.max(0,L*2.2-1.2):1-Math.abs(L-.5)*1.6,a=a0*Math.max(0,rw)*.5;
-      if(mode==='dodge'){R+=(255-R)*a;G+=(255-G)*a;B+=(255-B)*a;}else{R-=R*a;G-=G*a;B-=B*a;}}
+    if(mode==='sharp'){/* 只銳利亮度、小差異不動（不會把暗部雜點放大）、同一筆刷兩次不會越來越硬 */const Y=.299*R+.587*G+.114*B,q=(j*w+i)*4,Yr=.299*rf[q]+.587*rf[q+1]+.114*rf[q+2];let df=Y-Yr;const ad=Math.abs(df),th=ad<2?0:ad>7?1:(ad-2)/5;df*=th*th*(3-2*th)*a0*1.4;R+=df;G+=df;B+=df;}
+    else if(mode==='dodge'||mode==='burn'){const L=(.299*R+.587*G+.114*B)/255,rw=st.range==='sh'?Math.max(0,1-L*2.2):st.range==='hi'?Math.max(0,L*2.2-1.2):(4*L*(1-L))**2,a=a0*Math.max(0,rw)*.5;
+      if(mode==='dodge'){/* 三個色版加同樣的亮度：色相、色彩濃度不變（以前往白推會灰一塊；照比例放大暗部會偏紅） */const dl=(1-L)*a*255*Math.min(1,L/.12);/* 純黑（瞳孔）不會被推成灰 */R+=dl;G+=dl;B+=dl;}else{R-=R*a;G-=G*a;B-=B*a;}}
     else{const Y=.299*R+.587*G+.114*B,s=mode==='sat'?1+a0*.6:1-a0*.6;R=Y+(R-Y)*s;G=Y+(G-Y)*s;B=Y+(B-Y)*s;}
     d[p]=R;d[p+1]=G;d[p+2]=B;d[p+3]=bd[p+3];}
   ctx.putImageData(id,x0,y0);};}
