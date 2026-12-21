@@ -17,7 +17,7 @@ const ICON={
 };
 /* 自家產品的圖示（自己畫的，跟上面工具同一種線條風格） */
 /* 方塊上的字（大小寫混排的兩個字，自家名稱） */
-const LM={ps:'Ps',lr:'Lr',ai:'Ai',pr:'Pr',ae:'Ae',pdf:'Pdf',kol:'Kol',brandos:'Os',voice:'音',font:'字',site:'網'};
+const LM={ps:'Ps',lr:'Lr',ai:'Ai',pr:'Pr',ae:'Ae',pdf:'Pdf',kol:'Kol',brandos:'Os',voice:'Vo',font:'Ty',site:'Wb'};
 const PICON={
   kol:svg('<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/><path d="M18.5 4.5c1 .9 1.5 2 1.5 3.2s-.5 2.3-1.5 3.2" opacity=".7"/>'),
   brandos:svg('<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="3.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="3.5"/><path d="M17 13.5l3.5 3.5-3.5 3.5-3.5-3.5z"/>'),
