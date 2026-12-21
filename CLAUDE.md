@@ -165,3 +165,6 @@
   - PS 鋼筆（P）：`S.pen={pts:[{x,y,i,o}]}`，`penPath()` 畫路徑、`penToSel()` 變成 mask 選取（Shift＝加、Alt＝減），`drawPen()` 在畫面疊圖（frame 裡 `if(S.pen)drawPen(c)`）。點＝直線點、拖＝曲線點（Alt 拖＝轉角）、Shift 45°、點第一點或 Enter 封閉、Backspace 刪點、Esc 取消；換工具會丟掉路徑（還沒有「路徑面板」可存路徑，要存就變成選取後 select.save）。指令 `select.path`（pts 或 SVG d、mode、feather）、`select.rect`（x,y,w,h,ellipse,feather）。為什麼要做：黑瓶在黑底時「選取主體」只抓到反光。
   - PS 加亮／加深／海綿：`rtApply` 包一層，一筆之內用覆蓋量 `st.cov`（Uint8，取最大）從刷之前的 `st.base` 算，不會越刷越深、不會一圈一圈條紋；邊緣硬度最多 0.5。
   - 實測結論：LR 的放射遮罩加曝光在接近全黑的背景做不出光（曝光是乘法），背景光要在 PS 用放射漸層＋濾色；LR 指令的遮罩調整值要放在最外層（exp、sh…），不是 a:{}。
+- v66 人像修膚＋食物實測（以 v65 的質感為標準；素材：Kodak 測試照 kodim04（人像）、scikit-image coffee，腳本 /home/user/t/v65：r_portrait.json、p_portrait.json、r_food.json、skinperf.mjs、lrui.mjs）：
+  - PS 濾鏡 `skin`「磨皮（保留毛孔紋理）」（FILTERS 的「人像」組，參數 amt、r 斑點大小、tex 保留紋理、only 只修膚色）：在縮小 r/2.5 倍的圖上做 denoise（導向濾波），算出「修正量」放大後加回原圖，所以毛孔本來就在；tex＜100 再減掉一部分最細紋理；膚色用 YCbCr 範圍 smoothstep。4000×6000 約 3 秒（無頭，以前整張算 9.5 秒）。是規則算法不是 AI，膚色以外（嘴唇、眼睛）不動，膚色像的背景會被一起修。
+  - LR `tex` 紋理（半徑 3px 的局部對比，負值＝柔膚）、`dz` 去除霧氣（30px 外 5 點取最暗色當霧量，正值去霧＋加一點飽和、負值加霧），在著色器清晰度後面；滑桿在「質感」組，`develop.set` 的 tex、dz。
