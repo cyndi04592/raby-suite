@@ -26,7 +26,9 @@ function newLayer(type,o){return Object.assign({id:uid++,name:'',type,x:S.doc.w/
   f:{br:100,ct:100,sa:100,hue:0,blur:0,gray:0,sep:0,inv:0},sh:{on:false,color:'#000000',alpha:.5,blur:16,x:0,y:8},ol:{on:false,color:'#ffffff',w:8},clip:false,parent:null,open:true,adj:null,amask:null,fx:{}},o);}
 const cp=l=>({...l,sf:l.sf?l.sf.map(f=>({...f,p:{...f.p}})):undefined,f:{...l.f},sh:{...l.sh},ol:{...(l.ol||{on:false,color:'#ffffff',w:8})},adj:l.adj?{k:l.adj.k,p:{...l.adj.p}}:null,fx:l.fx?JSON.parse(JSON.stringify(l.fx)):{}});
 const boxy=l=>l&&l.type!=='adjust'&&l.type!=='group';
-function dirty(){dirtyComp=true;dirtyView=true;}
+function dirty(){dirtyComp=true;dirtyView=true;compPart=null;}
+/* 只有一小塊變了（例如仿製印章刷一筆）：畫面只重畫那一塊（文件座標的方框），不用整張重算 */
+let compPart=null;function dirtyRect(x0,y0,x1,y1){const full=dirtyComp&&!compPart;dirtyView=true;if(full)return;dirtyComp=true;compPart=compPart?[Math.min(compPart[0],x0),Math.min(compPart[1],y0),Math.max(compPart[2],x1),Math.max(compPart[3],y1)]:[x0,y0,x1,y1];}
 
 /* ---------- 歷史 ---------- */
 /* 步驟記錄（v41）：每一步有名稱（自動比較前後猜「移動／改字…」）；完全沒改到東西的 commit 不另外記一步（只換選取不算一步） */
@@ -321,7 +323,8 @@ function frame(){
   {/* 畫面用「螢幕實際像素」的倍率重畫，放大或高解析螢幕上文字形狀才不會糊；太大時降一點倍率 */
     const d=devicePixelRatio||1;let k=S.zoom*d;const lim=(drag&&drag.mode!=='pan')?4e6:16e6,big=S.doc.w*S.doc.h*k*k;if(big>lim)k*=Math.sqrt(lim/big);k=Math.max(k,Math.min(1,S.zoom*d));
     const W=Math.max(1,Math.round(S.doc.w*k)),H=Math.max(1,Math.round(S.doc.h*k));
-    if(dirtyComp||Math.abs(k-viewK)>1e-6||comp.width!==W||comp.height!==H){if(comp.width!==W||comp.height!==H)comp=mk(W,H);viewK=k;renderDoc(comp,k,false);dirtyComp=false;dirtyView=true;}}
+    if(dirtyComp||Math.abs(k-viewK)>1e-6||comp.width!==W||comp.height!==H){const part=compPart&&Math.abs(k-viewK)<=1e-6&&comp.width===W&&comp.height===H?compPart:null;if(comp.width!==W||comp.height!==H)comp=mk(W,H);viewK=k;
+      if(part){const c=comp.getContext('2d');c.save();c.setTransform(1,0,0,1,0,0);c.beginPath();c.rect(Math.floor(part[0]*k)-2,Math.floor(part[1]*k)-2,Math.ceil((part[2]-part[0])*k)+4,Math.ceil((part[3]-part[1])*k)+4);c.clip();renderDoc(comp,k,false);c.restore();}else renderDoc(comp,k,false);dirtyComp=false;compPart=null;dirtyView=true;}}
   if(dirtyView){dirtyView=false;const d=devicePixelRatio||1,c=vctx,W=view.width/d,H=view.height/d;
     c.setTransform(d,0,0,d,0,0);c.fillStyle='#131417';c.fillRect(0,0,W,H);
     const x0=S.panX,y0=S.panY,w=S.doc.w*S.zoom,h=S.doc.h*S.zoom;
@@ -1223,7 +1226,9 @@ function cloneStep(st,full){const l=st.l,w=l.bmp.width,h=l.bmp.height,k=w/l.w,b=
   c.stroke();c.restore();
   /* 圖片：這一塊先還原，再蓋上來源×遮罩 */
   const t=mk(rw,rh),tc=t.getContext('2d');if(st.kind==='spot'){tc.fillStyle='#ff4d8d';tc.fillRect(0,0,rw,rh);}else tc.drawImage(st.base,-st.off.x-x0,-st.off.y-y0);tc.globalCompositeOperation='destination-in';tc.drawImage(st.mask,-x0,-y0);
-  const o=l.bmp.getContext('2d');o.save();o.setTransform(1,0,0,1,0,0);o.clearRect(x0,y0,rw,rh);o.drawImage(st.base,x0,y0,rw,rh,x0,y0,rw,rh);o.globalAlpha=st.kind==='spot'?.45:b.op;o.drawImage(t,x0,y0);o.restore();dirty();}
+  const o=l.bmp.getContext('2d');o.save();o.setTransform(1,0,0,1,0,0);o.clearRect(x0,y0,rw,rh);o.drawImage(st.base,x0,y0,rw,rh,x0,y0,rw,rh);o.globalAlpha=st.kind==='spot'?.45:b.op;o.drawImage(t,x0,y0);o.restore();
+  if(l.sf&&l.sf.length||l.sh&&l.sh.on||l.ol&&l.ol.on||fxSig(l).length||l.parent||S.layers.some(q=>q.type==='adjust'||q.type==='group'))return dirty();
+  {const cs=Math.cos(l.rot||0),sn=Math.sin(l.rot||0),fx=l.flipX?-1:1,fy=l.flipY?-1:1;let X0=1e9,Y0=1e9,X1=-1e9,Y1=-1e9;for(const[bx,by]of[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]){const u=(bx/w-.5)*l.w*fx,v=(by/h-.5)*l.h*fy,X=l.x+u*cs-v*sn,Y=l.y+u*sn+v*cs;X0=Math.min(X0,X);Y0=Math.min(Y0,Y);X1=Math.max(X1,X);Y1=Math.max(Y1,Y);}dirtyRect(X0-2,Y0-2,X1+2,Y1+2);}}
 function paintClone(st){const l=st.l,w=l.bmp.width,h=l.bmp.height,m=strokeMask(st),t=mk(w,h),tc=t.getContext('2d');tc.drawImage(st.base,-st.off.x,-st.off.y);tc.globalCompositeOperation='destination-in';tc.drawImage(m,0,0);
   const c=l.bmp.getContext('2d');c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=S.brush.op;c.drawImage(t,0,0);c.restore();st.mask=m;dirty();}
 function healFinish(st){const l=st.l,w=l.bmp.width,h=l.bmp.height,k=w/l.w,r=Math.max(2,S.brush.size*k*.6),pad=Math.ceil(r*3+S.brush.size*k);
