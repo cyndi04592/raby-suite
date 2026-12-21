@@ -188,7 +188,7 @@ function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;$
   $('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
   cv.addEventListener('pointerdown',e=>{if(exporting)return;const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*C.w,py=(e.clientY-r.top)/r.height*C.h;let hit=null;for(let i=C.layers.length-1;i>=0;i--){const b=C.layers[i]._bb;if(b&&Math.abs(px-b.x)<=b.w/2+12&&Math.abs(py-b.y)<=b.h/2+12){hit=C.layers[i];break;}}
     if(C.playing)pause();if(!hit){if(C.sel!=null){C.sel=null;refresh();}return;}if(C.sel!==hit.id){C.sel=hit.id;refresh();}cv.setPointerCapture(e.pointerId);const x0=e.clientX,y0=e.clientY,ox=val(hit,'x',C.t),oy=val(hit,'y',C.t);let moved=false;
-    const alt=e.altKey;const mv=ev=>{let dx=ev.clientX-x0,dy=ev.clientY-y0;if(!moved&&Math.hypot(dx,dy)<3)return;if(!moved&&alt){const n=cpL(hit);n.id=uid++;n.name=hit.name+' 複本';C.layers.splice(C.layers.indexOf(hit),0,n);}moved=true;if(ev.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}setProp(hit,'x',R(ox+dx/r.width*100));setProp(hit,'y',R(oy+dy/r.height*100));syncProps();},up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved)commit();};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);});
+    const alt=e.altKey;const mv=ev=>{let dx=ev.clientX-x0,dy=ev.clientY-y0;if(!moved&&Math.hypot(dx,dy)<3)return;if(!moved&&alt){const n=cpL(hit);n.id=uid++;n.name=hit.name+' 複本';C.layers.splice(C.layers.indexOf(hit),0,n);}moved=true;if(ev.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}if(window.aeLocal)[dx,dy]=aeLocal(hit,dx,dy);setProp(hit,'x',R(ox+dx/r.width*100));setProp(hit,'y',R(oy+dy/r.height*100));syncProps();},up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved)commit();};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);});
   cv.addEventListener('dblclick',()=>{const ta=$('#pText');if(ta){ta.focus();ta.select();}});
   addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();addImages([...e.dataTransfer.files]);}});
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'){if(e.key==='Escape')ae.blur();return;}if(document.querySelector('dialog[open]')||exporting)return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
@@ -225,3 +225,30 @@ function aeFitW(im,mode){const iw=im.naturalWidth||im.width,ih=im.naturalHeight|
 // 新放進來的大張照片（沒有透明、長邊 800 以上）預設填滿畫面；去背圖、Logo、小圖照舊 50%
 function aePhotoW(im){try{const iw=im.naturalWidth,ih=im.naturalHeight;if(Math.max(iw,ih)<800)return 50;const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,16,16);const d=x.getImageData(0,0,16,16).data;for(let i=3;i<d.length;i+=4)if(d[i]<250)return 50;return aeFitW(im,'cover');}catch(e){return 50;}}
 reg('layer.fit','讓圖片填滿畫面或整張放進畫面','layer, mode（cover＝填滿、contain＝整張放進）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('只有圖片圖層可以');const m=a.mode==='contain'?'contain':'cover';setProp(l,'w',aeFitW(l.img,m));setProp(l,'x',50);setProp(l,'y',50);return{w:l.w};});
+/* v76：父子圖層（跟著另一個圖層動）：l.par＝父圖層 id，l.parRef＝連起來那一刻父圖層的位置／大小／角度。
+   之後父圖層移動、縮放、旋轉多少，子圖層就跟著多少（透明度不跟），連起來的時候畫面不會跳。 */
+(function(){
+  const _s=state;
+  function world(l,t,seen){const s=_s(l,t);const p=l.par!=null&&C.layers.find(k=>k.id===l.par);if(!p||!l.parRef||seen.has(p.id))return s;seen.add(p.id);
+    const P=world(p,t,seen),R=l.parRef,W=C.w,H=C.h,a=(P.rot-R.rot)*Math.PI/180,k=(P.sc||1e-6)/(R.sc||1e-6);
+    const dx=(s.x-R.x)/100*W,dy=(s.y-R.y)/100*H,ca=Math.cos(a),sa=Math.sin(a);
+    s.x=P.x+(dx*ca-dy*sa)*k/W*100;s.y=P.y+(dx*sa+dy*ca)*k/H*100;s.rot+=P.rot-R.rot;s.sc*=k;return s;}
+  state=function(l,t){return world(l,t,new Set([l.id]));};
+  /* 拖曳子圖層時，把滑鼠移動換成父圖層裡的方向（父圖層轉了、縮了也拖得順） */
+  window.aeLocal=(l,dx,dy)=>{const p=l.par!=null&&C.layers.find(k=>k.id===l.par);if(!p||!l.parRef)return[dx,dy];const P=state(p,C.t),R=l.parRef,a=-(P.rot-R.rot)*Math.PI/180,k=(R.sc||1e-6)/(P.sc||1e-6),ca=Math.cos(a),sa=Math.sin(a);return[(dx*ca-dy*sa)*k,(dx*sa+dy*ca)*k];};
+  const kids=id=>C.layers.filter(k=>k.par===id);
+  const isAnc=(a,b)=>{let x=C.layers.find(k=>k.id===b),n=0;while(x&&x.par!=null&&n++<50){if(x.par===a)return true;x=C.layers.find(k=>k.id===x.par);}return false;};
+  function link(l,p){if(!p){if(l.par!=null){/* 取消時把現在的樣子留下來 */const s=state(l,C.t),r=_s(l,C.t);if(!Object.keys(l.kf).some(k=>['x','y','scale','rot'].includes(k)&&l.kf[k].length)){l.x+=s.x-r.x;l.y+=s.y-r.y;l.rot+=s.rot-r.rot;l.scale*=s.sc/(r.sc||1);}}l.par=null;l.parRef=null;return;}
+    if(p.id===l.id)throw new Error('不能跟著自己');if(isAnc(l.id,p.id))throw new Error('「'+p.name+'」已經跟著「'+l.name+'」，不能反過來再跟');
+    const ps=state(p,C.t);l.par=p.id;l.parRef={x:ps.x,y:ps.y,sc:ps.sc,rot:ps.rot};}
+  reg('layer.parent','讓圖層跟著另一個圖層動（父子圖層）','layer（子）, to（父圖層 id 或名稱；null／空＝不跟了）',a=>{const l=cmdLayer(a);const v=a.to;const p=v==null||v===''?null:(C.layers.find(x=>x.id===+v)||C.layers.find(x=>x.name===v));if(v!=null&&v!==''&&!p)throw new Error('找不到圖層 '+v);link(l,p);return l.par;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l)return;const P=$('#props'),opts=[['','（不跟）'],...C.layers.filter(k=>k.id!==l.id&&!isAnc(l.id,k.id)).map(k=>[String(k.id),k.name])];
+    const s=el('select');opts.forEach(([v,t])=>s.append(new Option(t,v)));s.value=l.par!=null?String(l.par):'';s.onchange=()=>{try{link(l,s.value?C.layers.find(k=>k.id===+s.value):null);commit();}catch(e){toast(e.message);s.value=l.par!=null?String(l.par):'';}};
+    const h=el('p','hint',l.par!=null?'這個圖層會跟著「'+((C.layers.find(k=>k.id===l.par)||{}).name||'')+'」移動、縮放、旋轉（透明度不跟）。':kids(l.id).length?'有 '+kids(l.id).length+' 個圖層跟著這個圖層動。':'選一個圖層，這個圖層就會跟著它移動、縮放、旋轉，像把東西黏在上面。');
+    const box=el('div');box.append(el('h4','','跟著別的圖層（父子）'),row('跟著',s),h);const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/進場|動畫/.test(x.textContent));if(at)P.insertBefore(box,at);else P.append(box);};
+  /* 選到子圖層時畫一條虛線連到父圖層 */
+  const _d=draw;draw=function(){_d.apply(this,arguments);const l=sel();if(!l||C.playing||exporting||l.par==null)return;const p=C.layers.find(k=>k.id===l.par);if(!p||!l._bb||!p._bb)return;
+    ctx.save();ctx.strokeStyle='#ffd23f';ctx.lineWidth=Math.max(2,C.w/500);ctx.setLineDash([8,8]);ctx.beginPath();ctx.moveTo(l._bb.x,l._bb.y);ctx.lineTo(p._bb.x,p._bb.y);ctx.stroke();ctx.restore();};
+  /* 刪掉父圖層時，子圖層留在原本看到的位置 */
+  const _r=CMDS['layer.delete']&&CMDS['layer.delete'].run;if(_r)CMDS['layer.delete'].run=function(a){const l=cmdLayer(a);kids(l.id).forEach(k=>link(k,null));return _r.apply(this,arguments);};
+})();

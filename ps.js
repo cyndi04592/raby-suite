@@ -2147,3 +2147,42 @@ function smartTargets(l,others){const skip=new Set([l.id,...(others||[]).map(r=>
   for(const o of S.layers){if(skip.has(o.id)||!o.visible||o.type==='adjust'||o.type==='group'||o.qm)continue;if(typeof hiddenByGroup==='function'&&hiddenByGroup(o))continue;
     const b=contentBox(o);if(b.x1-b.x0>=S.doc.w*.98&&b.y1-b.y0>=S.doc.h*.98)continue;xs.push(b.x0,(b.x0+b.x1)/2,b.x1);ys.push(b.y0,(b.y0+b.y1)/2,b.y1);}
   return{xs,ys};}
+/* v76：縮放工具（Z）：點一下放大、Alt 點縮小、左右拖曳＝連續縮放（以按下的點為中心）。按住 Z 不放＝暫時縮放，放開回原工具 */
+(function(){const tb=$('#tools');const ic='<circle cx="8.5" cy="8.5" r="5"/><path d="M12.2 12.2L17 17M6.5 8.5h4M8.5 6.5v4"/>',hint='點一下放大、Alt＋點一下縮小、按住左右拖曳＝連續縮放；Ctrl+0 整張、Ctrl+1 實際像素';
+  TOOLS.push(['zoom','','縮放 (Z)']);ICON.zoom=ic;LABEL.zoom='縮放';if(typeof HINTS!=='undefined')HINTS.zoom=hint;
+  if(tb){const ref=tb.querySelector('button[data-t="hand"]');const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>縮放</span>';b.dataset.t='zoom';b.title='縮放 (Z)：'+hint;b.setAttribute('aria-label','縮放 (Z)');b.append(el('i','kb','Z'));b.onclick=()=>setTool('zoom');ref?ref.after(b):tb.append(b);}
+  const ZIN='zoom-in',ZOUT='zoom-out';
+  const _st=setTool;setTool=function(t){_st(t);if(t==='zoom'){view.style.cursor=altDown?ZOUT:ZIN;$('#sHint').textContent=hint;}};
+  let altDown=false;const cur=()=>{if(S.tool==='zoom')view.style.cursor=altDown?ZOUT:ZIN;};
+  addEventListener('keydown',e=>{if(e.key==='Alt'){altDown=true;cur();}});addEventListener('keyup',e=>{if(e.key==='Alt'){altDown=false;cur();}});addEventListener('blur',()=>{altDown=false;cur();});
+  const STEPS=[.02,.03,.05,.0667,.0833,.125,.1667,.25,.3333,.5,.6667,1,2,3,4,5,6,7,8,12,16,32];
+  const step=(z,dir)=>dir>0?(STEPS.find(s=>s>z*1.001)||32):([...STEPS].reverse().find(s=>s<z*.999)||.02);
+  let d=null;
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='zoom'||e.button||spaceDown)return;e.preventDefault();e.stopImmediatePropagation();const r=view.getBoundingClientRect();d={x0:e.clientX,cx:e.clientX-r.left,cy:e.clientY-r.top,z0:S.zoom,moved:false,alt:e.altKey};try{view.setPointerCapture(e.pointerId);}catch(er){}},true);
+  view.addEventListener('pointermove',e=>{if(!d)return;e.stopImmediatePropagation();const dx=e.clientX-d.x0;if(Math.abs(dx)>3)d.moved=true;if(d.moved){setZoom(d.z0*Math.exp(dx*.008),d.cx,d.cy);kick();}},true);
+  view.addEventListener('pointerup',e=>{if(!d)return;e.stopImmediatePropagation();if(!d.moved)setZoom(step(S.zoom,d.alt?-1:1),d.cx,d.cy);kick();d=null;},true);
+  function kick(){if(typeof updZoomLabel==='function')updZoomLabel();dirtyView=true;}
+  /* Z 鍵：短按＝切到縮放；按住（超過 0.3 秒）＝暫時縮放，放開回原工具 */
+  let zt=null,prev=null;
+  addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable))return;if(document.querySelector('dialog[open]')||S.liq||S.warp)return;
+    if(rabyKey(e)!=='z')return;e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;if(S.tool==='zoom'){prev=null;return;}prev=S.tool;zt=Date.now();setTool('zoom');},true);
+  addEventListener('keyup',e=>{if(rabyKey(e)!=='z'||!prev)return;if(Date.now()-zt>300&&S.tool==='zoom')setTool(prev);prev=null;},true);
+  reg('view.zoom','畫面縮放','zoom（倍率，1＝實際像素）, x, y（以文件座標的這一點為中心，可不給）, fit（true＝整張放進畫面）',a=>{if(a.fit){fit();kick();return S.zoom;}const z=+a.zoom;if(!(z>0))throw new Error('zoom 要大於 0');let cx,cy;if(a.x!=null){cx=S.panX+a.x*S.zoom;cy=S.panY+a.y*S.zoom;}setZoom(z,cx,cy);kick();return S.zoom;});
+  window.RABY_KEYS&&window.RABY_KEYS.push(['Z','縮放工具（按住＝暫時縮放）']);
+})();
+/* v76：Ctrl 點圖層縮圖＝把這層的形狀變成選取範圍（Ctrl+Shift＝加入、Ctrl+Alt＝減去、Ctrl+Shift+Alt＝交集） */
+(function(){
+  const _lt=layerThumb;layerThumb=function(l){const c=_lt.apply(this,arguments);if(c){c.dataset.lid=l.id;c.title='Ctrl＋點＝選取這層的形狀（Shift 加入、Alt 減去）';}return c;};
+  function layerAlphaCv(l){const W=S.doc.w,H=S.doc.h,cv=mk(W,H),c=cv.getContext('2d');let s;
+    if(l.type==='group'){(typeof descOf==='function'?descOf(l):[]).filter(k=>k.visible&&k.type!=='adjust'&&k.type!=='group').forEach(k=>c.drawImage(layerAlphaCv(k),0,0));return cv;}
+    try{s=source(l);}catch(e){s=null;}if(!s||!s.cv||!s.cv.width)return cv;
+    c.save();c.translate(l.x,l.y);c.rotate(l.rot||0);c.scale(l.flipX?-1:1,l.flipY?-1:1);c.drawImage(s.cv,-s.dw/2,-s.dh/2,s.dw,s.dh);c.restore();return cv;}
+  function loadLayerSel(l,mode){if(!l)throw new Error('找不到圖層');if(l.type==='adjust')throw new Error('調整圖層沒有形狀');const a=layerAlphaCv(l);
+    if(mode&&mode!=='new'&&S.selA){const old=selToCv(),c=old.getContext('2d');c.globalCompositeOperation=mode==='add'?'source-over':mode==='sub'?'destination-out':'destination-in';c.drawImage(a,0,0);return setMaskSel(old,mode==='add'?'已加入「'+l.name+'」的形狀':mode==='sub'?'已減去「'+l.name+'」的形狀':'只留跟「'+l.name+'」重疊的部分');}
+    return setMaskSel(a,'已選取「'+l.name+'」的形狀（Ctrl+D 取消）');}
+  reg('select.layer','把圖層的形狀變成選取範圍（像 Ctrl 點圖層縮圖）','layer（圖層 id 或名稱，預設選取的）, mode（new／add／sub／and）',a=>{const v=a.layer;const l=v==null?sel():S.layers.find(k=>k.id===+v||k.name===v);loadLayerSel(l,a.mode||'new');return !!S.selA;});
+  document.addEventListener('pointerdown',e=>{if(!(e.ctrlKey||e.metaKey))return;const t=e.target.closest&&e.target.closest('#layers .layer');if(!t)return;if(!e.target.closest('.lthumb,.tp'))return;e.preventDefault();e.stopImmediatePropagation();
+    const rows=[...document.querySelectorAll('#layers .layer')],i=rows.indexOf(t),lr=layerRows()[i],l=lr&&lr[0];const mode=e.shiftKey&&e.altKey?'and':e.shiftKey?'add':e.altKey?'sub':'new';try{loadLayerSel(l,mode);}catch(er){toast(er.message);}},true);
+  document.addEventListener('click',e=>{if((e.ctrlKey||e.metaKey)&&e.target.closest&&e.target.closest('#layers .lthumb,#layers .tp')){e.preventDefault();e.stopImmediatePropagation();}},true);
+  window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl＋點圖層縮圖','選取這層的形狀（Shift 加入、Alt 減去）']);
+})();
