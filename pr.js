@@ -1161,3 +1161,24 @@ window.duckK=duckK;
     if(k==='k'&&e.shiftKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();try{const c=sel();kfCmd(c,'add');commit();toast('已記下關鍵影格');}catch(er){toast(er.message);}return;}
     if(k==='f'&&e.shiftKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();freeze({}).catch(er=>toast(er.message));return;}},true);
 })();
+/* v74：LUT 色彩檔（.cube）：Sony S-Log 轉一般色彩、電影色調。用 shared/lut.js（跟 LR 共用 LUT 庫），每段片段 c.lut={id,name,amt} */
+(function(){
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.lut&&window.rabyLut&&src){const o=rabyLut.apply(src,sw,sh,c.lut.id,(c.lut.amt==null?100:c.lut.amt)/100);if(o)src=o;}return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  const findId=k=>{const L=rabyLut.list();const v=L.find(x=>x.id===k)||L.find(x=>x.name===k);if(!v)throw new Error('找不到 LUT：'+k+'（先用「載入 .cube」加進來）');return v;};
+  function setLut(c,v,amt){if(!v){delete c.lut;return;}c.lut={id:v.id,name:v.name,amt:amt==null?(c.lut&&c.lut.id===v.id?c.lut.amt:100):clamp(+amt,0,150)};}
+  reg('clip.lut','LUT 色彩檔：套在影片片段上（例如 S-Log 轉一般色彩）','clip, name 或 id（null＝拿掉）, amount（0-150，預設 100）, toAll（true＝套到全部影片）',a=>{const c=cmdClip(a);const v=(a.name===null||a.id===null)?null:findId(a.id||a.name);
+    const list=a.toAll?P.clips.filter(k=>kindOf(k)==='v'&&k.kind!=='text'):[c];list.forEach(k=>setLut(k,v,a.amount));return list.length;});
+  reg('lut.load','載入 LUT 色彩檔（.cube，3D）','text 或 url, name',async a=>{let t=a.text;if(!t&&a.url)t=await (await fetch(a.url)).text();if(!t)throw new Error('沒有 LUT 內容');return rabyLut.add(a.name||'LUT',t);});
+  reg('lut.list','列出這台電腦存的 LUT','',()=>rabyLut.list());
+  const fi=document.createElement('input');fi.type='file';fi.accept='.cube';fi.multiple=true;fi.style.display='none';document.body.append(fi);let target=null;
+  fi.onchange=async()=>{const fs=[...fi.files];fi.value='';let last=null;const bad=[];for(const f of fs){try{last=rabyLut.add(f.name,await f.text());if(!last.saved)toast('LUT 太多，瀏覽器存不下，這次可以用，重開後要再載入');}catch(e){bad.push(f.name+'：'+e.message);}}
+    if(bad.length)toast(bad.join('；'));const c=target&&P.clips.find(k=>k.id===target);if(last&&c){setLut(c,last);commit();toast('已套用「'+last.name+'」，強度可以在下面調');}};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||kindOf(c)!=='v'||c.kind==='text'||!window.rabyLut)return;
+    const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const s=el('select');s.append(new Option('（不用 LUT）',''));rabyLut.list().forEach(v=>s.append(new Option(v.name+'（'+v.n+'）',v.id)));if(c.lut&&!rabyLut.get(c.lut.id))s.append(new Option('找不到：'+c.lut.name,c.lut.id));s.value=c.lut?c.lut.id:'';
+    s.onchange=()=>{const v=rabyLut.list().find(x=>x.id===s.value);setLut(c,v||null);commit();s.blur();};
+    const b=uiBtn('載入 .cube…',()=>{target=c.id;fi.click();});b.title='S-Log、電影色調等 .cube 色彩檔（跟 LR 共用，存在這台電腦）';
+    sec.append(uiRow('LUT',s,b));
+    if(c.lut){sec.append(uiRow('LUT 強度',uiRange(()=>c.lut?Math.round(c.lut.amt):100,v=>{if(c.lut)c.lut={...c.lut,amt:v};},0,150,1)));
+      sec.append(uiRow('',uiBtn('這個 LUT 套到全部影片',()=>{const v=rabyLut.list().find(x=>x.id===c.lut.id);let n=0;P.clips.forEach(k=>{if(kindOf(k)==='v'&&k.kind!=='text'&&k!==c){setLut(k,v,c.lut.amt);n++;}});commit();toast('已套到另外 '+n+' 段');})));}};
+})();

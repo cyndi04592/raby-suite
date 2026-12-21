@@ -814,8 +814,11 @@ view.addEventListener('pointermove',e=>{
     if(d.dup&&!d.moved&&Math.hypot(dx,dy)*S.zoom>=3){const n=cp(l);n.id=uid++;n.name=l.name+' 複本';S.layers.splice(idxOf(l)+1,0,n);S.sel=n.id;l=n;buildLayers();}if(e.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}
     l.x=d.l0.x+dx;l.y=d.l0.y+dy;guides=[];const th=6/S.zoom;
     if(!e.altKey&&l.rot===0){const GL=window.rabyRulers?rabyRulers.snapLines():{xs:[],ys:[]};
-      for(const[g,v]of[[S.doc.w/2,l.x],[0,l.x-l.w/2],[S.doc.w,l.x+l.w/2],...GL.xs.flatMap(x=>[[x,l.x-l.w/2],[x,l.x+l.w/2],[x,l.x]])])if(Math.abs(g-v)<th){l.x+=g-v;guides.push({v:g});break;}
-      for(const[g,v]of[[S.doc.h/2,l.y],[0,l.y-l.h/2],[S.doc.h,l.y+l.h/2],...GL.ys.flatMap(y=>[[y,l.y-l.h/2],[y,l.y+l.h/2],[y,l.y]])])if(Math.abs(g-v)<th){l.y+=g-v;guides.push({h:g});break;}}
+      /* 智慧參考線：靠齊畫布、參考線，還有其他圖層的邊和中心（圖片用看得到的像素範圍） */
+      if(!d.sg)d.sg=smartTargets(l,d.others);const mb=contentBox(l),ox0=mb.x0-l.x,ox1=mb.x1-l.x,oy0=mb.y0-l.y,oy1=mb.y1-l.y;
+      const best=(tg,vals)=>{let r=null;for(const g of tg)for(const v of vals){const dd=Math.abs(g-v[0]);if(dd<th&&(!r||dd<r.d))r={d:dd,g,off:g-v[0]};}return r;};
+      const bx=best([S.doc.w/2,0,S.doc.w,...GL.xs,...d.sg.xs],[[l.x+ox0],[l.x+(ox0+ox1)/2],[l.x+ox1]]);if(bx){l.x+=bx.off;guides.push({v:bx.g});}
+      const by=best([S.doc.h/2,0,S.doc.h,...GL.ys,...d.sg.ys],[[l.y+oy0],[l.y+(oy0+oy1)/2],[l.y+oy1]]);if(by){l.y+=by.off;guides.push({h:by.g});}}
     if(d.others&&d.others.length&&!d.dup){const ddx=l.x-d.l0.x,ddy=l.y-d.l0.y;d.others.forEach(r=>{r.o.x=r.x+ddx;r.o.y=r.y+ddy;});}
     d.moved=true;dirty();refreshProps();return;}
   if(d.mode==='rotate'){const l=sel(),o=d.l0;let a=o.rot+Math.atan2(p.y-o.y,p.x-o.x)-d.a0;if(e.shiftKey)a=Math.round(a/(Math.PI/12))*(Math.PI/12);l.rot=a;d.moved=true;dirty();refreshProps();return;}
@@ -2130,3 +2133,17 @@ reg('select.background','選取淺色棚拍的背景（純色牆、背景紙；�
     if(!mod&&!e.altKey&&!e.shiftKey&&k==='q'&&!S.pen&&!S.liq&&!S.warp){stop();qmOn();return;}},true);
   if(window.RABY_KEYS)RABY_KEYS.push(['Q','快速遮色片：用筆刷塗出要選的地方，再按 Q 變成選取'],['Shift+F6','羽化選取範圍'],['Ctrl+Shift+D','重新選取'],['Shift+F5','填滿（選顏色）'],['Ctrl+Alt+Shift+S','匯出']);
 })();
+
+/* v74：智慧參考線用的「看得到的範圍」：圖片圖層算不透明像素的外框（縮小算、快取），其他用外框；有旋轉用四角的外接框 */
+var CBOX=new WeakMap();
+function contentBox(l){let bx={x0:-l.w/2,y0:-l.h/2,x1:l.w/2,y1:l.h/2};
+  if(l.type==='image'&&l.bmp&&!l.rot){let c=CBOX.get(l.bmp);if(!c){const W=l.bmp.width,H=l.bmp.height,k=Math.min(1,256/Math.max(W,H)),w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k)),t=mk(w,h),x=t.getContext('2d');x.drawImage(l.bmp,0,0,w,h);
+      const dd=x.getImageData(0,0,w,h).data;let a=w,b=h,e=-1,f=-1;for(let j=0;j<h;j++)for(let i=0;i<w;i++)if(dd[(j*w+i)*4+3]>16){if(i<a)a=i;if(i>e)e=i;if(j<b)b=j;if(j>f)f=j;}
+      c=e<0?{a:0,b:0,e:1,f:1}:{a:a/w,b:b/h,e:(e+1)/w,f:(f+1)/h};CBOX.set(l.bmp,c);}
+    bx={x0:-l.w/2+c.a*l.w,y0:-l.h/2+c.b*l.h,x1:-l.w/2+c.e*l.w,y1:-l.h/2+c.f*l.h};if(l.flipX)bx={...bx,x0:-bx.x1,x1:-bx.x0};if(l.flipY)bx={...bx,y0:-bx.y1,y1:-bx.y0};}
+  else if(l.rot){const C=Math.abs(Math.cos(l.rot)),S2=Math.abs(Math.sin(l.rot)),hw=(l.w*C+l.h*S2)/2,hh=(l.w*S2+l.h*C)/2;bx={x0:-hw,y0:-hh,x1:hw,y1:hh};}
+  return{x0:l.x+bx.x0,y0:l.y+bx.y0,x1:l.x+bx.x1,y1:l.y+bx.y1};}
+function smartTargets(l,others){const skip=new Set([l.id,...(others||[]).map(r=>r.o.id)]),xs=[],ys=[];
+  for(const o of S.layers){if(skip.has(o.id)||!o.visible||o.type==='adjust'||o.type==='group'||o.qm)continue;if(typeof hiddenByGroup==='function'&&hiddenByGroup(o))continue;
+    const b=contentBox(o);if(b.x1-b.x0>=S.doc.w*.98&&b.y1-b.y0>=S.doc.h*.98)continue;xs.push(b.x0,(b.x0+b.x1)/2,b.x1);ys.push(b.y0,(b.y0+b.y1)/2,b.y1);}
+  return{xs,ys};}
