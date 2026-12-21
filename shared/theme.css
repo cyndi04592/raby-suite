@@ -110,6 +110,7 @@ dialog h3{margin-top:0;font-size:17px;font-weight:700;letter-spacing:.02em}
 /* 下拉選單（各工具上方的「物件」「文字」等選單、全部工具、送到） */
 #navMenu,#sendMenu,.menu,.mpop,.pop{background:color-mix(in srgb,#26262a 92%,transparent)!important;backdrop-filter:saturate(1.8) blur(24px);border:1px solid var(--line2)!important;border-radius:var(--r3)!important;box-shadow:var(--sh2)!important}
 #navMenu a,#sendMenu a,#sendMenu button{border-radius:var(--r1)!important}
+#navMenu,#sendMenu{background:#26262a!important}
 
 /* 超圓角（連續曲率），新版 Chrome 才有；圓角數值放大一點，看起來才像 Apple 的圓 */
 @supports (corner-shape:squircle){

@@ -10,11 +10,11 @@
   const wrap=document.createElement('span');wrap.style.cssText='position:relative;display:inline-flex;align-items:center;margin-right:10px;flex:none';
   b.parentNode.insertBefore(wrap,b);wrap.append(b);b.style.marginRight='0';
   const btn=document.createElement('button');btn.id='navBtn';btn.textContent='全部工具 ▾';btn.title='切換到其他工具';btn.style.cssText='margin-left:8px;padding:3px 8px;white-space:nowrap';wrap.append(btn);
-  const menu=document.createElement('div');menu.id='navMenu';menu.style.cssText='position:absolute;left:0;top:calc(100% + 8px);background:#232327;border:1px solid #ffffff22;border-radius:14px;padding:6px;display:none;z-index:300;min-width:230px;box-shadow:0 10px 30px rgba(0,0,0,.6)';
+  const menu=document.createElement('div');menu.id='navMenu';menu.style.cssText='position:fixed;left:0;top:0;background:#232327;border:1px solid #ffffff22;border-radius:14px;padding:6px;display:none;z-index:10000;min-width:230px;box-shadow:0 10px 30px rgba(0,0,0,.6)';
   const row=(href,tag,name,c)=>{const a=document.createElement('a');a.href=href;const on=href===here;a.style.cssText='display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:7px;text-decoration:none;color:#e6e7ea;white-space:nowrap'+(on?';background:#ffffff12':'');
     const t=document.createElement('b');t.textContent=tag;t.style.cssText='width:36px;color:'+c;const n=document.createElement('span');n.textContent=name+(on?'（目前）':'');a.append(t,n);a.onmouseenter=()=>a.style.background='#ffffff12';a.onmouseleave=()=>a.style.background=on?'#ffffff12':'';return a;};
-  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#ffffff14;margin:6px 4px';const bk=row('#backup','搬家','備份／還原這台電腦存的資料','#9a9ca6');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};menu.append(hr,row('index.html','首頁','回到套件首頁','#9a9ca6'),bk);wrap.append(menu);
-  btn.onclick=e=>{e.stopPropagation();menu.style.display=menu.style.display==='none'?'block':'none';};
+  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#ffffff14;margin:6px 4px';const bk=row('#backup','搬家','備份／還原這台電腦存的資料','#9a9ca6');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};menu.append(hr,row('index.html','首頁','回到套件首頁','#9a9ca6'),bk);document.body.append(menu);/* 放在 body 最外層、固定位置：不會被工具列、面板蓋住 */
+  btn.onclick=e=>{e.stopPropagation();if(window.__sendMenu)window.__sendMenu.style.display='none';if(menu.style.display!=='none'){menu.style.display='none';return;}const r=btn.getBoundingClientRect();menu.style.left=Math.max(6,r.left-40)+'px';menu.style.top=(r.bottom+6)+'px';menu.style.display='block';};
   document.addEventListener('click',()=>{menu.style.display='none';});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.style.display='none';if(window.__sendMenu)window.__sendMenu.style.display='none';}});
   /* ---- 工具之間互傳檔案：來源工具定義 RABY_EXPORT，目的工具定義 RABY_IMPORT ---- */
@@ -32,7 +32,7 @@
             if(!ACCEPT[href].includes(kind)){if(w)w.close();return say('「'+name+'」收不了這種檔案');}
             await put({target:href,blob:r.blob,name:r.name,ts:Date.now()});if(w)w.location.href=href;else location.href=href;}
           catch(err){if(w)w.close();say('沒有送成功：'+err.message);}};sm.append(a);});
-      wrap.append(sm);sb.onclick=e=>{e.stopPropagation();menu.style.display='none';sm.style.right='auto';sm.style.left=sb.offsetLeft+'px';sm.style.display=sm.style.display==='none'?'block':'none';};document.addEventListener('click',()=>{sm.style.display='none';});}
+      document.body.append(sm);sb.onclick=e=>{e.stopPropagation();menu.style.display='none';if(sm.style.display!=='none'){sm.style.display='none';return;}const r=sb.getBoundingClientRect();sm.style.right='auto';sm.style.left=Math.max(6,r.left)+'px';sm.style.top=(r.bottom+6)+'px';sm.style.display='block';};document.addEventListener('click',()=>{sm.style.display='none';});}
     try{const it=await take();if(it&&typeof window.RABY_IMPORT==='function'){await window.RABY_IMPORT(new File([it.blob],it.name||'檔案',{type:it.blob.type}));say('已收到從其他工具送來的檔案');}}catch(e){}
   });
 })();

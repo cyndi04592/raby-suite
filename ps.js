@@ -1211,6 +1211,19 @@ reg('view.rulers','顯示／隱藏尺標','show（true／false，不給＝切換
 function strokeMask(st){const l=st.l,w=l.bmp.width,h=l.bmp.height,k=w/l.w,b=S.brush,m=mk(w,h),c=m.getContext('2d');clipSel(c,l);c.strokeStyle='#fff';c.lineCap=c.lineJoin='round';c.lineWidth=Math.max(1,b.size*k);
   const soft=(1-b.hard)*b.size*k/4;if(soft>.3){c.filter=`blur(${soft}px)`;c.lineWidth=Math.max(1,b.size*k-soft*2);}
   c.beginPath();c.moveTo(st.pts[0].x,st.pts[0].y);if(st.pts.length===1)c.lineTo(st.pts[0].x+.01,st.pts[0].y);for(let i=1;i<st.pts.length;i++)c.lineTo(st.pts[i].x,st.pts[i].y);c.stroke();return m;}
+/* 仿製／修復拖曳中只重畫「這次新筆畫附近」的一小塊（以前每動一下就整張重算遮罩和整張圖，大照片會很卡） */
+function cloneStep(st,full){const l=st.l,w=l.bmp.width,h=l.bmp.height,k=w/l.w,b=S.brush,soft=(1-b.hard)*b.size*k/4,rad=b.size*k/2+soft*3+3,P=st.pts,n=P.length;
+  if(!st.mask){st.mask=mk(w,h);st.done=0;}
+  const a=P[Math.max(0,n-2)],z=P[n-1];let x0=Math.floor(Math.min(a.x,z.x)-rad),y0=Math.floor(Math.min(a.y,z.y)-rad),x1=Math.ceil(Math.max(a.x,z.x)+rad),y1=Math.ceil(Math.max(a.y,z.y)+rad);
+  if(full){x0=0;y0=0;x1=w;y1=h;}x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(w,x1);y1=Math.min(h,y1);const rw=x1-x0,rh=y1-y0;if(rw<1||rh<1)return;
+  /* 遮罩：這一塊清掉，把碰得到這一塊的筆畫段重畫（結果跟整條重畫一樣） */
+  const c=st.mask.getContext('2d');c.save();c.beginPath();c.rect(x0,y0,rw,rh);c.clip();c.clearRect(x0,y0,rw,rh);clipSel(c,l);c.strokeStyle='#fff';c.lineCap=c.lineJoin='round';c.lineWidth=Math.max(1,b.size*k);if(soft>.3){c.filter=`blur(${soft}px)`;c.lineWidth=Math.max(1,b.size*k-soft*2);}
+  c.beginPath();const hit=(p,q)=>Math.max(p.x,q.x)+rad>=x0&&Math.min(p.x,q.x)-rad<=x1&&Math.max(p.y,q.y)+rad>=y0&&Math.min(p.y,q.y)-rad<=y1;let open=false;
+  if(n===1){c.moveTo(P[0].x,P[0].y);c.lineTo(P[0].x+.01,P[0].y);}else for(let i=1;i<n;i++){if(hit(P[i-1],P[i])){if(!open){c.moveTo(P[i-1].x,P[i-1].y);open=true;}c.lineTo(P[i].x,P[i].y);}else open=false;}
+  c.stroke();c.restore();
+  /* 圖片：這一塊先還原，再蓋上來源×遮罩 */
+  const t=mk(rw,rh),tc=t.getContext('2d');if(st.kind==='spot'){tc.fillStyle='#ff4d8d';tc.fillRect(0,0,rw,rh);}else tc.drawImage(st.base,-st.off.x-x0,-st.off.y-y0);tc.globalCompositeOperation='destination-in';tc.drawImage(st.mask,-x0,-y0);
+  const o=l.bmp.getContext('2d');o.save();o.setTransform(1,0,0,1,0,0);o.clearRect(x0,y0,rw,rh);o.drawImage(st.base,x0,y0,rw,rh,x0,y0,rw,rh);o.globalAlpha=st.kind==='spot'?.45:b.op;o.drawImage(t,x0,y0);o.restore();dirty();}
 function paintClone(st){const l=st.l,w=l.bmp.width,h=l.bmp.height,m=strokeMask(st),t=mk(w,h),tc=t.getContext('2d');tc.drawImage(st.base,-st.off.x,-st.off.y);tc.globalCompositeOperation='destination-in';tc.drawImage(m,0,0);
   const c=l.bmp.getContext('2d');c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=S.brush.op;c.drawImage(t,0,0);c.restore();st.mask=m;dirty();}
 function healFinish(st){const l=st.l,w=l.bmp.width,h=l.bmp.height,k=w/l.w,r=Math.max(2,S.brush.size*k*.6),pad=Math.ceil(r*3+S.brush.size*k);
@@ -1221,7 +1234,16 @@ function healFinish(st){const l=st.l,w=l.bmp.width,h=l.bmp.height,k=w/l.w,r=Math
   const D=new Float32Array(N*3),kn=new Uint8Array(N);for(let i=0;i<N;i++){if(M[i*4+3]<8){kn[i]=1;for(let ch=0;ch<3;ch++)D[i*3+ch]=B[i*4+ch]-A[i*4+ch];}}
   {/* 先用「靠近筆刷的外圈」差值的平均當起點，收斂比較快 */const sm=[0,0,0];let n=0;for(let y=1;y<rh-1;y++)for(let x=1;x<rw-1;x++){const i=y*rw+x;if(kn[i]&&(!kn[i-1]||!kn[i+1]||!kn[i-rw]||!kn[i+rw])){for(let ch=0;ch<3;ch++)sm[ch]+=D[i*3+ch];n++;}}
     if(n)for(let i=0;i<N;i++)if(!kn[i])for(let ch=0;ch<3;ch++)D[i*3+ch]=sm[ch]/n;}
-  const passes=Math.min(500,Math.max(60,Math.max(rw,rh)*2));for(let it=0;it<passes;it++)for(let y=1;y<rh-1;y++)for(let x=1;x<rw-1;x++){const i=y*rw+x;if(kn[i])continue;for(let ch=0;ch<3;ch++)D[i*3+ch]=(D[(i-1)*3+ch]+D[(i+1)*3+ch]+D[(i-rw)*3+ch]+D[(i+rw)*3+ch])/4;}
+  {/* 先在縮小的格子上把差值擴散到收斂（快），再放大回來當起點，最後全尺寸只要少量幾輪修邊 */
+    const f=Math.max(1,Math.ceil(Math.max(rw,rh)/160));if(f>1){const sw=Math.ceil(rw/f),sh=Math.ceil(rh/f),G=new Float32Array(sw*sh*3),gk=new Uint8Array(sw*sh),cn=new Uint16Array(sw*sh);
+      for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){const i=y*rw+x;if(!kn[i])continue;const g=Math.floor(y/f)*sw+Math.floor(x/f);cn[g]++;for(let ch=0;ch<3;ch++)G[g*3+ch]+=D[i*3+ch];}
+      for(let g=0;g<sw*sh;g++){if(cn[g]*2>=f*f){gk[g]=1;for(let ch=0;ch<3;ch++)G[g*3+ch]/=cn[g];}else{for(let ch=0;ch<3;ch++)G[g*3+ch]=cn[g]?G[g*3+ch]/cn[g]:D[0]*0;}}
+      {const sm=[0,0,0];let m=0;for(let g=0;g<sw*sh;g++)if(gk[g]){for(let ch=0;ch<3;ch++)sm[ch]+=G[g*3+ch];m++;}if(m)for(let g=0;g<sw*sh;g++)if(!gk[g])for(let ch=0;ch<3;ch++)G[g*3+ch]=sm[ch]/m;}
+      for(let it=0;it<Math.max(200,Math.max(sw,sh)*3);it++)for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){const g=y*sw+x;if(gk[g])continue;for(let ch=0;ch<3;ch++){let t=0,c=0;if(x>0){t+=G[(g-1)*3+ch];c++;}if(x<sw-1){t+=G[(g+1)*3+ch];c++;}if(y>0){t+=G[(g-sw)*3+ch];c++;}if(y<sh-1){t+=G[(g+sw)*3+ch];c++;}G[g*3+ch]=t/c;}}
+      for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){const i=y*rw+x;if(kn[i])continue;const gx=Math.min(sw-1,Math.max(0,(x+.5)/f-.5)),gy=Math.min(sh-1,Math.max(0,(y+.5)/f-.5)),ax=Math.floor(gx),ay=Math.floor(gy),bx=Math.min(sw-1,ax+1),by=Math.min(sh-1,ay+1),fx=gx-ax,fy=gy-ay;
+        for(let ch=0;ch<3;ch++)D[i*3+ch]=(G[(ay*sw+ax)*3+ch]*(1-fx)+G[(ay*sw+bx)*3+ch]*fx)*(1-fy)+(G[(by*sw+ax)*3+ch]*(1-fx)+G[(by*sw+bx)*3+ch]*fx)*fy;}}
+    var passes=f>1?Math.min(40,f*6):Math.min(500,Math.max(60,Math.max(rw,rh)*2));}
+  for(let it=0;it<passes;it++)for(let y=1;y<rh-1;y++)for(let x=1;x<rw-1;x++){const i=y*rw+x;if(kn[i])continue;for(let ch=0;ch<3;ch++)D[i*3+ch]=(D[(i-1)*3+ch]+D[(i+1)*3+ch]+D[(i-rw)*3+ch]+D[(i+rw)*3+ch])/4;}
   const out=l.bmp.getContext('2d'),id=out.getImageData(x0,y0,rw,rh),d=id.data,op=S.brush.op;
   for(let i=0;i<N;i++){const j=i*4,a=M[j+3]/255*op;if(!a){d[j]=B[j];d[j+1]=B[j+1];d[j+2]=B[j+2];d[j+3]=B[j+3];continue;}for(let ch=0;ch<3;ch++){const v=A[j+ch]+D[i*3+ch];d[j+ch]=B[j+ch]*(1-a)+clamp(v,0,255)*a;}d[j+3]=B[j+3]*(1-a)+A[j+3]*a;}
   out.putImageData(id,x0,y0);dirty();}
@@ -1503,9 +1525,9 @@ function lineShape(x,l,pad){const lw=Math.max(1,l.lw||6),cy=pad+l.h/2,hl=l.arrow
     if(S.tool!=='spot'&&e.altKey){S.cloneSrc={id:l.id,q,fresh:true};toast('已設定來源。放開 Alt，到要蓋掉的地方刷');return;}
     if(S.tool!=='spot'){const cs=S.cloneSrc;if(!cs||cs.id!==l.id){toast('先按住 Alt 點一下要複製的地方');return;}if(cs.fresh||!S.cloneOff){S.cloneOff={x:cs.q.x-q.x,y:cs.q.y-q.y};cs.fresh=false;}}
     const base=l.bmp;l.bmp=cloneCv(base);st={l,base,pts:[q],off:S.cloneOff||{x:0,y:0},kind:S.tool};try{view.setPointerCapture(e.pointerId);}catch(er){}draw1();},true);
-  const draw1=()=>{if(st.kind==='spot'){const m=strokeMask(st),c=st.l.bmp.getContext('2d');c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=.45;
-      const t=mk(m.width,m.height),tc=t.getContext('2d');tc.fillStyle='#ff4d8d';tc.fillRect(0,0,t.width,t.height);tc.globalCompositeOperation='destination-in';tc.drawImage(m,0,0);c.drawImage(t,0,0);c.restore();st.mask=m;dirty();}else paintClone(st);};
-  view.addEventListener('pointermove',e=>{if(!st)return;e.stopImmediatePropagation();st.pts.push(docToBmp(st.l,toDoc(e)));draw1();},true);
+  const draw1=()=>cloneStep(st),draw1Old=()=>{if(st.kind==='spot'){const m=strokeMask(st),c=st.l.bmp.getContext('2d');c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=.45;
+      const t=mk(m.width,m.height),tc=t.getContext('2d');tc.fillStyle='#ff4d8d';tc.fillRect(0,0,t.width,t.height);tc.globalCompositeOperation='destination-in';tc.drawImage(m,0,0);c.drawImage(t,0,0);c.restore();st.mask=m;dirty();}else cloneStep(st);};
+  view.addEventListener('pointermove',e=>{if(!st)return;e.stopImmediatePropagation();const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const ev of (evs.length?evs:[e])){const q=docToBmp(st.l,toDoc(ev)),lp=st.pts[st.pts.length-1];if(Math.hypot(q.x-lp.x,q.y-lp.y)<1)continue;st.pts.push(q);cloneStep(st);}},true);
   view.addEventListener('pointerup',e=>{if(!st)return;e.stopImmediatePropagation();const s0=st;st=null;
     try{if(s0.kind==='heal')healFinish(s0);else if(s0.kind==='spot'){s0.l.bmp=s0.base;repairSel(s0.l,s0.mask);}
       S._lbl=({clone:'仿製印章',heal:'修復筆刷',spot:'污點修復'})[s0.kind];commit();}catch(er){s0.l.bmp=s0.base;dirty();toast(er.message);}},true);
