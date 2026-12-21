@@ -192,3 +192,8 @@ body[data-ws=caption] #binPane,body[data-ws=caption] #binHint{display:none}
 .nestBar{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:5px 6px 5px 14px;background:#4b3a8a;color:#fff;font-size:12.5px;border-radius:999px;box-shadow:0 6px 20px #0008;white-space:nowrap}.nestBar[hidden]{display:none}.nestBar span{flex:1}
 .nestProps .hint{margin:4px 0 8px}
 .nestDlg{min-width:380px;max-width:520px}.nestList{display:flex;flex-direction:column;gap:4px;max-height:320px;overflow:auto;margin:8px 0}.nestDlg .drow{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}.nestDlg input:not([type]){width:100%}
+/* v63 旁白剪輯 */
+.clip .duckLine{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.clip .duckLine polyline{fill:none;stroke:#ffd54a;stroke-width:1.5}
+.clip .dlgTag{position:absolute;right:4px;top:2px;font-size:10px;padding:0 4px;border-radius:6px;background:#2f8cff;color:#fff;pointer-events:none}
+.trow .gapSel{position:absolute;top:2px;bottom:2px;background:repeating-linear-gradient(45deg,rgba(255,213,74,.28) 0 6px,rgba(255,213,74,.12) 6px 12px);border:1px solid #ffd54a;border-radius:6px;pointer-events:none}

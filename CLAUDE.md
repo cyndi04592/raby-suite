@@ -151,3 +151,11 @@
   - AE 圖片：大張照片（長邊 ≥800、沒有透明）放進來預設填滿畫面（`aePhotoW()`／`aeFitW(im,'cover'|'contain')`，w 是畫面寬的 %），去背圖、Logo 照舊 50%。屬性面板「填滿畫面／整張放進畫面」，指令 `layer.fit`（layer、mode）。寬度滑桿上限 400。一次選 2 張以上照片＝排成輪播（`addImages()`：每張接在上一張後面，總長不夠自動加長，最多 60 秒）。
   - LR 拖曳裁切（lr.js 最後 v62 區塊）：R 或「在照片上拖曳裁切（R）」進入 `L.cropMode`，`render()` 被包一層：裁切模式時畫整張（asp orig、zoom 1、不畫遮罩）再疊 `#cropOv`（fixed、比畫面大 12px 讓控制點抓得到，框用大 box-shadow 壓暗外面＋三分線）。框↔數值：`boxOf(p)`／`applyBox(p,b)`，還是用 s.asp／s.zoom／s.cx／s.cy；新比例「自由」＝`s.asp='free'`＋`s.far`（寬÷高），`geomM()` 讀它。固定比例時拖角落鎖比例、拖邊兩邊一起改；Enter／點兩下完成（整段記一步），Esc 取消。指令 `crop.box`（x,y,w,h 0-1、keepRatio）、`crop.mode`、`crop.set` 多了 ratio、cx、cy。
   - LR 加完遮罩後屬性面板自動捲到「這一塊的調整」。
+- v63 真實流程實測第五輪（PS 商品去背合成、PR 旁白配音樂、PDF 多檔整理，腳本 /home/user/t/v63：ps4.mjs、ps5.mjs、pr1.mjs、pdf1.mjs）：
+  - PS 圖層面板下方 12 顆（ps.js 最後 v63 區塊）：＋空白 ＋調整 ＋遮罩 ＋純色／群組 樣式 複製 上移／下移 向下合併 點陣化 刪除。＋遮罩＝有選取範圍就用選取（`maskFromSel()`，做完會取消選取），已有遮罩就打開編輯遮罩；＋純色＝滿版前景色圖層；樣式＝捲到屬性面板「圖層樣式」。按住 Ctrl 點 ＋空白／＋純色＝加在選取圖層下面（`addBelow()`）。指令 `layer.fill`（color、below）、`layer.addBelow`。Ctrl+Shift+] ／[ 以前沒作用（按 Shift 時 e.key 是 { }），已修。
+  - PS 選取主體邊緣：`refineMask()` 在長邊 1400 的中解析度用導向濾波（以照片明暗當參考，半徑約一個粗格）把小圖算出來的遮罩邊緣貼齊照片真正的邊，原本確定是全有／全無的地方不動。鋸齒和一圈背景色不見了。杯子把手的洞這種「被主體圍住的背景」還是會被選進去（要照實講，用快速選取 Alt 刷掉）。
+  - PR 音樂遇到人聲自動變小：片段 `duck:{on,db}`（db -6/-12/-18/-24，要換新物件不要直接改），`c.dlg`＝標記為人聲（有任何一段標記，自動變小就只讓開標記的；都沒標就讓開其他所有有聲音的片段）。`duckEnv(c)` 用 `m.peaks`（每秒 40 點）每秒 20 格判斷有沒有人聲（門檻＝那個素材最大值的 15%），人聲前 0.15 秒先降、講完留 0.4 秒，0.25 秒漸變，快取在 `DUCK_CACHE`。預覽在 `sync()` 乘 `duckK()`，匯出在 `mixAudio()` 多接一個 gain 用 `setValueCurveAtTime(duckCurve())`。時間軸上畫黃色音量線（`.duckLine`），人聲片段有藍色「人聲」小標。屬性面板「聲音」段落的勾選。指令 `audio.duck`、`audio.dialogue`。
+  - PR 空隙：點軌道上兩個片段中間的空白＝選空隙（`P.gap`，斜線框 `.gapSel`），Delete／Backspace＝後面的片段往前補；指令 `gap.close`（track、at）。Q／W 改成跟專業剪輯軟體一樣：剪掉播放頭前面／後面那段，同一條軌道後面的片段自動往前補（Q 之後播放頭回到片段開頭）。
+  - PDF 書籤：`buildPDF` 最後 `outlineObjs()`：來源檔案超過一個時，每個檔案（連續的頁）一個書籤，名稱＝檔名（去副檔名），`/PageMode /UseOutlines`；`A.bm`（預設開，右邊「合併時每個檔案做一個書籤」），指令 `bookmarks.set`。原檔自己的書籤沒有保留。
+  - PDF 頁碼：`A.pn.skip`（前幾頁不編，封面）、`A.pn.start`（第一個號碼）、`A.pn.vpos`（b 頁尾／t 頁首），右邊「編號」下拉；`pagenumber.set` 加了 skip、start、vpos。
+  - PDF 插入空白頁：`#bBlank`／`insertBlank()`，放在勾選的最後一頁後面（沒勾就最後），大小跟前一頁一樣（`itemSize()`），空白頁 `fi:-1`，自動存檔存 `bl:{w,h}` 還原時 `blankItem()` 重建。指令 `page.insertBlank`（after、count）。

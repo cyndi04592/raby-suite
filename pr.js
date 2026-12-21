@@ -226,7 +226,7 @@ function sync(){const gh=ghostSet(),ghNear=new Set();for(const[a,b]of ghostPairs
     if(!nearT(c,P.t)&&!ghNear.has(c.id)){if(elMap.has(c.id))dropEl(c.id);continue;}
     const r=ensureEl(c),e=r.el;
     if(gh.has(c.id)){const w=Math.max(0,Math.min(c.in+c.dur*c.speed-.03,m.dur-.05));if(r.gain)r.gain.gain.value=0;else e.volume=0;for(const x of[e,r.au])if(x){if(!x.paused)x.pause();if(!x.seeking&&Math.abs(x.currentTime-w)>.15)seekTo(x,w);}continue;}
-    const nw=c.nest?nestWin(c):null,active=P.t>=c.start&&P.t<c.start+c.dur&&(!nw||(P.t>=nw[0]&&P.t<nw[1])),want=c.in+(P.t-c.start)*c.speed,vol=active&&trackAudible(c)?(c.mute?0:c.vol*trackVol(c))*fadeK(c,P.t):0;
+    const nw=c.nest?nestWin(c):null,active=P.t>=c.start&&P.t<c.start+c.dur&&(!nw||(P.t>=nw[0]&&P.t<nw[1])),want=c.in+(P.t-c.start)*c.speed,vol=active&&trackAudible(c)?(c.mute?0:c.vol*trackVol(c))*fadeK(c,P.t)*duckK(c,P.t):0;
     if(r.gain&&r.bus!==c.track){const b=busFor(c.track);if(b){try{r.gain.disconnect();}catch(e){}r.gain.connect(b);r.bus=c.track;}}
     if(r.gain)r.gain.gain.value=vol;else (r.au||e).volume=clamp(vol,0,1);
     drive(e,c,active,want);if(r.au)drive(r.au,c,active,want);}}
@@ -550,7 +550,7 @@ async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&
   const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
   for(const c0 of cl){const b=bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
     g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
-    src.connect(g);g.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
+    src.connect(g);const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));g.connect(g2);g2.connect(oc.destination);}else g.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
   return await oc.startRendering();}
 async function waitSeeks(){const dl=performance.now()+3000;for(;;){const pend=[...elMap.values()].map(r=>r.el).filter(e=>e.seeking||(e.readyState<2&&e.src&&e.tagName==='VIDEO'));if(!pend.length||performance.now()>dl)return;
     await Promise.race([...pend.map(e=>new Promise(r=>{const f=()=>{e.removeEventListener('seeked',f);e.removeEventListener('loadeddata',f);r();};e.addEventListener('seeked',f);e.addEventListener('loadeddata',f);})),sleep(300)]);}}
@@ -982,4 +982,50 @@ reg('clip.color','調整片段的顏色','clip（不給＝選取的）, br／ct�
   // 按 Enter 自動加出來、沒打字就離開的那句拿掉（不留「輸入字幕」）
   document.addEventListener('focusout',e=>{const ta=e.target;if(!ta.classList||!ta.classList.contains('subx'))return;const r=ta.closest('.sub');const c=r&&P.clips.find(k=>k.id===+r.dataset.id);
     if(c&&c._fresh!=null){if(ta.value===c._fresh||!ta.value.trim()){setTimeout(()=>{const a=document.activeElement;if(a&&a.closest&&a.closest(`.sub[data-id="${c.id}"]`))return;if(!P.clips.includes(c)||c.text!==c._fresh&&c.text.trim())return;P.clips=P.clips.filter(k=>k!==c);if(P.sel===c.id)P.sel=null;commit();},0);}else delete c._fresh;}},true);
+})();
+
+/* v63 旁白剪輯：音樂遇到人聲自動變小（c.duck={on,db}）、標記人聲（c.dlg）、選空隙一鍵補上、Q／W 剪掉後自動往前補 */
+const DUCK_RATE=20,DUCK_CACHE=new Map();
+function duckSources(c){const all=P.clips.filter(k=>k!==c&&k.kind!=='text'&&hasSrc(k)&&!k.mute&&!(k.duck&&k.duck.on)&&trackAudible(k)&&(mediaOf(k)||{}).peaks);const dl=all.filter(k=>k.dlg);return dl.length?dl:all;}
+function duckEnv(c){if(!c||!c.duck||!c.duck.on)return null;const src=duckSources(c);
+  const key=JSON.stringify([c.start,c.dur,c.duck,src.map(k=>[k.id,k.start,k.dur,k.in,k.speed,k.mid,(mediaOf(k).peaks||[]).length])]);const hit=DUCK_CACHE.get(c.id);if(hit&&hit.key===key)return hit;
+  const n=Math.max(2,Math.ceil(c.dur*DUCK_RATE)+1),L=new Uint8Array(n);
+  for(const k of src){const m=mediaOf(k),pk=m.peaks;if(m._pmax==null){let mx=0;for(let i=0;i<pk.length;i++)if(pk[i]>mx)mx=pk[i];m._pmax=mx;}const thr=Math.max(.02,m._pmax*.15);
+    for(let i=0;i<n;i++){const t=c.start+i/DUCK_RATE;if(t<k.start||t>=k.start+k.dur)continue;const j=Math.floor((k.in+(t-k.start)*k.speed)*40);let v=0;for(let q=j-2;q<=j+2;q++)if(pk[q]>v)v=pk[q];if(v>thr)L[i]=1;}}
+  /* 人聲前 0.15 秒先降、講完留 0.4 秒再回來（不會一句話中間一直忽大忽小） */
+  const pre=Math.round(.15*DUCK_RATE),hold=Math.round(.4*DUCK_RATE),D=new Uint8Array(n);for(let i=0;i<n;i++)if(L[i])for(let q=Math.max(0,i-pre);q<=Math.min(n-1,i+hold);q++)D[q]=1;
+  const amt=Math.pow(10,(c.duck.db==null?-12:+c.duck.db)/20),step=(1-amt)/(.25*DUCK_RATE),g=new Float32Array(n);let cur=D[0]?amt:1;
+  for(let i=0;i<n;i++){const tg=D[i]?amt:1;cur=tg<cur?Math.max(tg,cur-step):Math.min(tg,cur+step);g[i]=cur;}
+  const r={key,g,amt,talk:L.reduce((a,v)=>a+v,0)/DUCK_RATE};DUCK_CACHE.set(c.id,r);return r;}
+function duckK(c,t){if(!c.duck||!c.duck.on)return 1;const e=duckEnv(c);if(!e)return 1;const x=(t-c.start)*DUCK_RATE,i=Math.max(0,Math.min(e.g.length-1,Math.floor(x))),j=Math.min(e.g.length-1,i+1),f=Math.max(0,Math.min(1,x-i));return e.g[i]*(1-f)+e.g[j]*f;}
+function duckCurve(c,s,e){if(!c.duck||!c.duck.on)return null;const n=Math.max(2,Math.ceil((e-s)*DUCK_RATE)+1),a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=duckK(c,s+(e-s)*i/(n-1));return a;}
+window.duckK=duckK;
+(()=>{
+  /* 屬性面板：聲音段落加兩個開關 */
+  const _b=buildProps;buildProps=function(){_b.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='nest')return;const B=$('#props');const sec=B.querySelector('.psec[data-sec="聲音"]')||B;
+    const dk=c.duck&&c.duck.on;
+    sec.append(uiRow('背景音樂',uiCheck(()=>c.duck&&c.duck.on,v=>{c.duck={on:v,db:(c.duck&&c.duck.db!=null)?c.duck.db:-12};if(v)c.dlg=false;setTimeout(()=>{buildProps();const e=duckEnv(c);if(v&&e)toast(e.talk>0?`有人說話的地方會自動變小（約 ${e.talk.toFixed(0)} 秒）`:'目前沒有找到人聲，先把旁白放進時間軸');},0);},'遇到人聲自動變小')));
+    if(dk)sec.append(uiRow('變小多少',uiSelect(()=>String(c.duck.db),v=>{c.duck={...c.duck,db:+v};},[['-6','一點點（-6 dB）'],['-12','一般（-12 dB）'],['-18','很多（-18 dB）'],['-24','幾乎聽不到（-24 dB）']])));
+    if(!dk)sec.append(uiRow('人聲',uiCheck(()=>c.dlg,v=>{c.dlg=v;},'這段是旁白／說話（音樂只讓開這些）')));
+    refreshProps&&refreshProps();};
+  /* 時間軸：開了自動變小的片段畫出音量線 */
+  const _t=buildTL;buildTL=function(){_t.apply(this,arguments);for(const d of document.querySelectorAll('.clip')){const c=P.clips.find(k=>k.id===+d.dataset.id);if(c&&c.dlg){const b=el('span','dlgTag','人聲');d.append(b);}
+      if(!c||!c.duck||!c.duck.on)continue;const e=duckEnv(c);if(!e)continue;const n=e.g.length,ns='http://www.w3.org/2000/svg',sv=document.createElementNS(ns,'svg');sv.setAttribute('class','duckLine');sv.setAttribute('viewBox',`0 0 ${n-1} 100`);sv.setAttribute('preserveAspectRatio','none');
+      const pl=document.createElementNS(ns,'polyline');let pts='';const st=Math.max(1,Math.floor(n/600));for(let i=0;i<n;i+=st)pts+=i+','+(8+(1-e.g[i])*80).toFixed(1)+' ';pl.setAttribute('points',pts);pl.setAttribute('vector-effect','non-scaling-stroke');sv.append(pl);d.append(sv);}
+    if(P.gap)drawGap();};
+  /* 空隙：點時間軸同一條軌道兩個片段中間的空白＝選空隙，Delete＝後面往前補 */
+  function gapAt(track,t){const cs=P.clips.filter(k=>k.track===track&&nestVis(k));if(cs.some(k=>t>=k.start&&t<k.start+k.dur))return null;const nx=cs.filter(k=>k.start>t).sort((a,b)=>a.start-b.start)[0];if(!nx)return null;const pv=cs.filter(k=>k.start+k.dur<=t+1e-6).reduce((a,k)=>Math.max(a,k.start+k.dur),0);return nx.start-pv>.04?{track,a:pv,b:nx.start}:null;}
+  function drawGap(){document.querySelectorAll('.gapSel').forEach(x=>x.remove());const g=P.gap;if(!g)return;const row=document.querySelector(`.trow[data-track="${g.track}"]`);if(!row)return;const d=el('div','gapSel');d.style.left=g.a*P.pps+'px';d.style.width=(g.b-g.a)*P.pps+'px';d.title='空隙 '+(g.b-g.a).toFixed(2)+' 秒：按 Delete 讓後面的片段往前補上';row.append(d);}
+  function closeGap(g){g=g||P.gap;if(!g)return 0;const t=trackOf(g.track);if(t&&t.lock){toast('這條軌道鎖住了');return 0;}const d=g.b-g.a;P.clips.forEach(k=>{if(k.track===g.track&&k.start>=g.b-1e-4)k.start=Math.max(0,k.start-d);});P.gap=null;commit();toast('已補上 '+d.toFixed(2)+' 秒的空隙');return d;}
+  document.addEventListener('pointerdown',e=>{const row=e.target.closest&&e.target.closest('.trow');if(P.gap&&!(e.target.classList&&e.target.classList.contains('gapSel'))){P.gap=null;drawGap();}
+    if(!row||e.target!==row||e.button!==0)return;const r=row.getBoundingClientRect(),t=(e.clientX-r.left)/P.pps,g=gapAt(row.dataset.track,t);if(g){P.gap=g;setTimeout(drawGap,0);}},true);
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    if(P.gap&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();e.stopImmediatePropagation();closeGap();return;}
+    /* Q／W：剪掉播放頭前面／後面那段，同一條軌道後面的片段自動往前補（跟專業剪輯軟體一樣） */
+    const k=(e.key||'').toLowerCase();if((k==='q'||k==='w')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const c=sel();if(!c)return;e.preventDefault();e.stopImmediatePropagation();
+      if(trackLocked(c))return toast('這條軌道鎖住了');const s0=c.start,e0=c.start+c.dur,t=P.t;try{runCmd('clip.trim',{clip:c.id,side:k==='q'?'start':'end',at:t});}catch(er){return toast(er.message);}
+      const d=k==='q'?t-s0:e0-t;if(k==='q')c.start=s0;P.clips.forEach(x=>{if(x!==c&&x.track===c.track&&(x.nest||null)===(c.nest||null)&&x.start>=e0-1e-4)x.start=Math.max(0,x.start-d);});if(k==='q')seek(s0);commit();toast((k==='q'?'已剪掉前面 ':'已剪掉後面 ')+d.toFixed(2)+' 秒，後面自動往前補');}},true);
+  reg('gap.close','補上空隙：同一條軌道上，某個時間點的空白拿掉、後面的片段往前補','track（例如 A1、V2）, at（空隙裡的秒數）',a=>{const g=gapAt(String(a.track||''),+a.at);if(!g)throw new Error('那個位置不是空隙');return closeGap(g);});
+  reg('audio.duck','背景音樂遇到人聲自動變小','clip, on（true/false）, db（-6、-12、-18、-24，預設 -12）',a=>{const c=cmdClip(a);if(!hasSrc(c))throw new Error('這個片段沒有聲音');c.duck={on:a.on!==false,db:a.db==null?-12:Math.max(-40,Math.min(0,+a.db))};if(c.duck.on)c.dlg=false;const e=duckEnv(c);return e?{talkSec:+e.talk.toFixed(1)}:null;});
+  reg('audio.dialogue','標記這段是旁白／說話（自動變小只讓開標記過的）','clip, on（true/false）',a=>{const c=cmdClip(a);c.dlg=a.on!==false;});
 })();

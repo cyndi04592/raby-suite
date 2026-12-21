@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=62">
-<link rel="stylesheet" href="shared/theme.css?v=62">
+<link rel="stylesheet" href="pdf.css?v=63">
+<link rel="stylesheet" href="shared/theme.css?v=63">
 </head>
 <body>
 <div id="app">
@@ -102,6 +102,9 @@
       <div class="row"><label>濃淡</label><input type="range" id="wmOp" min="3" max="100"><input type="color" id="wmColor"><label class="chk"><input type="checkbox" id="wmTile"> 鋪滿</label></div>
       <h4>頁碼</h4>
       <div class="row"><label class="chk"><input type="checkbox" id="pnOn"> 加上頁碼</label><select id="pnFmt"><option value="nt">1 / 5</option><option value="n">1</option><option value="p">- 1 -</option></select><select id="pnPos"><option value="c">置中</option><option value="l">靠左</option><option value="r">靠右</option></select></div>
+      <div class="row"><label>編號</label><select id="pnSkip" style="flex:1"><option value="0">每一頁都編</option><option value="1">第 1 頁（封面）不編，第 2 頁算 1</option><option value="2">前 2 頁不編</option><option value="3">前 3 頁不編</option></select><select id="pnV"><option value="b">頁尾</option><option value="t">頁首</option></select></div>
+      <h4>書籤</h4>
+      <div class="row"><label class="chk" title="合併好幾個檔案時，每個檔案在 PDF 的書籤（目錄）列一條，點了就跳過去"><input type="checkbox" id="bmOn" checked> 合併時每個檔案做一個書籤</label></div>
       <h4>圖片變成頁面時</h4>
       <div class="row"><select id="imgSize" style="flex:1"><option value="a4m">A4，四周留白</option><option value="a4">A4，貼滿</option><option value="orig">跟圖片一樣大</option></select></div>
     </div>
@@ -154,9 +157,9 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/ai-connect.js?v=62"></script>
-<script src="shared/nav.js?v=62"></script>
-<script src="shared/autosave.js?v=62"></script>
-<script src="pdf.js?v=62"></script>
+<script src="shared/ai-connect.js?v=63"></script>
+<script src="shared/nav.js?v=63"></script>
+<script src="shared/autosave.js?v=63"></script>
+<script src="pdf.js?v=63"></script>
 </body>
 </html>
