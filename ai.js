@@ -1803,3 +1803,39 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
   reg('object.scale','縮放選取的東西（可指定基準點）','percent 或 sx、sy（%）, x, y（基準點）, copy',a=>{const sx=+(a.sx??a.percent??100),sy=+(a.sy??a.percent??sx);return apply('sclT',{sx,sy},!!a.copy,a.x!=null?{x:+a.x,y:+a.y}:center());});
   reg('object.reflect','鏡射選取的東西','axis（v＝左右翻、h＝上下翻，或 angle 角度）, x, y（基準點）, copy',a=>apply('refT',{ang:a.angle!=null?+a.angle:(a.axis==='h'?0:90)},!!a.copy,a.x!=null?{x:+a.x,y:+a.y}:center()));
 })();
+/* v92：畫板工具（Shift+O，學 Illustrator 的做法）：每個畫板四角四邊有控制點，拖曳改大小（Shift 鎖比例）；在空白處拖一個框＝新增畫板；
+   點畫板＝設成目前畫板；Delete＝刪掉目前畫板（第一個不能刪）；Esc 回選取工具。第一個畫板固定在 (0,0)，拉它的左邊／上邊時其他東西反方向移（moveBoard）。 */
+(function(){
+  const ic='<rect x="4" y="4" width="12" height="12" rx="1"/><path d="M4 1.5v2M16 1.5v2M4 16.5v2M16 16.5v2M1.5 4h2M1.5 16h2M16.5 4h2M16.5 16h2"/>';
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="sclT"]')||tb.lastElementChild);if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>畫板</span>';b.dataset.t='board';b.title='畫板 (Shift+O)';b.setAttribute('aria-label','畫板 (Shift+O)');b.append(el('i','kb','Shift+O'));b.onclick=()=>setTool('board');after?after.after(b):tb.append(b);}
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(document.querySelector('dialog[open]'))return;
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='O'||e.key==='o')){e.preventDefault();e.stopImmediatePropagation();setTool('board');return;}
+    if(S.tool!=='board')return;if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();setTool('select');return;}
+    if((e.key==='Delete'||e.key==='Backspace')&&!e.ctrlKey){e.preventDefault();e.stopImmediatePropagation();const b=curBoard();if(!b.id)return toast('第一個畫板不能刪');try{runCmd('artboard.delete',{board:b.id});commit();drawBoards();toast('已刪掉「'+b.name+'」（上面的東西還在）');}catch(er){toast(er.message);}}},true);
+  const POS=[['nw',0,0],['n',.5,0],['ne',1,0],['e',1,.5],['se',1,1],['s',.5,1],['sw',0,1],['w',0,.5]],CUR={nw:'nwse-resize',se:'nwse-resize',ne:'nesw-resize',sw:'nesw-resize',n:'ns-resize',s:'ns-resize',e:'ew-resize',w:'ew-resize'};
+  const _db=drawBoards;drawBoards=function(){_db.apply(this,arguments);let g=$('#xbh');if(!g){g=sv('g',{id:'xbh'});world.append(g);}else if(g.nextSibling)world.append(g);g.textContent='';if(S.tool!=='board')return;const u=1/S.zoom,cb=curBoard(),hs=8*u;
+    for(const b of boardsAll()){g.append(sv('rect',{x:b.x,y:b.y,width:b.w,height:b.h,fill:'none',stroke:b.id===cb.id?'#ff9a3d':'#4da3ff','stroke-width':(b.id===cb.id?2:1)*u,'stroke-dasharray':b.id===cb.id?'':(4*u)+' '+(3*u),'pointer-events':'none'}));
+      if(b.id!==cb.id)continue;for(const[p,fx,fy]of POS){const r=sv('rect',{x:b.x+b.w*fx-hs/2,y:b.y+b.h*fy-hs/2,width:hs,height:hs,fill:'#fff',stroke:'#ff9a3d','stroke-width':1.2*u,style:'cursor:'+CUR[p]});r.dataset.bh=b.id+':'+p;g.append(r);}
+      const lab=sv('text',{x:b.x+b.w/2,y:b.y+b.h+16*u,'font-size':12*u,'text-anchor':'middle',fill:'#ff9a3d','font-family':'sans-serif','pointer-events':'none'});lab.textContent=Math.round(b.w)+' × '+Math.round(b.h);g.append(lab);}};
+  const _st=setTool;setTool=function(t){const was=S.tool;const v=_st.apply(this,arguments);if(t==='board'||was==='board'){drawBoards();}if(t==='board'&&was!=='board')toast('畫板工具：拖控制點改大小、在空白處拖一個框新增畫板、點畫板切換；Esc 回選取');return v;};
+  function resizeBoard(id,p,dx,dy){const b=boardsAll().find(x=>x.id===id);if(!b)return;let x=b.x,y=b.y,w=b.w,h=b.h;
+    if(p.includes('w')){const nd=Math.min(dx,w-16);x+=nd;w-=nd;}if(p.includes('e'))w=Math.max(16,w+dx);if(p.includes('n')){const nd=Math.min(dy,h-16);y+=nd;h-=nd;}if(p.includes('s'))h=Math.max(16,h+dy);
+    if(id===0){const mx=x-b.x,my=y-b.y;if(mx||my)moveBoard(0,mx,my,false);S.doc.w=Math.round(w*100)/100;S.doc.h=Math.round(h*100)/100;return[mx,my];}
+    else S.doc.boards=S.doc.boards.map(q=>q.id===id?{...q,x,y,w,h}:q);return[0,0];}
+  let d=null;
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='board'||e.button||spaceDown)return;const t=e.target,ds=t&&t.dataset||{};e.preventDefault();e.stopImmediatePropagation();try{svg.setPointerCapture(e.pointerId);}catch(er){}
+    const p=toDoc(e);if(ds.bh){const[id,pos]=ds.bh.split(':');const b=boardsAll().find(x=>x.id===+id);d={k:'rs',id:+id,pos,last:p,start:p,b0:{...b},ratio:b.w/b.h};return;}
+    if(ds.board!=null)return;/* 名字那條交給原本的拖曳（移動畫板） */
+    const hitB=boardsAll().slice().reverse().find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);
+    if(hitB){S.curB=hitB.id;d={k:'mv',id:hitB.id,last:p,moved:false,art:!e.altKey};drawBoards();return;}
+    d={k:'new',start:p,cur:p};},true);
+  svg.addEventListener('pointermove',e=>{if(!d||S.tool!=='board')return;e.stopImmediatePropagation();const p=toDoc(e);
+    if(d.k==='rs'){let dx=p.x-d.last.x,dy=p.y-d.last.y;if(e.shiftKey&&d.pos.length===2){/* 角落鎖比例：用總位移算 */const b=boardsAll().find(x=>x.id===d.id);const tw=d.b0.w+(d.pos.includes('e')?1:-1)*(p.x-d.start.x),th=tw/d.ratio;const want=d.b0.h-th;const cur=b.h;dy=(d.pos.includes('s')?1:-1)*(th-cur);}
+      const sh=resizeBoard(d.id,d.pos,dx,dy);d.last={x:p.x-sh[0],y:p.y-sh[1]};d.start={x:d.start.x-sh[0],y:d.start.y-sh[1]};render();drawBoards();}
+    else if(d.k==='mv'){const dx=p.x-d.last.x,dy=p.y-d.last.y;if(!d.moved&&Math.hypot(dx,dy)*S.zoom<3)return;d.moved=true;moveBoard(d.id,dx,dy,d.art);d.last=d.id===0?{x:p.x-dx,y:p.y-dy}:p;render();drawBoards();}
+    else{d.cur=p;let r=$('#bdNew');if(!r){r=sv('rect',{id:'bdNew',fill:'#4da3ff22',stroke:'#4da3ff','stroke-width':1/S.zoom,'pointer-events':'none'});($('#xbh')||$('#xb')).append(r);}const x=Math.min(d.start.x,p.x),y=Math.min(d.start.y,p.y);r.setAttribute('x',x);r.setAttribute('y',y);r.setAttribute('width',Math.abs(p.x-d.start.x));r.setAttribute('height',Math.abs(p.y-d.start.y));}},true);
+  svg.addEventListener('pointerup',e=>{if(!d||S.tool!=='board')return;e.stopImmediatePropagation();const k=d;d=null;$('#bdNew')?.remove();
+    if(k.k==='new'){const p=k.cur,w=Math.abs(p.x-k.start.x),h=Math.abs(p.y-k.start.y);if(w*S.zoom<8||h*S.zoom<8){drawBoards();return;}const b=addBoard({x:Math.round(Math.min(p.x,k.start.x)),y:Math.round(Math.min(p.y,k.start.y)),w:Math.round(w),h:Math.round(h)});S._lbl='新增畫板';commit();render();drawBoards();toast('已新增「'+b.name+'」'+Math.round(w)+' × '+Math.round(h));return;}
+    if(k.k==='rs'){S._lbl='改畫板大小';commit();render();drawBoards();return;}if(k.k==='mv'&&k.moved){S._lbl='移動畫板';commit();}render();drawBoards();},true);
+  reg('artboard.resize','改畫板大小（可以從任何一邊拉）','board（畫板 id，第一個是 0）, side（n、s、e、w、ne、nw、se、sw）, dx, dy',a=>{const id=+a.board||0;if(!boardsAll().some(b=>b.id===id))throw new Error('找不到畫板');const side=String(a.side||'se');if(!/^(n|s|e|w|ne|nw|se|sw)$/.test(side))throw new Error('side 不正確');resizeBoard(id,side,+a.dx||0,+a.dy||0);S._lbl='改畫板大小';commit();render();const b=boardsAll().find(x=>x.id===id);return{x:b.x,y:b.y,w:b.w,h:b.h};});
+})();
