@@ -355,8 +355,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__lr={L,addFiles,render,geom,exportOne,pickAt,renderBlob,cur,PRESETS};window.__pick=pickAt;
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('lr',{save:()=>!L.photos.length?null:{data:{cur:L.photos.findIndex(p=>p.id===L.cur),s:L.photos.map(p=>cps(p.s))},files:L.photos.map(p=>p.file)},
-  load:async s=>{const n0=L.photos.length;await addFiles(s.files);const added=L.photos.slice(n0);if(added.length===s.data.s.length)added.forEach((p,i)=>{p.s=Object.assign(cps(D),s.data.s[i]);});if(added[s.data.cur])L.cur=added[s.data.cur].id;geoKey='';commit();render();syncUI();buildStrip();}});
+const auto=rabyAuto('lr',{save:()=>!L.photos.length?null:{data:{cur:L.photos.findIndex(p=>p.id===L.cur),s:L.photos.map(p=>cps(p.s)),nm:L.photos.map(p=>p.vc?p.name:null)},files:L.photos.map(p=>p.file)},
+  load:async s=>{const n0=L.photos.length;await addFiles(s.files);const added=L.photos.slice(n0);if(added.length===s.data.s.length)added.forEach((p,i)=>{p.s=Object.assign(cps(D),s.data.s[i]);const nm=s.data.nm&&s.data.nm[i];if(nm){p.name=nm;p.vc=true;}});if(added[s.data.cur])L.cur=added[s.data.cur].id;geoKey='';commit();render();syncUI();buildStrip();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__lr.auto=auto;
 /* ---------- v33：放大看細節（Z 或點兩下切換、放大時拖曳移動、Ctrl／Alt＋滾輪縮放、空白鍵＋拖曳） ---------- */
@@ -785,4 +785,18 @@ window.__lr.auto=auto;
     if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;if(rabyKey(e)==='y'&&cur()){e.preventDefault();set(!on);}},true);
   const bb=$('#bBefore');if(bb){const b=el('button','','前後對照');b.title='左右對照調整前後（Y）';b.onclick=()=>set(!on);bb.after(b);}
   window.RABY_KEYS&&window.RABY_KEYS.push(['Y','調整前後對照（拖中間的線）']);
+})();
+/* v78：建立複本（像攝影軟體的虛擬複本）：同一張照片多一份，調色各自分開（例如一張彩色一張黑白）。不會多佔原檔，共用同一張圖。 */
+(function(){
+  function vcopy(p){const n={...p,id:uid++,name:p.name.replace(/ 複本( \d+)?$/,'')+' 複本',s:cps(p.s),vc:true,ethumb:null,rt:undefined};
+    const same=L.photos.filter(x=>x.name===n.name||x.name.startsWith(n.name+' ')).length;if(same)n.name+=' '+(same+1);
+    L.photos.splice(L.photos.indexOf(p)+1,0,n);return n;}
+  function make(ids){const src=(ids&&ids.length?ids:[L.cur]).map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);if(!src.length)throw new Error('先選一張照片');const out=src.map(vcopy);L.cur=out[out.length-1].id;if(L.sel)L.sel=new Set(out.map(p=>p.id));commit();buildStrip();syncUI();render();return out.map(p=>p.id);}
+  reg('photo.virtualCopy','建立複本：同一張照片多一份，調色各自分開','ids（照片 id 陣列，不給＝目前這張）',a=>make(a.ids));
+  const ui=()=>{try{const sel=L.sel&&L.sel.size>1?[...L.sel]:null;const ids=make(sel);toast(ids.length>1?'已建立 '+ids.length+' 張複本':'已建立複本：調色跟原本那張分開，不會多佔空間');}catch(e){toast(e.message);}};
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key==="'"||e.code==='Quote')&&cur()){e.preventDefault();e.stopImmediatePropagation();ui();}},true);
+  const ref=$('#bCopy')||[...document.querySelectorAll('header button,#top button,.top button')].find(b=>/複製調色/.test(b.textContent));
+  if(ref){const b=el('button','','建立複本');b.title="同一張照片多一份，調色各自分開（Ctrl+'）";b.onclick=ui;ref.after(b);}
+  window.RABY_KEYS&&window.RABY_KEYS.push(["Ctrl+'",'建立複本（一張照片調兩種）']);
 })();
