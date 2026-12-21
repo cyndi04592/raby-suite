@@ -2282,3 +2282,68 @@ function colorRangeUI(){document.querySelector('.crPan')?.remove();const W=S.doc
     if(on(l.bif)){const b=el('div','btns');b.append(uiBtn('重設',()=>{delete l.bif;dirty();commit();buildProps();},'回到全部顯示'));box.append(b);}
     const h=[...P.querySelectorAll('h4')].find(x=>/圖層樣式/.test(x.textContent));if(h)h.before(box);else P.append(box);refreshProps();};
 })();
+/* v96：路徑面板（像 Photoshop 的路徑）：鋼筆畫的路徑不再一變成選取就不見。S.doc.paths=[{id,name,pts,closed}]（每次換新陣列，跟著復原、專案檔、自動存檔）。
+   封閉（點第一點、Enter）時自動存成「路徑 N」；換工具也會先存。上方鋼筆選項：選路徑（載入後可再改）、新路徑、變成選取範圍、描邊、填滿、改名、刪除。
+   修改：鋼筆工具按住 Ctrl 拖錨點／把手（把手預設兩邊對稱，Alt 拖＝只動這一邊），Alt 點錨點＝轉角↔平滑；載入的封閉路徑直接拖點就能改。 */
+(function(){
+  const list=()=>S.doc.paths||[];const cl=pts=>pts.map(q=>({x:q.x,y:q.y,i:q.i?{x:q.i.x,y:q.i.y}:null,o:q.o?{x:q.o.x,y:q.o.y}:null}));
+  const nid=()=>Math.max(uid++,Math.max(0,...list().map(p=>p.id))+1);const nextName=()=>{let n=1;while(list().some(p=>p.name==='路徑 '+n))n++;return '路徑 '+n;};
+  function storePen(label){const P=S.pen;if(!P||P.pts.length<2)return null;let ps=list().slice(),id=P.pid;const old=id!=null&&ps.find(x=>x.id===id);
+    if(old){if(JSON.stringify(old.pts)===JSON.stringify(P.pts)&&!!old.closed===!!P.closed)return id;ps=ps.map(x=>x.id===id?{...x,pts:cl(P.pts),closed:!!P.closed}:x);}
+    else{id=nid();ps.push({id,name:nextName(),pts:cl(P.pts),closed:!!P.closed});P.pid=id;}
+    S.doc={...S.doc,paths:ps};S._lbl=label||(old?'修改路徑':'新增路徑');commit();sync();return id;}
+  window.storePen=storePen;
+  function loadPath(id){const p=list().find(x=>x.id===+id||x.name===id);if(!p)throw new Error('找不到這個路徑');if(S.tool!=='pen')setTool('pen');else if(S.pen&&S.pen.pid!==p.id)storePen();S.pen={pts:cl(p.pts),closed:!!p.closed,pid:p.id};dirtyView=true;sync();return p;}
+  const curP=()=>{if(S.pen&&S.pen.pts.length)return{pts:S.pen.pts,closed:!!S.pen.closed};const p=list().find(x=>x.id===+($('#penSel')||{}).value);return p?{pts:p.pts,closed:!!p.closed}:null;};const curPts=()=>{const c=curP();return c&&c.pts;};
+  function pathCv(pts,closed,mode,w,color){const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d'),path=penPath(pts,!!closed);if(mode==='fill'){c.fillStyle=color;c.fill(penPath(pts,true));}else{c.strokeStyle=color;c.lineWidth=w;c.lineCap='round';c.lineJoin='round';c.stroke(path);}return cv;}
+  function pathToLayer(mode,o={}){const P=o.p||curP(),pts=P&&P.pts;if(!pts||pts.length<2)throw new Error('先用鋼筆畫一條路徑，或選一個存好的路徑');if(S.pen&&S.pen.pts.length>=2)storePen();
+    const cv=pathCv(pts,P.closed,mode,clamp(+o.width||S.brush.size||4,1,300),o.color||S.brush.color);const n=newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h,name:mode==='fill'?'路徑填滿':'路徑描邊'});addAbove(n);S.sel=n.id;S._lbl=mode==='fill'?'填滿路徑':'描邊路徑';commit();return n;}
+  /* 封閉時先存 */
+  const _pts=penToSel;penToSel=function(pts,o){if(!pts&&S.pen&&S.pen.pts.length>=3){S.pen.closed=true;storePen();}return _pts.apply(this,arguments);};
+  const _st=setTool;setTool=function(t){if(t!=='pen'&&S.pen&&S.pen.pts.length>=2&&!S.pen.drag){try{storePen();}catch(e){}}_st.apply(this,arguments);sync();};
+  const _dp=drawPen;drawPen=function(c){_dp.apply(this,arguments);const P=S.pen;if(!P||!P.closed||P.pts.length<3)return;c.save();c.setTransform(S.zoom,0,0,S.zoom,S.panX,S.panY);c.strokeStyle='#4da3ff';c.lineWidth=1.5/S.zoom;c.stroke(penPath([P.pts[P.pts.length-1],P.pts[0]],false));c.restore();};
+  /* 直接選取：Ctrl 拖點、Alt 點錨點 */
+  let ed=null;const vr=()=>view.getBoundingClientRect();
+  function hit(e){const P=S.pen;if(!P)return null;const r=vr(),mx=e.clientX-r.left,my=e.clientY-r.top;let best=null,bd=8;
+    P.pts.forEach(q=>{for(const k of['i','o']){const h=q[k];if(!h)continue;const s=toScr(h),d=Math.hypot(s.x-mx,s.y-my);if(d<bd){bd=d;best={q,k};}}});
+    P.pts.forEach(q=>{const s=toScr(q),d=Math.hypot(s.x-mx,s.y-my);if(d<=bd+.5&&d<8){bd=d;best={q,k:'a'};}});return best;}
+  function smoothAt(q){const P=S.pen,i=P.pts.indexOf(q),n=P.pts.length,pr=P.pts[(i-1+n)%n],nx=P.pts[(i+1)%n];if(!pr||!nx||n<2)return;
+    let dx=nx.x-pr.x,dy=nx.y-pr.y;const L=Math.hypot(dx,dy)||1;dx/=L;dy/=L;const a=Math.hypot(q.x-pr.x,q.y-pr.y)/3,b=Math.hypot(nx.x-q.x,nx.y-q.y)/3;q.i={x:q.x-dx*a,y:q.y-dy*a};q.o={x:q.x+dx*b,y:q.y+dy*b};}
+  addEventListener('pointerdown',e=>{if(S.tool!=='pen'||e.button||!S.pen||!(e.target===view||view.contains(e.target)))return;const P=S.pen;
+    const h=hit(e);const direct=e.ctrlKey||e.metaKey||P.closed;
+    if(h&&(direct||(e.altKey&&h.k==='a'))){e.preventDefault();e.stopImmediatePropagation();ed={...h,x0:e.clientX,y0:e.clientY,alt:e.altKey,moved:false,start:toDoc(e)};try{view.setPointerCapture(e.pointerId);}catch(er){}return;}
+    if(P.closed&&!e.ctrlKey&&!e.metaKey){/* 封閉的路徑點空白＝開始畫新的路徑 */storePen();S.pen=null;sync();return;}
+    if((e.ctrlKey||e.metaKey)&&P.pts.length){e.preventDefault();e.stopImmediatePropagation();}},true);
+  addEventListener('pointermove',e=>{if(!ed)return;e.preventDefault();e.stopImmediatePropagation();if(!ed.moved&&Math.hypot(e.clientX-ed.x0,e.clientY-ed.y0)<3)return;ed.moved=true;const p=toDoc(e),q=ed.q;
+    if(ed.k==='a'){const dx=p.x-q.x,dy=p.y-q.y;q.x+=dx;q.y+=dy;for(const k of['i','o'])if(q[k]){q[k].x+=dx;q[k].y+=dy;}}
+    else{q[ed.k]={x:p.x,y:p.y};const ok=ed.k==='i'?'o':'i';if(!ed.alt&&!e.altKey&&q[ok]){const L=Math.hypot(q[ok].x-q.x,q[ok].y-q.y),dx=q.x-p.x,dy=q.y-p.y,M=Math.hypot(dx,dy)||1;q[ok]={x:q.x+dx/M*L,y:q.y+dy/M*L};}}
+    dirtyView=true;},true);
+  addEventListener('pointerup',e=>{if(!ed)return;e.stopImmediatePropagation();const d=ed;ed=null;
+    if(!d.moved&&d.alt&&d.k==='a'){if(d.q.i||d.q.o){d.q.i=null;d.q.o=null;}else smoothAt(d.q);}
+    dirtyView=true;if(S.pen&&S.pen.pid!=null&&(d.moved||d.alt))storePen('修改路徑');},true);
+  /* 上方選項 */
+  const opt=$('#opt'),box=el('span');box.id='penOpt';box.style.cssText='display:none;gap:6px;align-items:center;flex-wrap:wrap';
+  box.innerHTML='<span>路徑</span><select id="penSel" title="存好的路徑：選了可以再改（按住 Ctrl 拖點）"></select>';
+  const B=(t,tip,fn)=>{const b=el('button','',t);b.title=tip;b.onclick=()=>{b.blur();try{fn();}catch(er){toast(er.message);}};box.append(b);return b;};
+  B('新路徑','開始畫一條新的路徑（目前的會先存起來）',()=>{if(S.pen)storePen();S.pen=null;sync();dirtyView=true;toast('在畫面上點／拖曳開始畫新路徑');});
+  B('變成選取範圍','把路徑變成選取範圍（Ctrl+Enter 也可以）',()=>{const pts=curPts();if(!pts)throw new Error('先畫或選一條路徑');if(S.pen)penToSel();else penToSel(cl(pts));});
+  B('描邊','用目前的前景色和筆刷大小，沿著路徑畫一條線（放在新圖層）',()=>{pathToLayer('stroke');toast('已在新圖層描邊（筆刷 '+S.brush.size+' 像素）');});
+  B('填滿','用前景色填滿路徑（放在新圖層）',()=>{pathToLayer('fill');toast('已在新圖層填滿');});
+  B('改名','',async()=>{const id=S.pen&&S.pen.pid!=null?S.pen.pid:+$('#penSel').value;const p=list().find(x=>x.id===id);if(!p)return toast('先選一個存好的路徑');const n=await rabyAsk('路徑名字',p.name);if(n==null||!String(n).trim())return;S.doc={...S.doc,paths:list().map(x=>x.id===id?{...x,name:String(n).trim().slice(0,30)}:x)};S._lbl='路徑改名';commit();sync();});
+  B('刪除','刪掉這個存好的路徑',()=>{const id=S.pen&&S.pen.pid!=null?S.pen.pid:+$('#penSel').value;if(!list().some(x=>x.id===id))return toast('先選一個存好的路徑');S.doc={...S.doc,paths:list().filter(x=>x.id!==id)};if(S.pen&&S.pen.pid===id)S.pen=null;S._lbl='刪除路徑';commit();sync();dirtyView=true;});
+  if(opt){const g=opt.querySelector('.grow');opt.insertBefore(box,g||null);}
+  function sync(){box.style.display=S.tool==='pen'?'inline-flex':'none';const s=$('#penSel');if(!s)return;const cur=S.pen&&S.pen.pid!=null?S.pen.pid:'';s.innerHTML='';s.append(new Option(S.pen&&S.pen.pid==null&&S.pen.pts.length?'正在畫（還沒存）':'（選一個路徑）',''));list().forEach(p=>s.append(new Option(p.name+(p.closed?'':'（開放）'),p.id)));s.value=String(cur);}
+  $('#penSel')&&($('#penSel').onchange=e=>{e.target.blur();if(!e.target.value){if(S.pen)storePen();S.pen=null;dirtyView=true;sync();return;}try{loadPath(e.target.value);toast('已載入：按住 Ctrl 拖錨點或把手修改，Enter 變成選取範圍');}catch(er){toast(er.message);}});
+  const _rs=restore;restore=function(){_rs.apply(this,arguments);if(S.pen&&S.pen.pid!=null){const p=list().find(x=>x.id===S.pen.pid);if(p)S.pen={pts:cl(p.pts),closed:!!p.closed,pid:p.id};else S.pen=null;}sync();dirtyView=true;};
+  addEventListener('keydown',e=>{if(S.tool!=='pen'||!S.pen)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+    if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopImmediatePropagation();penToSel();}},true);
+  reg('path.save','把正在畫的鋼筆路徑存起來（或改名）','name, closed',a=>{if(!S.pen||S.pen.pts.length<2)throw new Error('沒有正在畫的路徑');if(a.closed)S.pen.closed=true;const id=storePen();if(a.name){S.doc={...S.doc,paths:list().map(x=>x.id===id?{...x,name:String(a.name)}:x)};commit();sync();}return id;});
+  reg('path.add','直接加一條路徑','pts:[[x,y]…或[x,y,入x,入y,出x,出y]…], name, closed（預設 true）',a=>{const pts=(a.pts||[]).map(q=>({x:+q[0],y:+q[1],i:q.length>=4?{x:+q[2],y:+q[3]}:null,o:q.length>=6?{x:+q[4],y:+q[5]}:null}));if(pts.length<2)throw new Error('至少要 2 個點');const id=nid();S.doc={...S.doc,paths:[...list(),{id,name:a.name?String(a.name):nextName(),pts,closed:a.closed!==false}]};S._lbl='新增路徑';commit();sync();return id;});
+  reg('path.load','載入存好的路徑（之後可按住 Ctrl 拖點修改）','path（id 或名字）',a=>loadPath(a.path).id);
+  reg('path.select','把存好的路徑變成選取範圍','path, mode（new、add、sub）, feather',a=>{const p=a.path!=null?list().find(x=>x.id===+a.path||x.name===a.path):null;const pts=p?p.pts:curPts();if(!pts)throw new Error('找不到路徑');if(S.pen&&(!p||S.pen.pid===p.id))S.pen=null;if(!penToSel(cl(pts),{mode:a.mode}))throw new Error('路徑太少點');if(+a.feather>0)selModify('feather',+a.feather);return true;});
+  reg('path.stroke','沿著路徑描邊（新圖層）','path, width, color',a=>{const p=a.path!=null?list().find(x=>x.id===+a.path||x.name===a.path):null;return pathToLayer('stroke',{...a,p:p||null}).id;});
+  reg('path.fill','填滿路徑（新圖層）','path, color',a=>{const p=a.path!=null?list().find(x=>x.id===+a.path||x.name===a.path):null;return pathToLayer('fill',{...a,p:p||null}).id;});
+  reg('path.delete','刪掉存好的路徑','path',a=>{const p=list().find(x=>x.id===+a.path||x.name===a.path);if(!p)throw new Error('找不到路徑');S.doc={...S.doc,paths:list().filter(x=>x!==p)};S._lbl='刪除路徑';commit();sync();return true;});
+  reg('path.list','列出存好的路徑','',()=>list().map(p=>({id:p.id,name:p.name,points:p.pts.length,closed:!!p.closed})));
+  sync();
+})();
