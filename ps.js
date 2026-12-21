@@ -106,7 +106,7 @@ function outlined(l,s){const w=l.ol.w,r=Math.min(3,Math.max(1,s.cv.width/s.dw)),
   x.globalCompositeOperation='source-in';x.fillStyle=l.ol.color;x.fillRect(0,0,W,H);x.globalCompositeOperation='source-over';x.drawImage(s.cv,w*r,w*r,s.dw*r,s.dh*r);
   c={key,out:{cv:t,dw:s.dw+2*w,dh:s.dh+2*w}};olCache.set(s.cv,c);return c.out;}
 function drawLayer(c,l,k){
-  let s=source(l);if(l.ol&&l.ol.on&&l.ol.w>0)s=outlined(l,s);if(fxOn(l))s=styled(l,s);c.save();c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend;c.filter=filterStr(l,k);
+  let s=source(l);if(l.ol&&l.ol.on&&l.ol.w>0)s=outlined(l,s);if(fxOn(l))s=styled(l,s);s=mipPick(c,l,s);c.save();c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend;c.filter=filterStr(l,k);
   if(l.sh.on){c.shadowColor=hexA(l.sh.color,l.sh.alpha);c.shadowBlur=l.sh.blur*k;c.shadowOffsetX=l.sh.x*k;c.shadowOffsetY=l.sh.y*k;}
   c.translate(l.x,l.y);c.rotate(l.rot);c.scale(l.flipX?-1:1,l.flipY?-1:1);
   /* v56：只重畫一小塊時，只拿來源圖對應的那一塊來畫（大圖改過以後，整張縮小很慢） */
@@ -313,7 +313,9 @@ function regOf(cv){const[ox,oy]=cvO(cv);if(!REG)return{x:0,y:0,w:cv.width,h:cv.h
 function subCv(cv,k){const[ox,oy]=cvO(cv),r=regOf(cv),t=mk(r.w,r.h);t.__ox=ox+r.x;t.__oy=oy+r.y;t.__fw=cv.__fw||cv.width;t.__fh=cv.__fh||cv.height;const tc=t.getContext('2d');tc.setTransform(k,0,0,k,-t.__ox,-t.__oy);return[t,tc];}
 function putSub(c,t,alpha,blend){const[ox,oy]=cvO(c.canvas);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=alpha;c.globalCompositeOperation=blend;c.drawImage(t,t.__ox-ox,t.__oy-oy);c.restore();}
 /* v57：拖曳移動／縮放中，大範圍的調整圖層先用一半解析度算（快 4 倍），放開滑鼠後馬上用完整解析度重畫 */
-const dragLite=()=>!!(drag&&/^(move|resize|rotate|gmove)$/.test(drag.mode));let liteUsed=false;
+/* v64：拖屬性面板的滑桿時也一樣（例如拖調整圖層的數值，每一格都要重算整張） */
+let sliderDown=false,sliderTok=null;addEventListener('pointerdown',e=>{if(e.target&&e.target.type==='range'&&e.target.closest&&e.target.closest('#props')){sliderDown=true;sliderTok={};}},true);addEventListener('pointerup',()=>{if(sliderDown){sliderDown=false;if(typeof dirty==='function')dirty();}},true);
+const dragLite=()=>sliderDown||!!(drag&&/^(move|resize|rotate|gmove)$/.test(drag.mode));let liteUsed=false;
 function applyAdjust(c,l){if(!l.adj||!ADJ[l.adj.k])return;const cvs=c.canvas,r=regOf(cvs),[ox,oy]=cvO(cvs),half=dragLite()&&r.w*r.h>5e5&&(liteUsed=true),snap=half?mk(Math.ceil(r.w/2),Math.ceil(r.h/2)):mk(r.w,r.h);
   {const sc=snap.getContext('2d');if(half){sc.imageSmoothingQuality='medium';sc.drawImage(cvs,r.x,r.y,r.w,r.h,0,0,snap.width,snap.height);}else sc.drawImage(cvs,-r.x,-r.y);}
   let out=adjustCanvas(snap,l.adj);if(half){const o2=mk(r.w,r.h),x2=o2.getContext('2d');x2.imageSmoothingQuality='medium';x2.drawImage(out,0,0,r.w,r.h);out=o2;}if(l.amask){const o=out.getContext('2d');o.globalCompositeOperation='destination-in';o.drawImage(l.amask,-(r.x+ox),-(r.y+oy),cvs.__fw||cvs.width,cvs.__fh||cvs.height);}
@@ -333,16 +335,16 @@ function renderList(c,cv,k,L){
 function renderDoc(cv,k,forceBg){const oldRS=RS;RS=Math.min(4,Math.max(1,Math.round(k*4)/4));try{renderDoc0(cv,k,forceBg);}finally{RS=oldRS;}}
 /* v56：拖曳移動／縮放／旋轉時，被拖的圖層「下面」那些圖層合成一次存起來，之後每格只畫上面的部分 */
 let belowC=null;
-function dragTop(top){if(!drag)return-1;const m=drag.mode;let ls=null;if(m==='move'||m==='resize'||m==='rotate')ls=selLayers();else if(m==='gmove'&&drag.g)ls=blockOf(drag.g);if(!ls||!ls.length)return-1;
+function dragTop(top){if(!drag&&!sliderDown)return-1;const m=drag?drag.mode:'slider';let ls=null;if(m==='move'||m==='resize'||m==='rotate'||m==='slider')ls=selLayers();else if(m==='gmove'&&drag.g)ls=blockOf(drag.g);if(!ls||!ls.length)return-1;
   let i0=Infinity;for(const l of ls){if(!l)continue;let t=l,n=0;while(t&&t.parent&&n++<20)t=S.layers.find(x=>x.id===t.parent);const j=top.indexOf(t);if(j<0)return-1;i0=Math.min(i0,j);}
   while(i0>0&&i0<top.length&&top[i0].clip&&top[i0].type!=='group')i0--;return i0>0&&i0<top.length?i0:-1;}
 function renderDoc0(cv,k,forceBg){const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);const[ox,oy]=cvO(cv);c.setTransform(k,0,0,k,-ox,-oy);
   const top=S.layers.filter(l=>!l.parent),bg=()=>{if(S.doc.bgOn||forceBg){c.fillStyle=S.doc.bgOn?S.doc.bg:'#ffffff';c.fillRect(0,0,S.doc.w,S.doc.h);}};
   const i0=cv===comp?dragTop(top):-1;
-  if(i0>0){const B=belowC;if(!B||B.drag!==drag||B.i0!==i0||B.k!==k||B.cv.width!==cv.width||B.cv.height!==cv.height||B.ox!==ox||B.oy!==oy||B.bg!==S.doc.bg+S.doc.bgOn+!!forceBg){
+  if(i0>0){const B=belowC;if(!B||B.drag!==(drag||sliderTok)||B.i0!==i0||B.k!==k||B.cv.width!==cv.width||B.cv.height!==cv.height||B.ox!==ox||B.oy!==oy||B.bg!==S.doc.bg+S.doc.bgOn+!!forceBg){
       const b=mk(cv.width,cv.height);b.__ox=ox;b.__oy=oy;b.__fw=cv.__fw;b.__fh=cv.__fh;const bc=b.getContext('2d');bc.setTransform(k,0,0,k,-ox,-oy);const r0=REG;REG=null;
       if(S.doc.bgOn||forceBg){bc.fillStyle=S.doc.bgOn?S.doc.bg:'#ffffff';bc.fillRect(0,0,S.doc.w,S.doc.h);}renderList(bc,b,k,top.slice(0,i0));REG=r0;
-      belowC={drag,i0,k,cv:b,ox,oy,bg:S.doc.bg+S.doc.bgOn+!!forceBg};}
+      belowC={drag:drag||sliderTok,i0,k,cv:b,ox,oy,bg:S.doc.bg+S.doc.bgOn+!!forceBg};}
     c.setTransform(1,0,0,1,0,0);c.drawImage(belowC.cv,0,0);c.setTransform(k,0,0,k,-ox,-oy);renderList(c,cv,k,top.slice(i0));return;}
   belowC=null;bg();renderList(c,cv,k,top);}
 
@@ -375,7 +377,7 @@ function frame(){
     const lim=(drag&&drag.mode!=='pan')?4e6:12e6,DW=S.doc.w,DH=S.doc.h;
     const vw=view.width/d,vh=view.height/d;
     let rx0=0,ry0=0,rx1=DW,ry1=DH;
-    if(DW*DH*k*k>8e6){const mx=vw*.3/S.zoom,my=vh*.3/S.zoom;rx0=Math.max(0,-S.panX/S.zoom-mx);ry0=Math.max(0,-S.panY/S.zoom-my);rx1=Math.min(DW,(vw-S.panX)/S.zoom+mx);ry1=Math.min(DH,(vh-S.panY)/S.zoom+my);if(rx1<=rx0||ry1<=ry0){rx0=ry0=0;rx1=Math.min(DW,1);ry1=Math.min(DH,1);}}
+    if(DW*DH*k*k>Math.max(3e6,vw*vh*d*d*2.5)){const mx=vw*.3/S.zoom,my=vh*.3/S.zoom;rx0=Math.max(0,-S.panX/S.zoom-mx);ry0=Math.max(0,-S.panY/S.zoom-my);rx1=Math.min(DW,(vw-S.panX)/S.zoom+mx);ry1=Math.min(DH,(vh-S.panY)/S.zoom+my);if(rx1<=rx0||ry1<=ry0){rx0=ry0=0;rx1=Math.min(DW,1);ry1=Math.min(DH,1);}}
     const area=(rx1-rx0)*(ry1-ry0)*k*k;if(area>lim)k*=Math.sqrt(lim/area);k=Math.max(k,Math.min(1,S.zoom*d,Math.sqrt(lim/Math.max(1,(rx1-rx0)*(ry1-ry0)))));
     const FW=Math.max(1,Math.round(DW*k)),FH=Math.max(1,Math.round(DH*k));
     const X0=Math.max(0,Math.floor(rx0*k)),Y0=Math.max(0,Math.floor(ry0*k)),X1=Math.min(FW,Math.ceil(rx1*k)),Y1=Math.min(FH,Math.ceil(ry1*k));
@@ -394,7 +396,7 @@ function frame(){
         if(pw>0&&ph>0){REG={x:px,y:py,w:pw,h:ph};c.save();c.setTransform(1,0,0,1,0,0);c.beginPath();c.rect(px-comp.__ox,py-comp.__oy,pw,ph);c.clip();try{renderDoc(comp,k,false);}finally{REG=null;c.restore();}}}
       dirtyComp=false;compPart=null;dirtyView=true;}
     /* 只畫一部分時，另外留一張整張的小圖墊在底下：拖曳平移到還沒畫的地方先看到模糊的，不會一片空白 */
-    if(lowC&&lowC===comp&&comp.width!==FW)lowC=null;
+    /* v64：舊倍率的整張圖照樣可以當底圖（以前縮放中會把它丟掉，馬上又重畫一張小圖，縮放一格卡 0.2 秒） */
     if((comp.__ox||comp.__oy||comp.width<FW||comp.height<FH)&&(lowDirty||!lowC)&&!lowT)lowT=setTimeout(function low(){if(drag||ptrDown||performance.now()-chgT<900){lowT=setTimeout(low,300);return;}lowT=0;
       const kl=Math.min(1,Math.sqrt(1.2e6/(S.doc.w*S.doc.h))),c=mk(Math.max(1,Math.round(S.doc.w*kl)),Math.max(1,Math.round(S.doc.h*kl)));c.__ox=c.__oy=0;c.__fw=c.width;c.__fh=c.height;renderDoc(c,kl,false);lowC=c;lowDirty=false;dirtyView=true;},lowC?400:0);}
   if(dirtyView){dirtyView=false;const d=devicePixelRatio||1,c=vctx,W=view.width/d,H=view.height/d;
@@ -1905,3 +1907,15 @@ reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色�
   reg('layer.fill','新增滿版純色圖層','color（色碼，預設前景色）, below（true＝加在選取圖層下面）, name',a=>{const c=a.color||S.brush.color;const l=newBlank(!!a.below,a.name||('純色 '+c),c);S._lbl='新增純色圖層';return l.id;});
   reg('layer.addBelow','新增空白圖層（放在選取的圖層下面）','name',a=>{const l=newBlank(true,a.name?String(a.name).slice(0,40):'空白圖層');S._lbl='新增空白圖層';return l.id;});
 })();
+
+/* v64 縮圖金字塔：大圖縮得很小顯示時（例如 6000×4000 的照片在「符合視窗」），每一格都把整張大圖縮下來畫很慢。
+   先做好 1/2、1/4…的小圖（第一次用到時才做），畫的時候挑「剛好比畫面需要大一點」的那張。正在畫的圖層不用（像素還在變）；
+   commit 時把選取圖層的小圖丟掉（有些修圖動作會直接改原本的畫布）。 */
+const MIP=new Map();
+function mipPick(c,l,s){if(l.type!=='image'||!s||!s.cv||paintingL(l)||s.cv.width*s.cv.height<2e6)return s;const m=c.getTransform(),sc=Math.hypot(m.a,m.b);if(!sc)return s;
+  const need=Math.max(1,s.dw*sc);if(s.cv.width<need*2)return s;
+  let e=MIP.get(s.cv);if(!e||e.lid!==l.id){e={lid:l.id,lv:[s.cv]};MIP.set(s.cv,e);if(MIP.size>400){const k=MIP.keys().next().value;MIP.delete(k);}}
+  let i=0;while(true){const cur=e.lv[i];const nw=Math.floor(cur.width/2);if(nw<need*1.05||nw<64)break;if(!e.lv[i+1]){const h=Math.max(1,Math.floor(cur.height/2)),t=mk(nw,h),x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,nw,h);e.lv[i+1]=t;}i++;}
+  return i?{cv:e.lv[i],dw:s.dw,dh:s.dh}:s;}
+function mipDropLayer(id){for(const[k,v]of MIP)if(v.lid===id)MIP.delete(k);}
+{const _c=commit;commit=function(){try{(typeof selIds==='function'?selIds():[S.sel]).forEach(mipDropLayer);}catch(e){}return _c.apply(this,arguments);};}

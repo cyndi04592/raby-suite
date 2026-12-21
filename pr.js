@@ -1029,3 +1029,11 @@ window.duckK=duckK;
   reg('audio.duck','背景音樂遇到人聲自動變小','clip, on（true/false）, db（-6、-12、-18、-24，預設 -12）',a=>{const c=cmdClip(a);if(!hasSrc(c))throw new Error('這個片段沒有聲音');c.duck={on:a.on!==false,db:a.db==null?-12:Math.max(-40,Math.min(0,+a.db))};if(c.duck.on)c.dlg=false;const e=duckEnv(c);return e?{talkSec:+e.talk.toFixed(1)}:null;});
   reg('audio.dialogue','標記這段是旁白／說話（自動變小只讓開標記過的）','clip, on（true/false）',a=>{const c=cmdClip(a);c.dlg=a.on!==false;});
 })();
+/* v64：屬性面板改縮放、位置、顏色這些「時間軸上看不出來」的東西時，不重建整條時間軸（300 多段片段重建一次 0.1-0.2 秒，拖滑桿會卡） */
+{const VIS_ONLY=new Set(['x','y','scale','rot','f','op','fit','flipH','flipV','blend','cropL','cropR','cropT','cropB','mask','radius','border','borderColor','kb','size','color','stroke','strokeW','bg','bgOn','font','weight','align','anim','_s','_d']);
+  const rep=(k,v)=>VIS_ONLY.has(k)?undefined:v;let last=null,lastSel=null;
+  const sigOf=()=>{const sc=$('#tlScroll');return JSON.stringify([P.pps,sc?sc.clientWidth:0,P.openNest,P.gap,TRACKS,P.media.map(m=>[m.id,!!m.peaks,!!m.missing,m.name,m.dur]),P.clips],rep);};
+  const _b=buildTL;buildTL=function(){let s=null;try{s=sigOf();}catch(e){}
+    if(s&&s===last&&document.querySelector('#tlInner .clip, #tlInner .trow')){if(lastSel!==P.sel){lastSel=P.sel;markSel();}return;}
+    last=s;lastSel=P.sel;return _b.apply(this,arguments);};
+  window.__tlForce=()=>{last=null;};}

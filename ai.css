@@ -116,3 +116,5 @@ button:disabled{opacity:.6;cursor:wait}
 .layer.sub{padding-left:22px}
 .brow{display:flex;gap:4px;align-items:center;margin:4px 0}.brow input{flex:1;min-width:0}.brow.cur input{border-color:var(--acc)}
 .gbar{flex:1;height:18px;border-radius:4px;border:1px solid var(--line)}
+/* v64：物件很多時，面板只排看得到的列 */
+#layers .layer,#layers .lhead{content-visibility:auto;contain-intrinsic-size:auto 28px}
