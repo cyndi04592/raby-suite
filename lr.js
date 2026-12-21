@@ -672,3 +672,47 @@ window.__lr.auto=auto;
     b.w=clamp(b.w,.02,1);b.h=clamp(b.h,.02,1);b.x=clamp(b.x,0,1-b.w);b.y=clamp(b.y,0,1-b.h);applyBox(p,b);return boxOf(p);});
   reg('crop.mode','打開或關掉「在照片上拖曳裁切」','on（true／false，不給＝切換）',a=>{lrCrop(a.on==null?undefined:!!a.on);return{on:!!L.cropMode};});
 })();
+/* v73：攝影師挑片：旗標（P 留用／X 不要／U 取消）、星等（0-5）、篩選、Ctrl+A 全選看得到的；J 過曝／死黑警告 */
+(function(){
+  const KEY='raby-lr-rate';let store={};try{store=JSON.parse(localStorage.getItem(KEY)||'{}');}catch(e){}
+  const idOf=p=>p.name+'|'+(p.file&&p.file.size||'');
+  const rt=p=>{if(!p.rt){const v=store[idOf(p)];p.rt=v?{f:v.f||0,st:v.st||0}:{f:0,st:0};}return p.rt;};
+  const save=()=>{try{const o={};L.photos.forEach(p=>{const r=rt(p);if(r.f||r.st)o[idOf(p)]=r;});localStorage.setItem(KEY,JSON.stringify({...store,...o}));store={...store,...o};}catch(e){}};
+  L.filter=L.filter||'all';
+  const FILTERS=[['all','全部'],['pick','只看留用（P）'],['norej','不看不要的'],['s1','1 星以上'],['s2','2 星以上'],['s3','3 星以上'],['s4','4 星以上'],['s5','5 星'],['none','還沒挑的']];
+  const show=p=>{const r=rt(p),f=L.filter;if(f==='all')return true;if(f==='pick')return r.f===1;if(f==='norej')return r.f!==-1;if(f==='none')return !r.f&&!r.st;if(f[0]==='s')return r.st>=+f.slice(1);return true;};
+  window.lrVisible=()=>L.photos.filter(show);
+  function targets(){const s=L.sel&&L.sel.size>1?L.photos.filter(p=>L.sel.has(p.id)):L.photos.filter(p=>p.id===L.cur);return s;}
+  function rate(list,o){list.forEach(p=>{const r=rt(p);if(o.flag!=null)r.f=o.flag;if(o.stars!=null)r.st=clamp(Math.round(o.stars),0,5);if(r.f===0&&r.st===0)delete store[idOf(p)];});save();buildStrip();}
+  /* 底片條：旗標、星等、篩選 */
+  const fs=el('select');fs.id='lrFilter';fs.title='篩選要看哪些照片';FILTERS.forEach(([v,t])=>fs.append(new Option(t,v)));fs.value=L.filter;fs.onchange=()=>{L.filter=fs.value;fs.blur();buildStrip();const v=lrVisible();if(v.length&&!v.some(p=>p.id===L.cur)){L.cur=v[0].id;syncUI();render();}};
+  fs.style.cssText='margin:6px 8px 0;font-size:12px';$('#stripWrap').insertBefore(fs,$('#strip'));
+  const _bs=buildStrip;buildStrip=function(){_bs.apply(this,arguments);let n=0;document.querySelectorAll('#strip .th').forEach(d=>{const p=L.photos.find(q=>q.id===+d.dataset.id);if(!p)return;const r=rt(p);
+      if(!show(p)){d.style.display='none';return;}n++;if(r.f===-1)d.style.opacity='.4';
+      if(r.f){const f=el('span','flag',r.f===1?'⚑':'✕');f.style.cssText=`position:absolute;left:3px;top:2px;font-size:13px;line-height:1;color:${r.f===1?'#fff':'#ff5a5a'};text-shadow:0 0 3px #000`;f.title=r.f===1?'留用':'不要';d.append(f);}
+      if(r.st){const s=el('span','stars','★'.repeat(r.st));s.style.cssText='position:absolute;right:3px;bottom:2px;font-size:10px;color:#ffd84a;text-shadow:0 0 3px #000;letter-spacing:-1px';d.append(s);}});
+    if(L.filter!=='all'&&L.photos.length){const c=$('#count');c.textContent+=`（篩出 ${n} 張）`;}};
+  reg('photo.rate','挑片：旗標和星等','ids（不給＝選取的或目前這張）, flag（1 留用、-1 不要、0 取消）, stars（0-5）',a=>{const list=Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):targets();if(!list.length)throw new Error('沒有照片');rate(list,{flag:a.flag!=null?+a.flag:null,stars:a.stars!=null?+a.stars:null});return list.length;});
+  reg('photo.filter','篩選照片','by（all、pick、norej、s1-s5、none）',a=>{const v=String(a.by||'all');if(!FILTERS.some(f=>f[0]===v))throw new Error('篩選方式不對');fs.value=v;fs.onchange();return lrVisible().length;});
+  /* 過曝／死黑警告（J）：紅＝亮到沒細節、藍＝暗到沒細節 */
+  const ov=el('canvas');ov.id='clipOv';ov.style.cssText='position:fixed;pointer-events:none;z-index:5;display:none;image-rendering:pixelated';document.body.append(ov);let clipOn=false;
+  function drawClip(){if(!clipOn||!cur()){ov.style.display='none';return;}const v=$('#view'),r=v.getBoundingClientRect();if(!r.width){ov.style.display='none';return;}
+    const W=Math.min(600,v.width),H=Math.max(1,Math.round(W*v.height/v.width));ov.width=W;ov.height=H;const c=ov.getContext('2d');c.drawImage(v,0,0,W,H);const im=c.getImageData(0,0,W,H),d=im.data;
+    for(let i=0;i<d.length;i+=4){const hi=d[i]>=253&&d[i+1]>=253&&d[i+2]>=253||Math.max(d[i],d[i+1],d[i+2])>=255&&(d[i]+d[i+1]+d[i+2])>=740,lo=d[i]<=2&&d[i+1]<=2&&d[i+2]<=2;
+      if(hi){d[i]=255;d[i+1]=40;d[i+2]=40;d[i+3]=255;}else if(lo){d[i]=40;d[i+1]=120;d[i+2]=255;d[i+3]=255;}else d[i+3]=0;}
+    c.putImageData(im,0,0);Object.assign(ov.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});}
+  let pend=0;const _r=render;render=function(){const x=_r.apply(this,arguments);if(clipOn&&!pend){pend=requestAnimationFrame(()=>{pend=0;drawClip();});}return x;};addEventListener('resize',()=>clipOn&&drawClip());
+  reg('view.clipping','過曝／死黑警告（紅＝太亮沒細節、藍＝太暗沒細節）','on（true/false，不給＝切換）',a=>{clipOn=a.on!=null?!!a.on:!clipOn;drawClip();return clipOn;});
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||L.cropMode||L.pick)return;
+    const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;if(e.altKey)return;
+    if(mod&&k==='a'&&!e.shiftKey){e.preventDefault();e.stopImmediatePropagation();const v=lrVisible();L.sel=new Set(v.map(p=>p.id));buildStrip();toast('已選 '+v.length+' 張（篩選中只選看得到的）');return;}
+    if(mod||e.shiftKey)return;
+    const T=()=>targets();if(!cur())return;
+    if(k==='p'){e.preventDefault();rate(T(),{flag:1});return;}
+    if(k==='x'){e.preventDefault();rate(T(),{flag:-1});return;}
+    if(k==='u'){e.preventDefault();rate(T(),{flag:0});return;}
+    if(/^[0-5]$/.test(k)){e.preventDefault();rate(T(),{stars:+k});return;}
+    if(k==='j'){e.preventDefault();clipOn=!clipOn;drawClip();toast(clipOn?'過曝／死黑警告：紅色＝太亮沒細節、藍色＝太暗沒細節（再按 J 關掉）':'已關掉過曝警告');return;}},true);
+  window.RABY_KEYS&&window.RABY_KEYS.push(['P／X／U','留用／不要／取消旗標（挑片）'],['0-5','星等'],['Ctrl+A','全選（篩選中只選看得到的）'],['J','過曝／死黑警告']);
+  buildStrip();
+})();

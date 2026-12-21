@@ -1629,3 +1629,33 @@ function lazyThumb(o,tp){if(o.isMask||o.type==='text')return tp;if(!('Intersecti
       for(const r of box.querySelectorAll('.layer.sub')){let on;if(r.dataset.oid)on=sel.has(+r.dataset.oid);else if(r.dataset.mem!=null){const m=r.dataset.mem.split(',');on=m.length&&m.every(i=>sel.has(+i));}else continue;r.classList.toggle('on',!!on);}
       $('#lcount').textContent=S.objs.length+' 個';return;}
     _bl.apply(this,arguments);if(box)box.__sig=sig;};}
+/* v73：Illustrator 日常快捷鍵補齊：Ctrl+J 連接路徑、Shift+X 物件填色線條互換、Ctrl+Shift+S 存檔、Ctrl+Alt+Shift+S 匯出 */
+(function(){
+  const rev=s=>({closed:s.closed,nodes:s.nodes.slice().reverse().map(n=>({...n,ix:n.ox,iy:n.oy,ox:n.ix,oy:n.iy}))});
+  const d2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  function joinSel(){const list=selObjs().filter(o=>o.type==='path'&&!Lk(o));const opens=[];list.forEach(o=>o.subs.forEach((s,i)=>{if(!s.closed&&s.nodes.length)opens.push({o,i});}));
+    if(!opens.length)throw new Error('請選開放的路徑（兩端沒接起來的線）');
+    if(opens.length===1){const {o,i}=opens[0],s=o.subs[i];const a=s.nodes[0],z=s.nodes[s.nodes.length-1];
+      if(s.nodes.length>2&&d2(a,z)<1){a.ix=z.ix;a.iy=z.iy;s.nodes.pop();}s.closed=true;return '已把路徑封閉';}
+    if(opens.length>2)throw new Error('一次連接兩條開放路徑（現在選了 '+opens.length+' 條）');
+    const [A,B]=opens,sa=A.o.subs[A.i],sb=B.o.subs[B.i];
+    /* 找最近的兩個端點：A 的尾接 B 的頭 */
+    const cand=[[sa,sb],[sa,rev(sb)],[rev(sa),sb],[rev(sa),rev(sb)]].map(([p,q])=>({p,q,d:d2(p.nodes[p.nodes.length-1],q.nodes[0])})).sort((x,y)=>x.d-y.d)[0];
+    let nodes=cand.p.nodes.map(n=>({...n}));const q=cand.q.nodes.map(n=>({...n}));
+    if(cand.d<1){const last=nodes[nodes.length-1];last.ox=q[0].ox;last.oy=q[0].oy;nodes=nodes.concat(q.slice(1));}else nodes=nodes.concat(q);
+    const merged={closed:false,nodes};
+    if(A.o===B.o){A.o.subs=A.o.subs.filter((s,k)=>k!==A.i&&k!==B.i).concat([merged]);}
+    else{A.o.subs=A.o.subs.map((s,k)=>k===A.i?merged:s);B.o.subs.splice(B.i,1);if(!B.o.subs.length)S.objs=S.objs.filter(o=>o!==B.o);}
+    S.sel=[A.o.id];return '已把兩條路徑連接成一條'+(cand.d<1?'':'（中間補一段直線）');}
+  function swapFS(){const l=selObjs().filter(o=>o.type!=='image'&&o.type!=='text');if(!l.length)throw new Error('請先選形狀或路徑');
+    l.forEach(o=>{const hasF=o.fill&&o.fill.t!=='none',hasS=o.stroke&&o.stroke.on,fc=o.fill.c,sc=o.stroke.c;o.fill={...o.fill,t:hasS?'solid':'none',c:sc};o.stroke={...o.stroke,on:hasF,c:fc,w:o.stroke.w||2};});}
+  reg('path.join','連接路徑：選一條開放路徑＝封閉；選兩條＝最近的兩端接起來','',()=>joinSel());
+  reg('object.swapFillStroke','填色和線條顏色互換','',()=>swapFS());
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable)return;if(document.querySelector('dialog[open]'))return;
+    const k=rabyKey(e),mod=e.ctrlKey||e.metaKey,stop=()=>{e.preventDefault();e.stopImmediatePropagation();};
+    if(mod&&!e.shiftKey&&!e.altKey&&k==='j'){stop();try{const m=joinSel();commit();render();buildProps();toast(m);}catch(er){toast(er.message);}return;}
+    if(!mod&&!e.altKey&&e.shiftKey&&k==='x'&&S.sel.length){stop();try{swapFS();commit();render();buildProps();toast('已互換填色和線條');}catch(er){toast(er.message);}return;}
+    if(mod&&e.shiftKey&&e.altKey&&k==='s'){stop();const b=document.querySelector('#bExport,#bExp,#bPng');if(b)b.click();return;}
+    if(mod&&e.shiftKey&&!e.altKey&&k==='s'){stop();const b=document.querySelector('#bSave');if(b)b.click();return;}},true);
+  if(window.RABY_KEYS)RABY_KEYS.push(['Ctrl+J','連接路徑（一條＝封閉、兩條＝接起來）'],['Shift+X','選取的物件填色、線條顏色互換']);
+})();

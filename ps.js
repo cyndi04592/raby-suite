@@ -2095,3 +2095,38 @@ function selectBackground(l,o){o=o||{};if(l.type!=='image')throw new Error('要�
   const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d');c.translate(l.x,l.y);c.rotate(l.rot||0);c.scale(l.flipX?-1:1,l.flipY?-1:1);c.drawImage(r.mask,-l.w/2,-l.h/2,l.w,l.h);
   setMaskSel(cv,'已選取背景（Ctrl+Shift+I 反轉＝選人物）');return{share:Math.round(r.share*100)};}
 reg('select.background','選取淺色棚拍的背景（純色牆、背景紙；影子算背景）','layer, tol（10-90，預設 40）, invert（true＝反轉成選人物）',a=>{const r=selectBackground(cmdLayer(a),a);if(a.invert)raby.run('select.invert',{});return r;});
+/* v73：Adobe 日常快捷鍵補齊：Shift+F6 羽化、Ctrl+Shift+D 重新選取、Shift+F5 填滿、Q 快速遮色片、Ctrl+Shift+S 存專案、Ctrl+Alt+Shift+S 匯出 */
+(function(){
+  let lastSel=null;
+  const _sn=selNone;selNone=function(){if(S.selA)lastSel=S.selA;return _sn.apply(this,arguments);};
+  function reselect(){if(!lastSel)throw new Error('之前沒有選取過範圍');S.selA=lastSel;dirtyView=true;buildProps();}
+  async function featherUI(){if(!S.selA)return toast('請先選一塊範圍再羽化');const v=await rabyAsk('羽化半徑（像素，邊緣變柔和的寬度）','10');if(v==null)return;const r=+v;if(!(r>0))return toast('請打大於 0 的數字');selModify('feather',r);}
+  const FILLS=[['fg','前景色'],['bg','背景色'],['white','白色'],['black','黑色'],['gray','50% 灰']];
+  function doFill(what){const col=what==='fg'?S.brush.color:what==='bg'?S.brush.color2:what==='white'?'#ffffff':what==='black'?'#000000':what==='gray'?'#808080':hexOk(what);
+    const l=pixelTarget(true);if(!l)throw new Error('這一層不能填色');editPixels(l,(c,cv)=>{c.fillStyle=col;c.fillRect(0,0,cv.width,cv.height);});S._lbl='填滿';commit();buildProps();}
+  function hexOk(v){v=String(v||'');if(/^#?[0-9a-f]{6}$/i.test(v))return v[0]==='#'?v:'#'+v;throw new Error('顏色請用 fg、bg、white、black、gray 或 #RRGGBB');}
+  async function fillUI(){const v=await rabyChoose(S.selA?'選取範圍要填什麼顏色':'整個圖層要填什麼顏色',FILLS.map(([v,t])=>[v,t]));if(v==null)return;try{doFill(v);}catch(e){toast(e.message);}}
+  reg('edit.fill','填滿（有選取範圍只填裡面）','color（fg 前景、bg 背景、white、black、gray 或 #RRGGBB）',a=>doFill(a.color||'fg'));
+  reg('select.reselect','重新選取（拿回上一次取消的選取範圍）','',()=>reselect());
+  reg('select.feather','羽化選取範圍','r（像素）',a=>selModify('feather',+a.r||10));
+  /* 快速遮色片：紅色＝會被選取。用筆刷塗＝加進選取、橡皮擦擦＝拿掉，再按 Q 變回選取範圍 */
+  const qmLayer=()=>S.layers.find(l=>l.qm);
+  function qmOn(){if(qmLayer())return qmOff();const W=S.doc.w,H=S.doc.h,bmp=mk(W,H),c=bmp.getContext('2d');
+    if(S.selA){c.drawImage(selToCv(),0,0);c.globalCompositeOperation='source-in';c.fillStyle='#ff2a2a';c.fillRect(0,0,W,H);}
+    const l=newLayer('image',{bmp,w:W,h:H,x:W/2,y:H/2,name:'快速遮色片（按 Q 變回選取）',opacity:.5,qm:true});S.layers.push(l);S.sel=l.id;S.selA=null;
+    S.qmPrev={color:S.brush.color,tool:S.tool};S.brush.color='#ff2a2a';setTool('brush');S._lbl='快速遮色片';commit();buildLayers&&buildLayers();
+    toast('快速遮色片：用筆刷塗紅色＝要選的地方，用橡皮擦（E）擦掉＝不要選。好了再按 Q（注意：Adobe 是紅色＝不選，這裡反過來比較直覺）');}
+  function qmOff(){const l=qmLayer();if(!l)return;const W=S.doc.w,H=S.doc.h,cv=mk(W,H),c=cv.getContext('2d');c.drawImage(l.bmp,l.x-l.w/2,l.y-l.h/2,l.w,l.h);
+    S.layers.splice(S.layers.indexOf(l),1);if(S.qmPrev){S.brush.color=S.qmPrev.color;setTool(S.qmPrev.tool==='brush'?'move':S.qmPrev.tool);S.qmPrev=null;}
+    S.sel=S.layers.length?S.layers[S.layers.length-1].id:null;S._lbl='快速遮色片變成選取';commit();setMaskSel(cv,'已變成選取範圍');}
+  reg('select.quickMask','快速遮色片（開／關）：用筆刷塗出要選的地方','',()=>qmOn());
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable)return;if(document.querySelector('dialog[open]'))return;
+    const k=rabyKey(e),mod=e.ctrlKey||e.metaKey,stop=()=>{e.preventDefault();e.stopImmediatePropagation();};
+    if(mod&&e.shiftKey&&!e.altKey&&k==='d'){stop();try{reselect();toast('已重新選取');}catch(er){toast(er.message);}return;}
+    if(mod&&e.shiftKey&&e.altKey&&k==='s'){stop();$('#bExport').click();return;}
+    if(mod&&e.shiftKey&&!e.altKey&&k==='s'){stop();$('#bSave').click();return;}
+    if(!mod&&!e.altKey&&e.shiftKey&&e.key==='F6'){stop();featherUI();return;}
+    if(!mod&&!e.altKey&&e.shiftKey&&e.key==='F5'){stop();fillUI();return;}
+    if(!mod&&!e.altKey&&!e.shiftKey&&k==='q'&&!S.pen&&!S.liq&&!S.warp){stop();qmOn();return;}},true);
+  if(window.RABY_KEYS)RABY_KEYS.push(['Q','快速遮色片：用筆刷塗出要選的地方，再按 Q 變成選取'],['Shift+F6','羽化選取範圍'],['Ctrl+Shift+D','重新選取'],['Shift+F5','填滿（選顏色）'],['Ctrl+Alt+Shift+S','匯出']);
+})();
