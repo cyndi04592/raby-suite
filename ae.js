@@ -341,3 +341,26 @@ function shapeDraw(l,bw,bh,t,W){const r=Math.min((l.radius||0)/100*W,bw/2,bh/2);
     const br=el('div','btns');br.append(b1,b2);if(l.kf.te||l.kf.ts)br.append(b3);box.append(br);
     const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent))||h4s.find(x=>/跟著別的圖層/.test(x.textContent));if(at)at.before(box);else P.append(box);};
 })();
+/* v99：抖動（像專業動畫軟體的 wiggle 表達式、剪輯外掛的 Camera Shake）：l.wg={pos（畫面寬的 %）,rot（度）,sc（%）,f（每秒幾次）,cam（true＝整個畫面一起晃，所有圖層用同一組亂數，並稍微放大不露邊）}。
+   用固定亂數的平滑雜訊（值雜訊＋兩層），所以預覽和匯出每次一樣；有父圖層的子圖層不另外晃（跟著父圖層）。 */
+(function(){
+  const hash=(s,i)=>{const v=Math.sin(s*12.9898+i*78.233)*43758.5453;return v-Math.floor(v);};
+  const vn=(s,t)=>{const i=Math.floor(t),f=t-i,u=f*f*(3-2*f);return(hash(s,i)*(1-u)+hash(s,i+1)*u)*2-1;};
+  const nz=(s,t)=>(vn(s,t)+.5*vn(s+17.3,t*2.1))/1.5;
+  const _s=state;state=function(l,t){const s=_s.apply(this,arguments);const w=l&&l.wg;if(!w||l.par)return s;const lt=(t-l.in)*(w.f||3),sd=w.cam?7:(l.id||1)*3.7;
+    s.x+=nz(sd,lt)*(w.pos||0);s.y+=nz(sd+51,lt)*(w.pos||0)*C.w/C.h;s.rot+=nz(sd+101,lt)*(w.rot||0);s.sc*=1+nz(sd+151,lt)*(w.sc||0)/100;if(w.cam)s.sc*=1+2*(w.pos||0)/100;return s;};
+  const PRE=[['','不抖'],['soft','輕輕晃（手持感）'],['shake','鏡頭震動'],['hard','強烈震動（爆炸、重拍）'],['float','慢慢漂']];
+  const VAL={soft:{pos:.6,rot:.4,sc:0,f:1.2},shake:{pos:1.5,rot:1,sc:1,f:8},hard:{pos:3.5,rot:3,sc:3,f:14},float:{pos:2,rot:1.5,sc:0,f:.5}};
+  function setWg(l,a){if(a.preset!=null&&a.preset!==''&&!VAL[a.preset])throw new Error('沒有這種抖動：'+a.preset);if(a.preset===''||a.off){delete l.wg;return null;}
+    const w={...(l.wg||{pos:1.5,rot:1,sc:0,f:6}),...(a.preset?VAL[a.preset]:{})};for(const k of['pos','rot','sc','f'])if(a[k]!=null)w[k]=clamp(+a[k],0,k==='f'?30:k==='pos'?20:45);if(a.cam!=null)w.cam=!!a.cam;if(a.preset)w.p=a.preset;l.wg=w;return w;}
+  reg('layer.wiggle','抖動（手持感、鏡頭震動、慢慢漂）','layer, preset（soft、shake、hard、float，空白＝不抖）, pos（位置 % 0-20）, rot（角度 0-45）, sc（大小 % 0-45）, f（每秒次數 0-30）',a=>{const l=cmdLayer(a);setWg(l,a);commit();});
+  reg('comp.shake','整個畫面一起震動（所有圖層同步晃，自動放大一點不露邊）','preset（soft、shake、hard、float，空白＝停）, pos, rot, f',a=>{let n=0;C.layers.forEach(l=>{if(l.par)return;if(a.preset===''||a.off){if(l.wg&&l.wg.cam){delete l.wg;n++;}return;}setWg(l,{...a,cam:true});n++;});commit();return n;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l)return;const P=$('#props');const box=el('div');const h=el('h4');h.textContent='抖動';box.append(h);
+    if(l.par){const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999)';t.textContent='這層跟著父圖層動，要抖請設在父圖層';box.append(t);}
+    else{const s=el('select');PRE.forEach(([v,t])=>s.append(new Option(t,v)));s.value=l.wg?(l.wg.p||'shake'):'';s.onchange=()=>{try{runCmd('layer.wiggle',{layer:l.id,preset:s.value});}catch(e){toast(e.message);}s.blur();buildProps();};box.append(row('這一層',s));
+      if(l.wg){const mk=(k,t,mx,st)=>{const r=el('input');r.type='range';r.min=0;r.max=mx;r.step=st;r.value=l.wg[k]||0;r.oninput=()=>{l.wg={...l.wg,[k]:+r.value};draw&&draw();};r.onchange=()=>{commit();r.blur();};box.append(row(t,r));};
+        mk('pos','位置',10,.1);mk('rot','角度',15,.1);mk('sc','大小',15,.1);mk('f','速度',20,.1);if(l.wg.cam){const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0';t.textContent='整個畫面一起震動中（所有圖層同步）';box.append(t);}}
+      const b=el('button');b.textContent='整個畫面一起震動';b.title='所有圖層用同一組晃動，像鏡頭在晃（會稍微放大不露邊）';b.onclick=()=>{try{const n=runCmd('comp.shake',{preset:'shake'});toast('所有圖層一起震動（可在每層調強弱，選「不抖」停掉）');buildProps();}catch(e){toast(e.message);}};
+      const b2=el('button');b2.textContent='停掉整個畫面震動';b2.onclick=()=>{runCmd('comp.shake',{preset:''});buildProps();};const bb=el('div');bb.className='btns';bb.style.cssText='display:flex;gap:4px;flex-wrap:wrap;margin:4px 0';bb.append(b);if(C.layers.some(x=>x.wg&&x.wg.cam))bb.append(b2);box.append(bb);}
+    const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
