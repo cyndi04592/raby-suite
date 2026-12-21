@@ -1839,3 +1839,31 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
     if(k.k==='rs'){S._lbl='改畫板大小';commit();render();drawBoards();return;}if(k.k==='mv'&&k.moved){S._lbl='移動畫板';commit();}render();drawBoards();},true);
   reg('artboard.resize','改畫板大小（可以從任何一邊拉）','board（畫板 id，第一個是 0）, side（n、s、e、w、ne、nw、se、sw）, dx, dy',a=>{const id=+a.board||0;if(!boardsAll().some(b=>b.id===id))throw new Error('找不到畫板');const side=String(a.side||'se');if(!/^(n|s|e|w|ne|nw|se|sw)$/.test(side))throw new Error('side 不正確');resizeBoard(id,side,+a.dx||0,+a.dy||0);S._lbl='改畫板大小';commit();render();const b=boardsAll().find(x=>x.id===id);return{x:b.x,y:b.y,w:b.w,h:b.h};});
 })();
+/* v93：文字樣式（像 Illustrator 的字元樣式）：S.doc.tstyles=[{id,name,p:{font,size,weight,fill,ls,lh,italic,ul}}]（每次換新陣列，復原才不會壞），
+   文字 o.ts＝連到哪個樣式。「更新樣式」會把所有連著這個樣式的文字一起改（品牌字體、標題規格統一用）。 */
+(function(){
+  const KEYS=['font','size','weight','ls','lh','italic','ul'];
+  const grab=o=>{const p={};KEYS.forEach(k=>{if(o[k]!=null)p[k]=o[k];});p.fill=o.fill&&o.fill.c;return p;};
+  const put=(o,p)=>{KEYS.forEach(k=>{if(p[k]!=null)o[k]=p[k];else delete o[k];});if(p.fill)o.fill={...(o.fill||{t:'solid',a:0}),t:'solid',c:p.fill};};
+  const list=()=>S.doc.tstyles||[];const find=n=>list().find(s=>s.id===n||s.name===n);
+  const differs=(o,s)=>JSON.stringify(grab(o))!==JSON.stringify({...Object.fromEntries(KEYS.filter(k=>s.p[k]!=null).map(k=>[k,s.p[k]])),fill:s.p.fill});
+  function save(o,name){if(!o||o.type!=='text')throw new Error('先選一段文字');name=String(name||'').trim().slice(0,30);if(!name)throw new Error('樣式要有名字');if(list().some(s=>s.name===name))throw new Error('已經有叫「'+name+'」的樣式');
+    const s={id:uid++,name,p:grab(o)};S.doc={...S.doc,tstyles:[...list(),s]};o.ts=s.id;return s;}
+  function apply(s,objs){let n=0;for(const o of objs)if(o.type==='text'){put(o,s.p);o.ts=s.id;n++;}if(typeof tMeasureReset==='function')tMeasureReset();return n;}
+  function update(s,o){const p=grab(o);S.doc={...S.doc,tstyles:list().map(x=>x.id===s.id?{...x,p}:x)};let n=0;S.objs.forEach(t=>{if(t.type==='text'&&t.ts===s.id){put(t,p);n++;}});return n;}
+  reg('textStyle.save','把選取文字的字型、大小、粗細、顏色、字距行距存成文字樣式','name, object',a=>{const o=a.object!=null?cmdObj(a):selObjs()[0];const s=save(o,a.name);S._lbl='新增文字樣式';commit();return s.name;});
+  reg('textStyle.apply','套用文字樣式到選取的文字','name, objects（id 陣列，預設選取）',a=>{const s=find(a.name);if(!s)throw new Error('沒有這個文字樣式');const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):selObjs();const n=apply(s,objs);if(!n)throw new Error('沒有選到文字');S._lbl='套用文字樣式';commit();return n;});
+  reg('textStyle.update','用選取文字的樣子更新樣式（連著這個樣式的文字全部一起改）','name（預設選取文字連著的樣式）, object',a=>{const o=a.object!=null?cmdObj(a):selObjs()[0];if(!o||o.type!=='text')throw new Error('先選一段文字');const s=find(a.name!=null?a.name:o.ts);if(!s)throw new Error('這段文字沒有連到樣式');const n=update(s,o);S._lbl='更新文字樣式';commit();return n;});
+  reg('textStyle.delete','刪掉文字樣式（文字保持現在的樣子）','name',a=>{const s=find(a.name);if(!s)throw new Error('沒有這個文字樣式');S.doc={...S.doc,tstyles:list().filter(x=>x.id!==s.id)};S.objs.forEach(o=>{if(o.ts===s.id)delete o.ts;});S._lbl='刪除文字樣式';commit();return true;});
+  reg('textStyle.list','列出文字樣式','',()=>list().map(s=>({name:s.name,...s.p,used:S.objs.filter(o=>o.ts===s.id).length})));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs();const texts=l.filter(o=>o.type==='text');if(!texts.length)return;const P=$('#props'),o=texts[0];
+    const box=el('div');box.append(el('h4','','文字樣式'));const cur=o.ts!=null?find(o.ts):null;
+    const s=el('select');s.append(new Option('（沒有樣式）',''));list().forEach(x=>s.append(new Option(x.name+'（'+S.objs.filter(t=>t.ts===x.id).length+'）',x.id)));s.value=cur?String(cur.id):'';s.style.flex='1';
+    s.onchange=()=>{s.blur();if(!s.value){texts.forEach(t=>delete t.ts);commit();buildProps();return;}try{runCmd('textStyle.apply',{name:+s.value});render();buildProps();}catch(e){toast(e.message);}};
+    box.append(uiRow('樣式',s));if(cur&&texts.some(t=>differs(t,cur))){const w=el('div','','這段文字跟樣式「'+cur.name+'」不一樣（有自己改過）');w.style.cssText='font-size:11px;color:#f5b301;margin:2px 0 4px';box.append(w);}
+    const b=el('div','btns');b.append(uiBtn('存成新樣式',async()=>{const n=await rabyAsk('文字樣式名字（例如：大標、內文、價格）','樣式 '+(list().length+1));if(n==null)return;try{runCmd('textStyle.save',{name:n});buildProps();toast('已存成「'+String(n).trim()+'」，其他文字選起來套用就會一樣');}catch(e){toast(e.message);}},'把這段文字的字型、大小、粗細、顏色、字距行距存起來'));
+    if(cur){b.append(uiBtn('更新樣式',()=>{try{const n=runCmd('textStyle.update',{});render();buildProps();toast('已更新「'+cur.name+'」，'+n+' 段文字一起改了');}catch(e){toast(e.message);}},'用這段文字現在的樣子更新樣式，所有用這個樣式的文字一起改'),
+      uiBtn('回到樣式',()=>{try{runCmd('textStyle.apply',{name:cur.id});render();buildProps();}catch(e){toast(e.message);}},'把自己改過的地方還原成樣式的樣子'),
+      uiBtn('刪除樣式',async()=>{if(await rabyConfirm('刪掉樣式「'+cur.name+'」？文字會保持現在的樣子')){try{runCmd('textStyle.delete',{name:cur.id});buildProps();}catch(e){toast(e.message);}}}));}
+    box.append(b);const h=[...P.querySelectorAll('h4')].find(x=>/^文字/.test(x.textContent)&&x.textContent!=='文字樣式');const nxt=h&&[...P.children].slice([...P.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P.append(box);refreshProps&&refreshProps();};
+})();
