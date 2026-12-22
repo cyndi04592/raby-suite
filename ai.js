@@ -2153,3 +2153,50 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
     d.querySelector('.no').onclick=()=>{close();l.forEach((o,i)=>{o.subs=orig[i].subs;});render();};apply();};
   const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(['簡化路徑（減少錨點）…','',()=>simplifyUI()]);
 })();
+/* v168 扭曲與變形（學 Illustrator「扭曲與變形」的做法）：縮攏／膨脹、粗糙、鋸齒、扭轉。直接改錨點（做完是一般路徑，要改要復原重做），文字先轉外框。
+   pucker：錨點往中心、把手往外（amt -100～100，正＝膨脹、負＝縮攏）；rough：每段切成 detail 段、錨點隨機位移 size%（固定亂數，同一個 seed 每次一樣），smooth＝把手跟著動、corner＝尖角；
+   zigzag：每段切成 ridges 份、錨點沿法線一左一右 size%；twist：繞中心旋轉，越靠中心轉越多（deg）。 */
+(function(){
+  const KINDS=[['pucker','縮攏／膨脹'],['rough','粗糙'],['zigzag','鋸齒'],['twist','扭轉']];
+  const DEF={pucker:{amt:40},rough:{size:4,detail:6,pt:'smooth',seed:7},zigzag:{size:5,ridges:4,pt:'corner'},twist:{deg:60}};
+  function bboxOf(ps){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>p.subs.forEach(s=>s.nodes.forEach(n=>{x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);})));return{x0,y0,x1,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,d:Math.hypot(x1-x0,y1-y0)||1};}
+  const thirds=s=>warpSplit(s,1);
+  function sharp(n){n.ix=n.x;n.iy=n.y;n.ox=n.x;n.oy=n.y;}
+  function distortOne(p,kind,P,B,ri){const c=kind==='twist'||kind==='pucker'?bboxOf([p]):B;
+    if(kind==='pucker'){const a=Math.max(-100,Math.min(100,+P.amt||0))/100;p.subs=p.subs.map(s=>{const t=thirds(s);t.nodes=t.nodes.map(n=>({x:n.x-(n.x-c.cx)*a,y:n.y-(n.y-c.cy)*a,ix:n.ix+(n.ix-c.cx)*a,iy:n.iy+(n.iy-c.cy)*a,ox:n.ox+(n.ox-c.cx)*a,oy:n.oy+(n.oy-c.cy)*a}));return t;});return p;}
+    if(kind==='twist'){const A=(+P.deg||0)*Math.PI/180,R=c.d/2;const f=(x,y)=>{const dx=x-c.cx,dy=y-c.cy,r=Math.hypot(dx,dy),th=A*Math.max(0,1-r/R),co=Math.cos(th),si=Math.sin(th);return[c.cx+dx*co-dy*si,c.cy+dx*si+dy*co];};
+      p.subs=p.subs.map(s=>{const t=warpSplit(s,s.nodes.length>40?2:4);return{closed:t.closed,nodes:t.nodes.map(n=>mapNode(n,f))};});return p;}
+    const sz=Math.max(0,+P.size||0)/100*c.d*.5,smooth=P.pt==='smooth';
+    if(kind==='rough'){const rnd=seeded(((+P.seed||7)*7919+ri*104729)>>>0||1),parts=Math.max(1,Math.min(40,Math.round(+P.detail||1)));
+      p.subs=p.subs.map(s=>{const t=warpSplit(s,parts);t.nodes=t.nodes.map(n=>{const dx=(rnd()*2-1)*sz,dy=(rnd()*2-1)*sz,m={x:n.x+dx,y:n.y+dy,ix:n.ix+dx,iy:n.iy+dy,ox:n.ox+dx,oy:n.oy+dy};if(!smooth)sharp(m);return m;});return t;});return p;}
+    if(kind==='zigzag'){const parts=Math.max(1,Math.min(60,Math.round(+P.ridges||1)))*2;
+      p.subs=p.subs.map(s=>{const t=warpSplit(s,parts),N=t.nodes,n=N.length;const out=N.map((q,i)=>{const a=N[(i-1+n)%n],b=N[(i+1)%n];let tx,ty;if(!t.closed&&i===0){tx=b.x-q.x;ty=b.y-q.y;}else if(!t.closed&&i===n-1){tx=q.x-a.x;ty=q.y-a.y;}else{tx=b.x-a.x;ty=b.y-a.y;}
+          const L=Math.hypot(tx,ty)||1,nx=-ty/L,ny=tx/L,sg=i%2?1:-1,dx=nx*sz*sg,dy=ny*sz*sg,m={x:q.x+dx,y:q.y+dy,ix:q.ix+dx,iy:q.iy+dy,ox:q.ox+dx,oy:q.oy+dy};if(!smooth)sharp(m);else{const h=L/6;m.ix=m.x-tx/L*h;m.iy=m.y-ty/L*h;m.ox=m.x+tx/L*h;m.oy=m.y+ty/L*h;}return m;});
+        return{closed:t.closed,nodes:out};});return p;}
+    return p;}
+  function distortApply(objs,kind,P){const ps=objs.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length)throw new Error('選取的東西不能扭曲（圖片不行，文字會先轉外框）');const B=bboxOf(ps);return ps.map((p,i)=>distortOne({...p,subs:p.subs.map(s=>({closed:s.closed,nodes:s.nodes.map(n=>({...n}))}))},kind,P,B,i));}
+  function apply(t,kind,P){const res=distortApply(t,kind,P);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});return res;}
+  window.aiDistort=distortApply;
+  reg('object.distort','扭曲與變形：縮攏／膨脹、粗糙、鋸齒、扭轉（直接改錨點，文字會先轉外框）','kind（pucker／rough／zigzag／twist）, amount（pucker -100～100）, size（rough／zigzag，外框對角線 %）, detail（rough 每段幾份）, ridges（zigzag 每段幾個）, points（smooth／corner）, seed, angle（twist 度）',a=>{
+    const k=a.kind||'pucker';if(!DEF[k])throw new Error('沒有這種扭曲');let t=warpTargets();if(!t.length)throw new Error('先選形狀或文字');t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);
+    const P={...DEF[k]};if(a.amount!=null)P.amt=+a.amount;if(a.size!=null)P.size=+a.size;if(a.detail!=null)P.detail=+a.detail;if(a.ridges!=null)P.ridges=+a.ridges;if(a.points)P.pt=a.points;if(a.seed!=null)P.seed=+a.seed;if(a.angle!=null)P.deg=+a.angle;
+    const r=apply(t,k,P);S._lbl=KINDS.find(x=>x[0]===k)[1];commit();return{objects:r.length,anchors:r.reduce((s,o)=>s+o.subs.reduce((u,q)=>u+q.nodes.length,0),0)};});
+  function ui(){let t=warpTargets();if(!t.length)return toast('先選形狀或文字');const hasText=t.some(o=>o.type==='text');const before=S.objs.slice(),selB=[...S.sel];
+    if(hasText){t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);}const orig=t.map(o=>clone(o));let K='pucker';const P=JSON.parse(JSON.stringify(DEF));
+    const show=()=>{apply(orig,K,P[K]);render();};
+    document.querySelector('.dsPan')?.remove();const pan=document.createElement('div');pan.className='dsPan';
+    pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:280px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    pan.innerHTML='<b style="display:block;margin-bottom:6px">扭曲與變形</b>'+(hasText?'<div style="font-size:11px;color:var(--mut,#999);margin-bottom:6px">文字已先轉成外框（取消會還原成文字）</div>':'')+'<div class="dsK" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px"></div><div class="dsB"></div>';
+    const kb=pan.querySelector('.dsK'),body=pan.querySelector('.dsB');let raf=0;const later=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;show();});};
+    const slider=(lb,key,mn,mx)=>{const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:8px;margin:4px 0';const s=document.createElement('span');s.textContent=lb;s.style.width='64px';const r=document.createElement('input');r.type='range';r.min=mn;r.max=mx;r.value=P[K][key];r.style.flex='1';const v=document.createElement('span');v.textContent=r.value;v.style.width='34px';r.oninput=()=>{P[K][key]=+r.value;v.textContent=r.value;later();};row.append(s,r,v);body.append(row);};
+    const pts=()=>{const row=document.createElement('div');row.style.cssText='display:flex;gap:6px;margin:4px 0';[['smooth','圓滑'],['corner','尖角']].forEach(([v,n])=>{const b=document.createElement('button');b.textContent=n;b.classList.toggle('on',P[K].pt===v);b.onclick=()=>{P[K].pt=v;row.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));show();};row.append(b);});body.append(row);};
+    const draw=()=>{body.textContent='';if(K==='pucker')slider('縮攏↔膨脹','amt',-100,100);if(K==='twist')slider('角度','deg',-720,720);
+      if(K==='rough'){slider('大小（%）','size',0,30);slider('細節','detail',1,30);pts();const b=document.createElement('button');b.textContent='換一組隨機';b.onclick=()=>{P.rough.seed=(P.rough.seed*31+17)%100000;show();};body.append(b);}
+      if(K==='zigzag'){slider('大小（%）','size',0,30);slider('每段幾個','ridges',1,30);pts();}};
+    KINDS.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{K=k;kb.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));draw();show();};if(k===K)b.classList.add('on');kb.append(b);});
+    const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:10px';const ok=document.createElement('button');ok.textContent='套用';ok.className='pri';const no=document.createElement('button');no.textContent='取消';
+    no.onclick=()=>{S.objs=before;S.sel=selB;render();pan.remove();};ok.onclick=()=>{S._lbl=KINDS.find(x=>x[0]===K)[1];commit();pan.remove();toast('已套用，錨點可以再用直接選取工具調');};bt.append(no,ok);pan.append(bt);
+    pan.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')no.click();if(e.key==='Enter')ok.click();});document.body.append(pan);draw();show();}
+  window.aiDistortUI=ui;
+  const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('彎曲'));m[1].splice(i>=0?i+1:m[1].length,0,['扭曲與變形（縮攏膨脹、粗糙、鋸齒、扭轉）…','',()=>ui()]);}
+})();
