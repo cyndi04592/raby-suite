@@ -3502,3 +3502,36 @@ var aiThread=(function(){
     const b3=uiBtn('重新排列所有畫板…',ui,'排成格子，上面的東西一起移');b3.id='bBdArr';row.append(b1,b2,b3);btns.after(row);};
   const m=MENUS.find(x=>x[0]==='物件');if(m)m[1].push(null,['畫板：符合圖稿邊界','',run(fit,'畫板符合圖稿')],['畫板：符合選取的物件','',()=>{try{wrap(fit,'畫板符合選取')({selection:true});}catch(e){toast(e.message);}}],['畫板：選取的矩形變成畫板','',run(fromRect,'矩形變成畫板')],['畫板：複製目前畫板','',run(dup,'複製畫板')],['畫板：重新排列所有畫板…','',ui]);
 })();
+/* v331 美工刀（像向量軟體的美工刀：隨手畫一刀，把碰到的封閉形狀切成好幾塊，按住 Alt＝畫直的）：
+   做法跟橡皮擦一樣，把這一刀變成很細（0.3 畫布像素）的膠囊形狀 `capsules()`，用 `subtractRings()` 從每個形狀減掉，再 `groupRings()` 分成一塊一塊（洞照留），
+   每塊用 `polysToObj()`（fitNodes 擬合回曲線）照原本的填色、外框變成獨立的物件，放在原本的位置（群組照留）。沒有真的切成兩塊以上的形狀不動（刀沒切穿）。 */
+(function(){
+  const W=.3;
+  function cut(pts,targets){const p=pts.length>2?simplify(strokePts(pts,Math.max(.5,1/S.zoom)),.4):pts.slice();if(p.length<2)return{n:0,pieces:0,skip:0};
+    const cutter=capsules(p,W),cb=bboxPts(cutter.flat());let n=0,pieces=0,skip=0;const made=[];
+    targets=targets||S.objs.filter(o=>V(o)&&!Lk(o)&&!o.isMask&&!o._tmp);
+    for(const o0 of [...targets]){if(!['path','rect','ellipse'].includes(o0.type))continue;const b=aabb([o0]);if(!b||!bbHit({x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h},cb))continue;
+      const o=o0.type==='path'?o0:toPath(clone(o0));const subs=o.subs.filter(s=>s.closed&&s.nodes.length>2);if(!subs.length||subs.length!==o.subs.length){skip++;continue;}
+      const rings=subs.map(flatSub),res=subtractRings(rings,cutter),gs=groupRings(res.filter(r=>r.length>=3&&Math.abs(polyArea(r))>.5));if(gs.length<2)continue;
+      const i=S.objs.indexOf(o0),objs=gs.map(g=>{const q=polysToObj(o0,[g.o,...g.h]);if(o0.g!=null)q.g=o0.g;if(o0.L!=null)q.L=o0.L;q.name=(o0.name||'形狀').replace(/( 切塊)? \d+$/,'')+' 切塊 '+q.id;return q;});
+      S.objs.splice(i,1,...objs);made.push(...objs.map(q=>q.id));n++;pieces+=objs.length;}
+    S.sel=made.length?made:S.sel.filter(id=>byId(id));return{n,pieces,skip,ids:made};}
+  reg('path.knife','美工刀：沿著一刀把封閉形狀切成好幾塊','points（[[x,y],…] 畫布座標，至少 2 點，2 點＝直線）, objects（只切這些，不給＝碰到的都切）',a=>{
+    if(!Array.isArray(a.points)||a.points.length<2)throw new Error('points 至少要 2 點');const pts=a.points.map(p=>({x:+p[0],y:+p[1]}));
+    const tg=a.objects?a.objects.map(byId).filter(Boolean):null;const r=cut(pts,tg);if(!r.n)throw new Error('這一刀沒有把任何形狀切開（要整個切穿封閉形狀）');S._lbl='美工刀';return{cut:r.n,pieces:r.pieces,skipped:r.skip,ids:r.ids};});
+  /* 工具按鈕 */
+  const ic='<path d="M3 17L14 6l3 3L6 17z"/><path d="M14 6l2-3 3 3-2 3"/>';
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="scissors"]');
+  if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>美工刀</span>';
+    b.dataset.t='knife';b.title='美工刀：隨手劃過形狀，切成好幾塊（按住 Alt＝直的一刀）';b.setAttribute('aria-label',b.title);b.onclick=()=>setTool('knife');after?after.after(b):tb.append(b);}
+  Object.assign(LABEL,{knife:'美工刀'});Object.assign(HINTS,{knife:'隨手劃過封閉形狀＝切開；按住 Alt＝直線；有選取時只切選取的'});
+  let D=null;
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='knife'||e.button!==0||spaceDown||e.ctrlKey||e.metaKey)return;e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);const p=toDoc(e);
+    const t=newObj('path',{subs:[{closed:false,nodes:[N(p.x,p.y),N(p.x,p.y)]}]});t.name='美工刀暫時';t.fill.t='none';t.stroke.on=true;t.stroke.c='#ff3b6b';t.stroke.w=Math.max(1,1.5/S.zoom);t._tmp=1;S.objs.push(t);D={pts:[p],tmp:t,alt:e.altKey};render();},true);
+  svg.addEventListener('pointermove',e=>{if(!D)return;e.stopImmediatePropagation();const p=toDoc(e);D.alt=e.altKey;
+    if(D.alt){D.pts=[D.pts[0],p];D.tmp.subs[0].nodes=[N(D.pts[0].x,D.pts[0].y),N(p.x,p.y)];}else{const q=D.pts[D.pts.length-1];if(Math.hypot(p.x-q.x,p.y-q.y)*S.zoom<1.5)return;D.pts.push(p);D.tmp.subs[0].nodes.push(N(p.x,p.y));}render([D.tmp]);},true);
+  svg.addEventListener('pointerup',e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;S.objs=S.objs.filter(o=>o!==d.tmp);
+    const tg=S.sel.length?selObjs().filter(o=>!o._tmp):null;const r=cut(d.pts,tg&&tg.length?tg:null);
+    if(r.n){S._lbl='美工刀';commit();toast('切成 '+r.pieces+' 塊');}else{render();if(d.pts.length>1)toast(r.skip?'開放路徑、複合路徑以外的形狀才切得開':'要整個劃過封閉形狀才切得開');}},true);
+  window.aiKnife={cut};
+})();
