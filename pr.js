@@ -2161,3 +2161,53 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind==='text'||c.kind==='nest'||isAdjClip(c))return;if(!mediaOf(c))return;
     const sec=$('#props').querySelector('.psec');const body=sec?(sec.querySelector('.pbody')||sec):$('#props');const b=el('button','','換成別的素材…');b.id='bReplace';b.title='把這段換成別的影片／圖片（或聲音），位置、長度、特效、調色都留著';b.onclick=()=>ui(c).catch(e=>toast(e.message));body.append(b);};
 })();
+/* v186 片段遮罩（像剪輯軟體效果控制的「不透明度遮罩」：橢圓、矩形，可羽化、反轉、擴張）：片段 `c.msk=[{k:'ellipse'|'rect',x,y,w,h（畫面 %，x/y 是中心）,f（羽化，畫面寬 %）,exp（擴張 %）,inv,sub（挖掉）}]`（換新陣列）。
+   位置照「畫面」算（不跟著片段的位置縮放走），常用在直式影片把臉圈出來、局部調色（配調整圖層）、兩段疊在一起只露一塊。
+   畫法：片段先畫到跟畫面一樣大的暫存畫布，再用遮罩（canvas blur 羽化）destination-in，最後照片段的疊加方式疊回去；預覽和匯出一樣。
+   選取片段、停著時畫面畫黃色虛線框，拖框裡＝移動、拖四個角＝改大小（Shift 等比例）。 */
+(function(){
+  const pool={};const get=(k,w,h)=>{let c=pool[k];if(!c){c=pool[k]=document.createElement('canvas');}if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return c;};
+  const has=c=>c&&Array.isArray(c.msk)&&c.msk.length&&c.kind!=='nest';
+  function buildMask(c,W,H,T,cw,ch){const m=get('m',cw,ch),g=m.getContext('2d');g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.filter='none';g.clearRect(0,0,cw,ch);const k=T.a||1;
+    c.msk.forEach((q,i)=>{const t=get('t',cw,ch),tg=t.getContext('2d');tg.setTransform(1,0,0,1,0,0);tg.filter='none';tg.clearRect(0,0,cw,ch);const e=1+(q.exp||0)/100,w=q.w/100*W*e,h=q.h/100*H*e,cx=q.x/100*W,cy=q.y/100*H,fp=(q.f||0)/100*W*k;
+      tg.setTransform(T.a,T.b,T.c,T.d,T.e,T.f);if(fp>.3)tg.filter=`blur(${fp/2}px)`;tg.fillStyle='#fff';tg.beginPath();if(q.k==='rect')tg.rect(cx-w/2,cy-h/2,w,h);else tg.ellipse(cx,cy,Math.max(.5,w/2),Math.max(.5,h/2),0,0,Math.PI*2);tg.fill();
+      if(q.inv){tg.filter='none';tg.setTransform(1,0,0,1,0,0);tg.globalCompositeOperation='xor';tg.fillRect(0,0,cw,ch);tg.globalCompositeOperation='source-over';}
+      g.globalCompositeOperation=q.sub?(i?'destination-out':'source-over'):'source-over';if(q.sub&&!i){g.fillStyle='#fff';g.fillRect(0,0,cw,ch);g.globalCompositeOperation='destination-out';}g.drawImage(t,0,0);g.globalCompositeOperation='source-over';});return m;}
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(!has(c))return _rc.apply(this,arguments);const cw=x.canvas.width,ch=x.canvas.height,T=x.getTransform(),off=get('o',cw,ch),og=off.getContext('2d');
+    og.setTransform(1,0,0,1,0,0);og.globalCompositeOperation='source-over';og.globalAlpha=1;og.filter='none';og.clearRect(0,0,cw,ch);og.setTransform(T);_rc.call(this,og,W,H,{...c,blend:'normal'},src,sw,sh,t,sp);
+    og.setTransform(1,0,0,1,0,0);og.globalAlpha=1;og.filter='none';og.globalCompositeOperation='destination-in';og.drawImage(buildMask(c,W,H,T,cw,ch),0,0);og.globalCompositeOperation='source-over';
+    x.save();x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.filter='none';x.globalCompositeOperation=c.blend&&c.blend!=='normal'&&BLENDS[c.blend]?BLENDS[c.blend]:'source-over';x.drawImage(off,0,0);x.restore();};
+  function setM(c,list){c.msk=list.length?list:undefined;if(!c.msk)delete c.msk;}
+  function addMask(c,o){if(!c||c.kind==='nest'||c.kind!=='text'&&!mediaOf(c))throw new Error('先點選一段影片、圖片或字幕');const q={k:o.shape==='rect'?'rect':'ellipse',x:o.x??50,y:o.y??45,w:o.w??(o.shape==='rect'?60:45),h:o.h??(o.shape==='rect'?40:30),f:o.feather??4,exp:o.expand??0,inv:!!o.invert,sub:!!o.subtract};
+    if(q.k==='ellipse'&&o.w==null&&o.h==null){/* 預設畫成正圓（照畫面比例換算） */q.h=q.w*P.w/P.h;}setM(c,[...(c.msk||[]),q]);return c.msk.length-1;}
+  window.prMask={addMask,has};
+  /* 畫面上的虛線框＋拖曳 */
+  const _dr=draw;draw=function(){const r=_dr.apply(this,arguments);const c=sel();if(!has(c)||P.playing||exporting||(window.fullDraw&&fullDraw.on)||!(P.t>=c.start&&P.t<c.start+c.dur))return r;
+    ctx.save();ctx.setTransform(RK,0,0,RK,0,0);const lw=2/RK*(P.w/Math.max(1,cv.getBoundingClientRect().width||P.w))*RK;ctx.lineWidth=Math.max(1,lw);ctx.strokeStyle='#ffd400';ctx.setLineDash([8*lw,5*lw]);
+    c.msk.forEach(q=>{const w=q.w/100*P.w,h=q.h/100*P.h,cx=q.x/100*P.w,cy=q.y/100*P.h;ctx.beginPath();if(q.k==='rect')ctx.rect(cx-w/2,cy-h/2,w,h);else ctx.ellipse(cx,cy,Math.max(.5,w/2),Math.max(.5,h/2),0,0,Math.PI*2);ctx.stroke();
+      ctx.setLineDash([]);ctx.fillStyle='#ffd400';const s=2.5*lw;[[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([a,b])=>ctx.fillRect(cx+a*w/2-s,cy+b*h/2-s,s*2,s*2));ctx.setLineDash([8*lw,5*lw]);});ctx.restore();return r;};
+  const fp=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100,r];};
+  cv.addEventListener('pointerdown',e=>{const c=sel();if(e.button||!has(c)||P.playing||!(P.t>=c.start&&P.t<c.start+c.dur))return;const[px,py,r]=fp(e),tolX=9/r.width*100,tolY=9/r.height*100;let hit=null;
+    c.msk.forEach((q,i)=>{[[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([a,b],j)=>{if(Math.abs(px-(q.x+a*q.w/2))<tolX&&Math.abs(py-(q.y+b*q.h/2))<tolY)hit={i,j,a,b};});});
+    if(!hit)for(let i=c.msk.length-1;i>=0;i--){const q=c.msk[i],u=(px-q.x)/(q.w/2),v=(py-q.y)/(q.h/2);if(q.k==='rect'?Math.abs(u)<=1&&Math.abs(v)<=1:u*u+v*v<=1){hit={i,move:true};break;}}
+    if(!hit)return;e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);const q0={...c.msk[hit.i]};let moved=false;
+    const mv=ev=>{const[x2,y2]=fp(ev);const q={...q0};if(hit.move){q.x=q0.x+(x2-px);q.y=q0.y+(y2-py);}else{let w=Math.max(1,q0.w+hit.a*(x2-px)*2),h=Math.max(1,q0.h+hit.b*(y2-py)*2);if(ev.shiftKey){const k=Math.max(w/q0.w,h/q0.h);w=q0.w*k;h=q0.h*k;}q.w=w;q.h=h;}
+      ['x','y','w','h'].forEach(k=>q[k]=+q[k].toFixed(2));c.msk=c.msk.map((z,j)=>j===hit.i?q:z);moved=true;draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved){commit();buildProps();}};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  reg('clip.mask','片段遮罩：只顯示（或挖掉）畫面上的一塊，可以羽化','clip, action（add 加、set 改、delete 刪、clear 全部清掉）, index（第幾個，從 0）, shape（ellipse、rect）, x, y（中心，畫面 %）, w, h（畫面 %）, feather（羽化，畫面寬 %）, expand（擴張 %）, invert, subtract（挖掉）',a=>{
+    const c=a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();if(!c)throw new Error('先點選一段片段');const act=a.action||'add';
+    if(act==='clear'){delete c.msk;return{masks:0};}if(act==='add'){const i=addMask(c,a);return{index:i,masks:c.msk.length};}
+    const i=+a.index||0;if(!c.msk||!c.msk[i])throw new Error('沒有第 '+i+' 個遮罩');if(act==='delete'){setM(c,c.msk.filter((_,j)=>j!==i));return{masks:(c.msk||[]).length};}
+    const q={...c.msk[i]};if(a.shape)q.k=a.shape==='rect'?'rect':'ellipse';['x','y','w','h'].forEach(k=>{if(a[k]!=null)q[k]=+a[k];});if(a.feather!=null)q.f=clamp(+a.feather,0,50);if(a.expand!=null)q.exp=clamp(+a.expand,-90,200);if(a.invert!=null)q.inv=!!a.invert;if(a.subtract!=null)q.sub=!!a.subtract;
+    c.msk=c.msk.map((z,j)=>j===i?q:z);return{index:i};});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind==='nest'||(c.kind!=='text'&&(!mediaOf(c)||mediaOf(c).kind==='audio')))return;
+    const box=el('div','psec');box.dataset.sec='遮罩';const h=el('h4','','遮罩（只顯示一塊）');const body=el('div','pbody');box.append(h,body);h.onclick=()=>box.classList.toggle('shut');
+    const add=(t,s)=>uiBtn(t,()=>{try{addMask(c,{shape:s});commit();buildProps();toast('拖黃色框裡面移動、拖四個角改大小（Shift 等比例）');}catch(e){toast(e.message);}});const bt=el('div','btns');bt.append(add('＋ 橢圓','ellipse'),add('＋ 矩形','rect'));body.append(bt);
+    (c.msk||[]).forEach((q,i)=>{const card=el('div','');card.style.cssText='border:1px solid var(--line,#333);border-radius:8px;padding:6px;margin:6px 0';card.append(el('div','',(q.k==='rect'?'矩形':'橢圓')+' '+(i+1)));
+      const S2=(k,v)=>{c.msk=c.msk.map((z,j)=>j===i?{...z,[k]:v}:z);};const G=k=>(c.msk[i]||{})[k]||0;
+      card.append(uiRow('羽化',uiRange(()=>G('f'),v=>{S2('f',v);draw();},0,30,.5)),uiRow('擴張',uiRange(()=>G('exp'),v=>{S2('exp',v);draw();},-50,100,1)));
+      const ck=(t,k)=>{const i2=el('input');i2.type='checkbox';i2.checked=!!q[k];i2.onchange=()=>{S2(k,i2.checked);commit();buildProps();};const lb=el('label','');lb.style.cssText='display:inline-flex;gap:4px;align-items:center;margin-right:10px';lb.append(i2,document.createTextNode(t));return lb;};
+      const r2=el('div','');r2.append(ck('反轉','inv'),i?ck('挖掉這塊','sub'):'');card.append(r2);const b2=el('div','btns');b2.append(uiBtn('置中',()=>{S2('x',50);S2('y',50);commit();buildProps();}),uiBtn('刪除',()=>{setM(c,c.msk.filter((_,j)=>j!==i));commit();buildProps();}));card.append(b2);body.append(card);});
+    if(c.msk&&c.msk.length){const t=el('div','');t.style.cssText='font-size:11px;color:var(--mut,#999)';t.textContent='遮罩照畫面位置算，不會跟著片段移動；遮罩不能做關鍵影格。';body.append(t);}
+    upd.forEach(f=>{try{f();}catch(e){}});const P2=$('#props'),secs=[...P2.querySelectorAll('.psec')],at=secs.find(s=>s.dataset.sec==='畫面');if(at)at.after(box);else P2.append(box);};
+})();
