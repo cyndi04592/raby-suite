@@ -318,7 +318,7 @@ function renderClip(x,W,H,c,src,sw,sh,t,sp){const pin=c.fadeIn>0?ease(clamp((t-c
   if(c.fit==='blur'){/* 模糊背景：先縮成很小的圖再放大，看起來一樣，但比直接模糊整張 4K 省力很多 */
     const s2=Math.max(W/sw,H/sh)*1.12,bw=Math.max(8,Math.round(sw*s2/24)),bh=Math.max(8,Math.round(sh*s2/24)),bc=blurCv(bw,bh),bx=bc.getContext('2d');bx.clearRect(0,0,bw,bh);bx.drawImage(src,0,0,bw,bh);
     x.save();x.globalAlpha=al;x.filter='blur('+(1.4*(x===ctx?RK:1)*s2*sw/bw).toFixed(1)+'px) brightness(55%)';x.imageSmoothingQuality='high';x.drawImage(bc,(W-sw*s2)/2,(H-sh*s2)/2,sw*s2,sh*s2);x.restore();}
-  x.globalAlpha=al;const f0=c.f,fl=[];if(f0.br!==100)fl.push(`brightness(${f0.br}%)`);if(f0.ct!==100)fl.push(`contrast(${f0.ct}%)`);if(f0.sa!==100)fl.push(`saturate(${f0.sa}%)`);{const gf=window.prGradeUrl&&prGradeUrl(f0);if(gf)fl.push(gf);}
+  x.globalAlpha=al;const f0=c.f,fl=[];{const lv=window.prLevelsUrl&&f0.lv&&prLevelsUrl(f0.lv);if(lv)fl.push(lv);}if(f0.br!==100)fl.push(`brightness(${f0.br}%)`);if(f0.ct!==100)fl.push(`contrast(${f0.ct}%)`);if(f0.sa!==100)fl.push(`saturate(${f0.sa}%)`);{const gf=window.prGradeUrl&&prGradeUrl(f0);if(gf)fl.push(gf);}
   for(const f of F){const E=EFX[f.t];if(E&&E.f)fl.push(...E.f(f.a/100,W*(x===ctx?RK:1)));}
   let pix=0;for(const q of[sp,spI,spO]){if(!q)continue;if(q.blur)fl.push('blur('+(q.blur*W/1080*(x===ctx?RK:1)).toFixed(1)+'px)');if(q.fl)fl.push(q.fl);if(q.pix)pix=Math.max(pix,q.pix);}
   const S2=F.length?fxSrc(F,src,sw,sh,t):{s:src,smooth:true},fil=fl.join(' ');if(fil)x.filter=fil;
@@ -3178,4 +3178,60 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   window.prPasteAttr={copy,paste,groups:()=>G.map(g=>({id:g[0],name:g[1]})),get:()=>CLIP};
   reg('clip.copyAttributes','複製這一段的屬性（之後用「貼上屬性」貼到別段）','clip',a=>{const c=a&&a.clip!=null?P.clips.find(x=>x.id===+a.clip):sel();return{nocommit:true,result:copy(c)};});
   reg('clip.pasteAttributes','貼上屬性：把複製的設定選擇性貼到別段','groups（'+G.map(g=>g[0]).join('/')+'，不給＝全部）, scope（sel／track／all）, clips（片段 id 陣列）',a=>({nocommit:true,result:paste(a||{})}));
+})();
+/* v323 自動調色（像調色面板的「自動」、修圖軟體的「自動色彩」：一鍵把偏色、灰濛濛、太暗修好）：
+   每段在中間 3 個時間點取原始畫面（寬 160），每個顏色各自找 0.5%／99.5% 的亮暗端點拉開（色偏在亮部暗部會被拉掉，拉開最多約 3 倍免得雜訊爆出來），
+   再用每色的中間調伽瑪讓「接近灰色的地方」三色一樣（白平衡），整體中間亮度往 0.45 靠（夜景這種本來就暗的最多亮 1.6 倍）。
+   結果存在 f.lv={r:[黑,白,伽瑪],g,b}，用 SVG 濾鏡（先線性拉開再 gamma，color-interpolation-filters sRGB）放在所有調色的最前面，預覽和匯出一樣；
+   原本的亮度、對比、色溫…滑桿不動，可以在上面再微調。強度 amount 照比例往原本拉。 */
+(function(){
+  window.prLevelsUrl=function(lv){if(!lv||!lv.r)return'';const key=['r','g','b'].map(k=>lv[k].map(v=>(+v).toFixed(3)).join('_')).join('_').replace(/[-.]/g,'x'),id='prl_'+key;
+    if(!document.getElementById(id)){let svg=document.getElementById('prGradeDefs');if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.id='prGradeDefs';svg.setAttribute('width','0');svg.setAttribute('height','0');svg.style.cssText='position:absolute;width:0;height:0';document.body.append(svg);}
+      const NS='http://www.w3.org/2000/svg',f=document.createElementNS(NS,'filter');f.id=id;f.setAttribute('color-interpolation-filters','sRGB');const t1=document.createElementNS(NS,'feComponentTransfer'),t2=document.createElementNS(NS,'feComponentTransfer');
+      for(const[k,F]of[['r','feFuncR'],['g','feFuncG'],['b','feFuncB']]){const[b0,w0,g0]=lv[k],sl=1/Math.max(.05,w0-b0);const a=document.createElementNS(NS,F);a.setAttribute('type','linear');a.setAttribute('slope',sl.toFixed(5));a.setAttribute('intercept',(-b0*sl).toFixed(5));t1.append(a);
+        const g=document.createElementNS(NS,F);g.setAttribute('type','gamma');g.setAttribute('amplitude','1');g.setAttribute('exponent',(1/g0).toFixed(5));g.setAttribute('offset','0');t2.append(g);}
+      f.append(t1,t2);svg.append(f);}return`url(#${id})`;};
+  const ok=c=>c&&c.kind!=='text'&&c.kind!=='nest'&&c.f&&mediaOf(c)&&!mediaOf(c).missing&&['video','image'].includes(mediaOf(c).kind)&&!(window.isAdjClip&&isAdjClip(c))&&!(window.isGfxClip&&isGfxClip(c));
+  async function grab(c){const m=mediaOf(c);let el;if(m.kind==='image'){el=new Image();el.src=m.url;await el.decode();}else{el=document.createElement('video');el.muted=true;el.playsInline=true;el.preload='auto';el.src=m.url;
+      await new Promise((res,no)=>{el.onloadeddata=res;el.onerror=()=>no(new Error('讀不到這支影片'));setTimeout(()=>no(new Error('讀取影片太久')),20000);});}
+    const sw=el.videoWidth||el.naturalWidth,sh=el.videoHeight||el.naturalHeight,W=160,H=Math.max(16,Math.round(160*sh/sw)),out=[];const n=m.kind==='image'?1:3;
+    for(let i=0;i<n;i++){if(m.kind!=='image'){const t=c.start+c.dur*(i+.5)/n,st=c.rev?c.in+(c.start+c.dur-t)*c.speed:c.in+(t-c.start)*c.speed;
+        await new Promise(res=>{const t0=setTimeout(res,3000);el.onseeked=()=>{clearTimeout(t0);res();};el.currentTime=Math.max(0,Math.min((m.dur||1)-.02,st));});}
+      const k=document.createElement('canvas');k.width=W;k.height=H;const x=k.getContext('2d',{willReadFrequently:true});x.drawImage(el,0,0,W,H);out.push(x.getImageData(0,0,W,H).data);}
+    if(m.kind!=='image'){el.removeAttribute('src');el.load();}return out;}
+  const pct=(h,n,p)=>{let s=0;const t=n*p;for(let i=0;i<256;i++){s+=h[i];if(s>=t)return i/255;}return 1;};
+  function analyze(datas,o,amt){amt=amt==null?1:amt;const H=[new Float64Array(256),new Float64Array(256),new Float64Array(256)];let n=0;for(const d of datas)for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;H[0][d[i]]++;H[1][d[i+1]]++;H[2][d[i+2]]++;n++;}
+    if(n<30)throw new Error('畫面太小沒辦法分析');const HY=new Float64Array(256);for(const d of datas)for(let i=0;i<d.length;i+=4)if(d[i+3]>=128)HY[Math.round(.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])]++;
+    const yl=pct(HY,n,.01)*255,yh=pct(HY,n,.99)*255,dk=[0,0,0],lt=[0,0,0];let nd=0,nl=0;for(const d of datas)for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;const y=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];if(y<=yl+.5){dk[0]+=d[i];dk[1]+=d[i+1];dk[2]+=d[i+2];nd++;}if(y>=yh-.5){lt[0]+=d[i];lt[1]+=d[i+1];lt[2]+=d[i+2];nl++;}}
+    const lim=(arr,cnt)=>{const m=arr.map(v=>v/Math.max(1,cnt)/255),av=(m[0]+m[1]+m[2])/3;return m.map(v=>Math.max(av-.12,Math.min(av+.12,v)));},DK=lim(dk,nd),LT=lim(lt,nl);
+    const lv={};['r','g','b'].forEach((k,i)=>{let b=DK[i],w=LT[i];if(o.tone===false&&o.wb===false){b=0;w=1;}
+      const span=w-b;if(span<.34){const m=(b+w)/2;b=Math.max(0,m-.17);w=Math.min(1,b+.34);b=w-.34;}lv[k]=[b*amt,1-(1-w)*amt,1];});
+    const ap=(v,k)=>Math.pow(Math.max(0,Math.min(1,(v-lv[k][0])/(lv[k][1]-lv[k][0]))),1/lv[k][2]);
+    // 中性的地方：拉開後彩度低、不太暗不太亮
+    let sr=0,sg=0,sb=0,nn=0;const L=[];for(const d of datas)for(let i=0;i<d.length;i+=8){if(d[i+3]<128)continue;const r=ap(d[i]/255,'r'),g=ap(d[i+1]/255,'g'),b=ap(d[i+2]/255,'b'),mx=Math.max(r,g,b),mn=Math.min(r,g,b),y=.2126*r+.7152*g+.0722*b;L.push(y);
+      if(mx-mn<.12&&y>.12&&y<.9){sr+=r;sg+=g;sb+=b;nn++;}}
+    if(o.wb!==false&&nn>L.length*.03){const m=[sr/nn,sg/nn,sb/nn],gray=(m[0]+m[1]+m[2])/3;['r','g','b'].forEach((k,i)=>{lv[k][2]=Math.max(.6,Math.min(1.7,Math.log(Math.max(.02,gray))/Math.log(Math.max(.02,m[i]))));});}
+    if(o.tone!==false){L.sort((a,b)=>a-b);const med=L[Math.floor(L.length/2)]||.45;const tgt=med<.2?Math.min(.45,med*1.6):.45;const gm=Math.pow(Math.max(.6,Math.min(1.8,Math.log(Math.max(.02,med))/Math.log(tgt))),amt);['r','g','b'].forEach(k=>{lv[k][2]=Math.max(.5,Math.min(2.4,lv[k][2]*gm));});}
+    else['r','g','b'].forEach(k=>{if(o.wb===false)lv[k][2]=1;});
+    if(o.tone===false)['r','g','b'].forEach(k=>{const avg=(lv.r[0]+lv.g[0]+lv.b[0])/3,avw=(lv.r[1]+lv.g[1]+lv.b[1])/3;lv[k][0]-=avg;lv[k][1]+=1-avw;});
+    return{lv,neutral:nn/Math.max(1,L.length)};}
+  function stat(datas,lv){const ap=lv?(v,k)=>Math.pow(Math.max(0,Math.min(1,(v-lv[k][0])/(lv[k][1]-lv[k][0]))),1/lv[k][2]):(v=>v);let sr=0,sg=0,sb=0,nn=0;const Y=[];
+    for(const d of datas)for(let i=0;i<d.length;i+=8){const r=ap(d[i]/255,'r'),g=ap(d[i+1]/255,'g'),b=ap(d[i+2]/255,'b');const y=.2126*r+.7152*g+.0722*b;Y.push(y);const mx=Math.max(r,g,b),mn=Math.min(r,g,b);if(mx-mn<.15&&y>.12&&y<.9){sr+=r;sg+=g;sb+=b;nn++;}}
+    Y.sort((a,b)=>a-b);const q=p=>+(Y[Math.floor(Y.length*p)]*255).toFixed(0);return{median:q(.5),low:q(.02),high:q(.98),cast:nn?[(sr/nn-sg/nn)*255,(sb/nn-sg/nn)*255].map(v=>+v.toFixed(1)):[0,0]};}
+  async function auto(c,o){o=o||{};if(!ok(c))throw new Error('先選一段影片或圖片');const D=await grab(c),amt=(o.amount==null?100:clamp(+o.amount,0,100))/100;const A=analyze(D,o,amt);
+    const lv={};['r','g','b'].forEach(k=>{lv[k]=A.lv[k].map(v=>+v.toFixed(4));});
+    const id=['r','g','b'].every(k=>Math.abs(lv[k][0])<.002&&Math.abs(lv[k][1]-1)<.002&&Math.abs(lv[k][2]-1)<.01);c.f={...c.f};if(id)delete c.f.lv;else c.f.lv=lv;
+    return{before:stat(D,null),after:stat(D,id?null:lv),levels:c.f.lv||null,neutralShare:+A.neutral.toFixed(3)};}
+  async function run(a){a=a||{};let list;if(a.all)list=P.clips.filter(ok);else if(Array.isArray(a.clips))list=a.clips.map(id=>P.clips.find(x=>x.id===+id)).filter(Boolean);else{const c=a.clip!=null?P.clips.find(x=>x.id===+a.clip):P.clips.find(x=>x.id===P.sel);list=c?[c]:[];}
+    if(a.reset){list=list.filter(ok);if(!list.length)throw new Error('先選一段影片或圖片');list.forEach(c=>{c.f={...c.f};delete c.f.lv;});P._lbl='取消自動調色';commit();return{reset:list.length};}
+    if(!list.length)throw new Error('先選一段影片或圖片');const res=[];for(const c of list){if(typeof trackLocked==='function'&&trackLocked(c))continue;if(!ok(c))continue;res.push({clip:c.id,...await auto(c,a)});}if(!res.length)throw new Error('選的片段不能自動調色（要是影片或圖片，軌道沒鎖）');P._lbl='自動調色';commit();return list.length===1?res[0]:{count:res.length,clips:res};}
+  window.prAutoColor={auto,run};
+  reg('clip.autoColor','自動調色：一鍵修偏色、灰濛濛、太暗（不動調色滑桿，可以在上面再微調）','clip（不給＝選取的）, clips（陣列）, all（true＝所有影片和圖片各自調）, amount（0-100 強度，預設 100）, wb（false＝不修偏色）, tone（false＝不調明暗）, reset（true＝取消）',a=>run(a));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!ok(c))return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const row=el('div','acRow');row.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0';const st=+(localStorage.getItem('raby_pr_acamt')||100);
+    const amt=el('select');amt.id='acAmt';[[100,'強度 100%'],[70,'強度 70%'],[50,'強度 50%']].forEach(([v,t])=>amt.append(new Option(t,v)));amt.value=String(st);amt.onchange=()=>localStorage.setItem('raby_pr_acamt',amt.value);
+    const go=(all)=>async()=>{const b=all?b2:b1;b.disabled=true;const t0=b.textContent;b.textContent='分析中…';try{const r=await run(all?{all:true,amount:+amt.value}:{clip:c.id,amount:+amt.value});toast(all?'已自動調色 '+r.count+' 段':'已自動調色，可以再用下面的滑桿微調');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t0;}};
+    const b1=uiBtn(c.f.lv?'重新自動調色':'自動調色',go(false),'一鍵修偏色、灰濛濛、太暗');b1.id='bAutoColor';const b2=uiBtn('全部影片各自自動',go(true),'每段各自分析');b2.id='bAutoColorAll';row.append(b1,amt,b2);
+    if(c.f.lv){const b3=uiBtn('取消自動',()=>{run({clip:c.id,reset:true}).catch(e=>toast(e.message));},'拿掉自動調色');b3.id='bAutoColorOff';row.append(b3);}
+    const h=sec.querySelector('h4');sec.insertBefore(row,h?h.nextSibling:sec.firstChild);};
 })();
