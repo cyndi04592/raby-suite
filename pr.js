@@ -3006,3 +3006,50 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     const{seconds,...o}=a;await start({...o,countdown:0});await new Promise(r=>setTimeout(r,+seconds*1000));const r=await stop(false);if(!r)throw new Error('沒有錄到聲音');return{nocommit:true,result:r};});
   reg('voiceover.devices','列出麥克風','',async()=>({nocommit:true,result:(await devices()).map(d=>({id:d.deviceId,name:d.label}))}));
 })();
+
+/* v305 分開影像和聲音（解除連結）＋J／L 剪接（聲音先進、聲音延後），剪輯師最常用的「聲音跟畫面錯開」接法，做法自己寫：
+   分開＝影片片段的聲音複製一份放到空的聲音軌（同一個素材、同樣的入點和速度，只出聲音），原本的影片片段改成靜音；
+   之後聲音片段可以自己剪、自己移。J 剪接＝下一段的聲音提早 N 秒出現（蓋在上一段畫面的尾巴），L 剪接＝上一段的聲音延後 N 秒（蓋在下一段畫面上）。 */
+(function(){
+  const AUDIO_KEYS=['mid','in','speed','vol','fadeIn','fadeOut','dn','aeq','pan','chm','vk','duck','dlg','pitch','rev','lab','nest'];
+  function freeA(t0,t1,prefer){const ok=t=>t&&t.kind==='a'&&!t.lock&&!P.clips.some(c=>c.track===t.id&&(c.nest||0)===0&&c.start<t1-1e-3&&c.start+c.dur>t0+1e-3);
+    const p=trackOf(prefer);if(ok(p))return p;const s=trackOf(P.selTrack);if(ok(s))return s;return TRACKS.find(ok)||addTrack('a');}
+  const byId=id=>P.clips.find(c=>c.id===+id);
+  const audioOf=c=>c&&c.ulk?P.clips.find(k=>k.id===c.ulk&&k.ulkOf===c.id):null;
+  function canUnlink(c){if(!c||c.kind==='text'||c.kind==='nest')throw new Error('請選一段影片');const m=mediaOf(c);if(!m||m.kind!=='video')throw new Error('只有影片片段有自己的聲音可以分開');if(trackKind(c.track)!=='v')throw new Error('這段已經在聲音軌上');if(trackLocked(c))throw new Error('這條軌道鎖住了');if(c.ramp||c.remix)throw new Error('有變速曲線的片段不能分開聲音');}
+  function unlink(c,prefer){if(audioOf(c))return audioOf(c);canUnlink(c);if(c.mute)throw new Error('這段影片是靜音的，沒有聲音可以分開');
+    const tr=freeA(c.start,c.start+c.dur,prefer);const a=mkClip(mediaOf(c),tr.id,c.start);a.dur=c.dur;for(const k of AUDIO_KEYS)if(c[k]!==undefined)a[k]=Array.isArray(c[k])?c[k].map(x=>Array.isArray(x)?[...x]:typeof x==='object'?{...x}:x):(c[k]&&typeof c[k]==='object'?{...c[k]}:c[k]);
+    a.inT='none';a.outT='none';a.ulkOf=c.id;c.ulk=a.id;c.mute=true;P.clips.push(a);return a;}
+  function relink(c){let v=c,a=audioOf(c);if(!a&&c.ulkOf){a=c;v=byId(c.ulkOf);}if(!a||!v)throw new Error('這段沒有分開過的聲音');
+    const off=+(a.start-v.start-(a.in-v.in)/(v.speed||1)).toFixed(3),same=Math.abs(a.start-v.start)<.02&&Math.abs(a.dur-v.dur)<.02;
+    P.clips=P.clips.filter(k=>k!==a);v.mute=false;delete v.ulk;if(a.vol!=null)v.vol=a.vol;return{video:v.id,sameTiming:same,offset:off};}
+  /* 找同一條影片軌、緊接在 c 前面的那段 */
+  const prevOf=c=>P.clips.filter(k=>k!==c&&k.track===c.track&&(k.nest||0)===(c.nest||0)&&k.kind!=='text'&&Math.abs(k.start+k.dur-c.start)<.04)[0]||null;
+  function mediaLeft(a){const m=mediaOf(a);return Math.max(0,(m.dur-(a.in+a.dur*(a.speed||1)))/(a.speed||1));}
+  function splitEdit(c,o){o=o||{};const kind=o.kind==='L'?'L':'J',sec=Math.max(.04,Math.min(10,+o.sec||1));if(!c)throw new Error('請選接點後面那一段影片');
+    const p=prevOf(c);if(!p)throw new Error('這段前面沒有緊接的影片（要選接點「後面」那一段）');canUnlink(c);canUnlink(p);
+    if(kind==='J'){const cc=audioOf(c)||c;if(c.mute&&!audioOf(c))throw new Error('後面那段沒有聲音');if(cc.in/(cc.speed||1)<.04)throw new Error('後面那段素材前面沒有多的可以提早（入點是 0），請先剪掉它的開頭');}
+    else{const pp=audioOf(p)||p;if(p.mute&&!audioOf(p))throw new Error('前面那段沒有聲音');if(mediaLeft(pp)<.04)throw new Error('前面那段素材後面沒有多的可以延後，請先把它的結尾剪短');}
+    const pre=P.selTrack;const aP=audioOf(p)||(p.mute?null:unlink(p,pre)),aC=audioOf(c)||(c.mute?null:unlink(c,aP?aP.track:pre));
+    if(kind==='J'){if(!aC)throw new Error('後面那段沒有聲音');const room=aC.in/(aC.speed||1),d=Math.min(sec,room,aC.start-(aP?aP.start+.1:0));if(d<.04)throw new Error('後面那段素材前面沒有多的可以提早（入點是 0），請先剪掉它的開頭');
+      if(aP&&aP.track===aC.track&&aP.start+aP.dur>aC.start-d)aP.dur=Math.max(.1,aC.start-d-aP.start);aC.start-=d;aC.in-=d*(aC.speed||1);aC.dur+=d;return{kind,sec:+d.toFixed(3),audio:[aP&&aP.id,aC.id]};}
+    if(!aP)throw new Error('前面那段沒有聲音');const d=Math.min(sec,mediaLeft(aP),aC?aC.dur-.1:sec);if(d<.04)throw new Error('前面那段素材後面沒有多的可以延後，請先把它的結尾剪短');
+    if(aC&&aC.track===aP.track){aC.start+=d;aC.in+=d*(aC.speed||1);aC.dur-=d;}aP.dur+=d;return{kind,sec:+d.toFixed(3),audio:[aP.id,aC&&aC.id]};}
+  /* 分開的聲音跟著影片走：影片 1 自動靠攏、往後推、移動片段時，聲音片段照影片移動的距離一起移（保持同步或原本的錯開） */
+  function follow(){let n=0;for(const v of P.clips){if(!v.ulk)continue;const a=audioOf(v);if(!a){delete v.ulk;delete v._vs;continue;}if(v._vs!=null&&Math.abs(v.start-v._vs)>1e-4&&!trackLocked(a)){a.start=Math.max(0,a.start+v.start-v._vs);n++;}v._vs=v.start;}return n;}
+  const _cm=commit;commit=function(){follow();const r=_cm.apply(this,arguments);if(follow()&&hist[hi]){hist[hi]={...hist[hi],clips:P.clips.map(cpClip)};buildTL();}return r;};
+  window.prLink={unlink,relink,splitEdit,audioOf};
+  reg('clip.unlink','分開影像和聲音：影片的聲音變成聲音軌上的一段（可以自己剪、移動），影片改成靜音','clip, track（放哪條聲音軌，不給＝空的那條）',a=>{const c=byId(a.clip||P.sel);const r=unlink(c,a.track);P._lbl='分開影像和聲音';return{audio:r.id,track:r.track};});
+  reg('clip.relink','接回影像和聲音：把分開的聲音片段拿掉，影片恢復自己的聲音','clip（影片或分開出來的聲音片段）',a=>{const r=relink(byId(a.clip||P.sel));P._lbl='接回影像和聲音';return r;});
+  reg('clip.splitEdit','J／L 剪接：J＝下一段的聲音提早出現；L＝上一段的聲音延後到下一段畫面','clip（接點後面那一段影片）, kind（J／L）, sec（秒，預設 1）',a=>{const r=splitEdit(byId(a.clip||P.sel),{kind:String(a.kind||'J').toUpperCase(),sec:a.sec});P._lbl=r.kind+' 剪接';return r;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=byId(P.sel);if(!c||c.kind==='text'||c.kind==='nest')return;const m=mediaOf(c);if(!m)return;
+    const linkedA=c.ulkOf&&byId(c.ulkOf);if(m.kind!=='video'&&!linkedA)return;
+    const h=[...$('#props').querySelectorAll('h4')].find(x=>/^聲音/.test(x.textContent.trim()));const box=el('div','lkBox');
+    const run=(id,o,ok)=>{try{const r=CMDS[id].run(o);commit();if(ok)toast(ok(r));}catch(e){toast(e.message);}};
+    if(trackKind(c.track)==='v'){if(audioOf(c)){box.append(uiBtn('接回影像和聲音',()=>run('clip.relink',{clip:c.id},r=>r.sameTiming?'已接回':'已接回（聲音原本錯開 '+r.offset+' 秒，已回到跟畫面同步）')));}
+      else if(!c.mute)box.append(uiBtn('分開影像和聲音',()=>run('clip.unlink',{clip:c.id},r=>'聲音放在「'+(trackOf(r.track)||{}).name+'」，現在可以單獨剪、移動')));
+      if(prevOf(c)){const ask=async k=>{const v=await rabyAsk(k==='J'?'J 剪接：這段的聲音提早幾秒出現（蓋在上一段畫面尾巴）':'L 剪接：上一段的聲音延後幾秒（蓋在這段畫面開頭）','1');if(v==null)return;run('clip.splitEdit',{clip:c.id,kind:k,sec:+v||1},r=>(r.kind==='J'?'聲音提早 ':'聲音延後 ')+r.sec+' 秒');};
+        const j=uiBtn('J 剪接（聲音先進）',()=>ask('J')),l=uiBtn('L 剪接（聲音延後）',()=>ask('L'));j.id='bJcut';l.id='bLcut';j.title='下一個鏡頭的聲音先出現，畫面晚一點切過去（訪談、對話最常用）';l.title='上一個鏡頭的聲音繼續，畫面先切到下一個（反應鏡頭、旁白）';box.append(j,l);}}
+    else if(linkedA){box.append(uiBtn('接回影像和聲音',()=>run('clip.relink',{clip:c.id},r=>r.sameTiming?'已接回':'已接回（聲音原本錯開 '+r.offset+' 秒，已回到跟畫面同步）')));box.append(el('p','hint','這段是從影片分開出來的聲音。'));}
+    if(!box.children.length)return;const sec=h&&h.parentNode;if(sec&&sec.classList.contains('psec'))sec.append(box);else if(h)h.after(box);else $('#props').append(box);}catch(e){}};
+})();
