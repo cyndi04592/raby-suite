@@ -2821,3 +2821,42 @@ window.lrRedEye=(function(){
   reg('export.bookPlan','只算相片書會排幾頁、每頁什麼版型（不畫）','同 export.book',a=>{const P=plan(a||{});return{nocommit:true,result:{pages:P.pages.length,sizeMM:[P.PW,P.PH],layouts:P.pages.map(p=>p.t),ids:P.pages.map(p=>p.ids),cells:P.pages.map(p=>p.cells||null)}};});
   window.lrBook={plan,make,ui,T,SIZES};
 })();
+/* v373 攝影師挑片流程：套用上一張（Ctrl+Alt+V，把上一張看過的照片的全部調整搬過來）、快速相簿（B 放進／拿出）、匯入時自動套風格。 */
+(function(){
+  if(typeof reg!=='function')return;
+  let last=L.cur,prev=null;
+  const track=()=>{if(L.cur!==last){if(last!=null&&L.photos.some(p=>p.id===last))prev=last;last=L.cur;}};
+  const _r=window.render;if(typeof render==='function'){const r0=render;render=function(){track();return r0.apply(this,arguments);};}
+  if(typeof syncUI==='function'){const s0=syncUI;syncUI=function(){track();return s0.apply(this,arguments);};}
+  const KEEP=['sp','re','asp','rot','flip','str','zoom','cx','cy','far'];
+  const tg=()=>L.sel&&L.sel.size>1?L.photos.filter(p=>L.sel.has(p.id)):L.photos.filter(p=>p.id===L.cur);
+  function previous(o){o=o||{};track();const srcId=o.from!=null?+o.from:prev;const src=L.photos.find(p=>p.id===srcId);if(!src)throw new Error('還沒有上一張：先看別張照片，再回到要套的這張');
+    let list=Array.isArray(o.ids)?L.photos.filter(p=>o.ids.includes(p.id)):tg();list=list.filter(p=>p!==src);if(!list.length)throw new Error('要套用的就是上一張本身');
+    const crop=!!o.crop;list.forEach(p=>{const g={};(crop?['sp','re']:KEEP).forEach(k=>{if(p.s[k]!==undefined)g[k]=p.s[k];});const s=cps(src.s);KEEP.forEach(k=>{if(!(k in g)&&!crop)delete s[k];});p.s=Object.assign(s,g);});
+    const A=window.lrAutoSync,on=A&&A.get();if(on)A.set(false);try{commit();}finally{if(on)A.set(true);}geoKey='';render();syncUI();buildStrip();return{from:src.id,to:list.map(p=>p.id)};}
+  const QN='快速相簿';
+  const idOf=p=>(window.lrMeta?lrMeta.idOf(p):p.name+'|'+(p.file&&p.file.size||''));
+  const inQ=p=>{try{return(JSON.parse(localStorage.getItem('raby-lr-coll')||'{}')[QN]||[]).includes(idOf(p));}catch(e){return false;}};
+  function quick(o){o=o||{};const list=Array.isArray(o.ids)?L.photos.filter(p=>o.ids.includes(p.id)):tg();if(!list.length)throw new Error('先選照片');
+    const on=o.on!=null?!!o.on:!list.every(inQ);const ids=list.map(p=>p.id);
+    if(on)CMDS['collection.add'].run({name:QN,ids});else CMDS['collection.remove'].run({name:QN,ids});
+    buildStrip();return{on,count:list.length,total:(JSON.parse(localStorage.getItem('raby-lr-coll')||'{}')[QN]||[]).length};}
+  /* 匯入時套風格 */
+  const IK='raby_lr_imppre';const getImp=()=>{try{return JSON.parse(localStorage.getItem(IK)||'null');}catch(e){return null;}};
+  if(typeof addFiles==='function'){const a0=addFiles;addFiles=async function(files){const n0=L.photos.length;const r=await a0.apply(this,arguments);const imp=getImp();
+    if(imp&&imp.name){const pr=PRESETS.find(x=>x[0]===imp.name);const nw=L.photos.slice(n0);if(pr&&nw.length){nw.forEach(p=>{p.s=presetState(pr,{},clamp(imp.k==null?100:+imp.k,0,150)/100);});geoKey='';commit();render();syncUI();buildStrip();toast(`已套用匯入風格「${imp.name}」到 ${nw.length} 張`);}}return r;};}
+  function setImp(o){o=o||{};if(o.off||!o.name){localStorage.removeItem(IK);return{on:false};}if(!PRESETS.some(x=>x[0]===o.name))throw new Error('沒有這個風格：'+o.name);const v={name:o.name,k:o.strength==null?100:clamp(+o.strength,0,150)};localStorage.setItem(IK,JSON.stringify(v));upd();return Object.assign({on:true},v);}
+  reg('develop.previous','套用上一張：把上一張看過的照片的全部調整搬到目前這張（或選取的）（裁切、去除雜物、紅眼保留自己的）','from（來源 id，預設上一張）、ids、crop（true＝連裁切也套）',a=>previous(a||{}));
+  reg('collection.quick','快速相簿：把目前（或選取的）照片放進／拿出「快速相簿」（B）','ids、on（true 放進、false 拿出，不給＝切換）',a=>quick(a||{}));
+  reg('import.preset','匯入照片時自動套用一個風格','name（風格名稱）、strength（0-150）、off',a=>setImp(a||{}));
+  document.addEventListener('keydown',e=>{const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;
+    if(e.ctrlKey&&e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='v'){e.preventDefault();e.stopPropagation();try{const r=previous();toast(`已套用上一張的調整到 ${r.to.length} 張`);}catch(er){toast(er.message);}}
+    else if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='b'&&!L.cropMode&&L.photos.length){e.preventDefault();e.stopPropagation();try{const r=quick();toast(r.on?`已放進快速相簿（共 ${r.total} 張）`:`已從快速相簿拿出（剩 ${r.total} 張）`);}catch(er){toast(er.message);}}},true);
+  /* 介面 */
+  const bp=$('#bPaste');let bPrev=null;if(bp){bPrev=el('button','','套用上一張');bPrev.id='bPrev';bPrev.title='把上一張看過的照片的調整全部搬過來（Ctrl+Alt+V）';bPrev.onclick=()=>{try{const r=previous();toast(`已套用上一張的調整到 ${r.to.length} 張`);}catch(er){toast(er.message);}};bp.after(bPrev);}
+  const ib=el('button','','匯入風格…');ib.id='lrImpPre';ib.style.cssText='font-size:12px;flex:1';
+  function upd(){const v=getImp();ib.textContent=v?'匯入：'+v.name:'匯入風格…';ib.title=v?`新加的照片會自動套「${v.name}」強度 ${v.k}（點一下更改或關掉）`:'新加進來的照片自動套用一個風格（像匯入時套用預設集）';}
+  ib.onclick=async()=>{const opts=[['__off','不要自動套','新照片保持原樣']].concat(PRESETS.map(p=>[p[0],p[0],p[2]||'']));const v=await rabyChoose('匯入照片時自動套用哪個風格？',opts);if(!v)return;try{if(v==='__off'){setImp({off:true});toast('已關掉匯入風格');}else{setImp({name:v});toast(`之後新加的照片會自動套「${v}」`);}upd();}catch(er){toast(er.message);}};
+  upd();const row=$('#lrCollRow');if(row)row.append(ib);
+  window.lrPrevious={previous,quick,setImp,prev:()=>{track();return prev;}};
+})();
