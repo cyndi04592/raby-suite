@@ -688,7 +688,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   const _pause=pause;pause=function(){const r=_pause.apply(this,arguments);ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});return r;};
   // 匯出：每格先把影片跳好
   const seekTo=(v,t)=>new Promise(res=>{if(Math.abs(v.currentTime-t)<1e-3&&v.readyState>=2)return res();let done=false;const fin=()=>{if(done)return;done=true;v.removeEventListener('seeked',fin);res();};v.addEventListener('seeked',fin);v.currentTime=t;setTimeout(fin,3000);});
-  async function prep(t){window.__aeExpSeek=true;const fr=1/(C.fps||30);await Promise.all(C.layers.filter(l=>l.vid&&t>=l.in&&t<l.out).map(l=>seekTo(l.vid,Math.max(0,Math.min(l.mdur-.02,vt(l,t)+fr*.5)))));}
+  window.__aePrep=t=>prep(t);async function prep(t){window.__aeExpSeek=true;const fr=1/(C.fps||30);await Promise.all(C.layers.filter(l=>l.vid&&t>=l.in&&t<l.out).map(l=>seekTo(l.vid,Math.max(0,Math.min(l.mdur-.02,vt(l,t)+fr*.5)))));}
   async function decodeOf(l){if(l._ab!==undefined)return l._ab;try{const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,48000,48000);l._ab=await ac.decodeAudioData(await l.vfile.arrayBuffer());}catch(e){l._ab=null;}return l._ab;}
   async function mix(T){const ls=ALL().filter(l=>!l.mute&&(l.vol==null||l.vol>0)&&l.vfile&&l.in<T);if(!ls.length)return null;const sr=48000,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*sr)),sr);let any=false;
     for(const l of ls){let ab=await decodeOf(l);if(!ab)continue;if(window.aeMixBuf){const mb=aeMixBuf(l,ab,ctx);if(mb===null)continue;if(mb){ab=mb.ab;}}const s=ctx.createBufferSource();s.buffer=ab;const rate=window.aeSpd&&aeSpd(l)>0?aeSpd(l):1;s.playbackRate.value=rate;const g=ctx.createGain();g.gain.value=l.vol==null?1:l.vol;s.connect(g).connect(ctx.destination);
@@ -1322,4 +1322,35 @@ var aePcReset;
       box.append(row('強度',uiRange(()=>g.op??100,v=>{g.op=v;touch();},0,100,1)));
       const tip=el('div','hint');tip.textContent=l.type==='text'?'描邊也會一起變成漸層；只要字有漸層，描邊寬度設 0。':'外框線也會一起變成漸層。';box.append(tip);}
     const at=P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
+/* v235 透明背景匯出：PNG 序列（ZIP）＋目前這一格 PNG。給要疊在影片上的字卡、Logo 動畫用（PR、剪映、其他剪輯軟體都能用 PNG 序列或單張 PNG）。
+   做法：每一格先 clearRect、背景暫時換成透明再 draw()（背景圖片圖層還是會畫，要透明就把它藏起來），exporting 設著所以控制圖層、黃色外框、遮罩外框都不畫；
+   有影片圖層時每格先 __aePrep(t) 跳到那一格。範圍＝工作區域（有設的話）或整段，最多 1800 張。可縮小（scale）。 */
+(function(){
+  function frameCanvas(t,alpha,scale){const ob=C.bg,ob2=C.bg2;if(alpha){C.bg='rgba(0,0,0,0)';C.bg2='';ctx.clearRect(0,0,cv.width,cv.height);}C.t=t;try{draw();}finally{C.bg=ob;C.bg2=ob2;}
+    if(scale===1)return cv;const o=document.createElement('canvas');o.width=Math.max(1,Math.round(C.w*scale));o.height=Math.max(1,Math.round(C.h*scale));const x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cv,0,0,o.width,o.height);return o;}
+  const toPng=c=>new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('存 PNG 失敗')),'image/png'));
+  const clean=n=>String(n||'raby-ae').replace(/[\\/:*?"<>|]/g,'_').slice(0,60);
+  async function seq(o){o=o||{};if(!C.layers.length)throw new Error('畫面上還沒有東西');const fps=Math.max(1,Math.min(60,+o.fps||C.fps||30)),alpha=o.alpha!==false,scale=Math.max(.1,Math.min(1,+o.scale||1));
+    const a=Math.max(0,o.from!=null?+o.from:(C.wa?C.wa.a:0)),b=Math.min(C.dur,o.to!=null?+o.to:(C.wa?C.wa.b:C.dur));if(!(b>a))throw new Error('範圍不對');const n=Math.max(1,Math.round((b-a)*fps));if(n>1800)throw new Error('一次最多 1800 張（現在 '+n+' 張），請縮短範圍或降低每秒張數');
+    if(typeof pause==='function')pause();const sel=C.sel,t0=C.t;C.sel=null;refresh();const ex={cancel:false,fast:true,seq:true};exporting=ex;$('#expMask').style.display='grid';const bar=$('#expBar').firstElementChild;const files=[];const name=clean(o.name);
+    try{for(let i=0;i<n;i++){if(ex.cancel)throw new Error('cancel');const t=a+i/fps;if(window.__aePrep)await window.__aePrep(t);const c=frameCanvas(t,alpha,scale);files.push({name:name+'_'+String(i+1).padStart(5,'0')+'.png',blob:await toPng(c)});bar.style.width=((i+1)/n*100)+'%';if(i%8===7)await new Promise(r=>setTimeout(r,0));}}
+    finally{exporting=null;$('#expMask').style.display='none';C.t=t0;C.sel=sel;draw();refresh();}
+    const zip=await rabyZip(files);const res={frames:n,fps,w:Math.round(C.w*scale),h:Math.round(C.h*scale),alpha,from:a,to:b,bytes:zip.size};window.__aeLast={blob:zip,name:name+'-png序列.zip'};if(!o.noDownload)download(zip,name+'-png序列-'+stamp()+'.zip');
+    toast(`已匯出 ${n} 張 PNG（${res.w}×${res.h}，每秒 ${fps} 張${alpha?'，透明背景':''}）。在剪輯軟體匯入「影像序列」就會變成一段影片`);return res;}
+  async function still(o){o=o||{};const alpha=o.alpha!==false,scale=Math.max(.1,Math.min(1,+o.scale||1)),t=o.at!=null?Math.max(0,Math.min(C.dur,+o.at)):C.t;const sel=C.sel,t0=C.t;C.sel=null;const ex={cancel:false,fast:true,seq:true};exporting=ex;let blob;
+    try{if(window.__aePrep)await window.__aePrep(t);blob=await toPng(frameCanvas(t,alpha,scale));}finally{exporting=null;C.t=t0;C.sel=sel;draw();refresh();}
+    const name=clean(o.name);window.__aeLast={blob,name:name+'.png'};if(!o.noDownload)download(blob,name+'-'+t.toFixed(2)+'s.png');toast('已存成 PNG'+(alpha?'（透明背景）':''));return{at:t,bytes:blob.size,alpha};}
+  /* 匯出視窗：格式多兩個、透明背景勾選 */
+  const ef=$('#eFmt');ef.append(new Option('PNG 序列（可透明背景，ZIP）','pngseq'));ef.append(new Option('目前這一格存 PNG（可透明背景）','png1'));
+  const row=document.createElement('div');row.className='row';row.id='eAlphaRow';row.innerHTML='<label>背景</label><label style="flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="eAlpha" checked> 透明背景（只留圖層，給疊在影片上用）</label>';
+  const row2=document.createElement('div');row2.className='row';row2.id='eSeqRow';row2.innerHTML='<label>每秒張數</label><select id="eSeqFps"><option value="24">24</option><option value="25">25</option><option value="30" selected>30</option><option value="60">60</option></select><label style="margin-left:8px">大小</label><select id="eSeqSc"><option value="1">原尺寸</option><option value="0.5">一半</option></select>';
+  const bitRow=$('#eBit').closest('.row');bitRow.after(row,row2);
+  const vis=()=>{const v=ef.value,p=v==='pngseq'||v==='png1';row.style.display=p?'':'none';row2.style.display=v==='pngseq'?'':'none';bitRow.style.display=p?'none':'';};ef.addEventListener('change',vis);vis();
+  const _se=startExport;startExport=async function(){const v=ef.value;if(v!=='pngseq'&&v!=='png1')return _se.apply(this,arguments);$('#dExp').close();
+    try{if(v==='pngseq')await seq({alpha:$('#eAlpha').checked,fps:+$('#eSeqFps').value,scale:+$('#eSeqSc').value});else await still({alpha:$('#eAlpha').checked});}catch(e){toast(e.message==='cancel'?'已取消匯出':e.message);}};
+  $('#eOk').onclick=()=>startExport();
+  reg('export.pngSequence','匯出 PNG 序列（ZIP，可透明背景）','alpha（預設 true）, fps, from, to（秒，不給＝工作區域或整段）, scale（0.1-1）, name, noDownload',a=>seq(a));
+  reg('export.frame','目前這一格（或 at 秒）存成 PNG','at, alpha（預設 true）, scale, name, noDownload',a=>still(a));
+  window.aeAlphaExport={seq,still};
 })();
