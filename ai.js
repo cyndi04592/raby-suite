@@ -1291,7 +1291,7 @@ reg('stroke.outline','線條轉成形狀（外框化筆畫）：把選取物件�
   svg.addEventListener('contextmenu',e=>{e.preventDefault();close();const raw=toDoc(e),h=hitObj(e,raw);if(h&&!S.sel.includes(h.id)&&!Lk(h))setSel([h.id]);const l=selObjs(),has=l.length>0,txt=l.some(o=>o.type==='text'),strk=l.some(o=>['rect','ellipse','path'].includes(o.type)&&o.stroke&&o.stroke.on);
     const run=f=>()=>{close();try{const r=f();if(r&&r.catch)r.catch(er=>toast(er.message));}catch(er){toast(er.message);}};
     const items=[has&&['複製','Ctrl+C',()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true}))],['貼上','Ctrl+V',()=>pasteClip()],null,
-      txt&&['文字轉成外框（建立外框）','Ctrl+Shift+O',outlineSelText],strk&&['線條轉成形狀（外框化筆畫）','',outlineSelStroke],has&&l.some(o=>['rect','ellipse','path'].includes(o.type))&&['位移路徑…','',offsetUI],has&&l.some(o=>['rect','path'].includes(o.type))&&['轉角變圓…','',()=>window.roundUI&&roundUI()],has&&l.some(o=>o.type==='rect'||o.type==='ellipse')&&['轉成路徑','',()=>{convertSel();commit();}],(txt||strk)&&null,
+      txt&&['文字轉成外框（建立外框）','Ctrl+Shift+O',outlineSelText],strk&&['線條轉成形狀（外框化筆畫）','',outlineSelStroke],has&&l.some(o=>['rect','ellipse','path'].includes(o.type))&&['位移路徑…','',offsetUI],has&&l.some(o=>['rect','path'].includes(o.type))&&['轉角變圓…','',()=>window.roundUI&&roundUI()],has&&l.some(o=>o.type==='path')&&['簡化路徑（減少錨點）…','',()=>window.simplifyUI&&simplifyUI()],has&&l.some(o=>o.type==='rect'||o.type==='ellipse')&&['轉成路徑','',()=>{convertSel();commit();}],(txt||strk)&&null,
       l.length>1&&['群組','Ctrl+G',groupSel],has&&l.some(o=>o.g)&&['解散群組','Ctrl+Shift+G',ungroupSel],l.length>1&&['建立剪裁遮色片','Ctrl+7',makeClip],
       has&&['移到最上面','Ctrl+Shift+]',()=>order('top')],has&&['上移一層','Ctrl+]',()=>order('up')],has&&['下移一層','Ctrl+[',()=>order('down')],has&&['移到最下面','Ctrl+Shift+[',()=>order('bot')],null,
       has&&['匯出選取的物件（每個一個檔）…','',()=>window.assetUI&&assetUI()],null,has&&['水平翻轉','',()=>flip(true)],has&&['垂直翻轉','',()=>flip(false)],has&&['鎖定','Ctrl+2',lockSel],has&&['隱藏','Ctrl+3',hideSel],has&&['刪除','Delete',()=>{S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];commit();}],
@@ -2110,4 +2110,46 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   reg('stroke.arrow','線條箭頭：開放路徑的起點／終點加箭頭','start, end（'+ARROWS.map(x=>x[0]||'空白＝無').join('、')+'）, size（大小 %，預設 100）, objects（物件 id 陣列，預設選取的）',a=>{
     const list=(a.objects?a.objects.map(id=>S.objs.find(o=>o.id===+id)):selObjs()).filter(o=>o&&o.type==='path');if(!list.length)throw new Error('先選一條線（路徑）');const ok=v=>v==null||ARROWS.some(x=>x[0]===v);if(!ok(a.start)||!ok(a.end))throw new Error('沒有這種箭頭');
     list.forEach(o=>{o.stroke={...o.stroke};if(a.start!==undefined)o.stroke.as=a.start||undefined;if(a.end!==undefined)o.stroke.ae=a.end||undefined;if(a.size!=null)o.stroke.asz=clamp(+a.size,30,400);if(o.stroke.as||o.stroke.ae)o.stroke.on=true;});S._lbl='箭頭';return list.length;});
+})();
+/* v155 簡化路徑（像專業向量軟體的「簡化」）：錨點太多（影像描圖、筆刷、鉛筆畫出來的）時，用比較少的錨點畫出幾乎一樣的形狀。
+   做法：每段曲線照原本的貝茲取樣（錨點一定在取樣裡），用 fitNodes（Schneider 擬合）重畫；開放路徑＝去程＋回程接成一圈擬合、再取去程那半。
+   精確度 0-100 換成誤差（外框對角線的 0.04%～3%），轉角度數以上當尖角；「只用直線」＝道格拉斯-普克。 */
+(function(){
+  const bez=(a,b,t)=>{const m=1-t;return{x:m*m*m*a.x+3*m*m*t*a.ox+3*m*t*t*b.ix+t*t*t*b.x,y:m*m*m*a.y+3*m*m*t*a.oy+3*m*t*t*b.iy+t*t*t*b.y};};
+  function samples(s,step){const n=s.nodes,segs=s.closed?n.length:n.length-1,out=[];
+    for(let i=0;i<segs;i++){const a=n[i],b=n[(i+1)%n.length];const L=Math.hypot(a.ox-a.x,a.oy-a.y)+Math.hypot(b.ix-a.ox,b.iy-a.oy)+Math.hypot(b.x-b.ix,b.y-b.iy);const k=Math.max(1,Math.min(400,Math.ceil(L/step)));
+      for(let j=0;j<k;j++)out.push(bez(a,b,j/k));}
+    if(!s.closed&&n.length)out.push({x:n[n.length-1].x,y:n[n.length-1].y});return out;}
+  function simplifySub(s,tol,deg,straight){const n=s.nodes;if(n.length<3)return s;const pts=samples(s,Math.max(.3,tol/2));
+    if(straight){let q;if(s.closed)q=simplifyClosed(pts,tol);else q=simplify(pts,tol);if(q.length<(s.closed?3:2))return s;return{...s,nodes:q.map(p=>N(p.x,p.y))};}
+    if(s.closed){const nd=fitNodes(pts,tol,deg);return nd.length>=2?{...s,nodes:nd}:s;}
+    // 開放路徑：去程＋回程
+    const back=pts.slice(1,-1).reverse(),loop=pts.concat(back);const nd=fitNodes(loop,tol,deg);if(nd.length<2)return s;
+    const st=pts[0],en=pts[pts.length-1];let i0=0,best=1e18;nd.forEach((q,i)=>{const d=Math.hypot(q.x-st.x,q.y-st.y);if(d<best){best=d;i0=i;}});const rot=nd.slice(i0).concat(nd.slice(0,i0));
+    let i1=1,b1=1e18;rot.forEach((q,i)=>{if(!i)return;const d=Math.hypot(q.x-en.x,q.y-en.y);if(d<b1){b1=d;i1=i;}});
+    const out=rot.slice(0,i1+1).map(q=>({...q}));out[0].x=st.x;out[0].y=st.y;out[0].ix=st.x;out[0].iy=st.y;const L=out[out.length-1];L.x=en.x;L.y=en.y;L.ox=en.x;L.oy=en.y;out[0].t=L.t='c';
+    return out.length>=2?{...s,nodes:out}:s;}
+  const count=o=>(o.subs||[]).reduce((a,s)=>a+s.nodes.length,0);
+  function tolOf(o,prec){const b=aabb([o]),d=Math.hypot(b.w,b.h)||100;const p=Math.max(0,Math.min(100,prec))/100;return d*(.03*Math.pow(.0004/.03,p));}
+  function simplifyObj(o,opt){if(o.type!=='path'||!o.subs)return false;const tol=tolOf(o,opt.precision==null?60:+opt.precision),deg=opt.angle==null?40:+opt.angle;
+    o.subs=o.subs.map(s=>simplifySub(s,tol,deg,!!opt.straight));return true;}
+  window.aiSimplify=simplifyObj;
+  function targets(ids){const l=ids?ids.map(byId).filter(Boolean):selObjs();return l.filter(o=>o.type==='path'&&!o.isMask&&!(o.locked));}
+  reg('path.simplify','簡化路徑：用比較少的錨點畫出差不多的形狀','precision（0-100，越大越像原本，預設 60）, angle（轉角門檻度數，預設 40）, straight（true＝只用直線）, objects（id 陣列，不給＝選取的）',a=>{const l=targets(a.objects);if(!l.length)throw new Error('先選路徑（矩形、圓形、文字不用簡化）');
+    const before=l.reduce((s,o)=>s+count(o),0);l.forEach(o=>simplifyObj(o,a));S._lbl='簡化路徑';const after=l.reduce((s,o)=>s+count(o),0);return{before,after};});
+  // 面板：即時預覽、顯示錨點數，取消還原
+  window.simplifyUI=function(){const l=targets();if(!l.length)return toast('先選要簡化的路徑（影像描圖、筆刷畫的最有用）');const orig=l.map(o=>clone(o)),before=l.reduce((s,o)=>s+count(o),0);
+    document.querySelector('.smpPan')?.remove();const d=document.createElement('div');d.className='smpPan';d.style.cssText='position:fixed;right:300px;top:110px;z-index:60;width:300px;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:14px;padding:12px;color:var(--tx,#eee);font-size:13px;box-shadow:0 12px 40px #0008';
+    d.innerHTML=`<h4 style="margin:0 0 8px">簡化路徑</h4><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="width:84px">曲線精確度</label><input type="range" min="0" max="100" value="60" data-k="precision" style="flex:1"><span>60</span></div>
+<div style="display:flex;gap:6px;align-items:center;margin:6px 0"><label style="width:84px">轉角門檻</label><input type="range" min="5" max="120" value="40" data-k="angle" style="flex:1"><span>40°</span></div>
+<label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" data-k="straight"> 只用直線（變成折線）</label>
+<div class="smpCnt" style="color:var(--mut,#999);margin:8px 0"></div><div style="display:flex;gap:6px;justify-content:flex-end"><button class="no">取消</button><button class="pri ok">確定</button></div>`;
+    document.body.append(d);const o2={precision:60,angle:40,straight:false};let raf=0;
+    const apply=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{l.forEach((o,i)=>{o.subs=clone(orig[i]).subs;simplifyObj(o,o2);});render(l);const after=l.reduce((s,o)=>s+count(o),0);d.querySelector('.smpCnt').textContent=`錨點 ${before} → ${after}（少了 ${before?Math.round((1-after/before)*100):0}%）`;});};
+    d.querySelectorAll('input').forEach(i=>i.oninput=()=>{const k=i.dataset.k;o2[k]=i.type==='checkbox'?i.checked:+i.value;if(i.nextElementSibling&&i.type==='range')i.nextElementSibling.textContent=i.value+(k==='angle'?'°':'');apply();});
+    const close=()=>{d.remove();removeEventListener('keydown',kd,true);};
+    const kd=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();d.querySelector('.ok').click();}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();d.querySelector('.no').click();}};addEventListener('keydown',kd,true);
+    d.querySelector('.ok').onclick=()=>{close();S._lbl='簡化路徑';commit();buildProps();};
+    d.querySelector('.no').onclick=()=>{close();l.forEach((o,i)=>{o.subs=orig[i].subs;});render();};apply();};
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(['簡化路徑（減少錨點）…','',()=>simplifyUI()]);
 })();
