@@ -4216,3 +4216,94 @@ var drawCrop;
   reg('shape.toPath','把形狀圖層變成鋼筆路徑（之後可以改錨點）','layer（不給＝選取的）',a=>{const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();return{nocommit:true,result:toPath(l)};});
   reg('shape.list','列出自訂形狀的名字','',()=>({nocommit:true,result:Object.keys(D)}));
 })();
+
+/* v304 PS 套用影像＋運算（修圖師做頻率分離、亮度遮色片、調皮膚明暗用的色版計算），做法自己寫：
+   來源＝合併的畫面或某一層（照位置畫成畫布大小），取 RGB／紅／綠／藍／灰色版（可反相），用混合模式疊到目前圖片圖層（或它的遮罩）上；
+   相加／相減有「縮放」「位移」（例如高頻＝目前－模糊，縮放 2、位移 128）。運算＝兩個色版混合，結果變選取範圍或新的灰階圖層。 */
+(function(){
+  const CH={rgb:'RGB（彩色）',red:'紅',green:'綠',blue:'藍',gray:'灰（亮度）'};
+  const BL={normal:'一般',multiply:'色彩增值',screen:'濾色',overlay:'覆蓋',soft:'柔光',hard:'實光',linear:'線性光源',add:'相加',subtract:'相減',difference:'差異化',lighten:'變亮',darken:'變暗'};
+  const clamp=v=>v<0?0:v>255?255:v;
+  function blendF(m,sc,of){sc=sc||1;of=of||0;switch(m){
+    case 'multiply':return(a,b)=>a*b/255;case 'screen':return(a,b)=>255-(255-a)*(255-b)/255;
+    case 'overlay':return(a,b)=>a<128?2*a*b/255:255-2*(255-a)*(255-b)/255;case 'hard':return(a,b)=>b<128?2*a*b/255:255-2*(255-a)*(255-b)/255;
+    case 'soft':return(a,b)=>{a/=255;b/=255;const d=a<=.25?((16*a-12)*a+4)*a:Math.sqrt(a);return 255*(b<=.5?a-(1-2*b)*a*(1-a):a+(2*b-1)*(d-a));};
+    case 'linear':return(a,b)=>a+2*b-255;case 'add':return(a,b)=>(a+b)/sc+of;case 'subtract':return(a,b)=>(a-b)/sc+of;
+    case 'difference':return(a,b)=>Math.abs(a-b);case 'lighten':return(a,b)=>Math.max(a,b);case 'darken':return(a,b)=>Math.min(a,b);default:return(a,b)=>b;}}
+  function findL(v){if(v==null||v==='merged')return null;const l=S.layers.find(x=>x.id===+v||x.name===v);if(!l)throw new Error('找不到來源圖層：'+v);return l;}
+  /* 來源畫成畫布大小（文件座標） */
+  function srcDoc(src){const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d');const l=findL(src);if(!l)renderDoc(cv,1);else drawLayer(c,{...l,opacity:1,blend:'source-over',visible:true},1);return cv;}
+  /* 文件座標的畫布→圖層 bmp 座標 */
+  function toBmp(cv,l,w,h){const o=mk(w,h),c=o.getContext('2d');c.save();docT(c,l);c.imageSmoothingEnabled=true;c.drawImage(cv,0,0);c.restore();return o;}
+  function chan(d,i,ch){return ch==='red'?d[i]:ch==='green'?d[i+1]:ch==='blue'?d[i+2]:.299*d[i]+.587*d[i+1]+.114*d[i+2];}
+  /* 套用影像：回傳新的畫布（不改原本的） */
+  function applyCv(base,src,o){const w=base.width,h=base.height,bd=base.getContext('2d').getImageData(0,0,w,h),sd=src.getContext('2d').getImageData(0,0,w,h).data,d=bd.data;
+    const f=blendF(o.blend||'multiply',+o.scale||1,+o.offset||0),op=o.opacity==null?1:Math.max(0,Math.min(1,o.opacity>1?o.opacity/100:+o.opacity)),ch=o.channel||'rgb',inv=!!o.invert,gm=!!o.gray;
+    for(let i=0;i<d.length;i+=4){const sa=sd[i+3]/255*op;if(!sa)continue;
+      if(ch==='rgb'&&!gm){for(let k=0;k<3;k++){let b=sd[i+k];if(inv)b=255-b;const a=d[i+k];d[i+k]=clamp(a+(clamp(f(a,b))-a)*sa);}}
+      else{let b=chan(sd,i,ch);if(inv)b=255-b;if(gm){const a=d[i];const r=a+(clamp(f(a,b))-a)*sa;d[i]=d[i+1]=d[i+2]=clamp(r);}else for(let k=0;k<3;k++){const a=d[i+k];d[i+k]=clamp(a+(clamp(f(a,b))-a)*sa);}}}
+    const out=mk(w,h);out.getContext('2d').putImageData(bd,0,0);return out;}
+  function target(a){const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l||l.type!=='image')throw new Error('請選一個圖片圖層（文字、形狀先點陣化）');if(l.locked)throw new Error('這層鎖住了');return l;}
+  /* 遮罩的灰階（R＝顯示程度）：遮罩畫布是「不透明＝顯示」，轉成灰階畫布再轉回去 */
+  const maskToGray=m=>{const w=m.width,h=m.height,id=m.getContext('2d').getImageData(0,0,w,h),d=id.data;for(let i=0;i<d.length;i+=4){d[i]=d[i+1]=d[i+2]=d[i+3];d[i+3]=255;}const o=mk(w,h);o.getContext('2d').putImageData(id,0,0);return o;};
+  const grayToMask=g=>{const w=g.width,h=g.height,id=g.getContext('2d').getImageData(0,0,w,h),d=id.data;for(let i=0;i<d.length;i+=4){d[i+3]=d[i];d[i]=d[i+1]=d[i+2]=255;}const o=mk(w,h);o.getContext('2d').putImageData(id,0,0);return o;};
+  function applyImage(a){a=a||{};const l=target(a);const toMask=a.to==='mask';if(toMask&&!l.mask)throw new Error('這層沒有遮罩');
+    const ref=toMask?l.mask:l.bmp,w=ref.width,h=ref.height,src=toBmp(srcDoc(a.source),l,w,h);
+    if(toMask){const g=applyCv(maskToGray(l.mask),src,{...a,gray:true});l.mask=grayToMask(g);}
+    else{const res=applyCv(l.bmp,src,a);editPixels(l,(c,cv)=>{c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(res,0,0);});}
+    return l;}
+  /* 運算：兩個色版混合成一張灰階（畫布大小） */
+  function calcCv(a){const A=srcDoc(a.source1),B=srcDoc(a.source2==null?a.source1:a.source2),w=A.width,h=A.height,ad=A.getContext('2d').getImageData(0,0,w,h).data,bd=B.getContext('2d').getImageData(0,0,w,h).data;
+    const f=blendF(a.blend||'multiply',+a.scale||1,+a.offset||0),op=a.opacity==null?1:Math.max(0,Math.min(1,a.opacity>1?a.opacity/100:+a.opacity)),c1=a.channel1||'gray',c2=a.channel2||c1;
+    const out=mk(w,h),oc=out.getContext('2d'),id=oc.createImageData(w,h),d=id.data;
+    for(let i=0;i<d.length;i+=4){let x=chan(ad,i,c1),y=chan(bd,i,c2);if(a.invert1)x=255-x;if(a.invert2)y=255-y;const r=clamp(y+(clamp(f(y,x))-y)*op);d[i]=d[i+1]=d[i+2]=r;d[i+3]=255;}
+    oc.putImageData(id,0,0);return out;}
+  function calc(a){a=a||{};const g=calcCv(a);const out=a.output||'selection';
+    if(out==='layer'){const n=newLayer('image',{bmp:g,w:S.doc.w,h:S.doc.h,name:a.name||'運算結果'});addAbove(n);return{layer:n.id};}
+    const m=grayToMask(g);if(!setMaskSel(m,'已把運算結果變成選取範圍（亮的地方選得多）'))throw new Error('運算結果幾乎全黑，沒有選到東西');return{selection:true};}
+  window.psApplyImage={applyImage,calc,BL,CH};
+  reg('image.applyImage','套用影像：把某一層或合併畫面的某個色版，用混合模式疊到目前圖片圖層（或它的遮罩）上','layer, source（"merged"＝合併畫面，或圖層名稱／id）, channel（rgb／red／green／blue／gray）, invert, blend（'+Object.keys(BL).join('/')+'）, opacity（0-1 或 0-100）, scale, offset（相加、相減用）, to（"mask"＝作用在遮罩上）',a=>{applyImage(a);S._lbl='套用影像';return{ok:true};});
+  reg('channels.calculate','運算：兩個色版用混合模式算成一張灰階，變成選取範圍或新圖層','source1, channel1, invert1, source2, channel2, invert2（來源同上，色版 red／green／blue／gray）, blend, opacity, scale, offset, output（selection／layer）, name',a=>{const r=calc(a);if(r.layer){S._lbl='運算（新圖層）';return r;}return{nocommit:true,result:r};});
+  /* 介面：對話框＋即時預覽 */
+  function srcOpts(){return [['merged','合併的畫面'],...S.layers.filter(x=>x.type==='image'||x.type==='text'||x.type==='shape').slice().reverse().map(x=>[String(x.id),x.name])];}
+  function opts(list,v){return list.map(([k,n])=>`<option value="${k}"${String(k)===String(v)?' selected':''}>${String(n).replace(/[<&"]/g,c=>({'<':'&lt;','&':'&amp;','"':'&quot;'}[c]))}</option>`).join('');}
+  const ent=o=>Object.entries(o);
+  function dlg(mode){const l=sel();if(mode==='apply'&&(!l||l.type!=='image'))return toast('請先選一個圖片圖層（文字、形狀先點陣化）');
+    const K=mode==='apply'?'raby_ps_applyimg':'raby_ps_calc';let st={};try{st=JSON.parse(localStorage.getItem(K)||'{}');}catch(e){}
+    const d=document.createElement('dialog');d.className='aiDlg';d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:16px;padding:14px 18px;min-width:380px';
+    const sel1=`<select data-k="source">${opts(srcOpts(),st.source||'merged')}</select>`;
+    d.innerHTML=mode==='apply'?`<h3 style="margin:0 0 6px">套用影像</h3><p class="hint" style="margin:0 0 8px">把來源的色版疊到「${l.name.replace(/[<&]/g,'')}」上（會直接改這層的像素，可以復原）。</p>
+      <div class="row">來源 ${sel1} 色版 <select data-k="channel">${opts(ent(CH),st.channel||'rgb')}</select> <label class="chk"><input type="checkbox" data-k="invert"> 反相</label></div>
+      <div class="row">混合 <select data-k="blend">${opts(ent(BL),st.blend||'multiply')}</select> 不透明 <input type="number" data-k="opacity" min="0" max="100" value="${st.opacity??100}" style="width:56px">%</div>
+      <div class="row" data-sc>縮放 <input type="number" data-k="scale" min="1" max="2" step="0.1" value="${st.scale??1}" style="width:56px"> 位移 <input type="number" data-k="offset" min="-255" max="255" value="${st.offset??0}" style="width:60px"></div>
+      ${l.mask?`<div class="row">作用在 <select data-k="to"><option value="layer">圖層本身</option><option value="mask">圖層遮罩</option></select></div>`:''}
+      <div class="row"><button data-p="fs">高頻（頻率分離用）</button><button data-p="lm">變成亮度對比</button></div>`
+     :`<h3 style="margin:0 0 6px">運算（兩個色版變成選取範圍）</h3><p class="hint" style="margin:0 0 8px">常用：藍色版×藍色版（色彩增值）＝把皮膚、天空分開；紅色版反相＝選出暗沉的地方。</p>
+      <div class="row">來源 1 <select data-k="source1">${opts(srcOpts(),st.source1||'merged')}</select> <select data-k="channel1">${opts(ent(CH).filter(x=>x[0]!=='rgb'),st.channel1||'blue')}</select> <label class="chk"><input type="checkbox" data-k="invert1"> 反相</label></div>
+      <div class="row">來源 2 <select data-k="source2">${opts(srcOpts(),st.source2||'merged')}</select> <select data-k="channel2">${opts(ent(CH).filter(x=>x[0]!=='rgb'),st.channel2||'blue')}</select> <label class="chk"><input type="checkbox" data-k="invert2"> 反相</label></div>
+      <div class="row">混合 <select data-k="blend">${opts(ent(BL),st.blend||'multiply')}</select> 不透明 <input type="number" data-k="opacity" min="0" max="100" value="${st.opacity??100}" style="width:56px">%</div>
+      <div class="row" data-sc>縮放 <input type="number" data-k="scale" min="1" max="2" step="0.1" value="${st.scale??1}" style="width:56px"> 位移 <input type="number" data-k="offset" min="-255" max="255" value="${st.offset??0}" style="width:60px"></div>
+      <div class="row">結果 <select data-k="output"><option value="selection">選取範圍</option><option value="layer">新的灰階圖層</option></select></div>
+      <canvas data-pv style="display:block;margin:6px auto;max-width:340px;border-radius:8px"></canvas>`;
+    d.insertAdjacentHTML('beforeend','<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button data-x>取消</button><button data-ok class="pri">確定</button></div>');
+    d.querySelectorAll('input[type=checkbox][data-k]').forEach(e=>e.checked=!!st[e.dataset.k]);
+    const get=()=>{const o={};d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;o[k]=e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value;});if(o.source&&o.source!=='merged')o.source=+o.source;if(o.source1&&o.source1!=='merged')o.source1=+o.source1;if(o.source2&&o.source2!=='merged')o.source2=+o.source2;return o;};
+    const scRow=d.querySelector('[data-sc]');const orig=l&&{bmp:l.bmp,mask:l.mask};let T=0;
+    const pv=()=>{const o=get();scRow.style.opacity=(o.blend==='add'||o.blend==='subtract')?1:.4;clearTimeout(T);T=setTimeout(()=>{try{
+      if(mode==='apply'){l.bmp=orig.bmp;l.mask=orig.mask;applyImage({...o,layer:l.id});dirty();}
+      else{const g=calcCv(o),c=d.querySelector('[data-pv]'),k=Math.min(1,340/g.width);c.width=Math.round(g.width*k);c.height=Math.round(g.height*k);c.getContext('2d').drawImage(g,0,0,c.width,c.height);}}catch(e){toast(e.message);}},120);};
+    d.addEventListener('input',pv);d.addEventListener('change',pv);
+    d.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{const set=(k,v)=>{const e=d.querySelector(`[data-k="${k}"]`);if(e){if(e.type==='checkbox')e.checked=v;else e.value=v;}};
+      if(b.dataset.p==='fs'){set('channel','rgb');set('invert',false);set('blend','subtract');set('scale',2);set('offset',128);set('opacity',100);}else{set('channel','gray');set('invert',false);set('blend','overlay');set('opacity',100);}pv();});
+    let done=false;d.querySelector('[data-x]').onclick=()=>d.close();
+    d.addEventListener('close',()=>{if(!done&&mode==='apply'){l.bmp=orig.bmp;l.mask=orig.mask;dirty();}d.remove();});
+    d.querySelector('[data-ok]').onclick=()=>{const o=get();try{localStorage.setItem(K,JSON.stringify(o));}catch(e){}
+      try{if(mode==='apply'){l.bmp=orig.bmp;l.mask=orig.mask;CMDS['image.applyImage'].run({...o,layer:l.id});S._lbl='套用影像';commit();buildProps();}
+        else{const r=CMDS['channels.calculate'].run(o);if(r&&r.result===undefined){commit();buildProps();}}done=true;d.close();}catch(e){toast(e.message);}};
+    document.body.append(d);d.showModal();pv();}
+  window.psApplyImage.ui=dlg;
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');if(!P||P.querySelector('.aiBox'))return;const l=sel();
+    const box=el('div','aiBox');box.append(el('h4','','色版運算'));const r=el('div','btns');
+    if(l&&l.type==='image'){const b=el('button','','套用影像…');b.id='bApplyImg';b.title='把某一層或合併畫面的色版，用混合模式疊到這層（頻率分離、亮度對比）';b.onclick=()=>dlg('apply');r.append(b);}
+    const c=el('button','','運算…');c.id='bCalc';c.title='兩個色版混合成選取範圍（修膚、分開天空）';c.onclick=()=>dlg('calc');r.append(c);box.append(r);P.append(box);};
+})();
