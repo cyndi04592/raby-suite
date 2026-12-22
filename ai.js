@@ -3206,3 +3206,55 @@ var aiInShape=(function(){
   addEventListener('keydown',e=>{if(e.key!=='-'||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(S.tool!=='direct'||!S.node||!byId(S.edit))return;
     e.preventDefault();e.stopImmediatePropagation();try{runCmd('path.removeAnchor',{});commit();toast('已移除錨點（形狀盡量不變）');}catch(er){toast(er.message);}},true);
 })();
+/* v295 透視格點（兩點透視，像向量軟體的「透視格點」，Ctrl+Shift+I）：畫面上出現地平線、左右兩個消失點、原點（兩面牆相交的那條垂直線落地的地方），拖圓點調整。
+   選了形狀或文字（文字先轉外框）按「貼到右牆／左牆／地面」，物件照它現在相對原點的位置貼到那個面上（越遠越小、直線還是直的），做法跟自由扭曲一樣：外框四角照透視算出四邊形，再用投影變換搬錨點和把手。
+   S.doc.pg={hy 地平線,vl,vr 左右消失點 x,ox,oy 原點,on}（換新物件，跟著文件存）。做出來是一般路徑，不是即時黏在格點上（移動格點不會跟著動）。 */
+(function(){
+  const def=()=>{const b=curBoard();return{hy:Math.round(b.y+b.h*.42),vl:Math.round(b.x-b.w*.35),vr:Math.round(b.x+b.w*1.35),ox:Math.round(b.x+b.w*.5),oy:Math.round(b.y+b.h*.86),on:true};};
+  const pg=()=>S.doc.pg||null;
+  function wall(P,side,u,v){const vx=side==='L'?P.vl:P.vr,Fd=Math.max(1,Math.abs(vx-P.ox)),s=u/(u+Fd);return[P.ox+(vx-P.ox)*s,P.oy-v+(P.hy-P.oy+v)*s];}
+  const inter=(a,b,c,d)=>{const x1=a[0],y1=a[1],x2=b[0],y2=b[1],x3=c[0],y3=c[1],x4=d[0],y4=d[1],den=(x1-x2)*(y3-y4)-(y1-y2)*(x3-x4)||1e-9,t=((x1-x3)*(y3-y4)-(y1-y3)*(x3-x4))/den;return[x1+t*(x2-x1),y1+t*(y2-y1)];};
+  function floorQuad(P,D){const O=[P.ox,P.oy],R=wall(P,'R',D,0),L=wall(P,'L',D,0),F=inter(R,[P.vl,P.hy],L,[P.vr,P.hy]);return[O,R,F,L];}
+  function H(q){const[[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=q,dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;let a,b,c,d,e,f,g=0,h=0;
+    if(Math.abs(dx3)<1e-9&&Math.abs(dy3)<1e-9){a=x1-x0;b=x2-x1;c=x0;d=y1-y0;e=y2-y1;f=y0;}else{const det=dx1*dy2-dx2*dy1||1e-9;g=(dx3*dy2-dx2*dy3)/det;h=(dx1*dy3-dx3*dy1)/det;a=x1-x0+g*x1;b=x3-x0+h*x3;c=x0;d=y1-y0+g*y1;e=y3-y0+h*y3;f=y0;}
+    return(u,v)=>{const w=g*u+h*v+1||1e-9;return[(a*u+b*v+c)/w,(d*u+e*v+f)/w];};}
+  /* 平面座標 → 畫布 */
+  function mapper(P,plane){if(plane==='F'){const D=Math.max(50,Math.abs(P.vr-P.ox)*.5),h=H(floorQuad(P,D));return(x,y)=>h((x-P.ox)/D,(y-P.oy)/D);}
+    return plane==='L'?(x,y)=>wall(P,'L',P.ox-x,P.oy-y):(x,y)=>wall(P,'R',x-P.ox,P.oy-y);}
+  function bbox(ps){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>p.subs.forEach(s=>s.nodes.forEach(n=>{x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);})));return{x:x0,y:y0,w:Math.max(1,x1-x0),h:Math.max(1,y1-y0)};}
+  function attach(plane,ids){plane=String(plane||'R').toUpperCase()[0];if(!'RLF'.includes(plane))throw new Error('面要是 R（右牆）、L（左牆）或 F（地面）');const P=pg()||(S.doc.pg=def());
+    let t=ids?S.objs.filter(o=>ids.includes(o.id)&&['rect','ellipse','path','text'].includes(o.type)):warpTargets();if(!t.length)throw new Error('先選形狀或文字');
+    t=t.map(o=>o.type==='text'?outlineText(o):o);const ps=t.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length)throw new Error('選取的東西不能貼到透視上');
+    const bx=bbox(ps),M=mapper(P,plane),cs=[[bx.x,bx.y],[bx.x+bx.w,bx.y],[bx.x+bx.w,bx.y+bx.h],[bx.x,bx.y+bx.h]];
+    if(plane==='R'&&bx.x<P.ox-1)throw new Error('物件要放在原點右邊才能貼到右牆（先移過去，或改貼左牆）');if(plane==='L'&&bx.x+bx.w>P.ox+1)throw new Error('物件要放在原點左邊才能貼到左牆');
+    if(plane==='F'&&(bx.x<P.ox-1||bx.y<P.oy-1))throw new Error('地面：物件要放在原點的右下方（往右＝往右邊消失點，往下＝往左邊消失點）');
+    const q=cs.map(c=>M(c[0],c[1]));if(q.some(c=>!isFinite(c[0])||!isFinite(c[1])))throw new Error('算不出位置（太接近消失點）');
+    const res=aiFreeDistort(t,q);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});S.sel=res.map(n=>n.id);S._lbl='貼到透視（'+{R:'右牆',L:'左牆',F:'地面'}[plane]+'）';commit();return{count:res.length,quad:q.map(c=>c.map(v=>+v.toFixed(1)))};}
+  /* 畫面上的格點 */
+  let lay=null,sv=null,hs={},pan=null;
+  const NS='http://www.w3.org/2000/svg',scr=c=>{const r=svg.getBoundingClientRect();return[r.left+S.panX+c[0]*S.zoom,r.top+S.panY+c[1]*S.zoom];};
+  function line(a,b,col,w,dash){const l=document.createElementNS(NS,'line');const A=scr(a),B=scr(b);l.setAttribute('x1',A[0]);l.setAttribute('y1',A[1]);l.setAttribute('x2',B[0]);l.setAttribute('y2',B[1]);l.setAttribute('stroke',col);l.setAttribute('stroke-width',w||1);if(dash)l.setAttribute('stroke-dasharray',dash);sv.append(l);}
+  function place(){const P=pg();if(!P||!P.on){if(lay)lay.style.display='none';return;}if(!lay)build();lay.style.display='';sv.textContent='';const b=curBoard(),wd=Math.max(b.w,b.h)*3;
+    line([P.ox-wd,P.hy],[P.ox+wd,P.hy],'#ffb020',1.5);line([P.ox,P.oy],[P.ox,P.hy-(P.oy-P.hy)*1.2],'#7aa7ff',1.5);
+    const VL=[P.vl,P.hy],VR=[P.vr,P.hy],O=[P.ox,P.oy],D=Math.max(50,Math.abs(P.vr-P.ox)*.5);
+    const top=Math.max(40,(P.oy-P.hy)*2.2);for(let i=0;i<=8;i++){const v=top*i/8;line(wall(P,'R',0,v),[P.vr,P.hy],i%4?'#4da3ff55':'#4da3ffaa');line(wall(P,'L',0,v),[P.vl,P.hy],i%4?'#ff6b8a55':'#ff6b8aaa');}
+    for(let i=1;i<=10;i++){const d=D*i*.5;line(wall(P,'R',d,0),wall(P,'R',d,top),'#4da3ff40');line(wall(P,'L',d,0),wall(P,'L',d,top),'#ff6b8a40');}
+    const fl=mapper(P,'F');for(let i=0;i<=10;i++){const k=i*.5*D;line(fl(P.ox+k,P.oy),fl(P.ox+k,P.oy+D*5),'#3ddc9740');line(fl(P.ox,P.oy+k),fl(P.ox+D*5,P.oy+k),'#3ddc9740');}
+    const put=(k,c)=>{const p=scr(c);hs[k].style.left=p[0]+'px';hs[k].style.top=p[1]+'px';};put('vl',VL);put('vr',VR);put('o',O);}
+  function build(){lay=document.createElement('div');lay.className='pgLay';lay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:35';sv=document.createElementNS(NS,'svg');sv.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:visible';lay.append(sv);
+    [['vl','#ff6b8a','左消失點（左右拖＝改位置，上下拖＝地平線高度）'],['vr','#4da3ff','右消失點（左右拖＝改位置，上下拖＝地平線高度）'],['o','#fff','原點：兩面牆交界落地的地方（拖＝移動）']].forEach(([k,c,ti])=>{const h=document.createElement('div');h.className='pgH pgH_'+k;h.title=ti;h.style.cssText=`position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:${c};border:2px solid #000a;pointer-events:auto;cursor:move;box-sizing:border-box`;
+      h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);const s=toDoc(e),P0={...pg()};h.onpointermove=ev=>{const p=toDoc(ev),dx=p.x-s.x,dy=p.y-s.y;const P={...P0};
+          if(k==='o'){P.ox=Math.round(P0.ox+dx);P.oy=Math.max(P0.hy+5,Math.round(P0.oy+dy));}else{P[k]=Math.round(P0[k]+dx);P.hy=Math.min(P.oy-5,Math.round(P0.hy+dy));if(k==='vl')P.vl=Math.min(P.vl,P.ox-10);else P.vr=Math.max(P.vr,P.ox+10);}S.doc.pg=P;place();};
+        h.onpointerup=()=>{h.onpointermove=null;S._lbl='調整透視格點';commit();};};hs[k]=h;lay.append(h);});document.body.append(lay);}
+  function show(on){const P=pg();if(on===undefined)on=!(P&&P.on);S.doc.pg={...(P||def()),on:!!on};place();panel(!!on);return!!on;}
+  function panel(on){if(!on){if(pan){pan.remove();pan=null;}return;}if(pan)return;pan=document.createElement('div');pan.className='pgPan';pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:270px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    pan.innerHTML='<b style="display:block;margin-bottom:6px">透視格點</b><div style="font-size:11px;color:var(--mut,#999);margin-bottom:8px">拖三個圓點調整。把形狀或文字放在原點右邊（右牆）、左邊（左牆）或右下方（地面），選好按：</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button data-p="L">貼到左牆</button><button data-p="R">貼到右牆</button><button data-p="F">貼到地面</button></div><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class=pgR>重設格點</button><button class=pgX title="Ctrl+Shift+I">關閉</button></div><div style="font-size:11px;color:var(--mut,#999);margin-top:6px">貼上去之後是一般路徑（文字會轉外框），移動格點不會跟著變。</div>';
+    document.body.append(pan);pan.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{try{const r=attach(b.dataset.p);toast(`已貼到${b.textContent.slice(2)}：${r.count} 個`);}catch(e){toast(e.message);}});
+    pan.querySelector('.pgR').onclick=()=>{S.doc.pg={...def(),on:true};commit();place();};pan.querySelector('.pgX').onclick=()=>show(false);}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);try{if(lay||(pg()&&pg().on))place();}catch(e){}return x;};
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if((e.ctrlKey||e.metaKey)&&e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='i'){e.preventDefault();e.stopImmediatePropagation();show();}},true);
+  const m=MENUS.find(m=>m[0]==='檢視');if(m)m[1].push(['透視格點（兩點透視）','Ctrl+Shift+I',()=>show()]);const m2=MENUS.find(m=>m[0]==='效果');if(m2){const i=m2[1].findIndex(it=>it&&it[0].startsWith('自由扭曲'));m2[1].splice(i>=0?i+1:m2[1].length,0,['貼到透視格點（左牆、右牆、地面）…','',()=>show(true)]);}
+  window.aiPersp={show,attach,mapper,get:pg};
+  reg('perspective.grid','打開／關掉透視格點，或設定位置','on, horizon（地平線 y）, left（左消失點 x）, right（右消失點 x）, ox, oy（原點）, reset',a=>{if(a.reset)S.doc.pg={...def(),on:true};const P={...(pg()||def())};if(a.horizon!=null)P.hy=+a.horizon;if(a.left!=null)P.vl=+a.left;if(a.right!=null)P.vr=+a.right;if(a.ox!=null)P.ox=+a.ox;if(a.oy!=null)P.oy=+a.oy;S.doc.pg=P;const on=show(a.on===undefined?true:!!a.on);return{on,grid:{...S.doc.pg}};});
+  reg('perspective.attach','把選取的形狀、文字貼到透視格點的一個面上（照它相對原點的位置）','plane（L 左牆／R 右牆／F 地面）, objects（id 陣列，不給＝選取的）',a=>({nocommit:true,result:attach(a.plane,a.objects)}));
+})();
