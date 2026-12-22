@@ -4161,3 +4161,57 @@ var aiThread=(function(){
   window.aiShear={apply,shearObj,numBox};
 })();
 (function(){const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(['傾斜（輸入角度）…','',()=>{const b=selObjs().length?aabb(selObjs()):null;if(!b)return toast('先選要傾斜的東西');aiShear.numBox({x:b.x+b.w/2,y:b.y+b.h/2});}]);})();
+
+/* v408 液化筆刷（像向量軟體的變形／扭轉／縮攏／膨脹工具，Shift+R）：在路徑上刷，筆刷範圍裡的錨點和把手照距離柔和地被推、轉、往中心縮或往外撐。
+   有選取＝只改選取的形狀；沒選＝筆刷一開始碰到的形狀。開始刷時先把路徑加密（每段切小段），才彎得順；文字先轉外框、矩形橢圓變路徑。做完是一般路徑。
+   上方小條選種類、大小（[ ]）、強度；按住不動時扭轉、縮攏、膨脹會一直作用。 */
+(function(){
+  const MODES={warp:'變形（推）',twirl:'扭轉',pucker:'縮攏',bloat:'膨脹'};const L={mode:'warp',r:60,s:50};try{Object.assign(L,JSON.parse(localStorage.getItem('raby_ai_liq')||'{}'));}catch(_){}
+  const save=()=>{try{localStorage.setItem('raby_ai_liq',JSON.stringify(L));}catch(_){}};
+  const ic='<path d="M3 13c3-6 5 2 8-3s4 3 6-1"/><circle cx="10" cy="10" r="7" stroke-dasharray="2 2"/>';
+  const tb=$('#tools');const after=tb&&(tb.querySelector('button[data-t="shrT"]')||tb.querySelector('button[data-t="sclT"]')||tb.lastElementChild);
+  if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>液化</span>';b.dataset.t='liqT';b.title='液化筆刷：變形、扭轉、縮攏、膨脹 (Shift+R)';b.setAttribute('aria-label','液化筆刷 (Shift+R)');b.append(el('i','kb','Shift+R'));b.onclick=()=>setTool('liqT');after?after.after(b):tb.append(b);}
+  const bar=document.createElement('div');bar.className='liqBar';bar.style.cssText='position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:45;display:none;gap:8px;align-items:center;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:12px;padding:6px 10px;font-size:12px;box-shadow:var(--sh2,0 4px 16px #0006)';
+  bar.innerHTML='<select class="lm">'+Object.entries(MODES).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select><label>大小 <input class="lr" type="range" min="5" max="400"></label><label>強度 <input class="ls" type="range" min="5" max="100"></label><span style="opacity:.6">[ ] 改大小，Esc 結束</span>';
+  document.body.append(bar);const lm=bar.querySelector('.lm'),lr=bar.querySelector('.lr'),ls=bar.querySelector('.ls');
+  const sync=()=>{lm.value=L.mode;lr.value=L.r;ls.value=L.s;};sync();lm.onchange=()=>{L.mode=lm.value;save();lm.blur();};lr.oninput=()=>{L.r=+lr.value;save();};ls.oninput=()=>{L.s=+ls.value;save();};
+  const ring=document.createElement('div');ring.style.cssText='position:fixed;pointer-events:none;z-index:44;border:1.5px dashed #ff9f43;border-radius:50%;display:none;box-shadow:0 0 0 1px #0006';document.body.append(ring);
+  const _st=setTool;setTool=function(t){const v=_st.apply(this,arguments);bar.style.display=t==='liqT'?'flex':'none';if(t!=='liqT')ring.style.display='none';else sync();return v;};
+  const docR=()=>L.r/S.zoom;
+  /* 加密：每段切到比筆刷半徑的 1/4 還短（最多 8 份、一條最多 1200 點）*/
+  function dense(p,R){const out={...p,subs:p.subs.map(s=>{let mx=0;const n=s.nodes,segs=s.closed?n.length:n.length-1;for(let i=0;i<segs;i++){const a=n[i],b=n[(i+1)%n.length];mx=Math.max(mx,Math.hypot(b.x-a.x,b.y-a.y));}
+      let k=Math.max(1,Math.min(8,Math.ceil(mx/(R/4))));while(k>1&&segs*k>1200)k--;return k>1?warpSplit(s,k):s;})};return out;}
+  function prep(list,R){const res=[];for(const o of list){let src=o;if(o.type==='text'){try{src=outlineText(o);}catch(_){continue;}}const p=warpPrep(src);if(!p)continue;const d=dense(p,R);d.id=src.id;const i=S.objs.indexOf(src);if(i>=0)S.objs[i]=d;res.push(d);}return res;}
+  /* 一步：cx,cy＝筆刷中心，dx,dy＝這次移動（變形用），R 半徑，st 0-1 */
+  function step(objs,mode,cx,cy,dx,dy,R,st){const w=(x,y)=>{const d=Math.hypot(x-cx,y-cy);if(d>=R)return 0;const t=1-d/R;return t*t*(3-2*t);};let moved=0;
+    const f=(x,y)=>{const k=w(x,y);if(!k)return[x,y];moved++;if(mode==='warp')return[x+dx*k*st,y+dy*k*st];
+      if(mode==='twirl'){const a=.12*k*st,c=Math.cos(a),s=Math.sin(a),ox=x-cx,oy=y-cy;return[cx+ox*c-oy*s,cy+ox*s+oy*c];}
+      const g=(mode==='pucker'?-1:1)*.06*k*st;return[x+(x-cx)*g,y+(y-cy)*g];};
+    for(const o of objs)mapSubs(o,o,f);return moved;}
+  function targets(p){let l=selObjs().filter(o=>!Lk(o)&&!o.isMask&&['rect','ellipse','path','text'].includes(o.type));if(l.length)return l;
+    const R=docR();return S.objs.filter(o=>V(o)&&!Lk(o)&&!o.isMask&&['rect','ellipse','path','text'].includes(o.type)&&(()=>{const b=aabb([o]);return p.x>b.x-R&&p.x<b.x+b.w+R&&p.y>b.y-R&&p.y<b.y+b.h+R;})());}
+  function placeRing(e){if(S.tool!=='liqT'){ring.style.display='none';return;}ring.style.display='block';const d=L.r*2;Object.assign(ring.style,{width:d+'px',height:d+'px',left:(e.clientX-L.r)+'px',top:(e.clientY-L.r)+'px'});}
+  svg.addEventListener('pointermove',placeRing);svg.addEventListener('pointerleave',()=>{ring.style.display='none';});
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='liqT'||e.button||spaceDown||e.ctrlKey||e.metaKey)return;e.preventDefault();e.stopImmediatePropagation();
+    let p=toDoc(e);const R=docR(),st=L.s/100,list=targets(p);if(!list.length){toast('筆刷附近沒有可以液化的形狀（圖片不行）');return;}
+    const objs=prep(list,R);if(!objs.length)return;S.sel=objs.map(o=>o.id);const mode=L.mode;let last=p,tick=null;
+    const go=(q,dx,dy)=>{step(objs,mode,q.x,q.y,dx,dy,R,st);render(objs);};
+    if(mode!=='warp')tick=setInterval(()=>go(last,0,0),30);
+    const mv=ev=>{placeRing(ev);const q=toDoc(ev);if(mode==='warp')go(last,q.x-last.x,q.y-last.y);last=q;};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(tick)clearInterval(tick);S._lbl='液化：'+MODES[mode];commit();};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);if(mode!=='warp')go(p,0,0);},true);
+  addEventListener('keydown',e=>{if(S.tool!=='liqT')return;const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))return;
+    if(e.key==='['||e.key===']'){e.preventDefault();e.stopImmediatePropagation();L.r=Math.max(5,Math.min(400,L.r*(e.key===']'?1.2:1/1.2)));save();sync();}
+    else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();setTool('select');}},true);
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(document.querySelector('dialog[open]'))return;
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='R'||e.key==='r')){e.preventDefault();e.stopImmediatePropagation();setTool('liqT');}},true);
+  window.aiLiquify={step,prep,dense,L};
+  reg('path.liquify','液化：沿著幾個點刷過（變形＝跟著推；扭轉、縮攏、膨脹＝在每個點上作用幾次）','mode（warp／twirl／pucker／bloat）, points [[x,y]…]（畫布座標）, radius（畫布像素）, strength（0-100）, repeat（每點作用幾次，預設 5）, objects',a=>{a=a||{};
+    const mode=a.mode||'warp';if(!MODES[mode])throw new Error('mode 要是 '+Object.keys(MODES).join('、'));const pts=a.points;if(!Array.isArray(pts)||!pts.length||pts.some(q=>!Array.isArray(q)||!isFinite(+q[0])||!isFinite(+q[1])))throw new Error('points 要是 [[x,y],…]');
+    if(mode==='warp'&&pts.length<2)throw new Error('變形要至少兩個點（從哪裡推到哪裡）');const R=Math.max(2,+a.radius||60),st=Math.max(0,Math.min(100,a.strength==null?50:+a.strength))/100;
+    let list;if(a.objects){const ids=(Array.isArray(a.objects)?a.objects:[a.objects]).map(Number);list=S.objs.filter(o=>ids.includes(o.id));}else{const keep=S.sel;list=targets({x:+pts[0][0],y:+pts[0][1]});S.sel=keep;}
+    if(!list.length)throw new Error('沒有可以液化的形狀');const objs=prep(list,R);if(!objs.length)throw new Error('選取的東西不能液化（圖片不行）');let moved=0;
+    if(mode==='warp'){for(let i=1;i<pts.length;i++){const a0=pts[i-1],b0=pts[i],n=Math.max(1,Math.ceil(Math.hypot(b0[0]-a0[0],b0[1]-a0[1])/(R/6)));for(let k=0;k<n;k++){const x=a0[0]+(b0[0]-a0[0])*k/n,y=a0[1]+(b0[1]-a0[1])*k/n;moved+=step(objs,mode,x,y,(b0[0]-a0[0])/n,(b0[1]-a0[1])/n,R,st);}}}
+    else{const rep=Math.max(1,Math.min(100,+a.repeat||5));for(const q of pts)for(let k=0;k<rep;k++)moved+=step(objs,mode,+q[0],+q[1],0,0,R,st);}
+    S.sel=objs.map(o=>o.id);S._lbl='液化：'+MODES[mode];return{objects:objs.length,moved};});
+})();
