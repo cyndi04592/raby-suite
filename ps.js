@@ -5173,3 +5173,51 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   window.psFocusArea={mask:focusMask,select,ui};
   const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('焦點區域…',ui,'選出對焦清楚的地方（淺景深人像、商品照），可以反過來選模糊背景');const f=[...b.children].find(e=>e.textContent==='選取天空');if(f)f.after(x);else b.append(x);};
 })();
+
+/* v405 編輯智慧型物件內容（像影像軟體「點兩下智慧型物件縮圖＝打開內容」）：在同一個分頁暫時把畫布換成這個物件的內容（原本內容的大小），
+   用所有工具改（加字、加圖層、調色、修圖都可以，有自己的復原記錄），上方黃條「完成」＝把內容合起來寫回去，扭曲／透視會用同樣的四個角重新套上；「取消」＝不改。
+   內容的圖層會記在物件上（l.so.inner），下次打開還能分層改。編輯中不會自動存檔（避免把內容當成整個文件存掉），完成後才存。 */
+(function(){
+  let ST=null;const bar=document.createElement('div');bar.id='soBar';
+  bar.style.cssText='position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:10px;background:#3a2f00;color:#ffe066;border:1px solid #806600;border-radius:12px;padding:6px 12px;font-size:13px;box-shadow:0 4px 18px #0008';
+  bar.innerHTML='<span class="t"></span><button class="ok pri">完成，寫回去</button><button class="no">取消</button>';document.body.append(bar);
+  const _ss=scheduleSave;scheduleSave=function(){if(ST)return;return _ss.apply(this,arguments);};
+  function open(l){if(ST)throw new Error('已經在編輯另一個智慧型物件的內容，先按「完成」或「取消」');if(!l)throw new Error('先選一個圖層');if(!l.so)throw new Error('這層不是智慧型物件（先「轉成智慧型物件」）');if(l.locked)throw new Error('這層鎖住了');
+    if(S.warp||S.liq||S.pup)throw new Error('先結束目前的扭曲／液化／操控彎曲');
+    ST={doc:S.doc,layers:S.layers,hist,hi,sel:S.sel,multi:S.multi,id:l.id,name:l.name,zoom:S.zoom,panX:S.panX,panY:S.panY,selA:S.selA};
+    const src=l.so.src,inn=l.so.inner;
+    if(inn&&inn.doc&&inn.layers&&inn.doc.w===src.width&&inn.doc.h===src.height){S.doc={...inn.doc};S.layers=inn.layers.map(cp);}
+    else{S.doc={w:src.width,h:src.height,bg:'#ffffff',bgOn:false};const c=mk(src.width,src.height);c.getContext('2d').drawImage(src,0,0);
+      const L0=newLayer('image',{name:l.name||'內容',bmp:c,x:src.width/2,y:src.height/2,w:src.width,h:src.height});S.layers=[L0];}
+    S.doc._soEdit=true;S.sel=S.layers.length?S.layers[S.layers.length-1].id:null;if(S.multi&&S.multi.clear)S.multi.clear();S.selA=null;S.crop=null;
+    hist=[];hi=-1;S._lbl='打開智慧型物件內容';commit();fit();dirty();buildLayers();buildProps();
+    bar.querySelector('.t').textContent='正在編輯智慧型物件「'+(l.name||'')+'」的內容（'+src.width+'×'+src.height+'）';bar.style.display='flex';return{w:src.width,h:src.height,layers:S.layers.length};}
+  function close(apply){if(!ST)throw new Error('現在沒有在編輯智慧型物件的內容');const st=ST;let out=null,inner=null;
+    if(S.warp&&window.warpCancel)try{warpCancel();}catch(_){}
+    if(apply){out=mk(S.doc.w,S.doc.h);const keepBg=S.doc.bgOn;renderDoc(out,1,keepBg);const d={...S.doc};delete d._soEdit;inner={doc:d,layers:S.layers.map(cp)};}
+    ST=null;bar.style.display='none';S.doc=st.doc;S.layers=st.layers;hist=st.hist;hi=st.hi;S.sel=st.id;S.multi=st.multi;S.selA=st.selA;S.zoom=st.zoom;S.panX=st.panX;S.panY=st.panY;S.crop=null;cache.clear();
+    const l=S.layers.find(x=>x.id===st.id);
+    if(apply&&l&&l.so){const so=l.so,same=out.width===so.src.width&&out.height===so.src.height;
+      if(so.pts){const pts=psSmart.mapPts(l),r0=l.bmp.width/Math.max(1e-6,l.w),tmp={...l,bmp:out,mask:null,w:out.width/r0,h:out.height/r0};const w=warpBitmap(tmp,pts);
+        l.bmp=w;l.x=tmp.x;l.y=tmp.y;l.w=tmp.w;l.h=tmp.h;l.rot=0;l.flipX=false;l.flipY=false;l.mask=null;
+        let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});l.so={src:out,inner,pts:pts.map(p=>({...p})),box:{x:(x0+x1)/2,y:(y0+y1)/2,w:x1-x0,h:y1-y0}};}
+      else{if(!same){/* 內容的畫布大小改了：照原本的「每單位像素」換算圖層大小 */const k=l.w/Math.max(1,l.bmp.width);l.w=out.width*k;l.h=out.height*k;}
+        l.bmp=out;if(l.mask&&(l.mask.width!==out.width||l.mask.height!==out.height))l.mask=null;l.so={...so,src:out,inner};}
+      if(l.sf)l.sf=l.sf.map(f=>f.m&&(f.m.width!==l.bmp.width||f.m.height!==l.bmp.height)?{...f,m:null}:f);
+      cache.delete(l.id);S._lbl='編輯智慧型物件內容';commit();}
+    else{dirty();buildLayers();refreshProps&&refreshProps();if(window.rabyHist)rabyHist.refresh();}
+    buildProps();dirty();return{applied:!!(apply&&l),w:out&&out.width,h:out&&out.height};}
+  bar.querySelector('.ok').onclick=()=>{try{close(true);toast('已寫回智慧型物件');}catch(e){toast(e.message);}};
+  bar.querySelector('.no').onclick=async()=>{if(hi>0&&!(await rabyConfirm('不要剛才的修改？內容會回到打開前的樣子')))return;try{close(false);}catch(e){toast(e.message);}};
+  addEventListener('keydown',e=>{if(!ST)return;const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();bar.querySelector('.ok').click();}},true);
+  const _lt=layerThumb;layerThumb=function(l){const c=_lt.apply(this,arguments);if(c&&l&&l.so){c.dataset.soEdit='1';c.addEventListener('dblclick',e=>{e.stopPropagation();try{open(l);}catch(er){toast(er.message);}});}return c;};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');if(!P)return;
+    if(ST){const h=el('div','hint');h.style.cssText='background:#3a2f00;color:#ffe066;border-radius:8px;padding:6px 8px;margin:6px 0;font-size:12px';h.textContent='正在編輯智慧型物件的內容：改好按上方「完成，寫回去」（Ctrl+Enter），會照原本的位置、扭曲套回去。';P.prepend(h);return;}
+    const l=sel();if(!l||!l.so)return;const hs=[...P.querySelectorAll('h4')].find(h=>h.textContent.startsWith('智慧型物件'));if(!hs)return;const btns=hs.nextElementSibling;if(!btns)return;
+    const b=uiBtn('編輯內容…',()=>{try{open(l);}catch(e){toast(e.message);}},'打開這個物件原本的內容（可以加字、加圖層、修圖），改完寫回去；也可以在圖層縮圖點兩下');b.id='bSoEdit';btns.prepend(b);};
+  /* 存檔：內容的圖層只在這次編輯期間（重新整理後會變成一張合起來的圖），記在物件上不另外存 */
+  window.psSmartEdit={open,close,editing:()=>!!ST};
+  const tgt=a=>a&&a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.editContents','打開智慧型物件的內容來改（在同一個畫面，改完用 smartObject.close 寫回去）','layer',a=>open(tgt(a)));
+  reg('smartObject.close','結束編輯智慧型物件的內容','apply（true＝寫回去、false＝不要剛才的修改）',a=>{const r=close(!a||a.apply!==false);return{nocommit:true,result:r};});
+})();
