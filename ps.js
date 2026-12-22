@@ -1226,7 +1226,7 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
 (function(){$('#bGen').onclick=()=>$('#dGen').showModal();$('#genGo').onclick=()=>{const p=$('#genPrompt').value.trim();if(!p)return toast('請先描述你要的圖');aiRun($('#genGo'),async()=>{await aiGenerate(p,$('#genSize').value);$('#dGen').close();});};})();
 window.RABY_EXPORT=async()=>{if(!S.layers.length){toast('畫布上還沒有東西');return null;}const cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1,false);const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return blob?{blob,name:'raby-ps.png'}:null;};
 window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
-window.raby={run:(id,args)=>{const r=runCmd(id,args);if(r&&typeof r.then==='function')return r;commit();buildProps();return r;},batch:runBatch,commands:CMDS,summary:docSummary};
+window.raby={run:(id,args)=>{const r=runCmd(id,args);if(r&&typeof r.then==='function')return r;if(r&&typeof r==='object'&&r.nocommit)return r.result;commit();buildProps();return r;},batch:runBatch,commands:CMDS,summary:docSummary};
 
 /* ---------- 對話框與按鈕 ---------- */
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
@@ -4068,4 +4068,62 @@ var drawCrop;
     else{const ch={rgb:'0',red:'1',green:'2',blue:'3'}[String(a.channel||'rgb')];if(!ch)throw new Error('channel 要 rgb、red、green、blue');const o={};if(a.black!=null)o.bk=+a.black;if(a.white!=null)o.wh=+a.white;if(a.gamma!=null)o.ga=+a.gamma*100;if(a.outBlack!=null)o.ol=+a.outBlack;if(a.outWhite!=null)o.oh=+a.outWhite;setC(l,ch,o);}
     buildProps();return{p:l.adj.p};});
   window.psLevels={auto,pickAt,getC};
+})();
+/* v292 顏色取樣點＋資訊面板（修圖師看膚色、中性灰用）：工具「取樣點」（Shift+I，吸管後面）在畫面上點＝加一個取樣點（最多 10 個），拖＝移動，Alt 點＝刪。
+   取樣點存在 S.doc.samplers=[{x,y}]（換新陣列，跟著文件存檔；跟原本軟體一樣不算一個步驟）。資訊面板（F8 或上方「資訊」）：游標位置、RGB、HSB、Lab、約略 CMYK，每個取樣點的數值；
+   取樣大小 1 點／3×3／5×5／11×11 平均（localStorage raby_ps_infosz）。數值讀「合起來的畫面」（renderDoc 原尺寸，畫面有變動才重算，0.35 秒內最多一次）。 */
+(function(){
+  const MAXN=10,SZ=[1,3,5,11];let sz=+localStorage.getItem('raby_ps_infosz')||1;if(!SZ.includes(sz))sz=1;
+  let cc=null,ccT=-1,ccAt=0,cur=null,pan=null,drag=null,pend=0;
+  const samps=()=>Array.isArray(S.doc.samplers)?S.doc.samplers:[];
+  function comp(force){if(cc&&ccT===chgT&&cc.width===S.doc.w&&cc.height===S.doc.h)return cc;const now=performance.now();if(!force&&cc&&now-ccAt<350){if(!pend)pend=setTimeout(()=>{pend=0;comp(true);refresh();},360);return cc;}
+    const c=cc&&cc.width===S.doc.w&&cc.height===S.doc.h?cc:mk(S.doc.w,S.doc.h);c.getContext('2d').clearRect(0,0,c.width,c.height);renderDoc(c,1,false);cc=c;ccT=chgT;ccAt=performance.now();return c;}
+  function read(x,y,n,force){n=n||sz;x=Math.floor(x);y=Math.floor(y);if(x<0||y<0||x>=S.doc.w||y>=S.doc.h)return null;const c=comp(force),h=n>>1,x0=Math.max(0,x-h),y0=Math.max(0,y-h),x1=Math.min(S.doc.w,x+h+1),y1=Math.min(S.doc.h,y+h+1);
+    const d=c.getContext('2d',{willReadFrequently:true}).getImageData(x0,y0,x1-x0,y1-y0).data;let r=0,g=0,b=0,a=0,k=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3];k++;}
+    r=Math.round(r/k);g=Math.round(g/k);b=Math.round(b/k);a=Math.round(a/k);const hex='#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
+    const mx=Math.max(r,g,b),mn=Math.min(r,g,b),dd=mx-mn;let H=0;if(dd){if(mx===r)H=((g-b)/dd)%6;else if(mx===g)H=(b-r)/dd+2;else H=(r-g)/dd+4;H=Math.round((H*60+360)%360);}
+    const lab=(window.rabyColor&&rabyColor.toLab(hex)||[0,0,0]).map(v=>Math.round(v)),cm=window.rabyColor&&rabyColor.cmyk?rabyColor.cmyk(hex):null;
+    return{x,y,r,g,b,a,hex,hsb:[H,mx?Math.round(dd/mx*100):0,Math.round(mx/2.55)],lab,cmyk:cm?(Array.isArray(cm)?cm:[cm.c,cm.m,cm.y,cm.k]).map(v=>Math.round(v)):null};}
+  const fmt=v=>v?`<div class="ifR"><span style="background:${v.hex}"></span><b>R</b>${v.r} <b>G</b>${v.g} <b>B</b>${v.b}</div><div class="ifS">H ${v.hsb[0]}° S ${v.hsb[1]}% B ${v.hsb[2]}%　L ${v.lab[0]} a ${v.lab[1]} b ${v.lab[2]}${v.cmyk?`<br>約 C${v.cmyk[0]} M${v.cmyk[1]} Y${v.cmyk[2]} K${v.cmyk[3]}`:''}${v.a<255?`　透明 ${Math.round(100-v.a/2.55)}%`:''}</div>`:'<div class="ifS">（在畫布外面）</div>';
+  function refresh(){if(!pan||pan.hidden)return;const top=pan.querySelector('.ifCur'),L=pan.querySelector('.ifList');top.innerHTML=cur?`<div class="ifS">X ${Math.floor(cur.x)}　Y ${Math.floor(cur.y)}</div>`+fmt(read(cur.x,cur.y)):'<div class="ifS">把滑鼠移到畫面上</div>';
+    const ss=samps();L.innerHTML=ss.length?'':'<div class="ifS">用「取樣點」工具（Shift+I）在畫面上點，最多 10 個，數值會一直顯示在這裡。</div>';
+    ss.forEach((s,i)=>{const v=read(s.x,s.y);const d=document.createElement('div');d.className='ifI';d.innerHTML=`<div class="ifH">#${i+1}　（${Math.floor(s.x)}, ${Math.floor(s.y)}）<button title="刪掉這個取樣點">✕</button></div>`+fmt(v);d.querySelector('button').onclick=()=>{del(i);};L.append(d);});}
+  function ui(){if(pan)return pan;pan=document.createElement('div');pan.className='infoPan';pan.hidden=true;
+    pan.innerHTML='<div class="ifT">資訊<select class="ifSz" title="取幾點的平均">'+SZ.map(n=>`<option value="${n}">${n===1?'1 點':n+'×'+n+' 平均'}</option>`).join('')+'</select><button class="ifX" title="關閉 (F8)">✕</button></div><div class="ifCur"></div><div class="ifList"></div><div class="ifF"><button class="ifTool">＋ 取樣點工具</button><button class="ifClr">全部清掉</button></div>';
+    const st=document.createElement('style');st.textContent='.infoPan{position:fixed;right:300px;top:90px;width:250px;max-height:72vh;overflow:auto;z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh2,0 8px 24px #0008);padding:8px 10px;font-size:12px;color:var(--tx,#eee)}.infoPan .ifT{display:flex;gap:6px;align-items:center;font-weight:600;margin-bottom:6px;cursor:move}.infoPan .ifSz{margin-left:auto;font-size:11px}.infoPan .ifR span{display:inline-block;width:12px;height:12px;border:1px solid #fff6;border-radius:3px;margin-right:6px;vertical-align:-2px}.infoPan .ifR b{color:var(--mut,#aaa);font-weight:400;margin:0 2px 0 6px}.infoPan .ifS{color:var(--mut,#aaa);line-height:1.5}.infoPan .ifI{border-top:1px solid var(--line,#444);padding-top:5px;margin-top:5px}.infoPan .ifH{display:flex;color:#ffd166}.infoPan .ifH button{margin-left:auto;font-size:10px;padding:0 6px}.infoPan .ifF{display:flex;gap:6px;margin-top:8px}.infoPan .ifF button{font-size:11px}';
+    document.head.append(st);document.body.append(pan);const sel=pan.querySelector('.ifSz');sel.value=sz;sel.onchange=()=>{sz=+sel.value;localStorage.setItem('raby_ps_infosz',sz);refresh();dirty();};
+    pan.querySelector('.ifX').onclick=()=>show(false);pan.querySelector('.ifTool').onclick=()=>setTool('csamp');pan.querySelector('.ifClr').onclick=()=>{del('all');};
+    const T=pan.querySelector('.ifT');T.onpointerdown=e=>{if(e.target!==T)return;const r=pan.getBoundingClientRect(),ox=e.clientX-r.left,oy=e.clientY-r.top;const mv=ev=>{pan.style.left=(ev.clientX-ox)+'px';pan.style.top=(ev.clientY-oy)+'px';pan.style.right='auto';};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);};addEventListener('pointermove',mv);addEventListener('pointerup',up);};return pan;}
+  function show(on){ui();pan.hidden=on===undefined?!pan.hidden:!on;if(!pan.hidden)refresh();return!pan.hidden;}
+  function add(x,y){const ss=samps();if(ss.length>=MAXN)throw new Error('最多 10 個取樣點（Alt 點可以刪掉）');x=clamp(Math.round(x),0,S.doc.w-1);y=clamp(Math.round(y),0,S.doc.h-1);S.doc.samplers=[...ss,{x,y}];if(!pan||pan.hidden)show(true);else refresh();dirty();return S.doc.samplers.length;}
+  function move(i,x,y){const ss=samps();if(!ss[i])throw new Error('沒有第 '+(i+1)+' 個取樣點');S.doc.samplers=ss.map((s,j)=>j===i?{x:clamp(Math.round(x),0,S.doc.w-1),y:clamp(Math.round(y),0,S.doc.h-1)}:s);refresh();dirty();}
+  function del(i){S.doc.samplers=i==='all'?[]:samps().filter((s,j)=>j!==i);refresh();dirty();}
+  const hit=p=>{const t=10/S.zoom;return samps().findIndex(s=>Math.abs(s.x+.5-p.x)<=t&&Math.abs(s.y+.5-p.y)<=t);};
+  /* 畫面上的取樣點（匯出不會有） */
+  const _dp=drawPatch;drawPatch=function(c){const r=_dp.apply(this,arguments);try{const ss=samps();if(ss.length&&(S.tool==='csamp'||S.tool==='pick'||(pan&&!pan.hidden))){c.save();c.setTransform(1,0,0,1,0,0);c.font='bold 11px sans-serif';
+      ss.forEach((s,i)=>{const p=toScr({x:s.x+.5,y:s.y+.5});c.lineWidth=3;c.strokeStyle='#000a';c.beginPath();c.moveTo(p.x-9,p.y);c.lineTo(p.x+9,p.y);c.moveTo(p.x,p.y-9);c.lineTo(p.x,p.y+9);c.stroke();c.lineWidth=1.2;c.strokeStyle='#fff';c.stroke();
+        c.beginPath();c.arc(p.x,p.y,4,0,7);c.stroke();c.fillStyle='#000a';c.fillRect(p.x+6,p.y+5,14,13);c.fillStyle='#ffd166';c.fillText(String(i+1),p.x+9,p.y+15);});c.restore();}}catch(e){}return r;};
+  view.addEventListener('pointermove',e=>{cur=toDoc(e);if(pan&&!pan.hidden&&!e.buttons)refresh();});view.addEventListener('pointerleave',()=>{cur=null;if(pan&&!pan.hidden)refresh();});
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='csamp'||e.button||(typeof spaceDown!=='undefined'&&spaceDown))return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e),k=hit(p);
+    if(e.altKey){if(k>=0)del(k);return;}if(k<0){if(p.x<0||p.y<0||p.x>=S.doc.w||p.y>=S.doc.h)return;try{add(p.x,p.y);}catch(er){toast(er.message);}return;}
+    view.setPointerCapture(e.pointerId);drag=k;const mv=ev=>{const m=toDoc(ev);move(drag,m.x,m.y);};const up=()=>{view.removeEventListener('pointermove',mv);view.removeEventListener('pointerup',up);drag=null;refresh();};view.addEventListener('pointermove',mv);view.addEventListener('pointerup',up);},true);
+  /* 工具按鈕 */
+  const ic='<path d="M4 16l6-6"/><circle cx="12.5" cy="7.5" r="3.5"/><path d="M12.5 2v2M12.5 11v2M7 7.5h2M16 7.5h2"/>',tip='取樣點 (Shift+I)',hint='點畫面＝加取樣點（最多 10 個），拖＝移動，Alt 點＝刪；數值看「資訊」面板（F8）';
+  TOOLS.push(['csamp','',tip]);ICON.csamp=ic;LABEL.csamp='取樣點';if(typeof HINTS!=='undefined')HINTS.csamp=hint;
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="pick"]');if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>取樣點</span>';b.dataset.t='csamp';b.title=tip+'：'+hint;b.append(el('i','kb','⇧I'));b.onclick=()=>{setTool('csamp');};after?after.after(b):tb.append(b);}
+  const _st=setTool;setTool=function(t){_st.apply(this,arguments);if(t==='csamp'){view.style.cursor='crosshair';$('#sHint')&&($('#sHint').textContent=hint);show(true);toast(hint);}dirty();};
+  const top=$('#bHelp');if(top){const b=el('button');b.id='bInfo';b.textContent='資訊';b.title='資訊面板：顏色數值、取樣點 (F8)';b.onclick=()=>show();top.before(b);}
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+    if(e.key==='F8'){e.preventDefault();e.stopImmediatePropagation();show();return;}
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='i'){e.preventDefault();e.stopImmediatePropagation();setTool('csamp');}},true);
+  const _cm=commit;commit=function(){const r=_cm.apply(this,arguments);if(pan&&!pan.hidden)setTimeout(refresh,60);return r;};
+  /* 跟原本軟體一樣：復原／重做不會動到取樣點 */
+  const _rs=restore;restore=function(){const keep=samps();const r=_rs.apply(this,arguments);if(S.doc&&(keep.length||S.doc.samplers))S.doc.samplers=keep;if(pan&&!pan.hidden)setTimeout(refresh,60);return r;};
+  window.psInfo={read:(x,y,n)=>read(x,y,n,true),add,move,del,show,samplers:samps};
+  reg('sampler.add','加一個顏色取樣點（數值一直顯示在資訊面板）','x, y（畫布像素）',a=>({nocommit:true,result:{count:add(+a.x,+a.y)}}));
+  reg('sampler.move','移動取樣點','index（從 1 算）, x, y',a=>{move((+a.index||1)-1,+a.x,+a.y);return{nocommit:true,result:true};});
+  reg('sampler.delete','刪掉取樣點','index（從 1 算）或 all:true',a=>{if(a.all)del('all');else{const i=(+a.index||1)-1;if(!samps()[i])throw new Error('沒有這個取樣點');del(i);}return{nocommit:true,result:samps().length};});
+  reg('sampler.list','列出取樣點和它們的顏色數值','size（1、3、5、11 點平均，不給＝面板設定）',a=>({nocommit:true,result:samps().map((s,i)=>({index:i+1,...read(s.x,s.y,+a.size||sz,true)}))}));
+  reg('info.read','讀畫面上一點合起來的顏色（RGB、HSB、Lab、約略 CMYK）','x, y, size（1、3、5、11）',a=>({nocommit:true,result:read(+a.x,+a.y,+a.size||sz,true)}));
+  reg('view.info','打開／關掉資訊面板','on（true／false，不給＝切換）, size',a=>{if(a.size&&SZ.includes(+a.size)){sz=+a.size;localStorage.setItem('raby_ps_infosz',sz);if(pan)pan.querySelector('.ifSz').value=sz;}return{nocommit:true,result:show(a.on===undefined?undefined:!!a.on)};});
 })();
