@@ -122,7 +122,8 @@ function subRect(c,l,s){const[ox,oy]=cvO(c.canvas),m=c.getTransform(),kx=m.a,ky=
 
 /* ---------- 圖層樣式：疊加、光暈、內陰影、浮雕（陰影和描邊在 sh、ol） ---------- */
 const FXD={co:{on:false,color:'#ff4d8d',alpha:1,mode:'source-over'},go:{on:false,c1:'#ff4d8d',c2:'#ffd166',angle:90,alpha:1,mode:'source-over'},og:{on:false,color:'#ffe066',alpha:.9,size:20},ig:{on:false,color:'#ffffff',alpha:.8,blur:12,mode:'screen'},is:{on:false,color:'#000000',alpha:.6,blur:10,x:3,y:4,mode:'multiply'},
-  bv:{on:false,style:'inner',tech:'smooth',dir:'up',depth:100,size:6,soften:0,angle:120,alt:30,hc:'#ffffff',hm:'screen',ho:.75,sc:'#000000',sm:'multiply',so:.75}};
+  bv:{on:false,style:'inner',tech:'smooth',dir:'up',depth:100,size:6,soften:0,angle:120,alt:30,hc:'#ffffff',hm:'screen',ho:.75,sc:'#000000',sm:'multiply',so:.75},
+  sa:{on:false,color:'#000000',mode:'multiply',alpha:.5,angle:19,dist:11,size:14,inv:true}};
 const fxOn=l=>!!l.fx&&Object.keys(FXD).some(k=>l.fx[k]&&l.fx[k].on);
 const fxGet=(l,k)=>{l.fx=l.fx||{};if(!l.fx[k])l.fx[k]={...FXD[k]};else l.fx[k]=Object.assign({},FXD[k],l.fx[k]);return l.fx[k];};
 const fxCache=new WeakMap();
@@ -173,6 +174,7 @@ function styled(l,s){const f=l.fx,r=Math.min(3,Math.max(1,s.cv.width/s.dw)),key=
     const t=mk(W,H),tc=t.getContext('2d');tc.filter=blur>0?`blur(${blur*r}px)`:'none';tc.drawImage(inv,ox*r,oy*r);tc.filter='none';tc.globalCompositeOperation='destination-in';tc.drawImage(shape,0,0);b.save();b.globalAlpha=alpha;b.globalCompositeOperation=mode||'source-over';b.drawImage(t,0,0);b.restore();};
   if(on('is')){const q=F('is');inner(q.color,q.alpha,q.blur/2,q.x,q.y,q.mode);}
   if(on('ig')){const q=F('ig');inner(q.color,q.alpha,q.blur/2,0,0,q.mode);}
+  if(on('sa')&&window.psSatin){const q=F('sa');psSatin(b,shape,W,H,q,r);}
   if(on('bv')){const q=F('bv'),{hcv,lcv}=bevelLayers(shape,W,H,q,r);
     const put=(cv,mode,alpha)=>{const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(body,0,0);tc.globalCompositeOperation=mode;tc.drawImage(cv,0,0);
       /* 只換掉斜角有畫到的地方 */const m=mk(W,H),mc=m.getContext('2d');mc.drawImage(cv,0,0);mc.globalCompositeOperation='source-in';mc.drawImage(t,0,0);
@@ -1190,7 +1192,7 @@ reg('group.make','把圖層放進新群組','layers（圖層 id 陣列，不填�
 reg('group.move','整組移動群組（裡面的圖層一起動）','layer（群組 id）, dx, dy（畫布百分比，正數往右／往下）',a=>{const g=cmdLayer(a);moveGroup(g,(+a.dx||0)*S.doc.w/100,(+a.dy||0)*S.doc.h/100);});
 reg('group.ungroup','解散群組','layer',a=>{ungroup(cmdLayer(a));});
 reg('layer.blend','改圖層或群組的混合模式','layer, mode（'+BLENDS.map(b=>b[0]).join('、')+'）',a=>{const l=cmdLayer(a);if(!BLENDS.some(b=>b[0]===a.mode))throw new Error('沒有這個混合模式');l.blend=a.mode;});
-reg('layer.style','開關圖層樣式','layer, effect（shadow 陰影、stroke 描邊、outerGlow 外光暈、innerGlow 內光暈、innerShadow 內陰影、colorOverlay 色彩疊加、gradientOverlay 漸層疊加、bevel 斜角和浮雕）, on（true/false）, params（物件，如 {color:"#ff0000",alpha:0.8,size:20}；疊加、內光暈、內陰影可加 mode 混合模式；bevel 可用 style（inner、outer、emboss、pillow）、tech（smooth、hard）、dir（up、down）、depth、size、soften、angle、alt、hc、hm、ho、sc、sm、so）',a=>{const l=cmdLayer(a);if(!boxy(l))throw new Error('調整圖層和群組沒有樣式');setStyle(l,a.effect,a.on,a.params);});
+reg('layer.style','開關圖層樣式','layer, effect（shadow 陰影、stroke 描邊、outerGlow 外光暈、innerGlow 內光暈、innerShadow 內陰影、colorOverlay 色彩疊加、gradientOverlay 漸層疊加、bevel 斜角和浮雕、satin 緞面（color、mode、alpha、angle、dist、size、inv）、patternOverlay 圖樣覆蓋）, on（true/false）, params（物件，如 {color:"#ff0000",alpha:0.8,size:20}；疊加、內光暈、內陰影可加 mode 混合模式；bevel 可用 style（inner、outer、emboss、pillow）、tech（smooth、hard）、dir（up、down）、depth、size、soften、angle、alt、hc、hm、ho、sc、sm、so）',a=>{const l=cmdLayer(a);if(!boxy(l))throw new Error('調整圖層和群組沒有樣式');setStyle(l,a.effect,a.on,a.params);});
 reg('layer.order','調整圖層上下順序','layer, to（top、bottom、up、down）',a=>{const l=cmdLayer(a),i=idxOf(l);S.layers.splice(i,1);const j=a.to==='top'?S.layers.length:a.to==='bottom'?0:a.to==='up'?Math.min(S.layers.length,i+1):Math.max(0,i-1);S.layers.splice(j,0,l);});
 reg('layer.align','把圖層對齊畫布','layer, how（left、center、right、top、middle、bottom）',a=>{const l=cmdLayer(a),m={left:'l',center:'c',right:'r',top:'t',middle:'m',bottom:'b'}[a.how];if(!m)throw new Error('how 不正確');if(m==='l')l.x=l.w/2;if(m==='c')l.x=S.doc.w/2;if(m==='r')l.x=S.doc.w-l.w/2;if(m==='t')l.y=l.h/2;if(m==='m')l.y=S.doc.h/2;if(m==='b')l.y=S.doc.h-l.h/2;});
 reg('text.add','新增文字','text, x, y（百分比）, size（字高佔畫布寬度百分比）, color, weight（400、700、900）, align',a=>{const W=S.doc.w,l=newLayer('text',{text:String(a.text||'文字').slice(0,300),font:FONTS[0][1],size:num(a.size,1,60,7)/100*W,weight:+a.weight>=800?'900':+a.weight===400?'400':'700',italic:false,color:hexOk(a.color,'#111111'),stroke:'#ffffff',strokeW:0,align:['left','center','right'].includes(a.align)?a.align:'center',lh:1.25,ls:0,x:num(a.x,0,100,50)/100*W,y:num(a.y,0,100,50)/100*S.doc.h});measureText(l);addAbove(l);});
@@ -4682,4 +4684,19 @@ var drawCrop;
     stroke(st,pts);if(!st.n)return{nocommit:true,result:{erased:0}};S._lbl='背景橡皮擦';commit();return{nocommit:true,result:{erased:st.n}};});
   reg('image.defringe','去除邊緣色（去背後的光暈、白邊、黑邊）','layer, mode defringe/white/black, width（像素）',a=>{const l=cmdL(a);const n=defringe(l,a);S._lbl=a.mode==='white'?'去白邊':a.mode==='black'?'去黑邊':'去除邊緣色';commit();buildProps();return n;});
   reg('eraser.bgOptions','背景橡皮擦的設定','sampling, limits, tolerance, protect',a=>{if(a.sampling)BG.samp=a.sampling;if(a.limits)BG.lim=a.limits;if(a.tolerance!=null)BG.tol=Math.max(1,Math.min(100,+a.tolerance));if(a.protect!=null)BG.prot=!!a.protect;save();bar&&bar._sync&&bar._sync();return{nocommit:true,result:{...BG}};});
+})();
+/* v352 圖層樣式「緞面」（像 Photoshop 的緞面）：把圖層形狀沿光線角度往兩邊各推 dist、各自模糊 size，兩張相減取絕對值（中間交疊的地方暗、邊緣附近亮，像布料的光澤波紋），
+   inv＝反過來；結果當透明度乘上顏色，只留在圖層形狀裡，用指定的混合模式疊上去。樣式在 FXD.sa（styled() 裡 bv 前面呼叫 psSatin）。 */
+(function(){
+  function satin(b,shape,W,H,q,r){const a=q.angle*Math.PI/180,dx=Math.cos(a)*q.dist*r,dy=-Math.sin(a)*q.dist*r,bl=Math.max(0,q.size*r/2);
+    const m=mk(W,H),c=m.getContext('2d');c.fillStyle='#000';c.fillRect(0,0,W,H);
+    const wh=mk(W,H),w=wh.getContext('2d');w.drawImage(shape,0,0);w.globalCompositeOperation='source-in';w.fillStyle='#fff';w.fillRect(0,0,W,H);
+    c.filter=bl>0?`blur(${bl}px)`:'none';c.drawImage(wh,dx,dy);c.globalCompositeOperation='difference';c.drawImage(wh,-dx,-dy);c.filter='none';
+    const id=c.getImageData(0,0,W,H),d=id.data,[R,G,B]=hexRGB(q.color);for(let i=0;i<d.length;i+=4){let v=d[i];if(q.inv===true||q.inv==='true')v=255-v;d[i]=R;d[i+1]=G;d[i+2]=B;d[i+3]=v;}c.globalCompositeOperation='source-over';c.putImageData(id,0,0);
+    c.globalCompositeOperation='destination-in';c.drawImage(shape,0,0);
+    const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(b.canvas,0,0);tc.globalCompositeOperation=q.mode||'multiply';tc.drawImage(m,0,0);tc.globalCompositeOperation='destination-in';tc.drawImage(m,0,0);
+    b.save();b.globalCompositeOperation='source-atop';b.globalAlpha=q.alpha;b.drawImage(t,0,0);b.restore();}
+  window.psSatin=satin;
+  const i=FXUI.findIndex(x=>x[0]==='bv');FXUI.splice(i<0?FXUI.length:i,0,['sa','緞面（布料光澤）',[['color','顏色'],['mode','混合模式',BLENDS],['alpha','強度',0,100,100],['angle','角度',0,360,1],['dist','距離',0,100,1],['size','大小（模糊）',0,100,1],['inv','反轉',[['true','是（邊緣亮、中間暗）'],['false','否（中間亮）']]]]]);
+  const _ss=setStyle;setStyle=function(l,name,on,params){if(name==='satin'||name==='sa'){const o=fxGet(l,'sa');o.on=on!==false;Object.assign(o,params||{});if(params&&'inv' in params)o.inv=params.inv===true||params.inv==='true';return;}return _ss.apply(this,arguments);};
 })();
