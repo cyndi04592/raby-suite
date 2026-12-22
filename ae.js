@@ -939,3 +939,44 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';t.textContent='效果數值不能做關鍵影格；投影和光暈照這層的形狀（透明的地方）算。';box.append(t);
     const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/^抖動/.test(x.textContent))||h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
+/* v181 運動路徑（像動畫軟體在畫面上顯示的位置路徑）：選取的圖層位置（x、y）有 2 個以上關鍵影格時，停著時在畫面畫出路徑：
+   每一格一個小點（點越密＝越慢）、關鍵影格是方塊（目前時間那格實心）。拖方塊＝改那一格的位置（另一軸沒有關鍵影格時自動補）。
+   `l.mps`＝路徑變平滑曲線（x、y 各自用 Catmull-Rom 穿過每個關鍵影格，時間的快慢照原本的變化方式），`l.ao`＝沿路徑轉向（旋轉加上路徑方向的角度，像車子跟著路轉彎）。
+   限制：有父圖層時拖方塊是照畫面方向加減，父圖層有轉的話方向會偏。 */
+(function(){
+  let showPath=true;try{showPath=localStorage.getItem('raby_ae_mpath')!=='0';}catch(e){}
+  const _val=val;val=function(l,k,t){if(!l.mps||(k!=='x'&&k!=='y'))return _val.apply(this,arguments);const a=l.kf&&l.kf[k];if(!a||a.length<3)return _val.apply(this,arguments);
+    if(t<=a[0].t)return a[0].v;const n=a.length;if(t>=a[n-1].t)return a[n-1].v;let i=0;while(i<n-2&&t>=a[i+1].t)i++;const p=a[i],q=a[i+1],u=ez(p.e||'inout',(t-p.t)/(q.t-p.t));
+    const P0=(a[i-1]||p).v,P1=p.v,P2=q.v,P3=(a[i+2]||q).v,u2=u*u,u3=u2*u;return .5*(2*P1+(-P0+P2)*u+(2*P0-5*P1+4*P2-P3)*u2+(-P0+3*P1-3*P2+P3)*u3);};
+  const hasPath=l=>l&&l.kf&&((l.kf.x||[]).length+(l.kf.y||[]).length)>=2&&new Set([...(l.kf.x||[]),...(l.kf.y||[])].map(k=>+k.t.toFixed(3))).size>=2;
+  const _st=state;state=function(l,t){const s=_st.apply(this,arguments);if(l&&l.ao&&hasPath(l)){const d=.02,x0=val(l,'x',t-d),y0=val(l,'y',t-d),x1=val(l,'x',t+d),y1=val(l,'y',t+d),dx=(x1-x0)*C.w,dy=(y1-y0)*C.h;
+      let ang;if(Math.hypot(dx,dy)>1e-6)ang=Math.atan2(dy,dx);else{/* 停著的時候：沿用最近一次有在動的方向 */for(let k=1;k<200&&ang==null;k++){const tt=t-k*.05,a0=val(l,'x',tt-d),b0=val(l,'y',tt-d),a1=val(l,'x',tt+d),b1=val(l,'y',tt+d),ex=(a1-a0)*C.w,ey=(b1-b0)*C.h;if(Math.hypot(ex,ey)>1e-6)ang=Math.atan2(ey,ex);if(tt<0)break;}
+        if(ang==null){for(let k=1;k<200&&ang==null;k++){const tt=t+k*.05,a0=val(l,'x',tt-d),b0=val(l,'y',tt-d),a1=val(l,'x',tt+d),b1=val(l,'y',tt+d),ex=(a1-a0)*C.w,ey=(b1-b0)*C.h;if(Math.hypot(ex,ey)>1e-6)ang=Math.atan2(ey,ex);}}}
+      if(ang!=null)s.rot+=ang*180/Math.PI;}return s;};
+  const keyTs=l=>[...new Set([...(l.kf.x||[]),...(l.kf.y||[])].map(k=>+k.t.toFixed(4)))].sort((a,b)=>a-b);
+  const posAt=(l,t)=>{const s=state(l,t);return[s.x/100*C.w,s.y/100*C.h];};
+  const _d=draw;draw=function(){const r=_d.apply(this,arguments);const l=sel();if(!showPath||!l||C.playing||exporting||!hasPath(l)||l.type==='camera')return r;
+    const T=keyTs(l),t0=Math.max(l.in,T[0]),t1=Math.min(l.out-1e-3,T[T.length-1]);if(t1<=t0)return r;const fps=C.fps||30,K=C.w/Math.max(1,cv.getBoundingClientRect().width||C.w),sz=5*K,lw=1.3*K;ctx.save();ctx.setTransform(1,0,0,1,0,0);
+    ctx.strokeStyle='#4da3ffaa';ctx.lineWidth=lw;ctx.beginPath();for(let t=t0,i=0;t<=t1+1e-6;t+=1/fps/2,i++){const p=posAt(l,t);i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]);}ctx.stroke();
+    ctx.fillStyle='#4da3ff';for(let t=t0;t<=t1+1e-6;t+=1/fps){const p=posAt(l,t);ctx.beginPath();ctx.arc(p[0],p[1],1.8*K,0,7);ctx.fill();}
+    T.forEach(t=>{if(t<l.in-1e-6||t>l.out)return;const p=posAt(l,t),cur=Math.abs(t-C.t)<1/240;ctx.fillStyle=cur?'#4da3ff':'#fff';ctx.strokeStyle='#4da3ff';ctx.lineWidth=lw*1.5;ctx.fillRect(p[0]-sz,p[1]-sz,sz*2,sz*2);ctx.strokeRect(p[0]-sz,p[1]-sz,sz*2,sz*2);});
+    ctx.restore();return r;};
+  function moveKey(l,t,dx,dy){const T=keyTs(l);l.kf={...l.kf};for(const [k,d] of[['x',dx],['y',dy]]){let a=(l.kf[k]||[]).map(f=>({...f}));if(!a.length)a=T.map(tt=>({t:tt,v:_val(l,k,tt),e:'inout'}));
+      let f=a.find(f=>Math.abs(f.t-t)<1/240);if(!f){f={t,v:val(l,k,t),e:'inout'};a.push(f);a.sort((p,q)=>p.t-q.t);}f.v=+(f.v+d).toFixed(3);l.kf[k]=a;}}
+  window.aeMoveKey=moveKey;
+  const ptOf=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*C.w,(e.clientY-r.top)/r.height*C.h];};
+  cv.addEventListener('pointerdown',e=>{if(e.button||C.playing||!showPath)return;const l=sel();if(!hasPath(l)||l.type==='camera')return;const p=ptOf(e),r0=cv.getBoundingClientRect(),tol=9*C.w/r0.width;
+    let best=null,bd=tol;keyTs(l).forEach(t=>{if(t<l.in-1e-6||t>l.out)return;const q=posAt(l,t),d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=t;}});if(best==null)return;
+    e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);const snap=JSON.stringify(l.kf);let moved=false;C.t=best;
+    const mv=ev=>{const q=ptOf(ev);let dx=q[0]-p[0],dy=q[1]-p[1];if(ev.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}l.kf=JSON.parse(snap);moveKey(l,best,dx/C.w*100,dy/C.h*100);moved=true;draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved){commit();buildProps&&buildProps();}};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  reg('layer.motionPath','運動路徑：讓位置路徑變平滑曲線、沿路徑轉向，或改某一格關鍵影格的位置','layer, smooth（true／false 路徑變平滑曲線）, orient（true／false 沿路徑轉向）, show（true／false 畫面顯示路徑）, key（{t 秒, dx, dy 畫面 %}：移動那一格）',a=>{
+    if(a.show!=null){showPath=!!a.show;try{localStorage.setItem('raby_ae_mpath',showPath?'1':'0');}catch(e){}}const l=cmdLayer(a);
+    if(a.smooth!=null)l.mps=!!a.smooth||undefined;if(a.orient!=null)l.ao=!!a.orient||undefined;if(a.key){if(!hasPath(l))throw new Error('這層的位置沒有 2 個以上關鍵影格');moveKey(l,+a.key.t,+a.key.dx||0,+a.key.dy||0);}
+    commit();buildProps&&buildProps();return{smooth:!!l.mps,orient:!!l.ao,keys:hasPath(l)?keyTs(l):[]};});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='camera'||l.type==='audio')return;const P=$('#props'),box=el('div'),h=el('h4');h.textContent='運動路徑';box.append(h);
+    const ok=hasPath(l);const chk=(t,v,f,dis)=>{const c=el('input');c.type='checkbox';c.checked=v;c.disabled=!!dis;c.onchange=()=>{f(c.checked);c.blur();};const lb=el('label');lb.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';lb.append(c,document.createTextNode(t));return lb;};
+    box.append(chk('在畫面上顯示路徑（可以拖方塊改位置）',showPath,v=>runCmd('layer.motionPath',{layer:l.id,show:v})),chk('路徑變平滑曲線',!!l.mps,v=>runCmd('layer.motionPath',{layer:l.id,smooth:v}),!ok),chk('沿路徑轉向（跟著路轉彎）',!!l.ao,v=>runCmd('layer.motionPath',{layer:l.id,orient:v}),!ok));
+    const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';t.textContent=ok?'點越密＝走越慢。Shift 拖＝只水平或只垂直。':'先在「位置」按碼表，在兩個不同時間各記一格，這裡才有路徑。';box.append(t);
+    const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/^效果（投影/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
