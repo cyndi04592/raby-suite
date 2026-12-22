@@ -2902,3 +2902,80 @@ window.lrRedEye=(function(){
     ps.forEach(p=>{const s={...p.s};if(a.amount!=null)s.sharp=Math.round(cl(+a.amount,0,100));if(a.radius!=null)s.shr=Math.round((+a.radius-.5)/2.5*100);if(a.detail!=null)s.shd=Math.round(cl(+a.detail,0,100));if(a.masking!=null)s.smask=Math.round(cl(+a.masking,0,100));p.s=s;});
     const s=ps[0].s;return{amount:s.sharp||0,radius:+(.5+(s.shr??20)/100*2.5).toFixed(2),detail:s.shd??25,masking:s.smask||0,count:ps.length};});
 })();
+/* v391 智慧挑片（像相片軟體的「輔助挑片」）：每張照片算清楚程度（亮度拉普拉斯平方，16×16 一格，取最清楚的 10% 格子平均，
+   所以背景虛化、主體清楚的照片不會被當成糊掉）、曝光問題（太亮沒細節／太暗）、相似程度（9×8 差異雜湊，連拍、同一個構圖），
+   照底片條順序把相鄰又相似的接成一組。每組最清楚那張＝最佳，比最佳（單張時比全部的中位數）差很多的＝模糊。
+   結果放在 p._cull（不存檔），底片條縮圖左下角綠「最佳」、紅「模糊」、黃「過曝／太暗」。可以一次標旗標（最佳留用、模糊不要）、
+   選出模糊的、或把每組收成堆疊（v320）。不是 AI：閉眼、表情、構圖好不好看不出來。 */
+(function(){
+  const N=512;
+  function feats(p){const src=p.bm;if(!src)return null;const k=Math.min(1,N/Math.max(p.w,p.h)),w=Math.max(16,Math.round(p.w*k)),h=Math.max(16,Math.round(p.h*k));
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);const d=x.getImageData(0,0,w,h).data;
+    const g=new Float32Array(w*h);let hi=0,lo=0,sum=0;for(let i=0,j=0;i<g.length;i++,j+=4){const v=.2126*d[j]+.7152*d[j+1]+.0722*d[j+2];g[i]=v;sum+=v;if(d[j]>=250&&d[j+1]>=250&&d[j+2]>=250)hi++;else if(v<=6)lo++;}
+    const B=16,bw=Math.floor(w/B),bh=Math.floor(h/B),bl=[];
+    for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){let s=0,n=0;for(let y=Math.max(1,by*B);y<Math.min(h-1,(by+1)*B);y++)for(let x2=Math.max(1,bx*B);x2<Math.min(w-1,(bx+1)*B);x2++){const i=y*w+x2,l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w];s+=l*l;n++;}if(n)bl.push(s/n);}
+    bl.sort((a,b)=>b-a);const top=Math.max(1,Math.round(bl.length*.1));let sh=0;for(let i=0;i<top;i++)sh+=bl[i];sh/=top;
+    /* 差異雜湊：9×8 灰階，左右比 */
+    const hc=document.createElement('canvas');hc.width=9;hc.height=8;const hx=hc.getContext('2d',{willReadFrequently:true});hx.imageSmoothingQuality='high';hx.drawImage(c,0,0,9,8);const hd=hx.getImageData(0,0,9,8).data,hash=[];
+    for(let y=0;y<8;y++)for(let x2=0;x2<8;x2++){const a=(y*9+x2)*4,b=a+4;hash.push(hd[a]+hd[a+1]+hd[a+2]>hd[b]+hd[b+1]+hd[b+2]?1:0);}
+    let cr=0,cg=0,cb=0;for(let j=0;j<d.length;j+=4){cr+=d[j];cg+=d[j+1];cb+=d[j+2];}const n=d.length/4;
+    return{sharp:sh,mean:sum/n,hi:hi/n,lo:lo/n,hash,col:[cr/n,cg/n,cb/n]};}
+  const ham=(a,b)=>{let s=0;for(let i=0;i<64;i++)s+=a[i]!==b[i];return s;};
+  const LEV={loose:18,normal:12,strict:7};
+  async function analyze(o={}){const ids=o.ids&&o.ids.length?o.ids:(L.sel&&L.sel.size>1?[...L.sel]:(window.lrVisible?lrVisible():L.photos).map(p=>p.id));
+    const ps=L.photos.filter(p=>ids.includes(p.id));if(ps.length<1)throw new Error('沒有照片');if(ps.length>2000)throw new Error('一次最多 2000 張');
+    if(o.similar!=null&&typeof o.similar!=='number'&&LEV[o.similar]==null)throw new Error('similar 要是 strict、normal、loose 或 0-64 的數字');
+    const th=typeof o.similar==='number'?o.similar:(LEV[o.similar]??12),bt=o.blur!=null?+o.blur:.4,F=[];
+    if(!(bt>0&&bt<1))throw new Error('blur 要在 0 到 1 之間');
+    for(let i=0;i<ps.length;i++){F.push(feats(ps[i]));if(o.onProgress&&i%8===7){o.onProgress(i+1,ps.length);await new Promise(r=>setTimeout(r));}}
+    /* 分組：照順序，跟上一張相似（雜湊差 ≤ 門檻、平均顏色差不多）就接下去 */
+    const grp=[];let g=-1;for(let i=0;i<ps.length;i++){const f=F[i];if(!f){grp.push(-1);continue;}
+      const pf=i>0?F[i-1]:null,same=pf&&ham(pf.hash,f.hash)<=th&&Math.hypot(pf.col[0]-f.col[0],pf.col[1]-f.col[1],pf.col[2]-f.col[2])<40;grp.push(same?g:++g);}
+    const sv=F.filter(Boolean).map(f=>f.sharp).sort((a,b)=>a-b),med=sv.length?sv[sv.length>>1]:1,mx=sv.length?sv[sv.length-1]:1;
+    L.photos.forEach(p=>delete p._cull);
+    const res=[];const groups={};ps.forEach((p,i)=>{if(grp[i]>=0)(groups[grp[i]]=groups[grp[i]]||[]).push(i);});
+    for(const k in groups){const m=groups[k],best=m.reduce((a,b)=>F[b].sharp>F[a].sharp?b:a,m[0]),ref=m.length>1?F[best].sharp:med;
+      for(const i of m){const f=F[i],p=ps[i],r={id:p.id,name:p.name,group:+k,size:m.length,sharp:Math.round(100*Math.log1p(f.sharp)/Math.log1p(mx)),
+        rel:Math.round(f.sharp/ref*100)/100,best:m.length>1&&i===best,blurry:f.sharp<bt*ref&&!(m.length>1&&i===best),
+        exp:f.hi>.12?'over':f.lo>.25||f.mean<35?'under':''};p._cull=r;res.push(r);}}
+    if(typeof buildStrip==='function')buildStrip();
+    const nG=Object.values(groups).filter(m=>m.length>1).length;
+    return{photos:res.length,groups:nG,best:res.filter(r=>r.best).map(r=>r.id),blurry:res.filter(r=>r.blurry).map(r=>r.id),
+      over:res.filter(r=>r.exp==='over').map(r=>r.id),under:res.filter(r=>r.exp==='under').map(r=>r.id),list:res};}
+  const run=(id,a)=>CMDS[id].run(a);
+  function last(){return L.photos.filter(p=>p._cull).map(p=>p._cull);}
+  function apply(how,o={}){const R=last();if(how!=='clear'&&!R.length)throw new Error('先按「分析」（photo.cull）');
+    if(how==='flags'){const b=R.filter(r=>r.best).map(r=>r.id),z=R.filter(r=>r.blurry).map(r=>r.id),ex=o.exposure?R.filter(r=>r.exp&&!r.best).map(r=>r.id):[];
+      if(b.length)run('photo.rate',{ids:b,flag:1});const rej=[...new Set([...z,...ex])];if(rej.length)run('photo.rate',{ids:rej,flag:-1});return{picked:b.length,rejected:rej.length};}
+    if(how==='select'){const which=o.which||'blurry',ids=R.filter(r=>which==='best'?r.best:which==='exposure'?!!r.exp:r.blurry).map(r=>r.id);L.sel=new Set(ids);if(ids.length)L.cur=ids[0];buildStrip();if(typeof syncUI==='function')syncUI();render();return{selected:ids.length};}
+    if(how==='stack'){if(!window.lrStack)throw new Error('沒有堆疊功能');const G={};R.forEach(r=>{if(r.size>1)(G[r.group]=G[r.group]||[]).push(r);});let n=0;
+      for(const k in G){const ps=G[k].map(r=>L.photos.find(p=>p.id===r.id)).filter(Boolean),b=G[k].find(r=>r.best);if(ps.length>1){lrStack.stack(ps,b?L.photos.find(p=>p.id===b.id):ps[0]);n++;}}buildStrip();return{stacks:n};}
+    if(how==='clear'){L.photos.forEach(p=>delete p._cull);buildStrip();return{cleared:true};}
+    throw new Error('how 要是 flags、select、stack 或 clear');}
+  /* 底片條小標 */
+  const _bs=buildStrip;buildStrip=function(){const x=_bs.apply(this,arguments);document.querySelectorAll('#strip .th').forEach(d=>{const p=L.photos.find(q=>q.id===+d.dataset.id);const old=d.querySelector('.cullTag');if(old)old.remove();if(!p||!p._cull)return;const r=p._cull;
+      const t=r.best?['最佳','#2fb26a']:r.blurry?['模糊','#e5484d']:r.exp==='over'?['過曝','#e0a800']:r.exp==='under'?['太暗','#e0a800']:null;if(!t)return;
+      const s=el('span','cullTag',t[0]);s.style.cssText=`position:absolute;left:3px;bottom:2px;font-size:10px;line-height:1;padding:2px 4px;border-radius:6px;background:${t[1]};color:#fff`;s.title=`清楚程度 ${r.sharp}（是比較對象的 ${Math.round(r.rel*100)}%）${r.size>1?'，同一組 '+r.size+' 張':''}`;d.append(s);});return x;};
+  /* 對話框 */
+  let dlg=null;
+  function ui(){if(!L.photos.length)return toast('請先加入照片');if(!dlg){dlg=el('dialog','cullDlg');dlg.style.cssText='min-width:380px;max-width:520px';
+      dlg.innerHTML=`<h3 style="margin:0 0 8px">智慧挑片</h3><p style="font-size:12px;opacity:.75;margin:0 0 10px">照清楚程度、曝光、相似程度幫你初篩：連拍、同一個構圖的會分成一組，挑出最清楚的那張，標出比較糊的。不是 AI，閉眼、表情、構圖要自己看。</p>
+      <label style="display:flex;gap:8px;align-items:center;margin:6px 0">照片 <select class="cw"><option value="vis">目前看得到的全部</option><option value="sel">選取的</option></select></label>
+      <label style="display:flex;gap:8px;align-items:center;margin:6px 0">相似的算一組 <select class="cs"><option value="strict">嚴格（幾乎一樣）</option><option value="normal" selected>一般（連拍）</option><option value="loose">寬鬆（同一個場景）</option></select></label>
+      <label style="display:flex;gap:8px;align-items:center;margin:6px 0">模糊門檻 <input class="cb" type="range" min="20" max="70" value="40"><span class="cbv">40%</span></label>
+      <div class="cr" style="font-size:13px;margin:10px 0;min-height:40px"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px"><button class="ca">分析</button><button class="cf" disabled>標旗標（最佳留用、模糊不要）</button><button class="csel" disabled>選出模糊的</button><button class="cst" disabled>每組收成堆疊</button><button class="cc">關閉</button></div>`;document.body.append(dlg);
+      const q=s=>dlg.querySelector(s);q('.cb').oninput=()=>q('.cbv').textContent=q('.cb').value+'%';q('.cc').onclick=()=>dlg.close();
+      q('.ca').onclick=async()=>{const ids=q('.cw').value==='sel'&&L.sel&&L.sel.size?[...L.sel]:(window.lrVisible?lrVisible():L.photos).map(p=>p.id);q('.cr').textContent='分析中…';
+        try{const r=await analyze({ids,similar:q('.cs').value,blur:q('.cb').value/100,onProgress:(i,n)=>q('.cr').textContent=`分析中 ${i}/${n}`});
+          q('.cr').innerHTML=`${r.photos} 張：相似的 <b>${r.groups}</b> 組（每組挑出 1 張最佳）、模糊 <b>${r.blurry.length}</b> 張、過曝 ${r.over.length}、太暗 ${r.under.length}。<br><span style="opacity:.7">縮圖左下角有標記，滑上去看清楚程度。</span>`;['.cf','.csel','.cst'].forEach(s=>q(s).disabled=false);}catch(e){q('.cr').textContent=e.message;}};
+      q('.cf').onclick=()=>{const r=apply('flags');toast(`已標旗標：${r.picked} 張留用、${r.rejected} 張不要（只是旗標，照片沒刪）`);};
+      q('.csel').onclick=()=>{const r=apply('select');toast(r.selected?'已選取 '+r.selected+' 張模糊的':'沒有模糊的照片');};
+      q('.cst').onclick=()=>{const r=apply('stack');toast(r.stacks?'已收成 '+r.stacks+' 疊（封面＝最佳）':'沒有 2 張以上的組');};}
+    dlg.showModal();}
+  window.lrCull={analyze,apply,feats};
+  reg('photo.cull','智慧挑片：分析清楚程度、曝光、相似照片分組','ids（不給＝選取的或看得到的全部）, similar（strict/normal/loose 或雜湊差 0-64）, blur（模糊門檻 0-1，預設 0.4）',async a=>({nocommit:true,result:await analyze(a||{})}));
+  reg('photo.cullApply','套用智慧挑片的結果','how（flags＝最佳留用、模糊不要；select＝選出 which blurry/best/exposure；stack＝每組收成堆疊；clear＝拿掉標記）, exposure（flags 時連過曝太暗也標不要）, which',a=>({nocommit:true,result:apply(String((a||{}).how||'flags'),a||{})}));
+  reg('photo.cullPanel','打開智慧挑片視窗','',()=>({nocommit:true,result:(ui(),true)}));
+  const ref=document.getElementById('bSurvey');if(ref){const b=el('button','','智慧挑片');b.id='bCull';b.title='幫你初篩：連拍分組挑最清楚的、標出模糊和過曝的';b.onclick=ui;ref.after(b);}
+})();
