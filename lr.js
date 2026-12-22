@@ -2061,3 +2061,21 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   reg('smartCollection.delete','刪掉智慧型相簿','name',a=>{del(a.name);return true;});
   reg('smartCollection.list','列出智慧型相簿和張數','',async()=>{await needExif();return Object.keys(SM).map(n=>({name:n,any:!!SM[n].any,rules:SM[n].rules,count:count(n)}));});
 })();
+/* v273 自動同步（像相片管理軟體的「自動同步」開關）：打開後，多選幾張照片時，在目前這張改的每一個設定都會即時套到其他選取的照片。
+   commit 包一層：拿上一步記錄裡這張的設定比對，改到的欄位（深拷貝）照抄到其他選取的照片；去除雜物（sp，位置是每張自己的）不抄。
+   一鍵變好看（autoEnhance）會在每一張各自重算，不是抄同樣的數字。開關存在 localStorage raby_lr_autosync，上方按鈕會顯示「自動同步：開」。 */
+(function(){
+  const KEY='raby_lr_autosync';let on=false;try{on=localStorage.getItem(KEY)==='1';}catch(e){}
+  const SKIP=new Set(['sp']);let autoDone=false,busy=false,last=0;
+  const others=()=>{const p=cur();if(!on||!p||!L.sel||L.sel.size<2||!L.sel.has(p.id))return[];return L.photos.filter(q=>q!==p&&L.sel.has(q.id));};
+  const _ae=autoEnhance;autoEnhance=function(p){const r=_ae.apply(this,arguments);if(!busy&&p===cur()){const o=others();if(o.length){busy=true;try{const keepCur=L.cur;o.forEach(q=>{L.cur=q.id;geoKey='';try{_ae(q);}catch(e){}});L.cur=keepCur;geoKey='';render();}finally{busy=false;}/* 每張要換成目前照片才畫得到它自己的樣子 */autoDone=true;}}return r;};
+  const _c=commit;commit=function(){const p=cur(),o=others();if(p&&o.length&&!busy){if(autoDone){autoDone=false;}else{const h=hist[hi];const i=h?h.ids.indexOf(p.id):-1;const prev=i>=0?h.s[i]:null;
+      if(prev){const ch=Object.keys({...prev,...p.s}).filter(k=>!SKIP.has(k)&&JSON.stringify(prev[k])!==JSON.stringify(p.s[k]));
+        if(ch.length){const src=cps(p.s);o.forEach(q=>{const s=cps(q.s);ch.forEach(k=>{if(src[k]===undefined)delete s[k];else s[k]=src[k]&&typeof src[k]==='object'?JSON.parse(JSON.stringify(src[k])):src[k];});q.s=s;});last=o.length;}}}}
+    return _c.apply(this,arguments);};
+  function set(v){on=!!v;try{localStorage.setItem(KEY,on?'1':'0');}catch(e){}btn&&paint();return on;}
+  let btn=null;const paint=()=>{btn.textContent=on?'自動同步：開':'自動同步';btn.classList.toggle('on',on);btn.style.borderColor=on?'var(--acc,#4af)':'';btn.style.color=on?'var(--acc,#4af)':'';};
+  const s=document.getElementById('bSync');if(s){btn=el('button','','自動同步');btn.id='bAutoSync';btn.title='打開後：多選幾張照片，在目前這張改的設定會即時套到其他選取的照片（去除雜物不會套）';btn.onclick=()=>{set(!on);toast(on?'自動同步已打開：多選照片後，改目前這張會一起改其他選取的照片':'自動同步已關閉');};s.after(btn);paint();}
+  window.lrAutoSync={get:()=>on,set,others:()=>others().map(q=>q.id)};
+  reg('sync.auto','自動同步開關：多選時改目前這張，其他選取的照片一起改','on（true／false，不給＝切換）',a=>{set(a&&a.on!=null?!!a.on:!on);return{nocommit:true,result:{on,targets:others().length}};});
+})();
