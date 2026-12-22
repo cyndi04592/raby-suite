@@ -1291,7 +1291,7 @@ reg('stroke.outline','線條轉成形狀（外框化筆畫）：把選取物件�
   svg.addEventListener('contextmenu',e=>{e.preventDefault();close();const raw=toDoc(e),h=hitObj(e,raw);if(h&&!S.sel.includes(h.id)&&!Lk(h))setSel([h.id]);const l=selObjs(),has=l.length>0,txt=l.some(o=>o.type==='text'),strk=l.some(o=>['rect','ellipse','path'].includes(o.type)&&o.stroke&&o.stroke.on);
     const run=f=>()=>{close();try{const r=f();if(r&&r.catch)r.catch(er=>toast(er.message));}catch(er){toast(er.message);}};
     const items=[has&&['複製','Ctrl+C',()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true}))],['貼上','Ctrl+V',()=>pasteClip()],null,
-      txt&&['文字轉成外框（建立外框）','Ctrl+Shift+O',outlineSelText],strk&&['線條轉成形狀（外框化筆畫）','',outlineSelStroke],has&&l.some(o=>['rect','ellipse','path'].includes(o.type))&&['位移路徑…','',offsetUI],has&&l.some(o=>o.type==='rect'||o.type==='ellipse')&&['轉成路徑','',()=>{convertSel();commit();}],(txt||strk)&&null,
+      txt&&['文字轉成外框（建立外框）','Ctrl+Shift+O',outlineSelText],strk&&['線條轉成形狀（外框化筆畫）','',outlineSelStroke],has&&l.some(o=>['rect','ellipse','path'].includes(o.type))&&['位移路徑…','',offsetUI],has&&l.some(o=>['rect','path'].includes(o.type))&&['轉角變圓…','',()=>window.roundUI&&roundUI()],has&&l.some(o=>o.type==='rect'||o.type==='ellipse')&&['轉成路徑','',()=>{convertSel();commit();}],(txt||strk)&&null,
       l.length>1&&['群組','Ctrl+G',groupSel],has&&l.some(o=>o.g)&&['解散群組','Ctrl+Shift+G',ungroupSel],l.length>1&&['建立剪裁遮色片','Ctrl+7',makeClip],
       has&&['移到最上面','Ctrl+Shift+]',()=>order('top')],has&&['上移一層','Ctrl+]',()=>order('up')],has&&['下移一層','Ctrl+[',()=>order('down')],has&&['移到最下面','Ctrl+Shift+[',()=>order('bot')],null,
       has&&['匯出選取的物件（每個一個檔）…','',()=>window.assetUI&&assetUI()],null,has&&['水平翻轉','',()=>flip(true)],has&&['垂直翻轉','',()=>flip(false)],has&&['鎖定','Ctrl+2',lockSel],has&&['隱藏','Ctrl+3',hideSel],has&&['刪除','Delete',()=>{S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];commit();}],
@@ -1943,4 +1943,22 @@ function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=
     document.body.append(d);d.querySelector('#asF').value=P.f||'png';const ks=P.k||[1,2];d.querySelectorAll('#asK input').forEach(c=>c.checked=ks.includes(+c.value));d.showModal();d.querySelector('#asC').onclick=()=>{d.close();d.remove();};
     d.querySelector('#asG').onclick=async()=>{const f=d.querySelector('#asF').value,k=[...d.querySelectorAll('#asK input')].filter(c=>c.checked).map(c=>+c.value),p=+d.querySelector('#asP').value||0,z=d.querySelector('#asZ').checked;if(f!=='svg'&&!k.length)return toast('至少勾一個倍數');
       localStorage.setItem('raby_ai_asset',JSON.stringify({f,k,p,z}));d.close();d.remove();try{const r=await exportAssets(null,{format:f,scales:k,pad:p,zip:z});toast('已匯出 '+r.length+' 個檔');}catch(e){toast(e.message);}};};
+})();
+/* v120 轉角變圓（像專業向量軟體的「即時轉角」，但做完是一般路徑）：選取路徑的尖角（沒有把手的錨點）換成兩個錨點＋一段圓弧。
+   直接選取工具選了一個錨點時只改那一個。矩形就直接改圓角（還是矩形，可以再改）。半徑太大時會縮到兩邊線段一半的長度。 */
+(function(){
+  const sharp=n=>Math.abs(n.ix-n.x)<1e-6&&Math.abs(n.iy-n.y)<1e-6&&Math.abs(n.ox-n.x)<1e-6&&Math.abs(n.oy-n.y)<1e-6;
+  function roundNode(nodes,i,closed,r){const n=nodes.length,cur=nodes[i];if(!closed&&(i===0||i===n-1))return null;if(!sharp(cur))return null;
+    const pv=nodes[(i-1+n)%n],nx=nodes[(i+1)%n],inP=(Math.abs(pv.ox-pv.x)>1e-6||Math.abs(pv.oy-pv.y)>1e-6)?[pv.ox,pv.oy]:[pv.x,pv.y],outP=(Math.abs(nx.ix-nx.x)>1e-6||Math.abs(nx.iy-nx.y)>1e-6)?[nx.ix,nx.iy]:[nx.x,nx.y];
+    let d1=[cur.x-inP[0],cur.y-inP[1]],d2=[outP[0]-cur.x,outP[1]-cur.y];const l1=Math.hypot(...d1),l2=Math.hypot(...d2);if(l1<1e-6||l2<1e-6)return null;d1=[d1[0]/l1,d1[1]/l1];d2=[d2[0]/l2,d2[1]/l2];
+    const cosT=-(d1[0]*d2[0]+d1[1]*d2[1]),th=Math.acos(clamp(cosT,-1,1));if(th<.02||th>Math.PI-.02)return null;
+    const L1=Math.hypot(cur.x-pv.x,cur.y-pv.y),L2=Math.hypot(nx.x-cur.x,nx.y-cur.y);let t=r/Math.tan(th/2);const tm=Math.min(L1,L2)*.5;let rr=r;if(t>tm){t=tm;rr=t*Math.tan(th/2);}
+    const h=4/3*Math.tan((Math.PI-th)/4)*rr,P1=N(cur.x-d1[0]*t,cur.y-d1[1]*t),P2=N(cur.x+d2[0]*t,cur.y+d2[1]*t);P1.ox=P1.x+d1[0]*h;P1.oy=P1.y+d1[1]*h;P2.ix=P2.x-d2[0]*h;P2.iy=P2.y-d2[1]*h;P1.t='c';P2.t='c';return[P1,P2];}
+  function roundObj(o,r,only){if(o.type==='rect'){o.r=Math.min(r,Math.min(o.w,o.h)/2);return 4;}if(o.type!=='path')return 0;let k=0;
+    o.subs=o.subs.map((sb,si)=>{const out=[];sb.nodes.forEach((nd,ni)=>{if(only&&!(only.si===si&&only.ni===ni)){out.push(nd);return;}const q=roundNode(sb.nodes,ni,sb.closed,r);if(q){out.push(...q);k++;}else out.push(nd);});return{closed:sb.closed,nodes:out};});return k;}
+  function roundSel(r,ids){r=+r;if(!(r>0))throw new Error('半徑要大於 0');const only=S.tool==='direct'&&S.node&&S.edit?S.node:null;const l=ids?ids.map(byId).filter(Boolean):(only?[byId(S.edit)].filter(Boolean):selObjs());
+    if(!l.length)throw new Error('先選路徑或矩形');let k=0;for(const o of l){if(Lk(o))continue;k+=roundObj(o,r,only&&o.id===S.edit?only:null);}if(!k)throw new Error('沒有找到尖的轉角（已經是曲線的錨點不會改）');if(only)S.node=null;S._lbl='轉角變圓';commit();return k;}
+  window.roundUI=async()=>{try{const v=await rabyAsk('轉角半徑（像素）'+(S.tool==='direct'&&S.node?'：只改選取的那個錨點':'：所有尖角'),'12');if(v==null)return;const k=roundSel(+v);toast('已把 '+k+' 個轉角變圓');}catch(e){toast(e.message);}};
+  reg('path.roundCorners','轉角變圓：把路徑的尖角變成圓弧（矩形就改圓角）','radius（像素）, objects（id 陣列，不給＝選取的；直接選取工具選了錨點就只改那一個）',a=>roundSel(a.radius,a.objects));
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(['轉角變圓…','',()=>roundUI()]);
 })();
