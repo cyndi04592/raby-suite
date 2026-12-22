@@ -1653,3 +1653,66 @@ var aePcReset;
       box.append(el('div','hint','不是 AI：主體有跟背景同色的衣服或東西會一起被去掉。'));}
     const at=P.querySelector('.esBox')||P.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
+/* v276 扭曲效果（像動畫軟體的波浪扭曲、亂流置換、漩渦、膨脹、漣漪，做法自己寫）：l.dst={k:'wave'|'turb'|'twirl'|'bulge'|'ripple',amt,size,sp,dir,fin,fout}（換新物件）。
+   drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（含遮罩、效果、3D、父子）→ 只取這層外框（加上扭曲量的邊）做像素位移（每 6 像素算一格位移再內插，雙線性取樣）→ 疊回。
+   用「圖層開始後的秒數」算，不用亂數，所以匯出每次一樣。fin＝開頭幾秒內扭曲慢慢消失（從扭曲變正常），fout＝最後幾秒慢慢變扭曲；設了其中一個，其他時間就不扭曲（只在進出場作用）。 */
+(function(){
+  const keep=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const KINDS={wave:'波浪',turb:'亂流（水波晃動）',twirl:'漩渦',bulge:'膨脹／縮小',ripple:'漣漪'};
+  const PRE={wave:['波浪飄動',{k:'wave',amt:22,size:180,sp:1,dir:'h'}],flag:['旗子飄',{k:'wave',amt:16,size:300,sp:1.5,dir:'v'}],water:['水中晃動',{k:'turb',amt:14,size:120,sp:1}],heat:['熱氣扭曲',{k:'turb',amt:6,size:40,sp:2}],
+    twirlIn:['漩渦轉進來',{k:'twirl',amt:300,size:100,sp:0,fin:1}],bulge:['放大鏡膨脹',{k:'bulge',amt:50,size:70,sp:0}],pulse:['一縮一放',{k:'bulge',amt:35,size:80,sp:1.5}],ripple:['水波漣漪',{k:'ripple',amt:12,size:90,sp:1.2}],
+    glitchIn:['晃動進場',{k:'turb',amt:60,size:60,sp:4,fin:.8}]};
+  const H=(x,y,z)=>{let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,2147483647);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;};
+  const sm=t=>t*t*(3-2*t);
+  function vn(x,y,z,s){const X=Math.floor(x),Y=Math.floor(y),Z=Math.floor(z),fx=sm(x-X),fy=sm(y-Y),fz=sm(z-Z);let r=0;
+    for(let k=0;k<2;k++){const a=H(X+s,Y,Z+k)*(1-fx)+H(X+1+s,Y,Z+k)*fx,b=H(X+s,Y+1,Z+k)*(1-fx)+H(X+1+s,Y+1,Z+k)*fx;r+=(a*(1-fy)+b*fy)*(k?fz:1-fz);}return r;}
+  function amtK(l,t){const D=l.dst,s=t-l.in,e=l.out-t;if(!(D.fin>0)&&!(D.fout>0))return 1;let k=0;if(D.fin>0&&s<D.fin)k=Math.max(k,1-sm(Math.max(0,s/D.fin)));if(D.fout>0&&e<D.fout)k=Math.max(k,sm(1-Math.max(0,e/D.fout)));return k;}
+  /* 回傳 (x,y) 的來源位置（畫面像素） */
+  function mapper(l,t,bb,K){const D=l.dst,s=t-l.in,A=(D.amt??20)*K,sz=Math.max(4,(D.size??100)*K),sp=D.sp??1,cx=bb.x,cy=bb.y,R=Math.max(8,Math.hypot(bb.w,bb.h)/2*(D.size??100)/100);
+    switch(D.k){
+      case'wave':{const ph=s*sp*2*Math.PI;return D.dir==='v'?(x,y)=>[x,y+A*Math.sin(2*Math.PI*x/sz-ph)]:(x,y)=>[x+A*Math.sin(2*Math.PI*y/sz-ph),y];}
+      case'turb':{const z=s*sp;return(x,y)=>{const u=x/sz,v=y/sz,n1=vn(u,v,z,0)*.65+vn(u*2.1,v*2.1,z*1.7,7)*.35,n2=vn(u,v,z,31)*.65+vn(u*2.1,v*2.1,z*1.7,53)*.35;return[x+A*(n1-.5)*2,y+A*(n2-.5)*2];};}
+      case'twirl':{const ang=(D.amt??90)*Math.PI/180*(sp?Math.sin(s*sp*Math.PI):1)*(A/((D.amt??90)*K||1));return(x,y)=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(r>=R)return[x,y];const f=1-r/R,a=-ang*f*f,c=Math.cos(a),si=Math.sin(a);return[cx+dx*c-dy*si,cy+dx*si+dy*c];};}
+      case'bulge':{const m=(D.amt??50)/100*(sp?Math.sin(s*sp*2*Math.PI):1)*(A/((D.amt??50)*K||1));return(x,y)=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy);if(r>=R||!r)return[x,y];const q=r/R,f=Math.pow(q,m>0?1+m:1/(1-m))/q;return[cx+dx*f,cy+dy*f];};}
+      case'ripple':{const ph=s*sp*2*Math.PI;return(x,y)=>{const dx=x-cx,dy=y-cy,r=Math.hypot(dx,dy)||1;if(r>=R)return[x,y];const fo=1-r/R,d=A*Math.sin(2*Math.PI*r/sz-ph)*fo;return[x+dx/r*d,y+dy/r*d];};}}
+    return null;}
+  function apply(l,t){const bb=l._bb;if(!bb||!(bb.w>0))return;const D=l.dst,K=cv.width/1920,ak=amtK(l,t);if(ak<=.001)return;
+    const L={...l,dst:{...D,amt:(D.amt??20)*ak}};const f=mapper(L,t,bb,K);if(!f)return;
+    const half=Math.hypot(bb.w,bb.h)/2,mg=(D.k==='wave'||D.k==='turb'||D.k==='ripple')?(D.amt??20)*K*ak+2:2;
+    const x0=Math.max(0,Math.floor(bb.x-half-mg)),y0=Math.max(0,Math.floor(bb.y-half-mg)),x1=Math.min(cv.width,Math.ceil(bb.x+half+mg)),y1=Math.min(cv.height,Math.ceil(bb.y+half+mg)),w=x1-x0,h=y1-y0;if(w<2||h<2)return;
+    const id=ctx.getImageData(x0,y0,w,h),S=id.data,O=new Uint8ClampedArray(S.length),G=6,gw=Math.ceil(w/G)+1,gh=Math.ceil(h/G)+1,MX=new Float32Array(gw*gh),MY=new Float32Array(gw*gh);
+    for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const p=f(x0+i*G,y0+j*G);MX[j*gw+i]=p[0]-x0;MY[j*gw+i]=p[1]-y0;}
+    for(let y=0;y<h;y++){const gy=y/G,j=Math.min(gh-2,gy|0),fy=gy-j;for(let x=0;x<w;x++){const gx=x/G,i=Math.min(gw-2,gx|0),fx=gx-i,a=j*gw+i,b=a+gw;
+      const sx=(MX[a]*(1-fx)+MX[a+1]*fx)*(1-fy)+(MX[b]*(1-fx)+MX[b+1]*fx)*fy,sy=(MY[a]*(1-fx)+MY[a+1]*fx)*(1-fy)+(MY[b]*(1-fx)+MY[b+1]*fx)*fy;
+      const X=Math.floor(sx),Y=Math.floor(sy),u=sx-X,v=sy-Y,o=(y*w+x)*4;if(X<-1||Y<-1||X>=w||Y>=h)continue;
+      for(let c=0;c<4;c++){let s=0;const p00=X>=0&&Y>=0?S[(Y*w+X)*4+c]:0,p10=X+1<w&&Y>=0?S[(Y*w+X+1)*4+c]:0,p01=X>=0&&Y+1<h?S[((Y+1)*w+X)*4+c]:0,p11=X+1<w&&Y+1<h?S[((Y+1)*w+X+1)*4+c]:0;
+        s=(p00*(1-u)+p10*u)*(1-v)+(p01*(1-u)+p11*u)*v;O[o+c]=s;}}}
+    id.data.set(O);ctx.putImageData(id,x0,y0);}
+  const on=l=>l&&l.dst&&KINDS[l.dst.k]&&l.type!=='camera'&&l.type!=='audio'&&!l.nul;
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    try{apply(l,t0);}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const num=(v,a,b)=>Math.max(a,Math.min(b,+v));
+  function setDst(l,a){if(!l||l.type==='camera'||l.type==='audio'||l.nul)throw new Error('這種圖層不能扭曲');if(a.off||a.preset==='none'||a.kind==='none'){delete l.dst;return{off:true};}
+    let d={...(l.dst||{k:'wave',amt:20,size:150,sp:1,dir:'h'})};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));d={...p[1],p:a.preset};}
+    if(a.kind){if(!KINDS[a.kind])throw new Error('kind 要是 '+Object.keys(KINDS).join('、'));d.k=a.kind;}
+    if(a.amount!=null)d.amt=num(a.amount,-400,400);if(a.size!=null)d.size=num(a.size,4,2000);if(a.speed!=null)d.sp=num(a.speed,0,20);if(a.dir)d.dir=a.dir==='v'||a.dir==='vertical'?'v':'h';
+    if(a.settleIn!=null)d.fin=num(a.settleIn,0,30);if(a.growOut!=null)d.fout=num(a.growOut,0,30);if(!a.preset&&(a.kind||a.amount!=null||a.size!=null||a.speed!=null))delete d.p;l.dst=d;return{...d};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.distort','扭曲效果：波浪、亂流、漩渦、膨脹、漣漪（會自己動）','layer, preset（'+Object.keys(PRE).join('／')+'／none）, kind（wave／turb／twirl／bulge／ripple）, amount（扭曲量，以 1920 寬的像素；漩渦＝度；膨脹＝%，負＝縮小）, size（波長或範圍；漩渦膨脹漣漪＝外框的 %）, speed（每秒幾次，0＝不動）, dir（h／v，波浪方向）, settleIn（開頭幾秒從扭曲變正常）, growOut（最後幾秒變扭曲）, off',a=>{a=a||{};const l=pick(a);if(!l)throw new Error('找不到圖層');const r=setDst(l,a);draw();return r;});
+  window.aeDistort={PRE,KINDS,setDst,mapper};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','dstBox');box.append(el('h4','','扭曲（波浪、亂流、漩渦、膨脹、漣漪）'));const run=a=>{try{setDst(l,a);commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeDst';s.append(new Option('不扭曲','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.dst&&!l.dst.p)s.append(new Option('自訂','custom'));
+    s.value=l.dst?(l.dst.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.dst){const D=l.dst;const ks=el('select');Object.entries(KINDS).forEach(([k,v])=>ks.append(new Option(v,k)));ks.value=D.k;ks.onchange=()=>{run({kind:ks.value});ks.blur();};box.append(row('種類',ks));
+      const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.dst||{})[k]??0,v=>{if(l.dst){l.dst={...l.dst,[k]:v};delete l.dst.p;draw();}},mn,mx,st)));
+      R(D.k==='twirl'?'角度':D.k==='bulge'?'膨脹 %':'扭曲量','amt',D.k==='twirl'?-720:-100,D.k==='twirl'?720:200,1);R(D.k==='wave'||D.k==='ripple'?'波長':D.k==='turb'?'顆粒大小':'範圍 %','size',4,D.k==='twirl'||D.k==='bulge'?200:800,1);R('速度','sp',0,6,.1);
+      if(D.k==='wave'){const dv=el('select');dv.append(new Option('左右擺','h'),new Option('上下擺','v'));dv.value=D.dir||'h';dv.onchange=()=>{run({dir:dv.value});dv.blur();};box.append(row('方向',dv));}
+      R('開頭變正常（秒）','fin',0,5,.1);R('結尾變扭曲（秒）','fout',0,5,.1);
+      box.append(el('div','hint','用時間算的，匯出每次一樣。數值不能做關鍵影格；要「扭一下就恢復」用「開頭變正常」。'));}
+    const at=P.querySelector('.keyBox')||P.querySelector('.esBox')||P.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
