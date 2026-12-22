@@ -4752,3 +4752,64 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     else{dirty();S._lbl='取代顏色';commit();}buildProps();
     return{nocommit:true,result:{layer:l.id,cols:l.adj.p.cols||[],coverage:+coverage(l).toFixed(3),sampled}};});
 })();
+
+/* v363 PS 演算上色濾鏡（像 Photoshop 濾鏡 > 演算上色 的雲彩、鏡頭光暈、光源效果）：都是智慧型濾鏡，可改可關，位置用圖片 %（跟著圖片走）。
+   鏡頭光暈 flare：光源（核心＋柔光＋光環），沿「光源→畫面中心」那條線放彩色鬼影光圈（光源移動時反方向跑），種類 zoom 變焦鏡頭、prime 定焦（多星芒）、movie 電影（水平藍色光條）；
+   用濾色（screen）疊在照片上，只亮在有像素的地方。光源效果 light：spot 聚光燈（照角度拉長的橢圓、光源偏一邊）／omni 全方向，環境光＝光照不到的地方剩多亮，
+   強度可超過 100（變亮），顏色白／暖／冷／紅／藍／綠，在原圖上逐點乘「光照圖」（光照圖用 canvas 漸層畫，0-2 倍）。雲彩 clouds：值雜訊 fBm（固定亂數，seed），
+   在小圖算再放大，配色 黑白／藍天／暖色／霧，取代原圖或用柔光／濾色疊上去，有強度。濾鏡視窗開著時畫面上的圓點可以拖（光源位置；光源效果多一個外圈改範圍）。 */
+(function(){
+  const COLS=[['w','白光'],['warm','暖光（鎢絲燈）'],['cool','冷光（日光）'],['red','紅'],['blue','藍'],['green','綠'],['pink','粉紅']];
+  const CV={w:[255,255,255],warm:[255,196,130],cool:[200,222,255],red:[255,70,60],blue:[80,140,255],green:[90,230,130],pink:[255,130,200]};
+  FILTERS.flare={n:'鏡頭光暈',g:'演算上色',p:[['cx','光源 X（%）',0,100,25],['cy','光源 Y（%）',0,100,25],['br','亮度（%）',10,300,100],['sz','大小（%）',20,300,100],['type','鏡頭種類','sel','zoom',[['zoom','變焦鏡頭（彩色光圈）'],['prime','定焦鏡頭（星芒）'],['movie','電影鏡頭（藍色橫光條）']]]]};
+  FILTERS.light={n:'光源效果（打燈）',g:'演算上色',p:[['type','燈的種類','sel','spot',[['spot','聚光燈（一個方向）'],['omni','全方向燈']]],['cx','燈的位置 X（%）',0,100,50],['cy','燈的位置 Y（%）',0,100,40],['rad','照到的範圍（%）',5,200,55],['ang','聚光燈方向（度）',-180,180,90],['int','強度（%）',0,200,110],['amb','環境光（照不到的地方剩多亮 %）',0,100,30],['col','燈的顏色','sel','w',COLS]]};
+  FILTERS.clouds={n:'雲彩',g:'演算上色',p:[['mode','用法','sel','soft',[['replace','整張換成雲'],['soft','柔光疊上去（加質感）'],['screen','濾色疊上去（像霧）']]],['pal','顏色','sel','bw',[['bw','黑白'],['sky','藍天白雲'],['warm','暖色'],['mist','淡霧']]],['sc','雲的大小（%）',3,100,30],['det','細節',1,8,5],['amt','強度（%）',0,100,60],['seed','換一組（亂數）',1,999,1]]};
+  const ss=x=>x<=0?0:x>=1?1:x*x*(3-2*x),h2=(x,y,s)=>{let h=Math.imul(x,374761393)^Math.imul(y,668265263)^Math.imul(s,1442695041);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;};
+  function noise(x,y,s){const X=Math.floor(x),Y=Math.floor(y),fx=x-X,fy=y-Y,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),a=h2(X,Y,s),b=h2(X+1,Y,s),c=h2(X,Y+1,s),d=h2(X+1,Y+1,s);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;}
+  function flare(src,p){const W=src.width,H=src.height,out=mk(W,H),c=out.getContext('2d');c.drawImage(src,0,0);const L=mk(W,H),g=L.getContext('2d'),S=Math.min(W,H)*(p.sz/100),B=p.br/100;
+    const x=p.cx/100*W,y=p.cy/100*H,mx=W/2,my=H/2,rad=(cx,cy,r,stops)=>{const gr=g.createRadialGradient(cx,cy,0,cx,cy,Math.max(1,r));stops.forEach(([o,col])=>gr.addColorStop(o,col));g.fillStyle=gr;g.fillRect(cx-r,cy-r,2*r,2*r);};
+    g.globalCompositeOperation='lighter';const a=v=>Math.min(1,v*B).toFixed(3);
+    rad(x,y,S*.9,[[0,`rgba(255,240,210,${a(.55)})`],[.25,`rgba(255,200,140,${a(.18)})`],[1,'rgba(255,160,90,0)']]);
+    rad(x,y,S*.09,[[0,`rgba(255,255,255,${a(1)})`],[.5,`rgba(255,250,235,${a(.8)})`],[1,'rgba(255,240,210,0)']]);
+    if(p.type==='movie'){g.save();g.translate(x,y);g.scale(1,.012);rad(0,0,Math.max(W,H)*.9*(p.sz/100),[[0,`rgba(170,210,255,${a(.9)})`],[.3,`rgba(90,150,255,${a(.35)})`],[1,'rgba(60,110,255,0)']]);g.restore();}
+    if(p.type==='prime'){for(let i=0;i<6;i++){const an=i*Math.PI/3+.3;g.save();g.translate(x,y);g.rotate(an);const gr=g.createLinearGradient(0,0,S*.75,0);gr.addColorStop(0,`rgba(255,250,235,${a(.55)})`);gr.addColorStop(1,'rgba(255,240,220,0)');g.fillStyle=gr;g.beginPath();g.moveTo(0,-S*.008);g.lineTo(S*.75,0);g.lineTo(0,S*.008);g.fill();g.restore();}}
+    // 光環
+    g.lineWidth=S*.012;g.strokeStyle=`rgba(255,210,170,${a(.12)})`;g.beginPath();g.arc(x,y,S*.32,0,Math.PI*2);g.stroke();
+    // 鬼影：沿光源→中心那條線
+    const GH=[[.35,.05,[255,190,110],.22],[.55,.025,[140,255,170],.25],[.8,.07,[120,170,255],.16],[1.15,.04,[255,120,200],.2],[1.4,.11,[170,140,255],.1],[1.7,.03,[255,230,120],.26],[1.95,.16,[110,200,255],.08]];
+    for(const[t,r,col,al]of GH){const gx=x+(mx-x)*t*1.0,gy=y+(my-y)*t*1.0,R=S*r*(p.type==='movie'?.8:1);rad(gx,gy,R,[[0,`rgba(${col},${a(al*.5)})`],[.75,`rgba(${col},${a(al)})`],[.92,`rgba(${col},${a(al*.6)})`],[1,`rgba(${col},0)`]]);}
+    c.globalCompositeOperation='screen';c.drawImage(L,0,0);c.globalCompositeOperation='destination-in';c.drawImage(src,0,0);return out;}
+  function lightMap(W,H,p){const M=mk(W,H),g=M.getContext('2d'),amb=p.amb/100,I=p.int/100,col=CV[p.col]||CV.w,sh=Math.min(W,H),r=Math.max(2,sh*p.rad/100),x=p.cx/100*W,y=p.cy/100*H;
+    // 值＝0-255 對應 0-2 倍
+    const v=k=>Math.round(Math.min(255,k*127.5));g.fillStyle=`rgb(${v(amb)},${v(amb)},${v(amb)})`;g.fillRect(0,0,W,H);g.globalCompositeOperation='lighter';
+    const add=I*(1-amb*.35),cs=col.map(q=>v(add*q/255));g.save();g.translate(x,y);
+    if(p.type==='spot'){const an=p.ang*Math.PI/180;g.rotate(an);g.translate(r*.55,0);g.scale(1.7,1);}
+    const gr=g.createRadialGradient(0,0,0,0,0,r);[[0,1],[.35,.85],[.7,.4],[1,0]].forEach(([o,k])=>gr.addColorStop(o,`rgba(${cs.join(',')},${k})`));g.fillStyle=gr;g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.fill();g.restore();return M;}
+  function light(src,p){const W=src.width,H=src.height,O=src.getContext('2d').getImageData(0,0,W,H),o=O.data,m=lightMap(W,H,p).getContext('2d').getImageData(0,0,W,H).data,k=1/127.5;
+    for(let i=0;i<o.length;i+=4){o[i]=o[i]*m[i]*k;o[i+1]=o[i+1]*m[i+1]*k;o[i+2]=o[i+2]*m[i+2]*k;}const out=mk(W,H);out.getContext('2d').putImageData(O,0,0);return out;}
+  const PAL={bw:[[0,0,0],[255,255,255]],sky:[[70,130,215],[255,255,255]],warm:[[120,50,30],[255,215,160]],mist:[[175,185,195],[250,250,252]]};
+  function cloudCv(W,H,p){const sw=Math.min(320,W),sh=Math.max(1,Math.round(sw*H/W)),c=mk(sw,sh),D=c.getContext('2d').createImageData(sw,sh),d=D.data,base=Math.max(2,Math.min(W,H)*p.sc/100)*sw/W,P=PAL[p.pal]||PAL.bw,s=p.seed|0;
+    for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){let v=0,a=.5,f=1/base,n=0;for(let o=0;o<p.det;o++){v+=a*noise(x*f,y*f,s+o*31);n+=a;a*=.5;f*=2;}v=ss(Math.min(1,Math.max(0,(v/n-.5)*1.6+.5)));
+      const i=(y*sw+x)*4;for(let k=0;k<3;k++)d[i+k]=P[0][k]+(P[1][k]-P[0][k])*v;d[i+3]=255;}
+    c.getContext('2d').putImageData(D,0,0);const out=mk(W,H),g=out.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(c,0,0,W,H);return out;}
+  function clouds(src,p){const W=src.width,H=src.height,cl=cloudCv(W,H,p),out=mk(W,H),c=out.getContext('2d');c.drawImage(src,0,0);
+    c.globalAlpha=p.amt/100;c.globalCompositeOperation=p.mode==='replace'?'source-over':p.mode==='screen'?'screen':'soft-light';c.drawImage(cl,0,0);
+    c.globalAlpha=1;c.globalCompositeOperation='destination-in';c.drawImage(src,0,0);return out;}
+  const _rf=runFilter;runFilter=function(src,k,p,res){if(k==='flare')return flare(src,p);if(k==='light')return light(src,p);if(k==='clouds')return clouds(src,p);return _rf.apply(this,arguments);};
+  // 濾鏡視窗開著時：拖圓點改光源位置（光源效果的外圈＝範圍）
+  let EDIT=new WeakSet(),TT=0;const _fd=filterDialog;filterDialog=function(l,i,isNew){EDIT=new WeakSet();if(l.sf&&l.sf[i])EDIT.add(l.sf[i]);const r=_fd.apply(this,arguments);dirtyView=true;return r;};
+  const act=()=>{if(typeof fdlg==='undefined'||!fdlg)return null;const l=sel();if(!l||l.type!=='image'||!l.sf)return null;const f=l.sf.find(f=>EDIT.has(f));return f&&(f.k==='flare'||f.k==='light')?{l,f}:null;};
+  const P=(l,f)=>{const W=l.bmp.width,H=l.bmp.height;return{c:toScr(bmpToDoc(l,f.p.cx/100*W,f.p.cy/100*H)),r:f.k==='light'?toScr(bmpToDoc(l,f.p.cx/100*W+Math.min(W,H)*f.p.rad/100,f.p.cy/100*H)):null};};
+  const _dp=drawPatch;drawPatch=function(c){try{const A=act();if(A){const q=P(A.l,A.f);c.save();c.setTransform(1,0,0,1,0,0);
+      if(q.r){const R=Math.hypot(q.r.x-q.c.x,q.r.y-q.c.y);c.setLineDash([6,5]);c.strokeStyle='#000a';c.lineWidth=3;c.beginPath();c.arc(q.c.x,q.c.y,R,0,Math.PI*2);c.stroke();c.strokeStyle='#fff';c.lineWidth=1.5;c.stroke();c.setLineDash([]);c.fillStyle='#ffd34d';c.beginPath();c.arc(q.r.x,q.r.y,6,0,Math.PI*2);c.fill();c.stroke();}
+      c.fillStyle='#fff';c.strokeStyle='#000';c.lineWidth=1.5;c.beginPath();c.arc(q.c.x,q.c.y,8,0,Math.PI*2);c.fill();c.stroke();c.fillStyle='#ffb020';c.beginPath();c.arc(q.c.x,q.c.y,4,0,Math.PI*2);c.fill();c.restore();}}catch(e){}
+    return _dp.apply(this,arguments);};
+  function syncDlg(f){if(!fdlg)return;const def=FILTERS[f.k];fdlg.querySelectorAll('.row').forEach(r=>{const lb=r.querySelector('label');const a=lb&&def.p.find(x=>x[1]===lb.textContent);if(!a)return;r.querySelectorAll('input').forEach(i=>{if(i.type==='range'||i.type==='number')i.value=Math.round(f.p[a[0]]*10)/10;});});}
+  view.addEventListener('pointerdown',e=>{const A=act();if(!A||e.button)return;const r=view.getBoundingClientRect(),k=view.width/r.width,m={x:(e.clientX-r.left)*k,y:(e.clientY-r.top)*k},q=P(A.l,A.f);let hit=null;
+    if(Math.hypot(m.x-q.c.x,m.y-q.c.y)<14*k)hit='c';else if(q.r&&Math.abs(Math.hypot(m.x-q.c.x,m.y-q.c.y)-Math.hypot(q.r.x-q.c.x,q.r.y-q.c.y))<10*k)hit='r';
+    if(!hit)return;e.preventDefault();e.stopImmediatePropagation();const{l,f}=A,W=l.bmp.width,H=l.bmp.height,toB=ev=>docToBmp(l,toDoc(ev));
+    const mv=ev=>{const b=toB(ev);if(hit==='c'){f.p.cx=clamp(b.x/W*100,0,100);f.p.cy=clamp(b.y/H*100,0,100);}else{f.p.rad=clamp(Math.hypot(b.x-f.p.cx/100*W,b.y-f.p.cy/100*H)/Math.min(W,H)*100,5,200);}
+      syncDlg(f);clearTimeout(TT);TT=setTimeout(()=>dirty(),40);dirtyView=true;};
+    const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);dirty();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  window.psRender={flare,light,clouds,lightMap};
+})();
