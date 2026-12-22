@@ -4495,3 +4495,54 @@ var drawCrop;
     if(a.soft){l.blend='soft-light';l.opacity=.35;}if(a.opacity!=null)l.opacity=Math.max(0,Math.min(100,+a.opacity))/100;S._lbl='漸層對應'+(nm?'：'+nm:'');commit();buildProps();
     return{nocommit:true,result:{layer:l.id,stops:stopsOf(l.adj.p),reverse:!!l.adj.p.rev,blend:l.blend,opacity:l.opacity}};});
 })();
+/* v334 影像尺寸對話框（像 Photoshop 的影像尺寸：單位、解析度、重新取樣）：
+   文件多 `S.doc.ppi`（解析度，預設 72，跟著存檔、復原；匯出 PDF 沒給 ppi 時用它，所以「印出來多大」照這裡）。
+   單位 px／%／cm／mm／in，寬高永遠等比例（圖層是照比例縮放的）。「重新取樣」勾起來＝像素數變（scaleDoc）；不勾＝像素不變，只改解析度（印出來的大小跟著變）。
+   現成：長邊 1080／2048／3840、一半、兩倍、A4 印刷 300ppi（長邊 297mm）、A3。顯示新的像素、印出尺寸、大約記憶體。
+   圖片圖層本身的像素一直留著原本的（縮小再放大不會變糊，跟 Photoshop 不一樣，比較好）；放大超過原圖時只是拉大，不會長出細節（照實講）。 */
+(function(){
+  const U={px:'像素',pct:'百分比',cm:'公分',mm:'公釐',in:'英吋'};
+  const ppiOf=()=>S.doc.ppi||72;
+  function toPx(v,u,base,ppi){v=+v;if(!(v>0))return NaN;return u==='px'?v:u==='pct'?base*v/100:u==='in'?v*ppi:u==='cm'?v/2.54*ppi:v/25.4*ppi;}
+  function fromPx(px,u,base,ppi){return u==='px'?Math.round(px):u==='pct'?+(px/base*100).toFixed(2):u==='in'?+(px/ppi).toFixed(3):u==='cm'?+(px/ppi*2.54).toFixed(2):+(px/ppi*25.4).toFixed(1);}
+  function apply(a){a=a||{};const W=S.doc.w,H=S.doc.h,ppi0=ppiOf();let ppi=a.ppi!=null?+a.ppi:ppi0;if(!(ppi>=1&&ppi<=2400))throw new Error('解析度要在 1-2400 之間');
+    const re=a.resample!==false;let k=1;
+    if(a.long)k=+a.long/Math.max(W,H);else if(a.short)k=+a.short/Math.min(W,H);else if(a.percent)k=+a.percent/100;
+    else if(a.width!=null){const u=a.unit||'px';k=toPx(a.width,u,W,ppi)/W;}else if(a.height!=null){const u=a.unit||'px';k=toPx(a.height,u,H,ppi)/H;}
+    if(!(k>0)||!isFinite(k))throw new Error('寬高不對');
+    if(!re){/* 不重新取樣：像素不變，給的是印出大小時反算解析度 */if(a.width!=null&&a.unit&&!/px|pct/.test(a.unit)){ppi=W/(toPx(a.width,a.unit,W,1));}else if(a.height!=null&&a.unit&&!/px|pct/.test(a.unit)){ppi=H/(toPx(a.height,a.unit,H,1));}
+      ppi=Math.round(ppi*100)/100;if(ppi===ppi0)return{w:W,h:H,ppi,changed:false};S.doc.ppi=ppi;S._lbl='解析度 '+ppi+' ppi';commit();buildProps();return{w:W,h:H,ppi,cm:[+(W/ppi*2.54).toFixed(2),+(H/ppi*2.54).toFixed(2)],changed:true};}
+    const nw=Math.max(1,Math.round(W*k)),nh=Math.max(1,Math.round(H*k));if(Math.max(nw,nh)>8192)throw new Error('最大 8192 像素（現在會變成 '+nw+'×'+nh+'）');
+    if(nw===W&&nh===H&&ppi===ppi0)return{w:W,h:H,ppi,changed:false};
+    if(nw!==W||nh!==H)scaleDoc(nw/W);S.doc.ppi=ppi;S._lbl='影像尺寸 '+S.doc.w+'×'+S.doc.h;commit();buildProps();if(typeof fit==='function')fit();
+    const up=k>1.01&&S.layers.some(l=>l.type==='image'&&l.bmp&&l.bmp.width<l.w*1.01);
+    return{w:S.doc.w,h:S.doc.h,ppi,cm:[+(S.doc.w/ppi*2.54).toFixed(2),+(S.doc.h/ppi*2.54).toFixed(2)],changed:true,upscaled:up};}
+  function dlg(){let d=document.querySelector('dialog.isDlg');if(d)d.remove();d=el('dialog','isDlg');d.style.cssText='min-width:400px';
+    const W=S.doc.w,H=S.doc.h;let st={w:W,h:H,ppi:ppiOf(),u:'px',re:true};
+    const h3=el('h3','','影像尺寸');const info=el('div','hint');info.id='isInfo';info.style.cssText='margin:4px 0 10px;line-height:1.6';
+    const row=(lab,...k)=>{const r=el('div');r.style.cssText='display:flex;gap:8px;align-items:center;margin:6px 0';const l=el('span','',lab);l.style.cssText='width:70px';r.append(l,...k);return r;};
+    const iw=el('input');iw.type='number';iw.id='isW';iw.step='any';const ih=el('input');ih.type='number';ih.id='isH';ih.step='any';[iw,ih].forEach(i=>i.style.width='110px');
+    const us=el('select');us.id='isUnit';Object.entries(U).forEach(([k,v])=>us.append(new Option(v,k)));const ip=el('input');ip.type='number';ip.id='isPpi';ip.style.width='110px';ip.step='any';
+    const rc=el('input');rc.type='checkbox';rc.id='isRe';rc.checked=true;const rl=el('label');rl.style.cssText='display:flex;gap:6px;align-items:center';rl.append(rc,document.createTextNode('重新取樣（像素數會變；不勾＝只改印出來的大小）'));
+    const pre=el('select');pre.id='isPre';[['','現成尺寸…'],['l1080','長邊 1080（社群）'],['l2048','長邊 2048（網頁、作品集）'],['l3840','長邊 3840（4K）'],['p50','一半'],['p200','兩倍'],['a4','A4 印刷 300ppi'],['a3','A3 印刷 300ppi'],['r300','只改成 300ppi（像素不變）']].forEach(([v,t])=>pre.append(new Option(t,v)));
+    const show=()=>{const u=st.u;iw.value=fromPx(st.w,u,W,st.ppi);ih.value=fromPx(st.h,u,H,st.ppi);ip.value=st.ppi;const mb=(st.w*st.h*4/1048576).toFixed(1);
+      info.innerHTML='';const t=`現在 ${W}×${H} 像素、${ppiOf()} ppi → 變成 <b>${st.w}×${st.h}</b> 像素、${st.ppi} ppi<br>印出來約 ${(st.w/st.ppi*2.54).toFixed(1)} × ${(st.h/st.ppi*2.54).toFixed(1)} 公分（每層約 ${mb} MB）`+(st.w>W*1.01?'<br><span style="color:#f5b041">放大：只是拉大，不會長出原本沒有的細節</span>':'')+(Math.max(st.w,st.h)>8192?'<br><span style="color:#f55">超過 8192 像素</span>':'');info.innerHTML=t;};
+    const setW=px=>{if(!(px>0))return;st.w=Math.round(px);st.h=Math.round(px*H/W);};const setH=px=>{if(!(px>0))return;st.h=Math.round(px);st.w=Math.round(px*W/H);};
+    iw.oninput=()=>{const px=toPx(iw.value,st.u,W,st.ppi);if(st.re)setW(px);else if(!/px|pct/.test(st.u)){st.ppi=+(W/toPx(iw.value,st.u,W,1)).toFixed(2);}show();iw.focus();};
+    ih.oninput=()=>{const px=toPx(ih.value,st.u,H,st.ppi);if(st.re)setH(px);else if(!/px|pct/.test(st.u)){st.ppi=+(H/toPx(ih.value,st.u,H,1)).toFixed(2);}show();ih.focus();};
+    us.onchange=()=>{st.u=us.value;show();};
+    ip.oninput=()=>{const v=+ip.value;if(!(v>0))return;if(st.re&&!/px|pct/.test(st.u)){/* 印出大小不變，像素跟著變 */const pw=st.w/st.ppi;st.ppi=v;setW(pw*v);}else st.ppi=v;show();ip.focus();};
+    rc.onchange=()=>{st.re=rc.checked;if(!st.re){st.w=W;st.h=H;}iw.disabled=ih.disabled=false;show();};
+    pre.onchange=()=>{const v=pre.value;pre.value='';if(!v)return;if(v[0]==='l'){st.re=rc.checked=true;const L=+v.slice(1),k=L/Math.max(W,H);st.w=Math.round(W*k);st.h=Math.round(H*k);}
+      else if(v[0]==='p'){st.re=rc.checked=true;const k=+v.slice(1)/100;st.w=Math.round(W*k);st.h=Math.round(H*k);}
+      else if(v==='r300'){st.re=rc.checked=false;st.w=W;st.h=H;st.ppi=300;}
+      else{st.re=rc.checked=true;st.ppi=300;const L=(v==='a4'?297:420)/25.4*300,k=L/Math.max(W,H);st.w=Math.round(W*k);st.h=Math.round(H*k);}show();};
+    const ok=el('button','pri','套用');ok.id='isOk';const ca=el('button','','取消');ca.onclick=()=>d.close();
+    ok.onclick=()=>{try{const r=st.re?apply({width:st.w,unit:'px',ppi:st.ppi}):apply({resample:false,ppi:st.ppi});d.close();toast(r.changed?`影像尺寸：${r.w}×${r.h} 像素、${r.ppi} ppi（印出約 ${r.cm?r.cm.join(' × '):''} 公分）`+(r.upscaled?'。放大只是拉大，不會長出細節':''):'沒有改變');}catch(e){toast(e.message);}};
+    const bt=el('div','btns');bt.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:10px';bt.append(ca,ok);
+    d.append(h3,info,row('現成',pre),row('寬',iw,us),row('高',ih,el('span','hint','（等比例）')),row('解析度',ip,el('span','','ppi')),rl,bt);document.body.append(d);d.addEventListener('close',()=>setTimeout(()=>d.remove(),0));show();d.showModal();iw.select();}
+  const _on=openNew;openNew=function(keep){if(keep==='scale')return dlg();return _on.apply(this,arguments);};
+  const _ep=exportPdf;exportPdf=function(o){o={...(o||{})};if(o.ppi==null&&S.doc.ppi)o.ppi=S.doc.ppi;return _ep.call(this,o);};
+  reg('image.size','影像尺寸：改像素或解析度（像 Photoshop 的影像尺寸）','width 或 height（配 unit px／pct／cm／mm／in）、long、short、percent, ppi, resample（false＝像素不變只改解析度）',a=>({nocommit:true,result:apply(a||{})}));
+  window.psImageSize={apply,dlg,toPx};
+})();
