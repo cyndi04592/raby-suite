@@ -4109,3 +4109,55 @@ var aiThread=(function(){
   try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['展開外觀（外觀的外框、填色變成真的物件）','',()=>{try{expand();commit();toast('已展開外觀');}catch(e){toast(e.message);}}],['對齊像素格點（網頁、介面用，邊不會糊）','',()=>{try{const r=pixel();commit();toast('已對齊 '+r.aligned+' 個物件');}catch(e){toast(e.message);}}]);}catch(e){}
   window.aiExpandAp={expand,pixel};
 })();
+
+/* v402 傾斜工具（像向量軟體的傾斜工具／變形的傾斜）：選取的東西沿水平或垂直方向斜過去（平行四邊形）。
+   點一下＝設基準點（藍色十字，沒設＝選取中心），拖曳＝傾斜（左右拖＝水平傾斜、上下拖＝垂直傾斜，Shift＝鎖 15° 一格），放開按住 Alt＝複製一份；Alt 點＝輸入角度。
+   矩形、橢圓會變路徑；文字先轉外框（近似外框，跟彎曲一樣）；圖片不能傾斜（只會照基準點移位置）。做完是一般路徑。 */
+(function(){
+  const NM='傾斜',ic='<path d="M7 4h10l-4 12H3z"/><path d="M3 18h14" stroke-dasharray="2 2"/>';
+  const tb=$('#tools');const after=tb&&(tb.querySelector('button[data-t="sclT"]')||tb.lastElementChild);
+  if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>'+NM+'</span>';b.dataset.t='shrT';b.title=NM+'（點＝基準點、拖曳＝傾斜、Alt 點＝輸入角度）';b.setAttribute('aria-label',NM);b.onclick=()=>setTool('shrT');after?after.after(b):tb.append(b);}
+  let pivot=null;const mk=document.createElement('div');mk.style.cssText='position:fixed;width:17px;height:17px;margin:-8px 0 0 -8px;pointer-events:none;z-index:40;display:none';
+  mk.innerHTML='<svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="#2f7bff" stroke-width="1.5"><circle cx="8.5" cy="8.5" r="3.5" fill="#fff"/><path d="M8.5 0v5M8.5 12v5M0 8.5h5M12 8.5h5"/></svg>';document.body.append(mk);
+  const tgt=()=>selObjs().filter(o=>!Lk(o)&&o.type!=='artboard');
+  const center=()=>{const l=tgt();if(!l.length)return null;const b=aabb(l);return{x:b.x+b.w/2,y:b.y+b.h/2};};
+  const piv=()=>pivot||center();
+  function place(){const p=S.tool==='shrT'&&tgt().length?piv():null;if(!p){mk.style.display='none';return;}const r=svg.getBoundingClientRect();mk.style.display='block';mk.style.left=(r.left+S.panX+p.x*S.zoom)+'px';mk.style.top=(r.top+S.panY+p.y*S.zoom)+'px';}
+  const _r=render;render=function(...a){const v=_r.apply(this,a);try{place();}catch(_){}return v;};
+  const _st=setTool;setTool=function(t){const was=S.tool;const v=_st.apply(this,arguments);if(t!==was)pivot=null;place();if(t==='shrT'&&t!==was)toast('傾斜工具：點一下設定基準點，左右拖＝水平傾斜、上下拖＝垂直傾斜；Alt 點＝輸入角度');return v;};
+  /* 一個物件做傾斜：axis 'h'（水平，x 跟著 y 移）或 'v'；k＝tan(角度) */
+  function shearObj(o,p,axis,k){const f=axis==='h'?(x,y)=>[x+k*(y-p.y),y]:(x,y)=>[x,y+k*(x-p.x)];
+    if(o.type==='image'){const b=boxOf(o),[nx,ny]=f(b.cx,b.cy);o.x+=nx-b.cx;o.y+=ny-b.cy;return{o,moved:true};}
+    const n=(o.type==='rect'||o.type==='ellipse')?toPath(clone(o)):o;if(n.type!=='path'||!n.subs)return{o,skip:true};n.id=o.id;
+    if(n.rot){const b=boxOf(o);mapSubs(n,n,(x,y)=>rotP(x,y,b.cx,b.cy,rad(n.rot)));n.rot=0;}mapSubs(n,n,f);return{o:n};}
+  /* 選取裡的文字先轉外框（照原本位置換掉），回傳新的物件清單 */
+  function prep(l){return l.map(o=>o.type==='text'?outlineText(o):o);}
+  function apply(o){let l=tgt();if(!l.length)throw new Error('先選要傾斜的東西');const axis=o.axis==='v'?'v':'h',deg=+o.deg;if(!isFinite(deg))throw new Error('deg 要是數字');
+    if(Math.abs(deg)>80)throw new Error('角度要在 -80 到 80 度之間');const p=o.p||piv(),k=Math.tan(deg*Math.PI/180);
+    l=prep(l);if(o.copy){const cp=l.map(x=>{const c=clone(x);c.id=uid++;return c;});const top=Math.max(...l.map(x=>S.objs.indexOf(x)));S.objs.splice(top+1,0,...cp);if(typeof fixClips==='function')try{fixClips(l,cp);}catch(_){}l=cp;}
+    let img=0,skip=0;const out=[];for(const x of l){const r=shearObj(x,p,axis,k);if(r.moved)img++;if(r.skip)skip++;if(r.o!==x){const i=S.objs.indexOf(x);if(i>=0)S.objs[i]=r.o;}out.push(r.o);}
+    S.sel=out.map(x=>x.id);S._lbl=(o.copy?'複製並':'')+'傾斜';commit();if(img)toast('圖片不能傾斜，只照基準點移了位置');return{count:out.length,images:img,skipped:skip,axis,deg};}
+  function numBox(p){if(!tgt().length)return toast('先選要傾斜的東西');pivot=p;place();document.querySelector('.tfDlg')?.remove();const d=document.createElement('div');d.className='tfDlg shrDlg';
+    d.style.cssText='position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:70;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:14px;font-size:13px;width:280px';
+    d.innerHTML='<b>傾斜</b><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><span style="width:90px">角度（度）</span><input type="number" class="dg" value="20" style="flex:1"></label><div class="ax" style="display:flex;gap:6px;margin:6px 0"><button data-a="h" class="on" style="flex:1">水平</button><button data-a="v" style="flex:1">垂直</button></div><div style="font-size:11px;color:var(--mut,#999)">正數＝上面往右（水平）／右邊往上（垂直）</div><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class="no">取消</button><button class="cp">複製一份</button><button class="ok pri">確定</button></div>';
+    document.body.append(d);const dg=d.querySelector('.dg');dg.focus();dg.select();let ax='h';d.querySelectorAll('.ax button').forEach(b=>b.onclick=()=>{ax=b.dataset.a;d.querySelectorAll('.ax button').forEach(x=>x.classList.toggle('on',x===b));});
+    const go=copy=>{const deg=+dg.value||0;d.remove();try{/* 畫面 y 往下：正數＝上面往右，所以 k 取負 */apply({axis:ax,deg:ax==='h'?-deg:-deg,copy,p});}catch(er){toast(er.message);}};
+    d.querySelector('.ok').onclick=()=>go(false);d.querySelector('.cp').onclick=()=>go(true);d.querySelector('.no').onclick=()=>d.remove();d.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')go(false);else if(e.key==='Escape')d.remove();});}
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='shrT'||e.button||spaceDown||e.ctrlKey||e.metaKey)return;e.preventDefault();e.stopImmediatePropagation();const p0=toDoc(e);
+    if(!tgt().length){toast('先用選取工具（V）選東西，再用傾斜工具');return;}if(e.altKey){numBox(p0);return;}
+    const pv=piv(),sx0=e.clientX,sy0=e.clientY;let moved=false,prepped=false,snap=null,ids=null;
+    const restore=()=>{S.objs=S.objs.map(o=>{const i=ids.indexOf(o.id);return i>=0?clone(snap[i]):o;});};
+    const mv=ev=>{if(!moved&&Math.hypot(ev.clientX-sx0,ev.clientY-sy0)<4)return;
+      if(!prepped){prepped=true;const t=prep(tgt());S.sel=t.map(o=>o.id);snap=t.map(clone);ids=snap.map(o=>o.id);}moved=true;const q=toDoc(ev);restore();S.sel=ids.slice();
+      const dx=q.x-p0.x,dy=q.y-p0.y,axis=Math.abs(dx)>=Math.abs(dy)?'h':'v',arm=axis==='h'?(p0.y-pv.y):(p0.x-pv.x);
+      let deg=Math.atan((axis==='h'?dx:dy)/(Math.abs(arm)<3?(arm<0?-3:3):arm))*180/Math.PI;deg=Math.max(-80,Math.min(80,deg));if(ev.shiftKey)deg=Math.round(deg/15)*15;
+      const k=Math.tan(deg*Math.PI/180);for(const o of tgt()){const r=shearObj(o,pv,axis,k);if(r.o!==o){const i=S.objs.indexOf(o);S.objs[i]=r.o;}}S._shr={axis,deg};render();};
+    const up=ev=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(!moved){pivot=p0;place();return;}
+      if(ev.altKey){const done=tgt().map(clone);restore();const cp=done.map(o=>{o.id=uid++;return o;});const top=Math.max(...ids.map(id=>S.objs.findIndex(o=>o.id===id)));S.objs.splice(top+1,0,...cp);S.sel=cp.map(o=>o.id);}
+      S._lbl=(ev.altKey?'複製並':'')+'傾斜';commit();};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);},true);
+  reg('object.shear','傾斜選取的東西（變成平行四邊形；文字先轉外框，圖片只移位置）','deg（-80～80，正數＝上面往右／右邊往上）, axis（h 水平、v 垂直）, x, y（基準點，不給＝選取中心）, copy',
+    a=>{a=a||{};return apply({axis:a.axis,deg:-(+a.deg),copy:!!a.copy,p:a.x!=null?{x:+a.x,y:+a.y}:null});});
+  window.aiShear={apply,shearObj,numBox};
+})();
+(function(){const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(['傾斜（輸入角度）…','',()=>{const b=selObjs().length?aabb(selObjs()):null;if(!b)return toast('先選要傾斜的東西');aiShear.numBox({x:b.x+b.w/2,y:b.y+b.h/2});}]);})();
