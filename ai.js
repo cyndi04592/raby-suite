@@ -2028,3 +2028,53 @@ function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{section($('#props'));}catch(e){}};
   const st=document.createElement('style');st.textContent='.gswRow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.gsw{width:26px;height:26px;border-radius:7px;border:1px solid #fff3;padding:0;cursor:pointer}.gswAdd{width:26px;height:26px;padding:0;border-radius:7px}.gswTools{margin:4px 0}';document.head.append(st);
 })();
+
+/* v142 即時上色油漆桶（K，學 Illustrator「即時上色」的做法）：線稿畫好後，點線圍起來的區塊就填色。
+   把看得到的路徑（矩形、橢圓、路徑，不管有沒有外框都算邊）用高解析畫成「線」，從點的地方往外填（碰到線停），有缺口時可設「縫隙」把線加粗補起來；
+   填到的範圍再往線底下長一點（到線中間），描成路徑（fitNodes），放在那些線的最下面，名字「上色 N」。做出來是一般形狀（不是即時連動，改線條要重新上色）。 */
+(function(){
+  const isEdge=o=>o&&['rect','ellipse','path'].includes(o.type)&&V(o)&&!o.lp&&!o.isMask&&!o.x3of;
+  function livePaint(px,py,o={}){const objs=S.objs.filter(isEdge);if(!objs.length)throw new Error('畫面上沒有線條可以圍出區塊');
+    const gap=Math.max(0,+o.gap||0),bb=aabb(objs),m=4+gap,X0=bb.x-m,Y0=bb.y-m,BW=bb.w+2*m,BH=bb.h+2*m;
+    if(px<X0||py<Y0||px>X0+BW||py>Y0+BH)throw new Error('這裡沒有被線圍起來');
+    let k=Math.min(6,Math.max(1,2400/Math.max(BW,BH)));if(BW*BH*k*k>16e6)k=Math.sqrt(16e6/(BW*BH));
+    const w=Math.ceil(BW*k),h=Math.ceil(BH*k),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.setTransform(k,0,0,k,-X0*k,-Y0*k);
+    x.strokeStyle='#000';x.lineJoin='round';x.lineCap='round';let half=0;
+    for(const ob of objs){const p0=ob.type==='path'?ob:toPath(clone(ob));let d;try{d=pathD(p0);}catch(e){continue;}if(!d)continue;x.save();
+      if(ob.rot&&ob.type!=='path'){const b=boxOf(ob);x.translate(b.cx,b.cy);x.rotate(ob.rot*Math.PI/180);x.translate(-b.cx,-b.cy);}
+      const sw=ob.stroke&&ob.stroke.on?+ob.stroke.w||0:0;x.lineWidth=Math.max(sw,1.3/k)+gap*2;half=Math.max(half,sw/2);x.stroke(new Path2D(d));x.restore();}
+    const im=x.getImageData(0,0,w,h).data,ink=new Uint8Array(w*h);for(let i=0;i<w*h;i++)ink[i]=im[i*4+3]>60?1:0;
+    const sx=Math.floor((px-X0)*k),sy=Math.floor((py-Y0)*k);if(sx<0||sy<0||sx>=w||sy>=h)throw new Error('這裡沒有被線圍起來');
+    if(ink[sy*w+sx])throw new Error('點在線上了：請點線圍起來的空白地方');
+    const reg=new Uint8Array(w*h),st=new Int32Array(w*h);let sp=0,n=0,open=false;st[sp++]=sy*w+sx;reg[sy*w+sx]=1;
+    while(sp){const p=st[--sp];n++;const X=p%w,Y=(p-X)/w;if(X===0||Y===0||X===w-1||Y===h-1){open=true;break;}
+      const nb=[p-1,p+1,p-w,p+w];for(const q of nb)if(!reg[q]&&!ink[q]){reg[q]=1;st[sp++]=q;}}
+    if(open)throw new Error('這裡沒有被線完整圍起來（有缺口）。把線接好，或在上方把「縫隙」調大');
+    /* 往線底下長：到線中間＋縫隙 */let fr=[];for(let p=0;p<w*h;p++)if(reg[p]){const X=p%w;if((X>0&&!reg[p-1])||(X<w-1&&!reg[p+1])||!reg[p-w]||!reg[p+w])fr.push(p);}
+    const steps=Math.ceil((half+gap)*k+1.2*1);for(let s=0;s<steps&&fr.length;s++){const nx=[];for(const p of fr){const X=p%w;for(const q of[X>0?p-1:-1,X<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<w*h&&!reg[q]&&ink[q]){reg[q]=1;nx.push(q);}}fr=nx;}
+    const loops=traceMask(reg,w,h,4);if(!loops.length)throw new Error('區塊太小了');
+    const nObj=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)})).filter(s=>s.nodes.length>2)});
+    mapSubs(nObj,nObj,(a,b)=>[X0+a/k,Y0+b/k]);nObj.fill={t:'solid',c:o.color||S.style.fill||'#ff4d8d',c2:'#ffffff',a:0};nObj.stroke={...nObj.stroke,on:false};nObj.lp=1;
+    /* 放在碰到這一塊的線（有外框的）最下面那一個的下面，填色才不會蓋到任何一條線 */const rb=aabb([nObj]),hitB=ob=>{const b=aabb([ob]),e=(ob.stroke&&ob.stroke.on?ob.stroke.w:0)+gap+2;return b.x-e<=rb.x+rb.w&&b.y-e<=rb.y+rb.h&&b.x+b.w+e>=rb.x&&b.y+b.h+e>=rb.y;};
+    let cand=objs.filter(ob=>ob.stroke&&ob.stroke.on&&hitB(ob));if(!cand.length)cand=objs.filter(hitB);if(!cand.length)cand=objs;const lowest=cand.reduce((a,b)=>S.objs.indexOf(a)<S.objs.indexOf(b)?a:b);
+    nObj.L=lowest.L;const cnt=S.objs.filter(q=>q.lp).length+1;nObj.name='上色 '+cnt;S.objs.splice(S.objs.indexOf(lowest),0,nObj);return nObj.id;}
+  window.aiLivePaint=livePaint;
+  reg('paint.region','即時上色：在線條圍起來的區塊填色（像油漆桶）','x, y（畫布座標，點在區塊裡面）, color（不給＝目前的填色）, gap（線有小缺口時補起來，像素，預設 0）',a=>{if(a.x==null||a.y==null)throw new Error('要給 x, y');const id=livePaint(+a.x,+a.y,{color:a.color,gap:a.gap!=null?+a.gap:(S.lpGap||0)});S.sel=[id];S._lbl='即時上色';return id;});
+  /* 工具按鈕（K） */
+  const tb=$('#tools');if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5 9.5 4l6 6-5.5 5.5z"/><path d="M9.5 4 7 1.5"/><path d="M16.5 12.5c1 1.6 1.5 2.5 1.5 3.2a1.5 1.5 0 0 1-3 0c0-.7.5-1.6 1.5-3.2z" fill="currentColor"/></svg><span>上色</span>';
+    b.dataset.t='lpaint';b.title='即時上色油漆桶 (K)：點線圍起來的區塊就填上目前的填色';b.setAttribute('aria-label','即時上色 (K)');b.append(el('i','kb','K'));b.onclick=()=>setTool('lpaint');
+    const ref=tb.querySelector('button[data-t="pick"]');ref?ref.after(b):tb.append(b);}
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(document.querySelector('dialog[open]'))return;
+    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;if((e.key||'').toLowerCase()==='k'){e.preventDefault();e.stopImmediatePropagation();setTool('lpaint');}},true);
+  let bar=null;const _st=setTool;setTool=function(t){const v=_st.apply(this,arguments);if(t==='lpaint'){svg.style.cursor='crosshair';if(!bar){bar=document.createElement('div');bar.className='lpBar';bar.style.cssText='position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:45;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r2,10px);padding:6px 10px;font-size:12px;display:flex;gap:10px;align-items:center;box-shadow:var(--sh2,0 4px 14px #0006)';
+        bar.innerHTML='<span>即時上色：點線圍起來的地方填上目前的填色（Alt 點＝吸那一塊的顏色）</span><label style="display:flex;gap:4px;align-items:center">縫隙 <input type="number" min="0" max="50" step="1" style="width:48px"> px</label>';
+        const g=bar.querySelector('input');g.value=S.lpGap||0;g.onchange=()=>{S.lpGap=Math.max(0,Math.min(50,+g.value||0));g.blur();};document.body.append(bar);}bar.style.display='flex';toast('即時上色：點線圍起來的區塊就會填色（做出來的是一般形狀）');}
+    else{if(bar)bar.style.display='none';if(svg.style.cursor==='crosshair')svg.style.cursor='';}return v;};
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='lpaint'||e.button||spaceDown)return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);
+    if(e.altKey){const hit=[...S.objs].reverse().find(o=>o.lp&&V(o)&&(()=>{const b=aabb([o]);return p.x>=b.x&&p.y>=b.y&&p.x<=b.x+b.w&&p.y<=b.y+b.h;})());if(hit&&hit.fill){S.style.fill=hit.fill.c;const f=$('#oFill');if(f)f.value=hit.fill.c;toast('已吸到 '+hit.fill.c);}return;}
+    /* 點到已經上過色的區塊＝換顏色 */
+    try{const id=livePaint(p.x,p.y,{gap:S.lpGap||0});const nObj=S.objs.find(o=>o.id===id);const b=aabb([nObj]);
+      const old=S.objs.find(o=>o!==nObj&&o.lp&&V(o)&&(()=>{const c=aabb([o]);return Math.abs(c.x-b.x)<1.5&&Math.abs(c.y-b.y)<1.5&&Math.abs(c.w-b.w)<1.5&&Math.abs(c.h-b.h)<1.5;})());
+      if(old){old.fill={...old.fill,c:nObj.fill.c,t:'solid'};S.objs.splice(S.objs.indexOf(nObj),1);S.sel=[old.id];S._lbl='即時上色（換顏色）';}else{S.sel=[id];S._lbl='即時上色';}commit();}
+    catch(er){toast(er.message);}},true);
+})();
