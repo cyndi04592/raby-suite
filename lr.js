@@ -1657,3 +1657,58 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     const rr=el('div');rr.style.cssText='display:none;gap:6px;align-items:center;font-size:12px';rg=el('input');rg.type='range';rg.min=1;rg.max=100;rg.value=VS.lv;rg.id='vsLv';rg.style.flex='1';rg.oninput=()=>{VS.lv=+rg.value;later();};rg.onchange=()=>rg.blur();rr.append(el('span','','靈敏度'),rg);hb.insertBefore(rr,hb.querySelector('p.hint'));}
   window.lrBW={FILT,autoPick,VS,drawVS};
 })();
+/* v231 排序＋相簿（像相片管理的「排序方式」和收藏集）。
+   排序直接改 L.photos 的順序（匯出、印樣、幻燈片都跟著），p._ord 記加入順序。
+   相簿存在 localStorage raby-lr-coll＝{相簿名:[「檔名|大小」]}，跟旗標星等一樣不放進調整；L.coll＝目前只看哪本。 */
+(function(){
+  const idOf=p=>(window.lrMeta?lrMeta.idOf(p):p.name+'|'+(p.file&&p.file.size||''));
+  const CK='raby-lr-coll';let CO={};try{CO=JSON.parse(localStorage.getItem(CK)||'{}');}catch(e){}
+  const save=()=>{try{localStorage.setItem(CK,JSON.stringify(CO));}catch(e){toast('瀏覽器存不下了，相簿可能沒存到');}};
+  L.coll=L.coll||'';let ordN=0;const ord=p=>{if(p._ord==null)p._ord=++ordN;return p._ord;};
+  const inColl=p=>!L.coll||(CO[L.coll]||[]).includes(idOf(p));
+  const _v=window.lrVisible||(()=>L.photos);window.lrVisible=()=>_v().filter(inColl);
+  function targets(){return L.sel&&L.sel.size>1?L.photos.filter(p=>L.sel.has(p.id)):L.photos.filter(p=>p.id===L.cur);}
+  const SORTS=[['added','加入順序'],['time','拍攝時間'],['name','檔名'],['rating','星等（高到低）'],['flag','旗標（留用在前）'],['edited','有調過的在前'],['label','顏色標籤']];
+  let sortBy='added',rev=false;try{const o=JSON.parse(localStorage.getItem('raby_lr_sort')||'{}');sortBy=o.by||'added';rev=!!o.rev;}catch(e){}
+  const rt=p=>p.rt||{f:0,st:0};const LBO={red:1,yellow:2,green:3,blue:4,purple:5};
+  async function timeOf(p){if(p._tm!=null)return p._tm;let t=0;try{if(p.exif===undefined&&p.file&&window.lrExif){p.exif=await lrExif.readExif(p.file);}const s=p.exif&&(p.exif.DateTimeOriginal||p.exif.time||p.exif.date);if(s){const m=String(s).match(/(\d{4})[:\-/](\d\d)[:\-/](\d\d)[ T](\d\d):(\d\d):(\d\d)/);if(m)t=Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]);}}catch(e){}
+    if(!t&&p.file&&p.file.lastModified)t=p.file.lastModified;p._tm=t;return t;}
+  async function doSort(by,r){by=by||sortBy;if(!SORTS.some(s=>s[0]===by))throw new Error('排序要是 '+SORTS.map(s=>s[0]).join('、'));sortBy=by;rev=!!r;try{localStorage.setItem('raby_lr_sort',JSON.stringify({by,rev}));}catch(e){}
+    L.photos.forEach(ord);if(by==='time')await Promise.all(L.photos.map(timeOf));
+    const coll=new Intl.Collator('zh-Hant',{numeric:true,sensitivity:'base'});const lab=p=>{const m=window.lrMeta?lrMeta.get(p):{};return LBO[m.c]||9;};
+    const key={added:(a,b)=>a._ord-b._ord,time:(a,b)=>(a._tm-b._tm)||(a._ord-b._ord),name:(a,b)=>coll.compare(a.name,b.name)||(a._ord-b._ord),rating:(a,b)=>(rt(b).st-rt(a).st)||(a._ord-b._ord),flag:(a,b)=>(rt(b).f-rt(a).f)||(a._ord-b._ord),edited:(a,b)=>((b.edited?1:0)-(a.edited?1:0))||(a._ord-b._ord),label:(a,b)=>(lab(a)-lab(b))||(a._ord-b._ord)}[by];
+    L.photos.sort(key);if(rev)L.photos.reverse();buildStrip();return L.photos.map(p=>p.id);}
+  /* 新加的照片也要有順序號碼 */
+  const _af=window.addFiles;if(typeof addFiles==='function'){const a0=addFiles;addFiles=async function(){const r=await a0.apply(this,arguments);L.photos.forEach(ord);if(sortBy!=='added')doSort(sortBy,rev);return r;};}
+  function mkColl(name){name=String(name||'').trim().slice(0,40);if(!name)throw new Error('相簿要有名字');if(!CO[name]){CO[name]=[];save();}return name;}
+  function addTo(name,list){name=mkColl(name);const s=new Set(CO[name]);list.forEach(p=>s.add(idOf(p)));CO[name]=[...s];save();refresh();return CO[name].length;}
+  function removeFrom(name,list){if(!CO[name])throw new Error('沒有這本相簿');const r=new Set(list.map(idOf));CO[name]=CO[name].filter(k=>!r.has(k));save();refresh();after();return CO[name].length;}
+  function delColl(name){if(!CO[name])throw new Error('沒有這本相簿');delete CO[name];save();if(L.coll===name)L.coll='';refresh();after();}
+  function showColl(name){if(name&&!CO[name])throw new Error('沒有這本相簿');L.coll=name||'';refresh();after();return lrVisible().map(p=>p.id);}
+  const after=()=>{buildStrip();const v=lrVisible();if(v.length&&!v.some(p=>p.id===L.cur)){L.cur=v[0].id;syncUI();render();}};
+  /* 底片條：不在相簿的藏起來 */
+  const _bs=buildStrip;buildStrip=function(){_bs.apply(this,arguments);if(!L.coll)return;let n=0;document.querySelectorAll('#strip .th').forEach(d=>{const p=L.photos.find(q=>q.id===+d.dataset.id);if(!p)return;if(!inColl(p)){d.style.display='none';return;}if(d.style.display!=='none')n++;});const c=$('#count');if(c)c.textContent=c.textContent.replace(/（篩出.*?）/,'')+`（相簿「${L.coll}」${n} 張）`;};
+  /* 介面：在 #lrMetaRow 前面加一列 */
+  const row=el('div');row.id='lrCollRow';row.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 8px 0;align-items:center;min-width:0';
+  const ss=el('select');ss.id='lrSort';ss.title='照片排序';ss.style.cssText='font-size:12px;flex:1;min-width:0';SORTS.forEach(([v,t])=>ss.append(new Option('排序：'+t,v)));ss.value=sortBy;
+  const rb=el('button','',rev?'↑':'↓');rb.id='lrSortRev';rb.title='反過來排';rb.style.cssText='font-size:12px;flex:0 0 auto';
+  const cs=el('select');cs.id='lrColl';cs.title='相簿：只看某本相簿的照片';cs.style.cssText='font-size:12px;flex:1 1 100%;min-width:0';
+  const ab=el('button','','加入相簿…');ab.id='lrCollAdd';ab.style.cssText='font-size:12px;flex:1';const xb=el('button','','從相簿拿掉');xb.id='lrCollDel';xb.style.cssText='font-size:12px;flex:1';
+  function refresh(){cs.textContent='';cs.append(new Option('所有照片（'+L.photos.length+'）',''));Object.keys(CO).forEach(n=>cs.append(new Option('📁 '+n+'（'+CO[n].length+'）',n)));cs.append(new Option('＋ 新相簿…','__new'));if(L.coll)cs.append(new Option('🗑 刪掉這本相簿','__del'));cs.value=L.coll;xb.style.display=L.coll?'':'none';}
+  ss.onchange=async()=>{ss.blur();try{await doSort(ss.value,rev);}catch(e){toast(e.message);}};rb.onclick=async()=>{rev=!rev;rb.textContent=rev?'↑':'↓';await doSort(sortBy,rev);};
+  cs.onchange=async()=>{cs.blur();const v=cs.value;if(v==='__new'){const n=await rabyAsk('新相簿名字（例如：客戶精選、要修的）','');if(n){try{const nm=mkColl(n);const t=targets();if(L.sel&&L.sel.size>1)addTo(nm,t);showColl(nm);toast('已建立相簿「'+nm+'」'+(L.sel&&L.sel.size>1?'，放進 '+t.length+' 張':'，選照片後按「加入相簿…」'));}catch(e){toast(e.message);}}refresh();return;}
+    if(v==='__del'){const nm=L.coll;if(await rabyConfirm('刪掉相簿「'+nm+'」？（照片不會被刪，只是拿掉這本相簿）'))delColl(nm);refresh();return;}showColl(v);};
+  ab.onclick=async()=>{const t=targets();if(!t.length)return toast('先選照片');const names=Object.keys(CO);const v=await rabyChoose('放進哪本相簿？（'+t.length+' 張）',[...names.map(n=>[n,'📁 '+n,CO[n].length+' 張']),['__new','＋ 新相簿…','']]);if(!v)return;let nm=v;if(v==='__new'){nm=await rabyAsk('新相簿名字','');if(!nm)return;}try{const n=addTo(nm,t);toast('已放進「'+nm+'」，這本現在 '+n+' 張');}catch(e){toast(e.message);}};
+  xb.onclick=()=>{const t=targets();if(!t.length||!L.coll)return;removeFrom(L.coll,t);toast('已從「'+L.coll+'」拿掉 '+t.length+' 張');};
+  row.append(ss,rb,cs,ab,xb);refresh();
+  const mr=$('#lrMetaRow');if(mr&&mr.parentNode)mr.parentNode.insertBefore(row,mr);else{const s=$('#strip');s&&s.parentNode&&s.parentNode.insertBefore(row,s);}
+  const _bs2=buildStrip;buildStrip=function(){_bs2.apply(this,arguments);const v=cs.value;if(cs.options[0]&&!/__/.test(v))cs.options[0].text='所有照片（'+L.photos.length+'）';};
+  reg('photo.sort','照片排序','by（added 加入順序／time 拍攝時間／name 檔名／rating 星等／flag 旗標／edited 有調過／label 顏色標籤）, reverse',async a=>{const r=await doSort(a.by||'added',!!a.reverse);ss.value=sortBy;rb.textContent=rev?'↑':'↓';return r;});
+  reg('collection.create','建立相簿','name, ids（一起放進去的照片，可省略）',a=>{const n=mkColl(a.name);if(Array.isArray(a.ids))addTo(n,L.photos.filter(p=>a.ids.includes(p.id)));refresh();return n;});
+  reg('collection.add','把照片放進相簿（沒有就建立）','name, ids（不給＝選取的或目前這張）',a=>addTo(a.name,Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):targets()));
+  reg('collection.remove','把照片從相簿拿掉','name, ids',a=>removeFrom(a.name,Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):targets()));
+  reg('collection.delete','刪掉相簿（照片不會被刪）','name',a=>{delColl(a.name);return true;});
+  reg('collection.show','只看某本相簿的照片（空白＝全部）','name',a=>showColl(a.name||''));
+  reg('collection.list','列出相簿','',()=>Object.keys(CO).map(n=>({name:n,count:CO[n].length,here:L.photos.filter(p=>CO[n].includes(idOf(p))).map(p=>p.id)})));
+  window.lrColl={doSort,addTo,showColl};
+})();
