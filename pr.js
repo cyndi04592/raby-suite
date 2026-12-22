@@ -2637,3 +2637,45 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     box.append(lab,r,uiRow('聲道',s));const eq=h.parentElement.querySelector('.eqBox');if(eq)eq.after(box);else h.parentElement.append(box);}catch(e){}};
   window.prPan={MAT,on};
 })();
+
+/* ---------- v258 只匯出聲音（WAV、分軌、響度標準化）＋ YouTube 章節 ---------- */
+(function(){
+  function wav(buf,bits){const ch=buf.numberOfChannels,n=buf.length,sr=buf.sampleRate,bps=bits/8,data=n*ch*bps,ab=new ArrayBuffer(44+data),v=new DataView(ab);let o=0;
+    const s=t=>{for(let i=0;i<t.length;i++)v.setUint8(o++,t.charCodeAt(i));},u32=x=>{v.setUint32(o,x,true);o+=4;},u16=x=>{v.setUint16(o,x,true);o+=2;};
+    s('RIFF');u32(36+data);s('WAVE');s('fmt ');u32(16);u16(1);u16(ch);u32(sr);u32(sr*ch*bps);u16(ch*bps);u16(bits);s('data');u32(data);
+    const C=[];for(let c=0;c<ch;c++)C.push(buf.getChannelData(c));
+    for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const x=Math.max(-1,Math.min(1,C[c][i]));if(bits===16){v.setInt16(o,x<0?x*32768:x*32767,true);o+=2;}else{const q=Math.round(x<0?x*8388608:x*8388607);v.setUint8(o,q&255);v.setUint8(o+1,(q>>8)&255);v.setUint8(o+2,(q>>16)&255);o+=3;}}
+    return new Blob([ab],{type:'audio/wav'});}
+  /* 響度（近似 LUFS：K 加權＋400ms 方塊＋-70 絕對、-10 相對門檻） */
+  async function lufs(buf){const ch=Math.min(2,buf.numberOfChannels),oc=new OfflineAudioContext(ch,buf.length,buf.sampleRate),src=oc.createBufferSource();src.buffer=buf;
+    const hs=oc.createBiquadFilter();hs.type='highshelf';hs.frequency.value=1681;hs.gain.value=4;const hp=oc.createBiquadFilter();hp.type='highpass';hp.frequency.value=38;hp.Q.value=.5;
+    src.connect(hs);hs.connect(hp);hp.connect(oc.destination);src.start();const k=await oc.startRendering(),sr=k.sampleRate,B=Math.round(.4*sr),H=Math.round(.1*sr),C=[];for(let c=0;c<ch;c++)C.push(k.getChannelData(c));
+    const bl=[];for(let s=0;s+B<=k.length;s+=H){let z=0;for(const d of C){let q=0;for(let i=s;i<s+B;i++)q+=d[i]*d[i];z+=q/B;}bl.push(z);}if(!bl.length)return -70;
+    const L=z=>-.691+10*Math.log10(z||1e-12);let g=bl.filter(z=>L(z)>-70);if(!g.length)return -70;const m=g.reduce((a,b)=>a+b,0)/g.length,rel=L(m)-10;g=g.filter(z=>L(z)>rel);return L(g.reduce((a,b)=>a+b,0)/g.length);}
+  const peakOf=buf=>{let p=0;for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++){const a=Math.abs(d[i]);if(a>p)p=a;}}return p;};
+  async function norm(buf,target){const l=await lufs(buf),pk=peakOf(buf);if(l<=-69||!pk)return{buf,lufs:l,gain:0};let g=target-l;const lim=20*Math.log10(Math.pow(10,-1/20)/pk);if(g>lim)g=lim;const k=Math.pow(10,g/20);
+    for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)d[i]*=k;}return{buf,lufs:l,gain:g,limited:g===lim};}
+  async function exportAudio(o){o=o||{};const bits=o.bits==24?24:16,name=(o.name||($('#eName')&&$('#eName').value)||'raby-pr').replace(/\.(wav)$/i,'');const res=[];
+    const tracks=o.stems?TRACKS.filter(t=>P.clips.some(c=>c.track===t.id&&c.kind!=='text'&&(mediaOf(c)||{}).kind!=='image')):[null];if(!tracks.length)throw new Error('時間軸上沒有聲音');
+    const sv=TRACKS.map(t=>[t,t.solo,t.mute]);try{for(const t of tracks){if(t)TRACKS.forEach(x=>{x.solo=x===t;x.mute=false;});
+        let buf=await expAudio();if(!buf){if(t)continue;throw new Error('時間軸上沒有聲音（或都靜音了）');}
+        let info={};if(o.lufs!=null&&o.lufs!==''&&o.lufs!==false)info=await norm(buf,+o.lufs);
+        const nm=name+(t?'-'+(t.name||t.id):'')+'.wav',blob=wav(buf,bits);res.push({name:nm,blob,sec:+(buf.length/buf.sampleRate).toFixed(2),lufs:info.lufs!=null?+info.lufs.toFixed(1):undefined,gain:info.gain!=null?+info.gain.toFixed(1):undefined,limited:info.limited});}}
+    finally{sv.forEach(([t,s,m])=>{t.solo=s;t.mute=m;});}
+    if(!res.length)throw new Error('沒有可以匯出的聲音');
+    if(!o.noDownload){if(res.length>1&&o.zip!==false)download(await rabyZip(res.map(r=>({name:r.name,blob:r.blob}))),name+'-分軌.zip');else res.forEach(r=>download(r.blob,r.name));}
+    window.__prAudioOut=res;return res.map(({blob,...r})=>({...r,bytes:blob.size}));}
+  function chapters(){const ms=(P.markers||[]).slice().sort((a,b)=>a.t-b.t);const f=t=>{t=Math.floor(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s).padStart(2,'0');};
+    const L=ms.map((m,i)=>({t:m.t,name:m.name||('段落 '+(i+1))}));if(!L.length)throw new Error('時間軸上沒有標記（按 M 加標記，每個標記＝一個章節）');if(L[0].t>.5)L.unshift({t:0,name:'開場'});else L[0].t=0;
+    const warn=[];if(L.length<3)warn.push('YouTube 至少要 3 個章節');for(let i=1;i<L.length;i++)if(L[i].t-L[i-1].t<10)warn.push('「'+L[i-1].name+'」不到 10 秒（YouTube 每章至少 10 秒）');
+    return{text:L.map(x=>f(x.t)+' '+x.name).join('\n'),warn};}
+  window.prAudioExport={exportAudio,lufs,wav,chapters};
+  const dlg=$('#dExp');if(dlg){const ft=dlg.querySelector('.foot');const b1=el('button',null,'只匯出聲音…');b1.id='bAudOut';const b2=el('button',null,'YouTube 章節');b2.id='bChap';b2.title='把時間軸上的標記變成影片說明裡的章節（0:00 開場…）';
+    ft.prepend(b2);ft.prepend(b1);ft.style.flexWrap='wrap';
+    b1.onclick=async()=>{const r=await rabyChoose('只匯出聲音（WAV）',[['mix','整段混音（一個檔）'],['stems','分軌（每條軌道一個檔，ZIP）']],{check:['音量統一到 -14 LUFS（YouTube、IG 的標準）',false]});if(!r)return;const v=r.value||r;
+      const bits=await rabyChoose('位元深度',[['16','16 位元（一般）'],['24','24 位元（給混音師）']]);if(!bits)return;
+      toast('正在混音…');try{const out=await exportAudio({stems:v==='stems',bits:+(bits.value||bits),lufs:r.checked?-14:null});const a=out[0];toast('已匯出 '+out.length+' 個 WAV'+(a.lufs!=null?'（原本約 '+a.lufs+' LUFS，'+(a.gain>=0?'加 ':'減 ')+Math.abs(a.gain)+' dB'+(a.limited?'，為了不破音沒有拉到 -14':'')+'）':''));}catch(e){toast(e.message);}};
+    b2.onclick=async()=>{try{const c=chapters();try{await navigator.clipboard.writeText(c.text);}catch(e){}await rabyAsk('YouTube 章節（已複製，貼到影片說明）'+(c.warn.length?'\n注意：'+c.warn.join('；'):''),c.text);}catch(e){toast(e.message);}};}
+  reg('export.audio','只匯出聲音（WAV）：整段混音或分軌','stems（每條軌道一個檔）、bits 16/24、lufs（例如 -14，給了就統一響度、峰值不超過 -1 dB）、name、zip、noDownload；有入點出點時只匯出那段',async a=>({nocommit:true,result:await exportAudio(a)}));
+  reg('export.chapters','把標記變成 YouTube 章節文字（0:00 開場…）','',()=>({nocommit:true,result:chapters()}));
+})();
