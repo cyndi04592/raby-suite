@@ -3935,3 +3935,72 @@ var aiThread=(function(){
     b.querySelector('#aiDashAl').onchange=e=>{try{if(e.target.checked&&!o.stroke.dash)setDash({pattern:[Math.round(w*4),Math.round(w*2)]});setDash({align:e.target.checked});commit();buildProps();}catch(er){toast(er.message);}};}catch(e){}return r;};
   window.aiDash={dashD,on,set:setDash};
 })();
+
+/* v384 資料合併（像向量軟體的「變數／資料組」：名片、員工證、價目卡一次做很多張）：
+   CSV（逗號／Tab／分號自動判斷，可從 Excel、Google 試算表直接複製貼上）第一列＝物件名稱（物件面板點兩下改名），同名的物件全部一起換：
+   文字＝換字（\n＝換行）；圖片＝換成同名的圖（選的圖片檔用檔名比對、可省副檔名，或格子寫網址／data:），照原本的框「整張放進」置中；
+   形狀、路徑＝填 #色碼；任何物件填「顯示／隱藏」＝開關；「檔名」欄＝輸出檔名；空白格＝不改。
+   匯出：每列先還原再套，照目前畫板 toSVG，PNG（倍數）／SVG 一列一個檔（rabyZip）、PDF＝一份多頁（一列一頁，名片拿去印），做完原本的物件換回來，不進步驟記錄。 */
+(function(){
+  const IMG={};/* 圖片檔名（去副檔名、小寫）→ dataURL */
+  function parse(txt){txt=String(txt||'').replace(/^\uFEFF/,'');const first=txt.split(/\r?\n/)[0]||'';const cnt=c=>first.split(c).length-1;const sep=cnt('\t')>0?'\t':cnt(';')>cnt(',')?';':',';
+    const rows=[];let row=[],cur='',q=false;for(let i=0;i<txt.length;i++){const ch=txt[i];if(q){if(ch==='"'){if(txt[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=ch;continue;}
+      if(ch==='"'&&cur==='')q=true;else if(ch===sep){row.push(cur);cur='';}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&txt[i+1]==='\n')i++;row.push(cur);cur='';if(row.some(v=>v!==''))rows.push(row);row=[];}else cur+=ch;}
+    row.push(cur);if(row.some(v=>v!==''))rows.push(row);if(!rows.length)throw new Error('沒有資料');const head=rows[0].map(s=>s.trim());return{head,rows:rows.slice(1)};}
+  const isFile=h=>/^(檔名|filename|file)$/i.test(h);
+  const kindOf=o=>o.type==='text'?'文字':o.type==='image'?'圖片':'顏色';
+  function check(csv){const{head,rows}=parse(csv);const out=head.map(h=>{if(isFile(h))return{name:h,kind:'檔名',count:0};const os=S.objs.filter(o=>o.name===h);return{name:h,kind:os.length?[...new Set(os.map(kindOf))].join('／'):'找不到',count:os.length};});
+    return{rows:rows.length,fields:out,missing:out.filter(f=>f.kind==='找不到').map(f=>f.name)};}
+  const key=s=>String(s||'').trim().toLowerCase().replace(/\.(png|jpe?g|webp|gif|svg)$/,'');
+  async function toData(v){if(/^data:/.test(v))return v;const k=key(v.split(/[\\/]/).pop());if(IMG[k])return IMG[k];if(/^(https?:|\/|\.)/.test(v)){const r=await fetch(v);if(!r.ok)throw new Error('讀不到圖片 '+v);const b=await r.blob();return await new Promise(res=>{const f=new FileReader();f.onload=()=>res(f.result);f.readAsDataURL(b);});}return null;}
+  const dims=u=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res([i.naturalWidth,i.naturalHeight]);i.onerror=()=>rej(new Error('圖片打不開'));i.src=u;});
+  async function applyRow(head,r,notes){for(let j=0;j<head.length;j++){const h=head[j];if(isFile(h))continue;let v=(r[j]??'').trim();if(v==='')continue;const os=S.objs.filter(o=>o.name===h);if(!os.length)continue;
+      for(const o of os){if(/^(顯示|show)$/i.test(v)){o.visible=true;continue;}if(/^(隱藏|hide)$/i.test(v)){o.visible=false;continue;}
+        if(o.type==='text'){o.text=v.replace(/\\n/g,'\n');continue;}
+        if(o.type==='image'){const u=await toData(v);if(!u){notes.push('找不到圖片「'+v+'」');continue;}const[w,hh]=await dims(u);const bw=o._bw||o.w,bh=o._bh||o.h,cx=o.x+o.w/2,cy=o.y+o.h/2,k=Math.min(bw/w,bh/hh);o._bw=bw;o._bh=bh;o.w=w*k;o.h=hh*k;o.x=cx-o.w/2;o.y=cy-o.h/2;o.href=u;continue;}
+        if(/^#?[0-9a-f]{6}$|^#?[0-9a-f]{3}$/i.test(v)){let c=v[0]==='#'?v:'#'+v;if(c.length===4)c='#'+c.slice(1).split('').map(x=>x+x).join('');o.fill={...o.fill,t:'solid',c};continue;}
+        notes.push('「'+h+'」是形狀，要填 #色碼（收到「'+v+'」）');}}}
+  const snap=()=>S.objs.map(o=>JSON.parse(JSON.stringify(o)));
+  const restore=s=>{S.objs=s;if(typeof render==='function')render();};
+  function pickRows(n,spec){if(!spec)return[...Array(n).keys()];const set=new Set();String(spec).split(/[,，、\s]+/).filter(Boolean).forEach(p=>{const m=p.match(/^(\d+)(?:-(\d+|end))?$/);if(!m)throw new Error('rows 寫法像 "1-3, 5"');const a=+m[1],b=m[2]==='end'?n:m[2]?+m[2]:a;for(let i=a;i<=b;i++)if(i>=1&&i<=n)set.add(i-1);});return[...set].sort((a,b)=>a-b);}
+  const safe=s=>String(s).replace(/[\\/:*?"<>|\n\r]/g,'_').slice(0,80);
+  async function svgPng(svg,bd,k){const u=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));try{const im=new Image();await new Promise((res,rej)=>{im.onload=res;im.onerror=()=>rej(new Error('畫不出來'));im.src=u;});const c=document.createElement('canvas');c.width=Math.round(bd.w*k);c.height=Math.round(bd.h*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(r,'image/png'));}finally{URL.revokeObjectURL(u);}}
+  async function exportData(a){a=a||{};const{head,rows}=parse(a.csv);const idx=pickRows(rows.length,a.rows);if(!idx.length)throw new Error('沒有要做的列');if(idx.length>500)throw new Error('一次最多 500 張');
+    const fmt=(a.format||'pdf').toLowerCase();if(!['png','svg','pdf'].includes(fmt))throw new Error('format 要是 png、svg、pdf');const bd=curBoard(),k=+a.scale||2,fi=head.findIndex(isFile),s0=snap(),notes=[],files=[],svgs=[],used={};
+    try{for(let n=0;n<idx.length;n++){const r=rows[idx[n]];S.objs=s0.map(o=>JSON.parse(JSON.stringify(o)));await applyRow(head,r,notes);const svg=toSVG(bd);
+        let nm=safe((fi>=0&&r[fi]&&r[fi].trim())||((a.name||bd.name||'資料')+'-'+String(idx[n]+1).padStart(2,'0')));if(used[nm])nm+='-'+(++used[nm]);else used[nm]=1;
+        if(fmt==='pdf')svgs.push(svg);else if(fmt==='svg')files.push({name:nm+'.svg',blob:new Blob([svg],{type:'image/svg+xml'})});else files.push({name:nm+'.png',blob:await svgPng(svg,bd,k)});
+        if(a.onProgress)a.onProgress(n+1,idx.length);}}
+    finally{restore(s0);}
+    let blob,name;if(fmt==='pdf'){if(!window.rabySvgPdf)throw new Error('PDF 元件還在載入');const p=boardPpi(bd);blob=await rabySvgPdf.make(svgs,{dpi:300,ppis:svgs.map(()=>p)});name=safe(a.name||bd.name||'資料合併')+'.pdf';}
+    else if(files.length===1&&!a.zip){blob=files[0].blob;name=files[0].name;}else{blob=await rabyZip(files);name=safe(a.name||'資料合併')+'.zip';}
+    if(!a.noDownload)download(blob,name);const uniqNotes=[...new Set(notes)];if(uniqNotes.length)toast(uniqNotes.slice(0,3).join('；'));
+    return{count:idx.length,format:fmt,file:name,size:blob.size,pages:fmt==='pdf'?svgs.length:undefined,notes:uniqNotes,_blob:a.noDownload?blob:undefined};}
+  async function preview(a){a=a||{};const{head,rows}=parse(a.csv);const i=(+a.row||1)-1;if(!rows[i])throw new Error('沒有第 '+(i+1)+' 列');const notes=[];await applyRow(head,rows[i],notes);S._lbl='套用資料第 '+(i+1)+' 列';commit();return{row:i+1,notes:[...new Set(notes)]};}
+  function headerFromDoc(){const ns=[...new Set(S.objs.filter(o=>o.visible!==false&&(o.type==='text'||o.type==='image'||!/^(矩形|橢圓|路徑|文字|圖片) \d+$/.test(o.name))).map(o=>o.name))];return ns.concat('檔名').join(',')+'\n'+ns.map(n=>{const o=S.objs.find(x=>x.name===n);return o.type==='text'?'"'+String(o.text).replace(/\n/g,'\\n').replace(/"/g,'""')+'"':o.type==='image'?'':(o.fill&&o.fill.c)||'';}).join(',')+',';}
+  async function addImages(list){let n=0;for(const f of list){if(typeof f==='string'){const r=await fetch(f);const b=await r.blob();IMG[key(f.split('/').pop())]=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(b);});}else IMG[key(f.name)]=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f);});n++;}return{images:Object.keys(IMG).length,added:n};}
+  reg('data.check','資料合併：檢查 CSV 每一欄對到哪些物件','csv',a=>({nocommit:true,result:check((a||{}).csv)}));
+  reg('data.preview','資料合併：把第幾列套到畫面上看看（可以 Ctrl+Z）','csv, row（從 1 開始）',a=>preview(a).then(r=>({nocommit:true,result:r})));
+  reg('data.export','資料合併：一列做一張（PDF 一列一頁，PNG／SVG 打包 ZIP）','csv, rows（"1-3, 5"）, format（pdf/png/svg）, scale（PNG 倍數，預設 2）, name, zip, noDownload',a=>exportData(a).then(r=>({nocommit:true,result:r})));
+  reg('data.images','資料合併：先載入要換的圖片（用檔名對應）','urls',a=>addImages((a&&a.urls)||[]).then(r=>({nocommit:true,result:r})));
+  window.aiData={parse,check,exportData,preview,addImages,headerFromDoc,IMG};
+  function ui(){document.querySelector('dialog.dmDlg')?.remove();const d=el('dialog','dmDlg');d.style.cssText='width:560px;max-width:94vw;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px';
+    d.innerHTML=`<h3 style="margin:0 0 6px">資料合併（一列做一張）</h3><div class="hint" style="font-size:12px;opacity:.8">第一列寫物件的名字（物件面板點兩下改名）。文字＝換字、圖片＝換圖（寫檔名）、形狀＝填 #色碼，填「隱藏」可以藏起來，「檔名」欄＝輸出的檔名。可以直接從 Excel 複製貼上。</div>
+    <textarea class="dmCsv" style="width:100%;height:150px;margin-top:8px;font-family:monospace;font-size:12px"></textarea>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"><button class="dmHead">從畫面上的物件做標題列</button><button class="dmImg">選要換的圖片…</button><span class="dmImgN" style="font-size:12px;opacity:.8"></span></div>
+    <div class="dmInfo" style="font-size:12px;min-height:40px;background:rgba(255,255,255,.05);border-radius:8px;padding:6px"></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"><label>看第 <input class="dmRow" type="number" min="1" value="1" style="width:56px"> 列</label><button class="dmPrev">套到畫面看看</button>
+    <label>格式 <select class="dmFmt"><option value="pdf">PDF（一列一頁）</option><option value="png">PNG（ZIP）</option><option value="svg">SVG（ZIP）</option></select></label><label>倍數 <select class="dmSc"><option>1</option><option selected>2</option><option>3</option></select></label></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><span class="dmProg" style="flex:1;font-size:12px"></span><button class="dmClose">關閉</button><button class="dmGo" style="background:var(--acc,#f90);color:#000">全部做出來</button></div>`;
+    document.body.append(d);const $$=s=>d.querySelector(s),ta=$$('.dmCsv');ta.value=localStorage.getItem('raby_ai_datacsv')||'';
+    const info=()=>{localStorage.setItem('raby_ai_datacsv',ta.value);if(!ta.value.trim()){$$('.dmInfo').textContent='貼上資料後這裡會顯示每一欄對到哪個物件。';return;}try{const c=check(ta.value);$$('.dmInfo').textContent=`${c.rows} 列資料。`+c.fields.map(f=>`${f.name}→${f.kind}${f.count>1?'×'+f.count:''}`).join('，')+(c.missing.length?`。找不到：${c.missing.join('、')}（要先把物件改成這個名字）`:'');}catch(e){$$('.dmInfo').textContent=e.message;}};
+    ta.oninput=info;info();$$('.dmImgN').textContent=Object.keys(IMG).length?`已載入 ${Object.keys(IMG).length} 張圖`:'';
+    $$('.dmHead').onclick=()=>{ta.value=headerFromDoc();info();};
+    $$('.dmImg').onclick=()=>{const f=el('input');f.type='file';f.accept='image/*';f.multiple=true;f.onchange=async()=>{const r=await addImages([...f.files]);$$('.dmImgN').textContent=`已載入 ${r.images} 張圖`;};f.click();};
+    $$('.dmPrev').onclick=async()=>{try{const r=await preview({csv:ta.value,row:$$('.dmRow').value});if(r.notes.length)toast(r.notes.join('；'));}catch(e){toast(e.message);}};
+    $$('.dmClose').onclick=()=>d.close();d.onclose=()=>d.remove();
+    $$('.dmGo').onclick=async()=>{const b=$$('.dmGo');b.disabled=true;try{const r=await exportData({csv:ta.value,format:$$('.dmFmt').value,scale:+$$('.dmSc').value,onProgress:(i,n)=>$$('.dmProg').textContent=`做第 ${i}／${n} 張…`});$$('.dmProg').textContent=`做好 ${r.count} 張（${r.file}）`;}catch(e){toast(e.message);$$('.dmProg').textContent='';}finally{b.disabled=false;}};
+    d.showModal();}
+  window.aiData.ui=ui;
+  try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['資料合併（名片、員工證一次做很多張）…','',ui]);}catch(e){}
+})();
