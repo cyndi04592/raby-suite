@@ -2608,3 +2608,32 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     b.id='bSilence';b.title='講話的影片：自動把沒講話、停頓的地方剪掉接起來（只看音量）';const sec=h.parentNode,ref=sec&&(sec.querySelector('#bSyncA')||sec.querySelector('.dnBox'));if(ref)ref.after(b);else if(sec&&sec.classList.contains('psec'))sec.append(b);else h.after(b);}catch(e){}};
   window.prSilence={speechRanges,removeSilence};
 })();
+/* v252 左右聲道（像專業剪輯軟體的「聲像」「聲道音量」「用左聲道填滿」）：片段 c.pan（-1 左～1 右）、c.chm（stereo 原本／mono 合成單聲道／left 只用左聲道／right 只用右聲道／swap 左右對調）。
+   做法：先把聲音變成兩聲道（單聲道素材自動複製到兩邊），ChannelSplitter→4 個 gain 的矩陣→ChannelMerger，左右＝平衡（往左＝右邊變小，不會變大聲）。
+   預覽：wireAudio 包一層插在等化器（v169）和音量之間（`r.pn`），sync 時照片段更新；匯出：prEqIn 包一層（src→等化器→聲道→音量）。 */
+(function(){
+  const MAT={stereo:[1,0,0,1],mono:[.5,.5,.5,.5],left:[1,0,1,0],right:[0,1,0,1],swap:[0,1,1,0]};
+  const CHN=[['stereo','原本（立體聲）'],['mono','合成單聲道（兩邊一樣）'],['left','只用左聲道（填滿兩邊）'],['right','只用右聲道（填滿兩邊）'],['swap','左右對調']];
+  const on=c=>c&&((c.pan&&Math.abs(c.pan)>.001)||(c.chm&&c.chm!=='stereo'));
+  function build(ctx){const up=ctx.createGain();up.channelCount=2;up.channelCountMode='explicit';up.channelInterpretation='speakers';
+    const sp=ctx.createChannelSplitter(2),mg=ctx.createChannelMerger(2),g=[0,1,2,3].map(()=>ctx.createGain());
+    up.connect(sp);sp.connect(g[0],0);sp.connect(g[1],1);sp.connect(g[2],0);sp.connect(g[3],1);g[0].connect(mg,0,0);g[1].connect(mg,0,0);g[2].connect(mg,0,1);g[3].connect(mg,0,1);
+    return{inp:up,out:mg,g,key:''};}
+  function setTo(ch,c){const m=MAT[(c&&c.chm)||'stereo']||MAT.stereo,p=Math.max(-1,Math.min(1,+(c&&c.pan)||0)),k=m.join()+'|'+p;if(ch.key===k)return;ch.key=k;const kL=p>0?1-p:1,kR=p<0?1+p:1;m.forEach((v,i)=>ch.g[i].gain.value=v*(i<2?kL:kR));}
+  const _e=window.prEqIn;window.prEqIn=function(ctx,c,dest){let d=dest;if(on(c)){const ch=build(ctx);setTo(ch,c);ch.out.connect(dest);d=ch.inp;}return _e?_e(ctx,c,d):d;};
+  const _w=wireAudio;wireAudio=function(e,r){_w.apply(this,arguments);if(!r.node||!r.gain)return;try{const ch=build(r.node.context);setTo(ch,null);const from=r.eq?r.eq.out:r.node;from.disconnect();from.connect(ch.inp);ch.out.connect(r.gain);r.pn=ch;}catch(err){}};
+  const _s=sync;sync=function(){const x=_s.apply(this,arguments);try{for(const[id,r]of elMap){if(!r.pn)continue;const c=P.clips.find(q=>q.id===id);if(c)setTo(r.pn,c);}}catch(e){}return x;};
+  function targets(a){const l=(a.clips||(a.clip!=null?[a.clip]:[])).map(id=>P.clips.find(c=>c.id===+id)).filter(Boolean);if(!l.length){const s=P.clips.find(c=>c.id===P.sel);if(s)l.push(s);}const ok=l.filter(c=>c.kind!=='text'&&mediaOf(c)&&mediaOf(c).kind!=='image');if(!ok.length)throw new Error('先選一個有聲音的片段');return ok;}
+  reg('audio.pan','左右聲道：聲音往左或往右（聲像）、只用左／右聲道、合成單聲道、左右對調','clips（片段 id 陣列，不給＝選取的）, pan（-100 左～100 右，0＝中間）, channels（stereo／mono／left／right／swap）, reset',a=>{const l=targets(a);
+    if(a.channels!=null&&!MAT[a.channels])throw new Error('channels 要是 '+Object.keys(MAT).join('、'));
+    for(const c of l){if(a.reset){delete c.pan;delete c.chm;continue;}if(a.pan!=null)c.pan=Math.round(Math.max(-100,Math.min(100,+a.pan||0)))/100;if(a.channels!=null)c.chm=a.channels;if(!c.pan)delete c.pan;if(c.chm==='stereo')delete c.chm;}
+    return{clips:l.length,pan:Math.round((l[0].pan||0)*100),channels:l[0].chm||'stereo'};});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=P.clips.find(x=>x.id===P.sel);if(!c||c.kind==='text')return;const m=mediaOf(c);if(!m||m.kind==='image'||(typeof isAdjClip==='function'&&isAdjClip(c)))return;
+    const h=[...$('#props').querySelectorAll('h4')].find(x=>/^聲音/.test(x.textContent.trim()));if(!h)return;const box=el('div','panBox');
+    const lab=el('div');lab.style.cssText='font-size:12px;margin:6px 0 2px';const show=()=>{const v=Math.round((c.pan||0)*100);lab.textContent='左右：'+(v===0?'中間':v<0?'偏左 '+(-v):'偏右 '+v);};show();
+    const r=document.createElement('input');r.type='range';r.min=-100;r.max=100;r.step=1;r.value=Math.round((c.pan||0)*100);r.id='cPan';r.style.width='100%';r.title='點兩下回到中間';
+    r.oninput=()=>{c.pan=(+r.value)/100;show();sync();};r.onchange=()=>{runCmd('audio.pan',{clips:[c.id],pan:+r.value});commit();};r.ondblclick=()=>{r.value=0;runCmd('audio.pan',{clips:[c.id],pan:0});commit();buildProps();};
+    const s=document.createElement('select');s.id='cChm';CHN.forEach(([v,t])=>s.append(new Option(t,v)));s.value=c.chm||'stereo';s.onchange=()=>{runCmd('audio.pan',{clips:[c.id],channels:s.value});commit();toast(s.value==='left'||s.value==='right'?'常用在只有一邊有收到音的麥克風':'已改聲道');};
+    box.append(lab,r,uiRow('聲道',s));const eq=h.parentElement.querySelector('.eqBox');if(eq)eq.after(box);else h.parentElement.append(box);}catch(e){}};
+  window.prPan={MAT,on};
+})();
