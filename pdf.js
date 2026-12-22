@@ -4628,3 +4628,83 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
     const cb=r.querySelector('input');cb.onchange=()=>{A.flatAnn=cb.checked;A.flatNotes='flatten';};}
   const _mk=makeOutPDF;makeOutPDF=async function(o){const r=await _mk.apply(this,arguments);if(A.flatAnn&&r&&r.blob&&(r.blob.flatAnn||window.__pdfFlatLast)){const m=say(r.blob.flatAnn||window.__pdfFlatLast);if(m)setTimeout(()=>toast(m),2400);}return r;};
 })();
+
+/* v345 塗黑設定（像 Acrobat 塗黑的「內容」：填色、疊加文字、自動大小、重複；還有「整頁塗黑」）：
+   塗黑框（box 記號 redact:true）多 rtx 疊加文字、rtc 字色、rfs 字級（0＝自動塞進框）、rrep 重複排滿、rp:1＝已套過預設。
+   新加的塗黑框在 commit 時套上目前的預設 A.redProps（舊的框不動），匯出時字畫成透明背景的圖片疊在框上（不能被搜尋、複製，跟塗黑的目的一致）。 */
+(function(){
+  const KEY='raby_pdf_redprops';const DEF={color:'#000000',text:'',tc:'#ffffff',size:0,repeat:false};
+  const load=()=>{try{return Object.assign({},DEF,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return Object.assign({},DEF);}};
+  A.redProps=load();const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(A.redProps));}catch(e){}};
+  const PRE=['已遮蔽','依個資法遮蔽','機密','個資','REDACTED','CONFIDENTIAL','(b)(6)'];
+  const isRed=m=>m&&m.k==='box'&&m.redact;
+  /* 新的塗黑框套預設：前一步記錄裡沒有的框才算新的 */
+  const _c=commit;commit=function(){try{const prev=new Set();const h=hist[hi];if(!h)throw 0;for(const it of h.items)for(const m of it.marks||[])prev.add(m);
+      const P=A.redProps;for(const it of A.items){const ms=it.marks||[];if(!ms.some(m=>isRed(m)&&!m.rp&&!prev.has(m)))continue;
+        it.marks=ms.map(m=>isRed(m)&&!m.rp&&!prev.has(m)?{...m,rp:1,color:P.color,rtx:P.text||undefined,rtc:P.tc,rfs:+P.size||0,rrep:!!P.repeat}:m);}}catch(e){if(e!==0)console.warn(e);}
+    return _c.apply(this,arguments);};
+  /* 疊加文字畫成圖（pt→像素 4 倍，長邊上限 2400） */
+  const CV=new Map();
+  function txtCv(m){const key=[m.w|0,m.h|0,m.rtx,m.rtc,m.rfs,m.rrep,m.rrot|0].join('|');if(CV.has(key))return CV.get(key);
+    const k=Math.max(1,Math.min(4,2400/Math.max(m.w,m.h))),W=Math.max(2,Math.round(m.w*k)),H=Math.max(2,Math.round(m.h*k)),c=mkCanvas(W,H),x=c.getContext('2d');
+    const rr=((m.rrot|0)%360+360)%360,sw=rr===90||rr===270;let W0=W,H0=H;if(rr){x.translate(W/2,H/2);x.rotate(-rr*Math.PI/180);if(sw){W0=H;H0=W;}x.translate(-W0/2,-H0/2);}{const W=W0,H=H0;
+    const t=String(m.rtx),fam='"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif';let fs=(+m.rfs||0)*k;
+    if(!fs){fs=H*.62;x.font=`600 ${fs}px ${fam}`;const tw=x.measureText(t).width;if(tw>W*.9)fs*=W*.9/tw;fs=Math.max(4*k,Math.min(fs,40*k));}
+    x.font=`600 ${fs}px ${fam}`;x.fillStyle=m.rtc||'#fff';x.textAlign='center';x.textBaseline='middle';const tw=x.measureText(t).width;
+    if(m.rrep){const sx=tw+fs*1.2,sy=fs*1.5;let row=0;for(let y=sy/2;y<H+sy;y+=sy,row++)for(let X=(row%2?sx/2:0)+sx/2-sx;X<W+sx;X+=sx)x.fillText(t,X,y);}
+    else x.fillText(t,W/2,H/2);
+    }
+    if(CV.size>60)CV.clear();CV.set(key,c);return c;}
+  const _mo=marksOps;marksOps=async function(W,it,res,S,doc){let s=await _mo.apply(this,arguments);const X=res.get('XObject');
+    for(const m of it.marks||[]){if(!isRed(m)||!m.rtx)continue;const c=txtCv(m),url=c.toDataURL('image/png');if(!S.rtx)S.rtx=new Map();let a=S.rtx.get(url);if(!a){a={url};S.rtx.set(url,a);}
+      const num=await assetObj(W,a,S),nm='RabyRt'+num;X.set(nm,new NewRef(num));s+=`q ${mtx(mmul([m.w,0,0,m.h,-m.w/2,-m.h/2],markM(m)))} cm /${nm} Do Q\n`;}
+    return s;};
+  const _dm=drawMarkCanvas;drawMarkCanvas=function(ctx,base,m){_dm.apply(this,arguments);if(!isRed(m)||!m.rtx)return;const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);ctx.scale(1,-1);ctx.drawImage(txtCv(m),-m.w/2,-m.h/2,m.w,m.h);ctx.restore();};
+  /* 編輯畫面：塗黑框裡顯示疊加文字 */
+  function decorate(){const ov=document.getElementById('edOv');if(!ov||!E.on)return;const it=A.items[E.i];if(!it)return;
+    ov.querySelectorAll('.mk.red').forEach(d=>{const m=(it.marks||[])[+d.dataset.i];if(!isRed(m))return;d.style.background=m.color||'#000';let sp=d.querySelector('.rtx');
+      if(!m.rtx){if(sp)sp.remove();return;}if(!sp){sp=document.createElement('i');sp.className='rtx';sp.style.cssText='position:absolute;inset:0;background-size:100% 100%;pointer-events:none';d.prepend(sp);}
+      const c=txtCv(m),u=c.toDataURL();if(sp.dataset.u!==u.slice(-40)){sp.style.backgroundImage=`url(${u})`;sp.dataset.u=u.slice(-40);}});}
+  {const _rm=renderMarksDom;renderMarksDom=function(){const r=_rm.apply(this,arguments);try{decorate();}catch(e){}return r;};}
+  /* 套到已經有的框 */
+  function setProps(a){const P=A.redProps;if(a.color!=null){if(!/^#[0-9a-f]{6}$/i.test(a.color))throw new Error('顏色要像 #000000');P.color=a.color;}
+    if(a.text!=null)P.text=String(a.text).slice(0,80);if(a.textColor!=null){if(!/^#[0-9a-f]{6}$/i.test(a.textColor))throw new Error('字色要像 #ffffff');P.tc=a.textColor;}
+    if(a.size!=null){const v=+a.size;if(!(v>=0&&v<=200))throw new Error('字級 0-200（0＝自動）');P.size=v;}if(a.repeat!=null)P.repeat=!!a.repeat;save();
+    let n=0;if(a.apply==='all'||a.apply==='selected'){const idx=a.apply==='selected'?[E.i]:A.items.map((_,i)=>i);
+      for(const i of idx){const it=A.items[i];if(!it)continue;const ms=it.marks||[];if(!ms.some(isRed))continue;
+        it.marks=ms.map(m=>{if(!isRed(m))return m;if(a.apply==='selected'&&ms.indexOf(m)!==E.sel)return m;n++;return{...m,rp:1,color:P.color,rtx:P.text||undefined,rtc:P.tc,rfs:+P.size||0,rrep:!!P.repeat};});}
+      if(n){A._lbl='塗黑設定（'+n+' 個框）';commit();try{drawEditor();}catch(e){}}}
+    return{props:{...P},changed:n};}
+  /* 整頁塗黑 */
+  async function redactPages(pages){const idx=pagesOf(pages);if(!idx.length)throw new Error('沒有這些頁');const P=A.redProps;let n=0;
+    for(const i of idx){const it=A.items[i],pg=await itemPage(it),pb=pageBase(pg,1,it.rot),p0=mapp(minv(pb.base),0,0),p1=mapp(minv(pb.base),pb.W,pb.H);
+      const rrot=Math.round(Math.atan2(pb.base[1],pb.base[0])*180/Math.PI/90)*90;it.marks=[...(it.marks||[]),{k:'box',redact:true,rp:1,rrot,color:P.color,rtx:P.text||undefined,rtc:P.tc,rfs:+P.size||0,rrep:!!P.repeat,cx:(p0[0]+p1[0])/2,cy:(p0[1]+p1[1])/2,w:Math.abs(p1[0]-p0[0]),h:Math.abs(p1[1]-p0[1]),a:0}];n++;}
+    A._lbl='整頁塗黑（'+n+' 頁）';commit();try{if(E.on)drawEditor();}catch(e){}return{pages:n};}
+  function parsePages(s){s=String(s||'').trim();if(!s)return null;if(s==='all'||s==='全部')return'all';const out=[];for(const p of s.split(/[,，\s]+/)){if(!p)continue;const q=p.split('-').map(x=>x==='end'?A.items.length:+x);
+      if(q.some(v=>!(v>=1)))throw new Error('頁碼看不懂：'+p);if(q.length>1)for(let i=q[0];i<=q[1];i++)out.push(i);else out.push(q[0]);}return out.filter(v=>v<=A.items.length);}
+  async function ui(){const P=A.redProps;const dl=document.createElement('dialog');dl.className='rpDlg';dl.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px;min-width:360px';
+    const nBox=A.items.reduce((a,it)=>a+(it.marks||[]).filter(isRed).length,0);
+    dl.innerHTML=`<h3 style="margin:0 0 10px">塗黑設定</h3><div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center">
+      <span>框的顏色</span><span><input type="color" id="rpColor" value="${P.color}"> <button data-c="#000000">黑</button> <button data-c="#ffffff">白</button> <button data-c="#7f7f7f">灰</button></span>
+      <span>疊加文字</span><span><input id="rpText" list="rpPre" value="${String(P.text).replace(/"/g,'&quot;')}" placeholder="不打＝只有色塊" style="width:180px"><datalist id="rpPre">${PRE.map(t=>`<option value="${t}">`).join('')}</datalist></span>
+      <span>文字顏色</span><span><input type="color" id="rpTc" value="${P.tc}"> 字級 <input type="number" id="rpSize" min="0" max="200" value="${P.size}" style="width:56px"> pt（0＝自動）</span>
+      <span></span><label><input type="checkbox" id="rpRep"${P.repeat?' checked':''}> 文字重複排滿整個框</label></div>
+      <canvas id="rpPrev" width="300" height="60" style="display:block;margin:10px 0;border-radius:6px;background:#fff"></canvas>
+      <p style="opacity:.75;font-size:12px;margin:6px 0">之後新加的塗黑框會用這個設定。疊加文字是圖片（不能搜尋、複製），底下原本的字匯出時一樣會刪掉。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button id="rpAll"${nBox?'':' disabled'}>套到所有塗黑框（${nBox}）</button><button id="rpPages">整頁塗黑…</button><button data-x>關閉</button><button id="rpOk" class="pri">好</button></div>`;
+    document.body.append(dl);const rd=()=>({color:dl.querySelector('#rpColor').value,text:dl.querySelector('#rpText').value,textColor:dl.querySelector('#rpTc').value,size:+dl.querySelector('#rpSize').value||0,repeat:dl.querySelector('#rpRep').checked});
+    const prev=()=>{const r=rd(),c=dl.querySelector('#rpPrev'),x=c.getContext('2d');x.clearRect(0,0,300,60);x.fillStyle='#ddd';x.fillRect(0,0,300,60);x.fillStyle=r.color;x.fillRect(20,10,260,40);
+      if(r.text){const t=txtCv({w:130,h:20,rtx:r.text,rtc:r.textColor,rfs:r.size,rrep:r.repeat});x.drawImage(t,20,10,260,40);}};
+    dl.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{dl.querySelector('#rpColor').value=b.dataset.c;if(b.dataset.c==='#ffffff')dl.querySelector('#rpTc').value='#000000';else if(b.dataset.c==='#000000')dl.querySelector('#rpTc').value='#ffffff';prev();});
+    dl.addEventListener('input',prev);dl.addEventListener('change',prev);prev();const close=()=>{dl.close();dl.remove();};dl.querySelector('[data-x]').onclick=close;
+    dl.querySelector('#rpOk').onclick=()=>{try{setProps(rd());toast('之後的塗黑框會用這個設定');}catch(e){toast(e.message);}close();};
+    dl.querySelector('#rpAll').onclick=()=>{try{const r=setProps({...rd(),apply:'all'});toast(`已套到 ${r.changed} 個塗黑框`);}catch(e){toast(e.message);}close();};
+    dl.querySelector('#rpPages').onclick=async()=>{try{setProps(rd());}catch(e){return toast(e.message);}close();const s=await rabyAsk('要整頁塗黑的頁（例如 3, 5-7；整份打 all）',E.on?String(E.i+1):'');if(s==null)return;
+      try{const pp=parsePages(s);if(!pp||(Array.isArray(pp)&&!pp.length))return toast('沒有這些頁');if(!await rabyConfirm(`把 ${pp==='all'?'全部':pp.length} 頁整頁塗黑？匯出時那幾頁的內容會全部刪掉（變成一整頁色塊）。`))return;
+        const r=await redactPages(pp==='all'?'all':pp);toast(`已整頁塗黑 ${r.pages} 頁`);}catch(e){toast(e.message);}};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  const go=document.getElementById('edRedPII')||document.getElementById('edRedGo');if(go){const b=document.createElement('button');b.id='edRedProps';b.textContent='塗黑設定…';b.title='塗黑框的顏色、疊加文字（例如「已遮蔽」），整頁塗黑';b.onclick=ui;go.after(b);}
+  reg('redact.props','塗黑框的設定：顏色、疊加文字、字色、字級、重複（之後新加的框用這個；apply all＝套到所有塗黑框）','color、text、textColor、size（0＝自動）、repeat、apply（all／selected）',a=>{const r=setProps(a||{});return{nocommit:true,result:r};});
+  reg('redact.pages','整頁塗黑（匯出時那幾頁的內容全部刪掉）','pages（例如 "3, 5-7" 或 all 或陣列）',async a=>{const v=a&&a.pages;const pp=Array.isArray(v)?v:parsePages(v);if(!pp||(Array.isArray(pp)&&!pp.length))throw new Error('要給 pages');return{nocommit:true,result:await redactPages(pp)};});
+  window.pdfRedactProps={setProps,redactPages,ui,txtCv};
+})();
