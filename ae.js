@@ -1996,3 +1996,27 @@ var aePcReset;
     const mv=el('select');mv.id='flrMove';[['','位置動畫…'],['lr','從左掃到右'],['rl','從右掃到左'],['diag','斜斜劃過'],['up','往上升'],['none','拿掉位置動畫']].forEach(([v,t])=>mv.append(new Option(t,v)));mv.onchange=()=>{if(mv.value)go({move:mv.value},1);};box.append(rw('移動',mv));
     box.append(el('p','hint','光暈是「加亮」疊上去的，所以放在最上面、底下有畫面時最好看。光圈會沿著「光源到畫面中心」那條線排，光源移動時光圈跟著反方向跑，像真的鏡頭。位置可以用上面的碼表自己做關鍵影格。'));P.prepend(box);};
 })();
+
+/* v306 逐格感（像動畫軟體的「色調分離時間」＋手繪抖動），做法自己寫：
+   l.pst＝這層每秒只換幾張（12／8／6／4…），位置、大小、旋轉、關鍵影格、表達式、抖動都照「那一張」的時間算，看起來像定格動畫、一格一格；
+   l.boil＝每換一張就輕微亂晃（像手繪線條在抖，像素，以 1920 寬為準），用固定亂數，匯出每次一樣。 */
+(function(){
+  const hash=n=>{let x=Math.imul(n|0,2654435761)^0x5bd1e995;x=Math.imul(x^(x>>>15),2246822507);x^=x>>>13;return((x>>>0)%10000)/10000;};
+  const step=(l,t)=>{const f=+l.pst;return f>0&&f<C.fps?Math.floor((t-l.in)*f+1e-6):null;};
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!(l.pst>0||l.boil>0))return _dl.apply(this,arguments);if(t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    const f=+l.pst>0&&+l.pst<C.fps?+l.pst:C.fps,k=Math.floor((t0-l.in)*f+1e-6),tq=l.pst>0&&l.pst<C.fps?l.in+k/f:t0;
+    if(!(l.boil>0))return _dl.call(this,l,tq,ri);const s=C.w/1920*l.boil,dx=(hash(l.id*131+k*7)-.5)*2*s,dy=(hash(l.id*313+k*11+5)-.5)*2*s,dr=(hash(l.id*71+k*3+9)-.5)*.012*Math.min(1,l.boil/4);
+    ctx.save();const st=state(l,tq),cx=st.x/100*C.w,cy=st.y/100*C.h;ctx.translate(cx+dx,cy+dy);ctx.rotate(dr);ctx.translate(-cx,-cy);try{return _dl.call(this,l,tq,ri);}finally{ctx.restore();}};
+  function setPst(l,a){if(a.fps!==undefined){const f=+a.fps;if(f>0&&f<C.fps)l.pst=Math.max(1,Math.min(C.fps-1,Math.round(f)));else delete l.pst;}if(a.boil!==undefined){const b=+a.boil;if(b>0)l.boil=Math.min(20,b);else delete l.boil;}return{layer:l.id,fps:l.pst||C.fps,boil:l.boil||0};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  window.aePosterize={setPst,step};
+  reg('layer.posterize','逐格感：這層每秒只換幾張（像定格動畫），可加手繪抖動','layer, fps（每秒幾張，例如 12、8、6；0 或空白＝跟畫面一樣順）, boil（手繪抖動，像素 0-20，0＝不抖）, all（true＝全部圖層）',a=>{a=a||{};
+    const ls=a.all?C.layers.filter(l=>l.type!=='camera'&&l.type!=='audio'):[pick(a)];if(!ls[0])throw new Error('找不到圖層');const r=ls.map(l=>setPst(l,a));draw();return a.all?{layers:r.length,fps:r[0]&&r[0].fps,boil:r[0]&&r[0].boil}:r[0];});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','pstBox');box.append(el('h4','','逐格感（定格動畫、手繪抖動）'));const run=a=>{try{CMDS['layer.posterize'].run({layer:l.id,...a});commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aePst';[['0','跟畫面一樣順'],['12','每秒 12 張（動畫常用）'],['8','每秒 8 張（定格動畫）'],['6','每秒 6 張'],['4','每秒 4 張（很跳）']].forEach(([v,t])=>s.append(new Option(t,v)));
+    if(l.pst&&![12,8,6,4].includes(l.pst))s.append(new Option('每秒 '+l.pst+' 張',String(l.pst)));s.value=String(l.pst||0);s.onchange=()=>{run({fps:+s.value});s.blur();};box.append(row('每秒換幾張',s));
+    const b=el('select');b.id='aeBoil';[['0','不抖'],['1.5','輕輕抖'],['3','手繪感'],['6','抖很大']].forEach(([v,t])=>b.append(new Option(t,v)));if(l.boil&&![1.5,3,6].includes(l.boil))b.append(new Option(l.boil+' 像素',String(l.boil)));b.value=String(l.boil||0);b.onchange=()=>{run({boil:+b.value});b.blur();};box.append(row('手繪抖動',b));
+    const all=el('button','','套到全部圖層');all.id='aePstAll';all.onclick=()=>{try{CMDS['layer.posterize'].run({all:true,fps:l.pst||0,boil:l.boil||0});commit();buildProps();draw();toast('全部圖層都套用了');}catch(e){toast(e.message);}};box.append(all);
+    box.append(el('div','hint','位置、大小、旋轉、關鍵影格、表達式都會一格一格跳。影片圖層的畫面本身還是照原本的格數播放。'));P.append(box);};
+})();
