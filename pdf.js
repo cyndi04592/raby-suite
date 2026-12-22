@@ -3067,3 +3067,44 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     b.onclick=async()=>{if(!A.items.length)return toast('請先加入 PDF');b.disabled=true;const t=b.textContent;try{const r=await preflight({onProgress:(n,m)=>{b.textContent=`檢查中 ${n}/${m}`;}});show(r);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t;}};
     (document.getElementById('bAtt')||mb).after(b);}
 })();
+/* v196 拆分（像 Acrobat 的「分割文件」）：「拆成單頁」改成「拆分…」：每 N 頁一份、照頁碼範圍（1-3, 4-8, 9）、照最上層書籤（每章一份，名字＝書籤）、或每份不超過幾 MB（先算每頁大概大小再分組，是約略值）。
+   預設打包成一個 ZIP（不會一直跳下載）。頁碼、頁首頁尾不加（跟原本拆單頁一樣）。 */
+(function(){
+  const safe=s=>String(s||'').replace(/[\\/:*?"<>|\n\r\t]/g,'_').trim().slice(0,60)||'未命名';
+  function parseRanges(str,n){const out=[];for(const part of String(str||'').split(/[,，、;；\s]+/).filter(Boolean)){const m=part.match(/^(\d+)(?:[-~～－](\d+|end|最後))?$/i);if(!m)throw new Error('看不懂「'+part+'」，請寫成 1-3, 4, 5-10');
+      const a=+m[1],b=m[2]==null?a:/^\d+$/.test(m[2])?+m[2]:n;if(a<1||b>n||a>b)throw new Error('「'+part+'」超出範圍（共 '+n+' 頁）');out.push({a:a-1,b:b-1});}if(!out.length)throw new Error('請輸入頁碼範圍');return out;}
+  async function plan(o){const n=A.items.length;if(!n)throw new Error('還沒有加入任何檔案');const mode=o.mode||'every';let parts=[];
+    if(mode==='every'){const k=Math.max(1,Math.min(n,Math.round(+o.n||1)));for(let i=0;i<n;i+=k)parts.push({a:i,b:Math.min(n,i+k)-1});}
+    else if(mode==='ranges')parts=parseRanges(o.ranges,n);
+    else if(mode==='bookmarks'){const top=window.pdfOutlineTree?pdfOutlineTree(A.items,{...A,files:A.files}):[];const marks=top.filter(b=>b.page!=null).sort((x,y)=>x.page-y.page);if(!marks.length)throw new Error('這份文件沒有書籤，請改用「每幾頁一份」或頁碼範圍');
+      const seen=new Set();const u=marks.filter(b=>{if(seen.has(b.page))return false;seen.add(b.page);return true;});if(u[0].page>0)parts.push({a:0,b:u[0].page-1,name:'開頭'});u.forEach((b,i)=>parts.push({a:b.page,b:i<u.length-1?u[i+1].page-1:n-1,name:b.title}));}
+    else if(mode==='size'){const lim=Math.max(.1,+o.mb||5)*1048576,sz=[];for(let i=0;i<n;i++){const bl=await buildPDF([A.items[i]],{...A,pn:{...A.pn,on:false}});sz.push(bl.size);if(o.onProgress)o.onProgress('估算大小',i+1,n);}
+      let a=0,acc=0;for(let i=0;i<n;i++){if(i>a&&acc+sz[i]>lim){parts.push({a,b:i-1});a=i;acc=0;}acc+=sz[i];}parts.push({a,b:n-1});}
+    else throw new Error('沒有這種拆法：'+mode);return parts;}
+  async function split(o){o=o||{};const parts=await plan(o);const nm=($('#outName')&&$('#outName').value.trim())||'raby-pdf';const files=[];const used=new Set();
+    for(let i=0;i<parts.length;i++){const p=parts[i];const items=A.items.slice(p.a,p.b+1);const blob=await buildPDF(items,{...A,pn:{...A.pn,on:false}});
+      let base=p.name?`${nm}-${String(i+1).padStart(2,'0')}-${safe(p.name)}`:p.a===p.b?`${nm}-第${String(p.a+1).padStart(3,'0')}頁`:`${nm}-第${p.a+1}-${p.b+1}頁`;let f=base+'.pdf',k=2;while(used.has(f))f=base+'-'+(k++)+'.pdf';used.add(f);
+      files.push({name:f,blob,pages:p.b-p.a+1});if(o.onProgress)o.onProgress('拆分',i+1,parts.length);}
+    if(!o.noDownload){if(o.zip===false){for(const f of files){download(f.blob,f.name);await new Promise(r=>setTimeout(r,350));}}else download(await rabyZip(files.map(f=>({name:f.name,blob:f.blob}))),nm+'-拆分.zip');}
+    return{count:files.length,files:files.map(f=>({name:f.name,pages:f.pages,size:f.blob.size}))};}
+  window.pdfSplit=split;
+  function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');const n=A.items.length;let hasBm=false;try{hasBm=!!(window.pdfOutlineTree&&pdfOutlineTree(A.items,{...A,files:A.files}).length);}catch(e){}
+    const st=Object.assign({mode:'every',n:1,ranges:'',mb:5,zip:true},JSON.parse(localStorage.getItem('raby_pdf_split')||'{}'));if(st.mode==='bookmarks'&&!hasBm)st.mode='every';
+    const dl=document.createElement('dialog');dl.className='spDlg';dl.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px;width:400px';
+    const r=(v,t,extra)=>`<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="radio" name="spm" value="${v}"${st.mode===v?' checked':''}${v==='bookmarks'&&!hasBm?' disabled':''}> ${t} ${extra||''}</label>`;
+    dl.innerHTML=`<h3 style="margin:0 0 8px">拆分（共 ${n} 頁）</h3>
+      ${r('every','每',`<input type="number" data-k="n" min="1" max="${n}" value="${st.n}" style="width:60px"> 頁一份`)}
+      ${r('ranges','照頁碼範圍',`<input data-k="ranges" value="${st.ranges}" placeholder="例如 1-3, 4-8, 9-end" style="flex:1">`)}
+      ${r('bookmarks','照書籤（每一章一份，檔名＝書籤）',hasBm?'':'<span style="opacity:.6">（這份沒有書籤）</span>')}
+      ${r('size','每份不超過',`<input type="number" data-k="mb" min="0.1" step="0.5" value="${st.mb}" style="width:60px"> MB（約略）`)}
+      <label style="display:flex;gap:8px;margin:10px 0"><input type="checkbox" data-k="zip"${st.zip?' checked':''}> 打包成一個 ZIP（不勾＝每份分開下載）</label>
+      <p class="spInfo" style="font-size:12px;opacity:.75;margin:6px 0"></p><div style="display:flex;justify-content:flex-end;gap:8px"><button data-x>取消</button><button data-ok class="pri">拆分</button></div>`;
+    document.body.append(dl);const rd=()=>{st.mode=(dl.querySelector('input[name=spm]:checked')||{}).value||'every';dl.querySelectorAll('[data-k]').forEach(e=>{st[e.dataset.k]=e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value;});};
+    const info=async()=>{rd();const el2=dl.querySelector('.spInfo');if(st.mode==='size'){el2.textContent='會先算每頁大概多大，再分組。';return;}try{const p=await plan(st);el2.textContent=`會拆成 ${p.length} 份：`+p.slice(0,6).map(x=>(x.name?x.name+' ':'')+(x.a===x.b?`第 ${x.a+1} 頁`:`${x.a+1}-${x.b+1}`)).join('、')+(p.length>6?'…':'');}catch(e){el2.textContent=e.message;}};
+    dl.addEventListener('input',info);dl.addEventListener('change',info);info();dl.querySelector('[data-x]').onclick=()=>{dl.close();dl.remove();};
+    dl.querySelector('[data-ok]').onclick=async()=>{rd();localStorage.setItem('raby_pdf_split',JSON.stringify(st));const b=dl.querySelector('[data-ok]');b.disabled=true;
+      try{const res=await split({...st,onProgress:(w,i,m)=>{b.textContent=`${w} ${i}/${m}`;}});toast(`已拆成 ${res.count} 份`+(st.zip?'（ZIP）':'（瀏覽器若詢問，請允許下載多個檔案）'));}catch(e){toast('拆分失敗：'+e.message);}dl.close();dl.remove();};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  const bs=$('#bSplit');if(bs){bs.onclick=ui;bs.textContent='拆分…';bs.title='拆成好幾個 PDF：每幾頁一份、照頁碼範圍、照書籤、照檔案大小（Shift+S）';}
+  reg('pages.split','把文件拆成好幾個 PDF（預設打包 ZIP）','mode（every 每 N 頁、ranges 頁碼範圍、bookmarks 照最上層書籤、size 每份不超過幾 MB）, n, ranges（"1-3, 4-8, 9-end"）, mb, zip（預設 true）, noDownload',async a=>({nocommit:true,result:await split(a||{})}));
+})();
