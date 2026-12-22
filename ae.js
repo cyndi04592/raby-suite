@@ -2181,3 +2181,67 @@ var aePcReset;
   window.aeTemplate.open=dlg;
   const tb=el('button','','範本欄位');tb.id='bTf';tb.title='可以改的文字、顏色、圖片，和用資料一次做很多支影片';tb.onclick=dlg;const bx=$('#bExport');if(bx)bx.before(tb);
 })();
+/* v324 拼貼、鏡射、萬花筒（像動畫軟體「風格化」裡的動態拼貼、鏡像、萬花筒，做法自己寫）：l.sty={k:'tile'|'mirror'|'kaleido',...}（換新物件）。
+   drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（遮罩、效果、3D、父子都照用）→ 把這層畫好的樣子複製到 S → 清空後照種類重畫 → 原本畫面墊回下面。
+   tile：以圖層外框（沒旋轉的寬高）當一格，鋪滿整個畫面，tw／th＝每格大小 %、mir＝相鄰格左右上下翻（接縫看不出來）、sx／sy＝每秒往右／往下移幾格。
+   mirror：以圖層中心、ang 角度的線為鏡子，保留一邊再翻到另一邊。
+   kaleido：從圖層中心切 n 片扇形，第一片的內容轉著、翻著鋪滿一圈，rot＝起始角度、sp＝每秒轉幾度（取樣的那片在轉，所以花樣會一直變）、r＝範圍（畫面短邊的 %，0＝整個畫面）。
+   都用「圖層開始後的秒數」算，匯出每次一樣。 */
+(function(){
+  const keep=document.createElement('canvas'),S=document.createElement('canvas'),T=document.createElement('canvas');
+  const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const KINDS={tile:'拼貼（鋪滿畫面）',mirror:'鏡射（左右對稱）',kaleido:'萬花筒'};
+  const PRE={tile:['鋪滿畫面',{k:'tile',tw:50,th:50,mir:false,sx:0,sy:0}],tileMir:['鋪滿＋翻轉接縫',{k:'tile',tw:50,th:50,mir:true,sx:0,sy:0}],scroll:['一直往右捲',{k:'tile',tw:40,th:40,mir:false,sx:.5,sy:0}],
+    rain:['一直往下掉',{k:'tile',tw:30,th:30,mir:false,sx:0,sy:.6}],mirH:['左右對稱',{k:'mirror',ang:90,side:'l'}],mirV:['上下對稱',{k:'mirror',ang:0,side:'t'}],
+    k6:['萬花筒 6 片',{k:'kaleido',n:6,rot:0,sp:0,r:0}],k8:['萬花筒 8 片轉動',{k:'kaleido',n:8,rot:0,sp:30,r:0}],k12:['萬花筒 12 片花',{k:'kaleido',n:12,rot:0,sp:15,r:45}]};
+  const deg=Math.PI/180;
+  function render(l,t){const D=l.sty,bb=l._bb;if(!bb||!(bb.w>2)||!(bb.h>2))return false;const W=cv.width,H=cv.height,s=Math.max(0,t-l.in),cx=bb.x,cy=bb.y;
+    fit(S);const sx=S.getContext('2d');sx.setTransform(1,0,0,1,0,0);sx.globalCompositeOperation='copy';sx.drawImage(cv,0,0);sx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='source-over';
+    if(D.k==='tile'){const tw=Math.max(4,bb.w*(D.tw??50)/100),th=Math.max(4,bb.h*(D.th??50)/100),sw=Math.ceil(tw),sh=Math.ceil(th);
+      if(T.width!==sw||T.height!==sh){T.width=sw;T.height=sh;}const tx=T.getContext('2d');tx.setTransform(1,0,0,1,0,0);tx.clearRect(0,0,sw,sh);tx.imageSmoothingQuality='high';
+      tx.drawImage(S,cx-bb.w/2,cy-bb.h/2,bb.w,bb.h,0,0,tw,th);
+      const ox=cx-tw/2+s*(D.sx||0)*tw,oy=cy-th/2+s*(D.sy||0)*th,i0=Math.floor(-ox/tw)-1,i1=Math.ceil((W-ox)/tw)+1,j0=Math.floor(-oy/th)-1,j1=Math.ceil((H-oy)/th)+1;
+      if((i1-i0)*(j1-j0)>40000){ctx.restore();return false;}
+      for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){const x=ox+i*tw,y=oy+j*th,fx=D.mir&&(i&1),fy=D.mir&&(j&1);
+        if(!fx&&!fy)ctx.drawImage(T,0,0,sw,sh,x,y,tw+.5,th+.5);else{ctx.save();ctx.translate(x+(fx?tw:0),y+(fy?th:0));ctx.scale(fx?-1:1,fy?-1:1);ctx.drawImage(T,0,0,sw,sh,0,0,tw+.5,th+.5);ctx.restore();}}}
+    else if(D.k==='mirror'){const a=(D.ang??90)*deg,R=Math.hypot(W,H)*2,nx=Math.cos(a),ny=Math.sin(a);/* 鏡子方向 (cos a, sin a)；保留的一邊＝法線 (−sin a, cos a) 的哪一邊 */
+      const keepNeg=D.side==='l'||D.side==='t';const half=(sgn)=>{ctx.beginPath();const px=-ny*sgn,py=nx*sgn;ctx.moveTo(cx-nx*R,cy-ny*R);ctx.lineTo(cx+nx*R,cy+ny*R);ctx.lineTo(cx+nx*R+px*R,cy+ny*R+py*R);ctx.lineTo(cx-nx*R+px*R,cy-ny*R+py*R);ctx.closePath();};
+      /* 法線 (−ny, nx)：ang 90 時鏡子是直的，法線 (−1,0)＝左邊 */
+      const sg=keepNeg?1:-1;ctx.save();half(sg);ctx.clip();ctx.drawImage(S,0,0);ctx.restore();
+      ctx.save();half(-sg);ctx.clip();ctx.translate(cx,cy);ctx.rotate(a);ctx.scale(1,-1);ctx.rotate(-a);ctx.translate(-cx,-cy);ctx.drawImage(S,0,0);ctx.restore();}
+    else{const n=Math.max(2,Math.min(36,Math.round(D.n||6))),th=2*Math.PI/n,R=(D.r>0?Math.min(W,H)*D.r/100:Math.hypot(W,H)),base=(D.rot||0)*deg,spin=(D.sp||0)*deg*s;
+      for(let k=0;k<n;k++){ctx.save();ctx.translate(cx,cy);const odd=k&1;ctx.rotate(base+(odd?(k+1)*th:k*th));if(odd)ctx.scale(1,-1);
+        ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,R,-.002,th+.002);ctx.closePath();ctx.clip();ctx.rotate(-spin);ctx.drawImage(S,-cx,-cy);ctx.restore();}}
+    ctx.restore();return true;}
+  const on=l=>l&&l.sty&&KINDS[l.sty.k]&&l.type!=='camera'&&l.type!=='audio'&&!l.nul;
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    try{render(l,t0);}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const num=(v,a,b)=>Math.max(a,Math.min(b,+v));
+  function setSty(l,a){if(!l||l.type==='camera'||l.type==='audio'||l.nul)throw new Error('這種圖層不能用拼貼、鏡射、萬花筒');if(a.off||a.preset==='none'||a.kind==='none'){delete l.sty;return{off:true};}
+    let d={...(l.sty||{k:'tile',tw:50,th:50})};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));d={...p[1],p:a.preset};}
+    if(a.kind){if(!KINDS[a.kind])throw new Error('kind 要是 '+Object.keys(KINDS).join('、'));if(a.kind!==d.k)d={k:a.kind,...(a.kind==='tile'?{tw:50,th:50}:a.kind==='mirror'?{ang:90,side:'l'}:{n:6})};}
+    if(a.tileW!=null)d.tw=num(a.tileW,5,400);if(a.tileH!=null)d.th=num(a.tileH,5,400);if(a.mirrorEdges!=null)d.mir=!!a.mirrorEdges;if(a.speedX!=null)d.sx=num(a.speedX,-10,10);if(a.speedY!=null)d.sy=num(a.speedY,-10,10);
+    if(a.angle!=null)d.ang=num(a.angle,-360,360);if(a.keep)d.side=({left:'l',right:'r',top:'t',bottom:'b',l:'l',r:'r',t:'t',b:'b'})[a.keep]||'l';
+    if(a.segments!=null)d.n=num(Math.round(a.segments),2,36);if(a.rotation!=null)d.rot=num(a.rotation,-360,360);if(a.spin!=null)d.sp=num(a.spin,-720,720);if(a.radius!=null)d.r=num(a.radius,0,200);
+    if(!a.preset&&Object.keys(a).some(k=>!['layer','preset'].includes(k)))delete d.p;l.sty=d;return{...d};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.stylize','拼貼、鏡射、萬花筒：把這層鋪滿畫面、做對稱、做萬花筒花樣（會自己動）','layer, preset（'+Object.keys(PRE).join('／')+'／none）, kind（tile／mirror／kaleido）, tileW, tileH（每格是圖層的 %）, mirrorEdges, speedX, speedY（每秒移幾格）, angle（鏡子角度，90＝直的）, keep（left／right／top／bottom 保留哪邊）, segments（萬花筒片數）, rotation, spin（每秒轉幾度）, radius（範圍：畫面短邊 %，0＝整個畫面）, off',
+    a=>{a=a||{};const l=pick(a);if(!l)throw new Error('先選一個圖層');const r=setSty(l,a);commit();if(typeof buildProps==='function')buildProps();draw();return r;});
+  window.aeStylize={PRE,KINDS,setSty,render};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','styBox');box.append(el('h4','','拼貼、鏡射、萬花筒'));const run=a=>{try{setSty(l,a);commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeSty';s.append(new Option('不要','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.sty&&!l.sty.p)s.append(new Option('自訂','custom'));
+    s.value=l.sty?(l.sty.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.sty){const D=l.sty;const ks=el('select');Object.entries(KINDS).forEach(([k,v])=>ks.append(new Option(v,k)));ks.value=D.k;ks.onchange=()=>{run({kind:ks.value});ks.blur();};box.append(row('種類',ks));
+      const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.sty||{})[k]??0,v=>{if(l.sty){l.sty={...l.sty,[k]:v};delete l.sty.p;draw();}},mn,mx,st)));
+      if(D.k==='tile'){R('每格寬 %','tw',5,200,1);R('每格高 %','th',5,200,1);const cb=el('input');cb.type='checkbox';cb.id='aeStyMir';cb.checked=!!D.mir;cb.onchange=()=>run({mirrorEdges:cb.checked});box.append(row('翻轉接縫',cb));R('往右捲（格／秒）','sx',-3,3,.05);R('往下捲（格／秒）','sy',-3,3,.05);}
+      else if(D.k==='mirror'){R('鏡子角度','ang',-180,180,1);const sd=el('select');[['l','保留左邊（或上面）'],['r','保留右邊（或下面）']].forEach(([v,t])=>sd.append(new Option(t,v)));sd.value=D.side==='r'||D.side==='b'?'r':'l';sd.onchange=()=>{run({keep:sd.value});sd.blur();};box.append(row('保留',sd));}
+      else{R('片數','n',2,36,1);R('起始角度','rot',-180,180,1);R('每秒轉幾度','sp',-180,180,1);R('範圍（0＝整個畫面）','r',0,100,1);}
+      box.append(el('div','hint','用時間算的，匯出每次一樣。拼貼以圖層外框（不含旋轉）當一格；鏡射、萬花筒以圖層中心為中心，移動圖層就會換花樣。數值不能做關鍵影格。'));}
+    const at=P.querySelector('.dstBox')||P.querySelector('.keyBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
