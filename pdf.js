@@ -3847,3 +3847,37 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('comments.go','跳到第幾則留言（從 1 算，照清單順序）','index, 篩選同 comments.list',async a=>{const r=filtered(a),c=r[(+a.index||1)-1];if(!c)throw new Error('沒有這則留言');await go(c);return{nocommit:true,result:{page:c.page,kind:c.kind}};});
   reg('comments.export','匯出留言摘要','format（csv／pdf）, kind, author, q, source, noDownload',async a=>({nocommit:true,result:await exportSummary(a)}));
 })();
+/* v274 掃描整理（給用送紙器只能單面掃的人）：
+   1. 正反面交錯：前半是正面（1→N）、後半是反面（通常倒著 N→1）→ 排成 正1 反1 正2 反2…；兩個檔案（一個正面、一個反面）也可以。
+   2. 找出空白頁：每頁畫成小圖（長邊約 600），去掉四邊 3%（掃描器的黑邊），亮度 <200 的點佔比低於門檻（預設 0.15%）而且沒有自己加的東西＝空白。先列出來、勾選，再刪。 */
+(function(){
+  function interleave(o){o=o||{};const n=A.items.length;if(n<2)throw new Error('至少要 2 頁');const rev=o.reverse!==false;let F,B;
+    const fis=[...new Set(A.items.map(it=>it.fi))];
+    if((o.mode==='files'||(o.mode==null&&fis.length===2))&&fis.length===2){F=A.items.filter(it=>it.fi===fis[0]);B=A.items.filter(it=>it.fi===fis[1]);}
+    else{const h=Math.ceil(n/2);F=A.items.slice(0,h);B=A.items.slice(h);}
+    if(Math.abs(F.length-B.length)>1)throw new Error(`正面 ${F.length} 頁、反面 ${B.length} 頁，數量差太多，沒辦法交錯`);if(rev)B=B.slice().reverse();
+    const out=[];for(let i=0;i<Math.max(F.length,B.length);i++){if(F[i])out.push(F[i]);if(B[i])out.push(B[i]);}A.items=out;A.sel.clear();return{pages:out.length,fronts:F.length,backs:B.length,reversed:rev};}
+  async function pageCanvas(it){if(it.src.type==='pdf'){const v=viewSize(it),k=Math.min(2,600/Math.max(v.w,v.h));return(await renderItem(it,k,true)).canvas;}
+    if(it.src.jpeg){const bm=await createImageBitmap(new Blob([it.src.jpeg],{type:'image/jpeg'}));const k=Math.min(1,600/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(bm.width*k));c.height=Math.max(1,Math.round(bm.height*k));c.getContext('2d').drawImage(bm,0,0,c.width,c.height);bm.close&&bm.close();return c;}
+    return null;}
+  function ink(c){const W=c.width,H=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,mx=Math.round(W*.03),my=Math.round(H*.03);let n=0,k=0;
+    for(let y=my;y<H-my;y++)for(let x=mx;x<W-mx;x++){const i=(y*W+x)*4,a=d[i+3]/255,l=(d[i]*.299+d[i+1]*.587+d[i+2]*.114)*a+255*(1-a);n++;if(l<200)k++;}return n?k/n:0;}
+  async function findBlank(o){o=o||{};const idx=pagesOf(o.pages),tol=(o.tolerance!=null?+o.tolerance:0.15)/100,res=[];
+    for(const i of idx){const it=A.items[i];o.onProgress&&o.onProgress(i,idx.length);if((it.marks||[]).length){res.push({page:i+1,ink:null,blank:false});continue;}
+      let r=null;if(it.src.blank)r=0;else{try{const c=await pageCanvas(it);if(c)r=ink(c);}catch(e){}}res.push({page:i+1,ink:r==null?null:+(r*100).toFixed(3),blank:r!=null&&r<tol});}
+    return res;}
+  async function removeBlank(o){o=o||{};const r=await findBlank(o),bl=r.filter(x=>x.blank).map(x=>x.page-1);if(!bl.length)return{removed:0,pages:[]};
+    if(o.dry||o.select){A.sel=new Set(bl.map(i=>A.items[i].id));return{removed:0,pages:bl.map(i=>i+1),selected:!!o.select};}
+    if(bl.length>=A.items.length)throw new Error('全部都是空白頁，沒有刪');const s=new Set(bl);A.items=A.items.filter((_,i)=>!s.has(i));A.sel.clear();return{removed:bl.length,pages:bl.map(i=>i+1)};}
+  window.pdfScanTidy={interleave,findBlank,removeBlank};
+  reg('pages.interleave','正反面交錯：前半正面、後半反面（或兩個檔案）排成 正1 反1 正2 反2…','mode（half 前後半／files 兩個檔案，不給＝剛好兩個檔案就用檔案）, reverse（反面是倒著掃的，預設 true）',a=>interleave(a));
+  reg('pages.findBlank','找出空白頁（不刪）','pages, tolerance（墨水佔比門檻 %，預設 0.15）',async a=>{const r=await findBlank(a);return{nocommit:true,result:r};});
+  reg('pages.removeBlank','刪除空白頁','pages, tolerance（%，預設 0.15）, dry（只列出）, select（只勾選）',async a=>{const r=await removeBlank(a);refresh();return r;});
+  async function ui(){if(!A.items.length)return toast('先加入 PDF 或掃描的圖片');const fis=[...new Set(A.items.map(it=>it.fi))];
+    const v=await rabyChoose('掃描整理',[['half','正反面交錯（同一個檔案）','前半是正面、後半是反面 → 排成 正1 反1 正2 反2'],...(fis.length===2?[['files','正反面交錯（兩個檔案）','第一個檔案是正面、第二個是反面']]:[]),['blank','找出空白頁並刪除','先列出來讓你確認']],{check:['反面是倒著掃的（最後一頁先出來）',true],hint:'用只能單面掃的送紙器時：先掃一疊正面，翻過來再掃一次反面。'});if(!v)return;
+    try{if(v.value==='blank'){toast('正在找空白頁…');const r=await findBlank({});const bl=r.filter(x=>x.blank);if(!bl.length)return toast('沒有找到空白頁');
+        A.sel=new Set(bl.map(x=>A.items[x.page-1].id));refresh();const ok=await rabyConfirm(`找到 ${bl.length} 頁空白：第 ${bl.map(x=>x.page).join('、')} 頁（已勾選）。要刪掉嗎？`,{ok:'刪除'});
+        if(ok){const s=new Set(bl.map(x=>x.page-1));A.items=A.items.filter((_,i)=>!s.has(i));A.sel.clear();commit();refresh();toast(`已刪除 ${bl.length} 頁空白頁（Ctrl+Z 可以復原）`);}return;}
+      const r=interleave({mode:v.value,reverse:v.checked});commit();refresh();toast(`已排好：正面 ${r.fronts} 頁、反面 ${r.backs} 頁，共 ${r.pages} 頁`);}catch(e){toast(e.message);}}
+  const ref=document.getElementById('bScan');if(ref){const b=document.createElement('button');b.id='bTidy';b.textContent='掃描整理';b.title='正反面交錯排序、找出並刪除空白頁';b.onclick=ui;ref.before(b);}
+})();
