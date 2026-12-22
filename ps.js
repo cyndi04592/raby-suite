@@ -3229,3 +3229,61 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     if(a.preset){const p=allPre().find(q=>q[0]===a.preset);if(!p)throw new Error('沒有這個漸層預設：'+a.preset);GR.stops=p[1].map(s=>s.slice());GR.mode='stops';GR.pre=a.preset;}
     if(a.stops){GR.stops=norm(a.stops);GR.mode='stops';GR.pre='';}if(a.mode==='fgbg'||a.mode==='clear')GR.mode=a.mode;if(a.type){GR.type=a.type;if(gt)gt.value=a.type;}fillMode();return{mode:GR.mode,type:GR.type,stops:GR.stops};});
 })();
+/* v203 曲線編輯器（像影像軟體的曲線面板，做法自己寫）：曲線調整圖層原本只有 5 個滑桿，現在是可以自由加點的曲線圖。
+   資料用原本 PSD 曲線的格式 p.pts={0:RGB,1:紅,2:綠,3:藍：[[輸入,輸出]…]}（adjustCanvas 已經會算：自然三次樣條，先各色再 RGB），第一次動就把 5 個滑桿換成點。
+   圖上：點線＝加點並拖、拖點＝移動（不能越過左右的點）、往外拖出去＝刪點（兩端不能刪）、點兩下＝刪點；後面是下面圖層的明暗分佈（直方圖）。
+   「在畫面上點」：按了之後在照片上按住上下拖＝那個亮度的點往上（變亮）往下（變暗），跟專業軟體的目標調整工具一樣。現成：加對比、柔和對比、提亮、壓暗、褪色、反相、交叉沖印。 */
+(function(){
+  const CH=[['0','RGB'],['1','紅'],['2','綠'],['3','藍']],COL={0:'#e8e8e8',1:'#ff5b5b',2:'#4fdc6a',3:'#5aa0ff'};
+  const PRE={S:['加對比',{0:[[0,0],[64,48],[192,208],[255,255]]}],soft:['柔和對比',{0:[[0,0],[64,58],[192,198],[255,255]]}],lift:['提亮',{0:[[0,0],[128,160],[255,255]]}],dark:['壓暗',{0:[[0,0],[128,98],[255,255]]}],
+    fade:['褪色（黑色變灰）',{0:[[0,34],[96,104],[255,240]]}],inv:['反相',{0:[[0,255],[255,0]]}],xpro:['交叉沖印',{1:[[0,0],[70,50],[190,215],[255,255]],2:[[0,0],[70,55],[190,205],[255,255]],3:[[0,40],[128,128],[255,210]]}]};
+  S.cvCh=S.cvCh||'0';let pick=false;
+  const fromSliders=p=>({0:[[0,p.y0],[64,p.y1],[128,p.y2],[192,p.y3],[255,p.y4]]});
+  const ptsOf=l=>{const p=l.adj.p;return p.pts&&Object.keys(p.pts).length?p.pts:fromSliders(p);};
+  const chArr=(pts,ch)=>(pts[ch]&&pts[ch].length>=2?pts[ch]:[[0,0],[255,255]]).map(q=>q.slice()).sort((a,b)=>a[0]-b[0]);
+  function setPts(l,pts,live){const clean={};for(const k in pts){const a=pts[k];if(!(a.length===2&&a[0][0]===0&&a[0][1]===0&&a[1][0]===255&&a[1][1]===255))clean[k]=a.map(q=>[Math.round(q[0]),Math.round(q[1])]);}
+    if(!Object.keys(clean).length)clean[0]=[[0,0],[255,255]];l.adj.p={...l.adj.p,pts:clean};dirty();if(!live){S._lbl='曲線';commit();}}
+  const evalCh=(a,x)=>{const s=natSpline(a.map(q=>q[0]/255),a.map(q=>q[1]/255));return Math.max(0,Math.min(255,s(x/255)*255));};
+  function histOf(l){try{const v=l.visible;l.visible=false;const k=Math.min(1,320/Math.max(S.doc.w,S.doc.h)),w=Math.max(1,Math.round(S.doc.w*k)),h=Math.max(1,Math.round(S.doc.h*k)),s=mk(w,h);renderDoc(s,k);l.visible=v;
+      const d=s.getContext('2d').getImageData(0,0,w,h).data,H=[new Float32Array(256),new Float32Array(256),new Float32Array(256),new Float32Array(256)];
+      for(let i=0;i<d.length;i+=4){if(d[i+3]<8)continue;H[1][d[i]]++;H[2][d[i+1]]++;H[3][d[i+2]]++;H[0][Math.round(d[i]*.299+d[i+1]*.587+d[i+2]*.114)]++;}return{H,small:s};}catch(e){return null;}}
+  function editor(l){const box=el('div','cvEd');box.style.cssText='margin:6px 0 8px';const top=el('div');top.style.cssText='display:flex;gap:4px;margin-bottom:6px;align-items:center';
+    CH.forEach(([k,n])=>{const b=el('button','',n);b.style.cssText='padding:2px 8px;'+(S.cvCh===k?'outline:2px solid '+COL[k]:'');b.onclick=()=>{S.cvCh=k;buildProps();};top.append(b);});
+    const pk=el('button','',pick?'● 在畫面上拖':'在畫面上點');pk.title='按了之後在照片上按住上下拖：那個亮度往上＝變亮、往下＝變暗';pk.style.cssText='margin-left:auto;padding:2px 8px;'+(pick?'background:var(--acc,#4da3ff);color:#fff':'');pk.onclick=()=>{pick=!pick;buildProps();toast(pick?'在照片上按住上下拖，調整那裡的亮度':'已關掉在畫面上調');};top.append(pk);box.append(top);
+    const SZ=232,cv=el('canvas');cv.width=SZ*2;cv.height=SZ*2;cv.style.cssText=`width:${SZ}px;height:${SZ}px;border-radius:10px;background:#161616;touch-action:none;cursor:crosshair;display:block`;box.append(cv);
+    const hi=histOf(l),x=cv.getContext('2d'),K=2,P=8,G=SZ-P*2,px=v=>(P+v/255*G)*K,py=v=>(P+(1-v/255)*G)*K,inv=(X,Y)=>[(X/K-P)/G*255,(1-(Y/K-P)/G)*255];
+    function draw(){x.clearRect(0,0,cv.width,cv.height);x.strokeStyle='#333';x.lineWidth=1;for(let i=0;i<=4;i++){x.beginPath();x.moveTo(px(i*63.75),py(0));x.lineTo(px(i*63.75),py(255));x.stroke();x.beginPath();x.moveTo(px(0),py(i*63.75));x.lineTo(px(255),py(i*63.75));x.stroke();}
+      if(hi){const h=hi.H[+S.cvCh];let mx=0;for(let i=2;i<254;i++)mx=Math.max(mx,h[i]);x.fillStyle=S.cvCh==='0'?'#ffffff22':COL[S.cvCh]+'33';for(let i=0;i<256;i++){const v=Math.min(1,h[i]/(mx||1));x.fillRect(px(i),py(v*255),G*K/256+1,py(0)-py(v*255));}}
+      x.strokeStyle='#555';x.setLineDash([4,4]);x.beginPath();x.moveTo(px(0),py(0));x.lineTo(px(255),py(255));x.stroke();x.setLineDash([]);
+      const pts=ptsOf(l);for(const [k] of CH){if(k===S.cvCh||!pts[k])continue;const a=chArr(pts,k);x.strokeStyle=COL[k]+'66';x.lineWidth=2;x.beginPath();for(let i=0;i<=255;i+=3){const yy=evalCh(a,i);i?x.lineTo(px(i),py(yy)):x.moveTo(px(i),py(yy));}x.stroke();}
+      const a=chArr(pts,S.cvCh);x.strokeStyle=COL[S.cvCh];x.lineWidth=3;x.beginPath();for(let i=0;i<=255;i++){const yy=evalCh(a,i);i?x.lineTo(px(i),py(yy)):x.moveTo(px(i),py(yy));}x.stroke();
+      a.forEach(q=>{x.fillStyle='#111';x.strokeStyle=COL[S.cvCh];x.lineWidth=3;x.beginPath();x.rect(px(q[0])-7,py(q[1])-7,14,14);x.fill();x.stroke();});}
+    draw();
+    const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*K,(e.clientY-r.top)*K];};
+    cv.addEventListener('pointerdown',e=>{e.preventDefault();const[X,Y]=at(e);let a=chArr(ptsOf(l),S.cvCh),i=a.findIndex(q=>Math.hypot(px(q[0])-X,py(q[1])-Y)<16);
+      if(i<0){const[vx]=inv(X,Y);if(vx<=0||vx>=255)return;const vy=evalCh(a,vx);a.push([vx,vy]);a.sort((p,q)=>p[0]-q[0]);i=a.findIndex(q=>q[0]===vx);}
+      cv.setPointerCapture(e.pointerId);const end=i===0||i===a.length-1;let gone=false;
+      const mv=ev=>{const[X2,Y2]=at(ev);let[vx,vy]=inv(X2,Y2);const out=!end&&(vy<-30||vy>285||vx<-30||vx>285);gone=out;const lo=i>0?a[i-1][0]+1:0,hiX=i<a.length-1?a[i+1][0]-1:255;
+        const b=a.map(q=>q.slice());if(out)b.splice(i,1);else b[i]=[Math.max(lo,Math.min(hiX,vx)),Math.max(0,Math.min(255,vy))];const pts={...ptsOf(l),[S.cvCh]:b};setPts(l,pts,true);draw();};
+      const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);S._lbl=gone?'曲線刪點':'曲線';commit();draw();};
+      cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);mv(e);});
+    cv.addEventListener('dblclick',e=>{const[X,Y]=at(e);const a=chArr(ptsOf(l),S.cvCh),i=a.findIndex(q=>Math.hypot(px(q[0])-X,py(q[1])-Y)<16);if(i>0&&i<a.length-1){a.splice(i,1);setPts(l,{...ptsOf(l),[S.cvCh]:a});draw();}});
+    const pr=el('select');pr.append(new Option('現成曲線…',''));Object.entries(PRE).forEach(([k,v])=>pr.append(new Option(v[0],k)));pr.onchange=()=>{const v=PRE[pr.value];pr.blur();if(!v)return;S._lbl='曲線：'+v[0];setPts(l,JSON.parse(JSON.stringify(v[1])));buildProps();};
+    const rs=uiBtn('這個顏色歸零',()=>{const p={...ptsOf(l)};delete p[S.cvCh];setPts(l,p);buildProps();}),ra=uiBtn('全部歸零',()=>{setPts(l,{0:[[0,0],[255,255]]});buildProps();});
+    const row=el('div');row.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin-top:6px';row.append(pr,rs,ra);box.append(row);
+    const t=el('p','','點線加點、拖點調整、拖出框外或點兩下刪點。往上＝變亮，往下＝變暗；S 形＝加對比。');t.style.cssText='color:var(--mut);font-size:11px;margin:4px 0 0';box.append(t);box._hi=hi;return box;}
+  const _as=adjSection;adjSection=function(P,l){const n0=P.children.length;const r=_as.apply(this,arguments);if(l.adj.k!=='cv')return r;
+    const added=[...P.children].slice(n0);const NAMES=['最暗','暗部','中間','亮部','最亮'];
+    for(const e of added){const lb=e.querySelector&&e.querySelector(':scope>label');if(e.classList&&e.classList.contains('row')&&lb&&NAMES.includes(lb.textContent))e.style.display='none';if(e.tagName==='P'&&/從 PSD 帶進來/.test(e.textContent))e.style.display='none';if(e.tagName==='BUTTON'&&/改用簡易曲線/.test(e.textContent))e.style.display='none';}
+    const tip=added.find(e=>e.tagName==='P');const ed=editor(l);if(tip)tip.after(ed);else P.append(ed);return r;};
+  /* 在畫面上拖 */
+  view.parentNode.addEventListener('pointerdown',e=>{if(!pick||e.button!==0||e.target!==view)return;const l=sel();if(!l||l.type!=='adjust'||l.adj.k!=='cv'){pick=false;return;}e.stopPropagation();e.preventDefault();
+    const d=toDoc(e),hi=document.querySelector('.cvEd')&&document.querySelector('.cvEd')._hi;let v=128;if(hi){const s=hi.small,sx=Math.max(0,Math.min(s.width-1,Math.floor(d.x/S.doc.w*s.width))),sy=Math.max(0,Math.min(s.height-1,Math.floor(d.y/S.doc.h*s.height))),q=s.getContext('2d').getImageData(sx,sy,1,1).data;v=S.cvCh==='0'?q[0]*.299+q[1]*.587+q[2]*.114:q[+S.cvCh-1];}
+    v=Math.max(2,Math.min(253,v));const a0=chArr(ptsOf(l),S.cvCh);let i=a0.findIndex(q=>Math.abs(q[0]-v)<6);if(i<0){a0.push([v,evalCh(a0,v)]);a0.sort((p,q)=>p[0]-q[0]);i=a0.findIndex(q=>q[0]===v);}const y0=a0[i][1],cy=e.clientY;
+    const mv=ev=>{const b=a0.map(q=>q.slice());b[i]=[b[i][0],Math.max(0,Math.min(255,y0+(cy-ev.clientY)*.6))];setPts(l,{...ptsOf(l),[S.cvCh]:b},true);};
+    const up=()=>{window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);S._lbl='曲線（在畫面上調）';commit();buildProps();};window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);},true);
+  reg('adjustLayer.curve','設定曲線調整圖層的點','layer（不給＝選取的曲線圖層）, channel（rgb、red、green、blue）, points（[[輸入,輸出]…] 0-255）, preset（S、soft、lift、dark、fade、inv、xpro）, reset（true）',a=>{a=a||{};const l=a.layer!=null?S.layers.find(q=>q.id===a.layer||q.name===a.layer):sel();if(!l||l.type!=='adjust'||l.adj.k!=='cv')throw new Error('先選一個曲線調整圖層（adjustLayer.add kind:"cv"）');
+    if(a.reset){setPts(l,{0:[[0,0],[255,255]]});return ptsOf(l);}if(a.preset){const v=PRE[a.preset];if(!v)throw new Error('沒有這個現成曲線');S._lbl='曲線：'+v[0];setPts(l,JSON.parse(JSON.stringify(v[1])));return ptsOf(l);}
+    const ch={rgb:'0',red:'1',green:'2',blue:'3','0':'0','1':'1','2':'2','3':'3'}[String(a.channel||'rgb')];if(!ch)throw new Error('channel 要 rgb、red、green、blue');if(!Array.isArray(a.points)||a.points.length<2)throw new Error('points 至少 2 個點');
+    setPts(l,{...ptsOf(l),[ch]:a.points.map(q=>[Math.max(0,Math.min(255,+q[0])),Math.max(0,Math.min(255,+q[1]))]).sort((p,q)=>p[0]-q[0])});buildProps();return ptsOf(l);});
+})();
