@@ -284,7 +284,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
     P.append(uiRow('',uiBtn('轉成外框',()=>{try{outlineText(o);commit();toast('已轉成外框，可以用錨點工具改字形');}catch(e){toast(e.message);}},'Ctrl+Shift+O：變成可以改形狀的路徑')));}
   if(paintable.length){const p=paintable[0],ap=f=>paintable.forEach(f);
     P.append(el('h4','','填色'));
-    P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無']])));
+    P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無'],...(p.fill.t==='pat'?[['pat','花紋（在下面「花紋填色」調）']]:[])])));
     if(p.fill.t!=='none'&&!(p.fill.t!=='solid'&&p.fill.st&&p.fill.st.length>2))P.append(uiRow('顏色',uiColor(()=>p.fill.c,v=>{ap(x=>x.fill.c=v);S.style.fill=v;$('#oFill').value=v;}),...(p.fill.t!=='solid'?[uiColor(()=>p.fill.c2,v=>ap(x=>x.fill.c2=v))]:[])));
     if(p.fill.t==='lin')P.append(uiRow('角度',uiRange(()=>p.fill.a,v=>ap(x=>x.fill.a=v),0,360,1)));
     if(p.fill.t==='lin'||p.fill.t==='rad')stopsUI(P,paintable);
@@ -1866,4 +1866,36 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
       uiBtn('回到樣式',()=>{try{runCmd('textStyle.apply',{name:cur.id});render();buildProps();}catch(e){toast(e.message);}},'把自己改過的地方還原成樣式的樣子'),
       uiBtn('刪除樣式',async()=>{if(await rabyConfirm('刪掉樣式「'+cur.name+'」？文字會保持現在的樣子')){try{runCmd('textStyle.delete',{name:cur.id});buildProps();}catch(e){toast(e.message);}}}));}
     box.append(b);const h=[...P.querySelectorAll('h4')].find(x=>/^文字/.test(x.textContent)&&x.textContent!=='文字樣式');const nxt=h&&[...P.children].slice([...P.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P.append(box);refreshProps&&refreshProps();};
+})();
+/* v101：花紋（像 Illustrator 的「圖樣」色票）：選一些物件「做成花紋」→ S.doc.patterns=[{id,name,w,h,svg}]（svg＝那些物件畫成的 SVG 內容，位置移到 0,0，id 加前綴不撞號）。
+   物件填色 fill={t:'pat',pid,sc,rot,gap,c,...}：gradDefs 包一層輸出 <pattern id="g物件id" userSpaceOnUse>，所以畫面、匯出 SVG／PNG 都是真的花紋；
+   匯出 PDF 時有花紋的物件會變成圖片（跟漸層一樣）。原本的物件保留不動。 */
+(function(){
+  const pl=()=>S.doc.patterns||[];
+  function makePattern(objs,name,gap){objs=(objs||selObjs()).filter(o=>V(o));if(!objs.length)throw new Error('先選要做成花紋的物件（例如一朵花、一個點點）');const b=aabb(objs);if(!(b.w>0&&b.h>0))throw new Error('選的物件沒有大小');
+    const keep=S.objs,bg=S.doc.bgOn;let svg;try{S.objs=keep.filter(o=>objs.includes(o));S.doc.bgOn=false;svg=toSVG({x:b.x,y:b.y,w:b.w,h:b.h,name:''},0);}finally{S.objs=keep;S.doc.bgOn=bg;}
+    const id=Math.max(uid++,Math.max(0,...pl().map(p=>p.id))+1),px='p'+id+'_';
+    let inner=svg.replace(/^[\s\S]*?<svg[^>]*>/,'').replace(/<\/svg>\s*$/,'');inner=inner.replace(/\bid="([^"]+)"/g,(m,a)=>`id="${px}${a}"`).replace(/url\(#([^)]+)\)/g,(m,a)=>`url(#${px}${a})`).replace(/href="#([^"]+)"/g,(m,a)=>`href="#${px}${a}"`);
+    const g=Math.max(0,+gap||0),p={id,name:String(name||('花紋 '+(pl().length+1))).slice(0,30),w:b.w+g,h:b.h+g,svg:`<g transform="translate(${R(-b.x+g/2)} ${R(-b.y+g/2)})">${inner}</g>`};
+    S.doc={...S.doc,patterns:[...pl(),p]};return p;}
+  function applyPattern(objs,pid,o={}){const p=pl().find(x=>x.id===+pid||x.name===pid);if(!p)throw new Error('沒有這個花紋');let n=0;
+    for(const x of objs){if(x.type==='image')continue;x.fill={...x.fill,t:'pat',pid:p.id,sc:o.scale!=null?clamp(+o.scale/100,.05,20):(x.fill.t==='pat'&&x.fill.sc)||1,rot:o.rotate!=null?+o.rotate:(x.fill.t==='pat'&&x.fill.rot)||0};n++;}return n;}
+  const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){if(!V(o)||o.type==='image'||!o.fill||o.fill.t!=='pat')continue;const p=pl().find(x=>x.id===o.fill.pid);if(!p)continue;const k=o.fill.sc||1;
+      s+=`<pattern id="g${o.id}" patternUnits="userSpaceOnUse" width="${R(p.w*k)}" height="${R(p.h*k)}"${o.fill.rot?` patternTransform="rotate(${R(o.fill.rot)})"`:''}><g transform="scale(${R(k)})">${p.svg}</g></pattern>`;}return s;};
+  reg('pattern.make','把選取的物件做成花紋（之後可以拿來填色）','name, gap（花紋之間的空隙）, objects（id 陣列，預設選取）',a=>{const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):null;const p=makePattern(objs,a.name,a.gap);S._lbl='做成花紋';commit();return p.id;});
+  reg('pattern.apply','用花紋填滿選取的物件','pattern（id 或名字）, scale（%，預設 100）, rotate（度）, objects',a=>{const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):selObjs();const n=applyPattern(objs,a.pattern,a);if(!n)throw new Error('沒有選到可以填色的物件');S._lbl='填花紋';commit();return n;});
+  reg('pattern.delete','刪掉花紋（用到的物件改回單色）','pattern',a=>{const p=pl().find(x=>x.id===+a.pattern||x.name===a.pattern);if(!p)throw new Error('沒有這個花紋');S.doc={...S.doc,patterns:pl().filter(x=>x!==p)};S.objs.forEach(o=>{if(o.fill&&o.fill.t==='pat'&&o.fill.pid===p.id)o.fill={...o.fill,t:'solid'};});S._lbl='刪除花紋';commit();return true;});
+  reg('pattern.list','列出花紋','',()=>pl().map(p=>({id:p.id,name:p.name,w:R(p.w),h:R(p.h),used:S.objs.filter(o=>o.fill&&o.fill.t==='pat'&&o.fill.pid===p.id).length})));
+  async function makeUI(){if(!selObjs().length)return toast('先選要做成花紋的物件（例如一朵花、一個點點）');const n=await rabyAsk('花紋名字（之後選物件就能用這個花紋填滿）','花紋 '+(pl().length+1));if(n==null)return;const g=await rabyAsk('花紋之間要留多少空隙？（0＝緊貼）','10');if(g==null)return;
+    try{runCmd('pattern.make',{name:n,gap:parseFloat(g)||0});buildProps();toast('已做成花紋「'+String(n).trim()+'」：選一個形狀，在右邊「花紋填色」選它');}catch(e){toast(e.message);}}
+  window.patternMakeUI=makeUI;
+  try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['把選取的物件做成花紋…','',makeUI]);}catch(e){}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs().filter(o=>o.type!=='image');if(!l.length)return;const P=$('#props'),o=l[0];
+    const box=el('div');box.append(el('h4','','花紋填色'));const s=el('select');s.append(new Option(o.fill.t==='pat'?'（拿掉花紋，改回單色）':'（不用花紋）',''));pl().forEach(p=>s.append(new Option(p.name,p.id)));s.value=o.fill.t==='pat'?String(o.fill.pid):'';s.style.flex='1';
+    s.onchange=()=>{s.blur();if(!s.value){l.forEach(x=>{if(x.fill.t==='pat')x.fill={...x.fill,t:'solid'};});S._lbl='拿掉花紋';commit();render();buildProps();return;}try{runCmd('pattern.apply',{pattern:+s.value});render();buildProps();}catch(e){toast(e.message);}};
+    box.append(uiRow('花紋',s));
+    if(o.fill.t==='pat'){const mk=(lab,get,set,mn,mx)=>{const r=el('input');r.type='range';r.min=mn;r.max=mx;r.value=get();r.oninput=()=>{l.forEach(x=>{if(x.fill.t==='pat')set(x,+r.value);});render(l);};r.onchange=()=>{S._lbl='調整花紋';commit();r.blur();};box.append(uiRow(lab,r));};
+      mk('大小 %',()=>Math.round((o.fill.sc||1)*100),(x,v)=>x.fill={...x.fill,sc:v/100},10,400);mk('角度',()=>o.fill.rot||0,(x,v)=>x.fill={...x.fill,rot:v},-180,180);}
+    const b=el('div','btns');b.append(uiBtn('把選取的做成花紋',makeUI,'選一些物件（花、點點、線條），變成可以重複的花紋'));if(o.fill.t==='pat')b.append(uiBtn('刪除這個花紋',async()=>{const p=pl().find(x=>x.id===o.fill.pid);if(p&&await rabyConfirm('刪掉花紋「'+p.name+'」？用到它的物件會改回單色')){runCmd('pattern.delete',{pattern:p.id});render();buildProps();}}));box.append(b);
+    const h=[...P.querySelectorAll('h4')].find(x=>/^填色/.test(x.textContent));const nxt=h&&[...P.children].slice([...P.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P.append(box);refreshProps&&refreshProps();};
 })();
