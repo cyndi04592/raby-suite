@@ -936,3 +936,54 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   window.lrExpUI=ui;
   const er=$('#expSide')&&$('#expSide').parentNode;if(er&&!$('#bExpMore')){const b=document.createElement('button');b.id='bExpMore';b.textContent='更多…';b.title='品質、輸出銳利化、浮水印、檔名';b.onclick=ui;er.append(b);}
 })();
+/* v117 合併 HDR（包圍曝光合成）：選 2-9 張同一個場景、不同曝光的照片，合成一張亮部暗部都有細節的照片，加進底片條（原本的照片不動）。
+   做法是「曝光融合」（Mertens 2007）：每張照片每一點依 對比（拉普拉斯）× 飽和度 × 曝光適中（亮度接近 0.5）給權重，
+   用拉普拉斯金字塔混合（接縫不會有光暈）。對齊用中間值門檻圖（MTB，Ward 2003）找整張平移（手持輕微晃動可以，旋轉、移動的人不行，會有鬼影）。
+   不是 32 位元 HDR 檔，出來就是一般照片（可以再調色）。 */
+(function(){
+  const CAP=3000;
+  function lum(d,N){const g=new Float32Array(N);for(let i=0;i<N;i++)g[i]=(d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114)/255;return g;}
+  function down(src,W,H){const w=Math.ceil(W/2),h=Math.ceil(H/2),t=new Float32Array(w*H),o=new Float32Array(w*h),k=[1,4,6,4,1];
+    for(let y=0;y<H;y++){const r=y*W;for(let x=0;x<w;x++){let s=0;const cx=x*2;for(let j=-2;j<=2;j++){let xx=cx+j;if(xx<0)xx=-xx;if(xx>=W)xx=2*W-2-xx;if(xx<0)xx=0;s+=src[r+xx]*k[j+2];}t[y*w+x]=s/16;}}
+    for(let y=0;y<h;y++){const cy=y*2;for(let x=0;x<w;x++){let s=0;for(let j=-2;j<=2;j++){let yy=cy+j;if(yy<0)yy=-yy;if(yy>=H)yy=2*H-2-yy;if(yy<0)yy=0;s+=t[yy*w+x]*k[j+2];}o[y*w+x]=s/16;}}return o;}
+  function up(src,w,h,W,H){/* 放大回 W×H：雙線性（金字塔重建用，夠平滑） */const o=new Float32Array(W*H);for(let y=0;y<H;y++){const fy=Math.min(h-1,y/2),y0=Math.floor(fy),y1=Math.min(h-1,y0+1),ay=fy-y0;
+      for(let x=0;x<W;x++){const fx=Math.min(w-1,x/2),x0=Math.floor(fx),x1=Math.min(w-1,x0+1),ax=fx-x0;o[y*W+x]=(src[y0*w+x0]*(1-ax)+src[y0*w+x1]*ax)*(1-ay)+(src[y1*w+x0]*(1-ax)+src[y1*w+x1]*ax)*ay;}}return o;}
+  /* MTB 對齊：回傳 [dx,dy]，讓 b 移動後對上 a */
+  function mtb(ga,gb,W,H){const lv=Math.max(0,Math.min(6,Math.floor(Math.log2(Math.min(W,H)/32))));const pyr=(g)=>{const P=[[g,W,H]];for(let i=0;i<lv;i++){const[p,w,h]=P[P.length-1];P.push([down(p,w,h),Math.ceil(w/2),Math.ceil(h/2)]);}return P;};
+    const A=pyr(ga),B=pyr(gb),bits=(g,N)=>{const s=Float32Array.from(g).sort(),m=s[N>>1],tb=new Uint8Array(N),eb=new Uint8Array(N);for(let i=0;i<N;i++){tb[i]=g[i]>m?1:0;eb[i]=Math.abs(g[i]-m)>.016?1:0;}return[tb,eb];};
+    let dx=0,dy=0;for(let l=lv;l>=0;l--){const[a,w,h]=A[l],[b]=B[l],N=w*h,[ta,ea]=bits(a,N),[tb,eb]=bits(b,N);dx*=2;dy*=2;let best=1e18,bx=dx,by=dy;
+      for(let sy=-1;sy<=1;sy++)for(let sx=-1;sx<=1;sx++){const ox=dx+sx,oy=dy+sy;let err=0;for(let y=Math.max(0,oy);y<Math.min(h,h+oy);y+=1){const ra=y*w,rb=(y-oy)*w;for(let x=Math.max(0,ox);x<Math.min(w,w+ox);x++){const i=ra+x,j=rb+x-ox;if((ta[i]^tb[j])&ea[i]&eb[j])err++;}}if(err<best){best=err;bx=ox;by=oy;}}
+      dx=bx;dy=by;}return[dx,dy];}
+  async function loadAt(p,W,H){let bm;try{bm=await createImageBitmap(p.file,{imageOrientation:'from-image'});}catch(e){bm=p.bm;}const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(bm,0,0,W,H);if(bm!==p.bm&&bm.close)bm.close();return x.getImageData(0,0,W,H).data;}
+  async function mergeHDR(ids,o={}){const ps=(ids||[]).map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);if(ps.length<2)throw new Error('先在底片條按住 Ctrl 選 2 張以上同一個場景、不同曝光的照片');if(ps.length>9)throw new Error('最多 9 張');
+    const r0=(ps[0].ow||ps[0].w)/(ps[0].oh||ps[0].h);if(ps.some(p=>Math.abs((p.ow||p.w)/(p.oh||p.h)-r0)>.02))throw new Error('照片的長寬比例不一樣，不能合併（要同一台相機、同一個構圖）');
+    const lg=Math.min(+o.max||CAP,Math.max(ps[0].ow||ps[0].w,ps[0].oh||ps[0].h)),W=Math.round(r0>=1?lg:lg*r0),H=Math.round(r0>=1?lg/r0:lg),N=W*H,prog=o.onProgress||(()=>{});
+    const D=[];for(const p of ps){D.push(await loadAt(p,W,H));prog('讀取 '+D.length+'/'+ps.length);await new Promise(r=>setTimeout(r));}
+    /* 以平均亮度在中間的那張為基準對齊 */
+    const G=D.map(d=>lum(d,N)),mean=G.map(g=>{let s=0;for(let i=0;i<N;i+=7)s+=g[i];return s/(N/7);}),order=mean.map((m,i)=>[m,i]).sort((a,b)=>a[0]-b[0]),ref=order[order.length>>1][1],shifts=[];
+    if(o.align!==false){/* 對齊在小圖上算（長邊 1200），再放大位移 */const k=Math.min(1,1200/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k);const sm=g=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');const id=new ImageData(W,H);for(let i=0;i<N;i++){const v=g[i]*255;id.data[i*4]=id.data[i*4+1]=id.data[i*4+2]=v;id.data[i*4+3]=255;}const t=document.createElement('canvas');t.width=W;t.height=H;t.getContext('2d').putImageData(id,0,0);x.drawImage(t,0,0,w,h);const d=x.getImageData(0,0,w,h).data,out=new Float32Array(w*h);for(let i=0;i<w*h;i++)out[i]=d[i*4]/255;return out;};
+      const sref=sm(G[ref]);for(let i=0;i<D.length;i++){if(i===ref){shifts.push([0,0]);continue;}/* 曝光差很多時先把亮度拉到差不多（MTB 用中間值，本來就不怕曝光差，這步讓暗的那張雜訊少一點影響） */const[dx,dy]=mtb(sref,sm(G[i]),w,h);shifts.push([Math.round(dx/k),Math.round(dy/k)]);}
+      for(let i=0;i<D.length;i++){const[dx,dy]=shifts[i];if(!dx&&!dy)continue;const s=D[i],t=new Uint8ClampedArray(s.length);for(let y=0;y<H;y++){const sy=Math.min(H-1,Math.max(0,y-dy));for(let x=0;x<W;x++){const sx=Math.min(W-1,Math.max(0,x-dx)),a=(y*W+x)*4,b=(sy*W+sx)*4;t[a]=s[b];t[a+1]=s[b+1];t[a+2]=s[b+2];t[a+3]=255;}}D[i]=t;G[i]=lum(t,N);}}
+    prog('算權重');await new Promise(r=>setTimeout(r));
+    const Wt=D.map((d,n)=>{const g=G[n],w=new Float32Array(N);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,c=g[i]*4-(x>0?g[i-1]:g[i])-(x<W-1?g[i+1]:g[i])-(y>0?g[i-W]:g[i])-(y<H-1?g[i+W]:g[i]);
+        const r=d[i*4]/255,gg=d[i*4+1]/255,b=d[i*4+2]/255,mu=(r+gg+b)/3,sd=Math.sqrt(((r-mu)**2+(gg-mu)**2+(b-mu)**2)/3),e=Math.exp(-((r-.5)**2+(gg-.5)**2+(b-.5)**2)/(2*.08));
+        w[i]=(Math.abs(c)+.003)*(sd+.02)*e+1e-12;}return w;});
+    for(let i=0;i<N;i++){let s=0;for(const w of Wt)s+=w[i];for(const w of Wt)w[i]/=s;}
+    const lv=Math.max(1,Math.min(10,Math.floor(Math.log2(Math.min(W,H)))-2)),sizes=[[W,H]];for(let l=1;l<=lv;l++){const[w,h]=sizes[l-1];sizes.push([Math.ceil(w/2),Math.ceil(h/2)]);}
+    const out=new Uint8ClampedArray(N*4);
+    for(let c=0;c<3;c++){prog('合成 '+(c+1)+'/3');await new Promise(r=>setTimeout(r));const acc=sizes.map(([w,h])=>new Float32Array(w*h));
+      for(let n=0;n<D.length;n++){const d=D[n];let img=new Float32Array(N);for(let i=0;i<N;i++)img[i]=d[i*4+c]/255;let wt=Wt[n];
+        for(let l=0;l<=lv;l++){const[w,h]=sizes[l],A=acc[l];if(l===lv){for(let i=0;i<w*h;i++)A[i]+=img[i]*wt[i];break;}const[w2,h2]=sizes[l+1],dn=down(img,w,h),u=up(dn,w2,h2,w,h);for(let i=0;i<w*h;i++)A[i]+=(img[i]-u[i])*wt[i];img=dn;wt=down(wt,w,h);}}
+      let R=acc[lv];for(let l=lv-1;l>=0;l--){const[w,h]=sizes[l],[w2,h2]=sizes[l+1],u=up(R,w2,h2,w,h),A=acc[l];for(let i=0;i<w*h;i++)u[i]+=A[i];R=u;}
+      for(let i=0;i<N;i++)out[i*4+c]=R[i]*255;}
+    for(let i=0;i<N;i++)out[i*4+3]=255;
+    const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').putImageData(new ImageData(out,W,H),0,0);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.95)),name=(ps[0].name||'照片')+'_HDR合成.jpg',file=new File([blob],name,{type:'image/jpeg'});
+    const before=L.photos.length;await addFiles([file]);const np=L.photos[before];if(np){L.cur=np.id;if(typeof render==='function')render();}
+    if(typeof commit==='function')commit();return{id:np&&np.id,w:W,h:H,shifts,ref:ps[ref].id};}
+  window.mergeHDR=mergeHDR;
+  reg('photo.mergeHDR','合併 HDR：把同一個場景不同曝光的照片合成一張（亮部暗部都有細節）','ids（照片 id 陣列，2-9 張；不給＝底片條選取的）, align（false＝不自動對齊）, max（長邊上限，預設 3000）',a=>mergeHDR(a.ids||[...(L.sel||[])],a));
+  const ui=async()=>{const ids=L.sel?[...L.sel]:[];if(ids.length<2)return toast('先在底片條按住 Ctrl 點選 2 張以上同一個場景、不同曝光（包圍曝光）的照片');
+    toast('合成中…（'+ids.length+' 張）');try{const r=await mergeHDR(ids,{onProgress:m=>toast('合併 HDR：'+m)});const moved=r.shifts.some(s=>s[0]||s[1]);toast('已合成一張新照片加在最後（'+r.w+'×'+r.h+'）'+(moved?'，已自動對齊手持晃動':'')+'。會動的東西（人、樹葉）可能有疊影');}catch(e){toast(e.message);}};
+  const ref=[...document.querySelectorAll('button')].find(b=>b.textContent==='建立複本');if(ref){const b=el('button','','合併 HDR');b.id='bHdr';b.title='選 2 張以上不同曝光的同一個場景，合成一張亮暗都有細節的照片';b.onclick=ui;ref.after(b);}
+})();
