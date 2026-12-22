@@ -842,6 +842,7 @@ async function marksOps(W,it,res,S,doc){let s='';const F=res.get('Font'),X=res.g
       s+='q\n'+textOps(m,lay,names,(ch,css,color)=>{const[f,c]=t3Pick(W,S,ch,css,color||'#000');F.set(f.name,new NewRef(f.num));return[f.name,c];})+'Q\n';}
     else if(m.k==='img'){const a=(S.assets||new Map()).get(m.asset);if(!a)continue;const num=await assetObj(W,a,S),nm='RabyM'+num;X.set(nm,new NewRef(num));let g='';
       if(m.blend==='multiply'){if(!S.mul)S.mul=W.add(['<< /Type /ExtGState /BM /Multiply >>']);G.set('RabyMul',new NewRef(S.mul));g='/RabyMul gs ';}
+      if(m.op!=null&&m.op<1){const ov=Math.max(0,Math.min(1,+m.op)).toFixed(3),kk='RabyOp'+ov.replace('.','_');if(!S.ops)S.ops={};if(!S.ops[kk])S.ops[kk]=W.add([`<< /Type /ExtGState /ca ${ov} /CA ${ov} >>`]);G.set(kk,new NewRef(S.ops[kk]));g+='/'+kk+' gs ';}
       s+=`q ${g}${mtx(mmul([m.w,0,0,m.h,-m.w/2,-m.h/2],markM(m)))} cm /${nm} Do Q\n`;}
     else if(m.k==='ink'){const col=cssRgb(m.color);s+=`q ${mtx(markM(m))} cm ${col.map(fx).join(' ')} RG ${fx(m.lw||1.6)} w 1 J 1 j\n`;
       for(const st of m.strokes||[]){for(let i=0;i<st.length;i+=2){const x=st[i]*m.w-m.w/2,y=m.h/2-st[i+1]*m.h;s+=`${fx(x)} ${fx(y)} ${i?'l':'m'} `;}if(st.length===2)s+=`${fx(st[0]*m.w-m.w/2+.01)} ${fx(m.h/2-st[1]*m.h)} l `;s+='S\n';}s+='Q\n';}
@@ -1164,7 +1165,7 @@ function drawMarkCanvas(ctx,base,m){if(m.k==='edit'||m.k==='text'||m.k==='ocr')r
   if(m.k==='note'){const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0]/18*m.w,M[1]/18*m.w,M[2]/18*m.h,M[3]/18*m.h,M[4],M[5]);ctx.translate(-9,-9);ctx.fillStyle=m.color||'#ffd43b';ctx.strokeStyle='#40381a';ctx.lineWidth=.8;const np=new Path2D(NOTE_PATH);ctx.fill(np);ctx.stroke(np);ctx.restore();return;}const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);
   if(m.k==='box'){ctx.fillStyle=m.color||'#fff';ctx.fillRect(-m.w/2,-m.h/2,m.w,m.h);}
   else if(m.k==='fld'){ctx.strokeStyle='#999';ctx.lineWidth=.75;ctx.strokeRect(-m.w/2,-m.h/2,m.w,m.h);}
-  else if(m.k==='img'){const im=assetImg(m.asset);if(im&&im.complete&&im.naturalWidth){if(m.blend==='multiply')ctx.globalCompositeOperation='multiply';ctx.scale(1,-1);ctx.drawImage(im,-m.w/2,-m.h/2,m.w,m.h);}}
+  else if(m.k==='img'){const im=assetImg(m.asset);if(im&&im.complete&&im.naturalWidth){if(m.blend==='multiply')ctx.globalCompositeOperation='multiply';if(m.op!=null)ctx.globalAlpha*=m.op;ctx.scale(1,-1);ctx.drawImage(im,-m.w/2,-m.h/2,m.w,m.h);}}
   else if(m.k==='ink'){ctx.strokeStyle=m.color||'#000';ctx.lineWidth=m.lw||1.6;ctx.lineCap='round';ctx.lineJoin='round';for(const st of m.strokes||[]){ctx.beginPath();for(let i=0;i<st.length;i+=2){const x=st[i]*m.w-m.w/2,y=m.h/2-st[i+1]*m.h;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}if(st.length===2)ctx.lineTo(st[0]*m.w-m.w/2+.3,m.h/2-st[1]*m.h);ctx.stroke();}}
   ctx.restore();}
 async function drawTextMarks(R,ctx,base,it,pg,kinds){for(const m of it.marks||[]){if(!kinds.includes(m.k))continue;await drawTextMark(R,ctx,m,await markFonts(m,pg&&pg.doc),base);}}
@@ -1207,7 +1208,7 @@ function renderMarksDom(){const ov=$('#edOv'),it=A.items[E.i];ov.textContent='';
     const d=el('div','mk mk-'+m.k+(idx===E.sel?' sel':''));d.dataset.i=idx;let w,h,cx,cy,ang;
     if(m.k==='text'){const tb=textBox(m),t=-(m.a||0)*Math.PI/180,c=Math.cos(t),sn=Math.sin(t),mx=tb.w/2,my=m.size*.32;cx=m.x+c*mx-sn*my;cy=m.y+sn*mx+c*my;w=tb.w;h=tb.h;}else{w=m.w;h=m.h;cx=m.cx;cy=m.cy;}
     ang=((m.a||0)+vr)%360;const v=toView(cx,cy);d.style.cssText=`left:${v[0]}px;top:${v[1]}px;width:${w*s}px;height:${h*s}px;transform:translate(-50%,-50%) rotate(${ang}deg)`;
-    if(m.k==='img'){const im=assetImg(m.asset);if(im){const c=im.cloneNode();c.draggable=false;if(m.blend==='multiply')c.style.mixBlendMode='multiply';d.append(c);}}
+    if(m.k==='img'){const im=assetImg(m.asset);if(im){const c=im.cloneNode();c.draggable=false;if(m.blend==='multiply')c.style.mixBlendMode='multiply';if(m.op!=null)c.style.opacity=m.op;d.append(c);}}
     else if(m.k==='ink'){const c=mkCanvas(Math.max(2,w*s*2),Math.max(2,h*s*2)),x=c.getContext('2d');x.scale(c.width/m.w,c.height/m.h);x.strokeStyle=m.color;x.lineWidth=m.lw||1.6;x.lineCap='round';x.lineJoin='round';for(const st of m.strokes||[]){x.beginPath();for(let i=0;i<st.length;i+=2){i?x.lineTo(st[i]*m.w,st[i+1]*m.h):x.moveTo(st[i]*m.w,st[i+1]*m.h);}x.stroke();}d.append(c);}
     else if(m.k==='note'){d.innerHTML=`<svg viewBox="0 0 18 18"><path d="${NOTE_PATH}" transform="translate(0 18) scale(1 -1)" fill="${m.color||'#ffd43b'}" stroke="#40381a" stroke-width=".8"/><path d="M4.5 4h9M4.5 7h9M4.5 10h6" stroke="#665a33"/></svg>`;d.title=m.text||'（空白便利貼，點一下寫字）';}
     else if(m.k==='fld'){d.classList.add('fld');d.style.cssText+=';border:1.5px dashed #3b82f6;background:#3b82f622;color:#1d4ed8;font:600 11px sans-serif;display:flex;align-items:center;padding-left:4px;overflow:hidden;white-space:nowrap;box-sizing:border-box';d.textContent=(m.ft==='check'?'☐ ':m.ft==='multi'?'¶ ':m.ft==='radio'?'◉ ':m.ft==='combo'?'▾ ':'')+m.name+(m.ft==='radio'?'：'+(m.val||''):'');d.title='表單欄位「'+m.name+'」：點兩下改名字，拖曳移動'+(m.ft==='check'?'':'、拉右下角改大小');}
@@ -4494,4 +4495,61 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
     if(a.text!=null)o.text=String(a.text);if(a.size!=null)o.fs=+a.size;if(a.color)o.tc=a.color;if(a.border!=null)o.bc=a.border==='none'?'':a.border;if(a.bg!=null)o.bg=a.bg==='none'?'':a.bg;
     if(a.width!=null){const L=m.cx-m.w/2;o.w=+a.width;o.cx=L+o.w/2;}if(a.callout!==undefined)o.cl=a.callout?[+a.callout[0],PH-(+a.callout[1])]:null;set(+a.index,o,i);const n=it.marks[+a.index];return{nocommit:true,result:{page:i+1,index:+a.index,height:+n.h.toFixed(1)}};});
   reg('textbox.list','列出文字框留言','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach((m,j)=>{if(m.k==='ftx')out.push({page:i+1,index:j,text:m.text,x:+(m.cx-m.w/2).toFixed(1),y:+(PH-m.cy-m.h/2).toFixed(1),w:m.w,h:+m.h.toFixed(1),size:m.fs,callout:m.cl?[m.cl[0],PH-m.cl[1]]:null});});});return{nocommit:true,result:out};});
+})();
+/* v333 編輯畫面「放圖片」＋「畫筆」（像 Acrobat 編輯 PDF 的加入影像、註解的手繪工具）：
+   放圖片：選一張圖（Logo、照片、商品圖），放在這一頁中間，或每一頁同一個角落（像 Logo），是一般的 img 記號（可拖、拉右下角改大小、Delete），新欄位 m.op＝不透明度（匯出用 ExtGState ca）。
+   畫筆：在頁面上按住拖曳寫字畫圈（ink 記號，跟手寫簽名同一種，匯出是向量線），2 秒內同顏色的下一筆併成同一個（寫一個字不會變很多塊）。 */
+(function(){
+  const POS={c:'中間',tl:'左上角',tr:'右上角',bl:'左下角',br:'右下角',t:'上面中間',b:'下面中間'};
+  const readUrl=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f);});
+  const loadIm=u=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>no(new Error('讀不到這張圖片'));im.src=u;});
+  async function asset(u){const im=await loadIm(u);let url=u;const mx=2400,k=Math.min(1,mx/Math.max(im.naturalWidth,im.naturalHeight));
+    if(k<1||!/^data:image\/(png|jpeg)/.test(u)){const c=mkCanvas(Math.round(im.naturalWidth*k),Math.round(im.naturalHeight*k)),x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);
+      let alpha=false;try{const d=x.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=16)if(d[i]<250){alpha=true;break;}}catch(e){}url=c.toDataURL(alpha?'image/png':'image/jpeg',.92);}
+    const id='addimg:'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);A.assets.set(id,{url,w:Math.round(im.naturalWidth*k),h:Math.round(im.naturalHeight*k),kind:'img'});return{id,w:im.naturalWidth,h:im.naturalHeight};}
+  /* 照「看得到的頁面」（含旋轉、裁切）的左上角 pt 換成頁面座標 */
+  async function frame(it){const pg=await itemPage(it),pb=pageBase(pg,1,it.rot);return{W:pb.W,H:pb.H,inv:minv(pb.base),a:(-totalRot(it)+360)%360};}
+  async function addImage(a){const n=A.items.length;if(!n)throw new Error('先加入 PDF 或圖片');let u=a.url||'';if(a.file)u=await readUrl(a.file);if(!u)throw new Error('要給 url 或 file');
+    const as=await asset(u);let pages;if(a.pages==='all'||a.all)pages=A.items.map((_,i)=>i);else if(Array.isArray(a.pages))pages=a.pages.map(p=>(+p|0)-1);else pages=[a.page?(+a.page|0)-1:(E.on?E.i:0)];
+    pages=pages.filter(i=>i>=0&&i<n);if(!pages.length)throw new Error('頁碼不對（1-'+n+'）');const pos=a.pos||(a.x!=null?'xy':pages.length>1?'tr':'c');if(pos!=='xy'&&!POS[pos])throw new Error('pos 只能是 '+Object.keys(POS).join('、'));
+    const op=a.opacity!=null?Math.max(.05,Math.min(1,+a.opacity)):null;let added=0;
+    for(const i of pages){const it=A.items[i],F=await frame(it);let w=a.width?+a.width:pos==='c'?Math.min(F.W*.5,as.w*.75):Math.min(F.W*.18,as.w*.75);const h=w*as.h/as.w,mg=a.margin!=null?+a.margin*72/25.4:Math.min(F.W,F.H)*.045;
+      let vx,vy;if(pos==='xy'){vx=+a.x;vy=+a.y;}else{vx=pos.includes('l')?mg+w/2:pos.includes('r')?F.W-mg-w/2:F.W/2;vy=pos.startsWith('t')?mg+h/2:pos.startsWith('b')?F.H-mg-h/2:F.H/2;}
+      const c=mapp(F.inv,vx,vy),m={k:'img',asset:as.id,cx:c[0],cy:c[1],w,h,a:F.a,blend:'normal'};if(op!=null&&op<1)m.op=op;it.marks=[...(it.marks||[]),m];added++;}
+    A._lbl=pages.length>1?'放圖片（'+pages.length+' 頁）':'放圖片';commit();if(E.on){if(pages.includes(E.i)){E.sel=A.items[E.i].marks.length-1;setMode('move');}renderMarksDom();}
+    return{pages:pages.map(i=>i+1),added,asset:as.id};}
+  async function pickImg(){const i=document.createElement('input');i.type='file';i.accept='image/*';const f=await new Promise(ok=>{i.onchange=()=>ok(i.files[0]);i.click();});if(!f)return;
+    const v=await rabyChoose('圖片要放在哪裡？',[['c','這一頁中間','放好後可以拖曳、拉右下角改大小'],['all-tr','每一頁右上角','像 Logo'],['all-tl','每一頁左上角'],['all-br','每一頁右下角'],['all-bl','每一頁左下角'],['all-b','每一頁下面中間']]);if(!v)return;
+    let op=null;if(v.startsWith('all')){const o=await rabyChoose('濃淡',[['1','原本的樣子'],['.6','淡一點（60%）'],['.3','很淡（30%，像浮水印）']]);if(o==null)return;op=+o;}
+    try{const r=await addImage(v==='c'?{file:f}:{file:f,pages:'all',pos:v.slice(4),opacity:op});toast(r.pages.length>1?`已放到 ${r.pages.length} 頁（每頁都可以單獨拖曳、刪除）`:'已放上去：可以拖曳、拉右下角改大小，Delete 刪除');}catch(e){toast(e.message);}}
+  /* 畫筆 */
+  const PEN={c:'#e11d48',w:2};try{Object.assign(PEN,JSON.parse(localStorage.getItem('raby_pdf_pen')||'{}'));}catch(e){}
+  let last=null,live=null;
+  function liveSvg(){let s=$('#edPage')&&$('#edPage').querySelector('svg.penLive');if(!s&&$('#edPage')){s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','penLive');s.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:9;overflow:visible';$('#edPage').append(s);}return s;}
+  function strokeMark(i,strokes,color,lw){/* strokes＝頁面 pt 的點陣列 */const it=A.items[i],a=(-totalRot(it)+360)%360,M=markM({a,cx:0,cy:0}),Mi=minv(M);
+    const loc=strokes.map(st=>st.map(p=>mapp(Mi,p[0],p[1])));let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const st of loc)for(const [x,y] of st){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+    const w=Math.max(x1-x0,1),h=Math.max(y1-y0,1),c=mapp(M,(x0+x1)/2,(y0+y1)/2);
+    return{k:'ink',cx:c[0],cy:c[1],w,h,a,lw,color,pen:1,pts:strokes.map(st=>st.map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)])),strokes:loc.map(st=>{const o=[];for(const [x,y] of st)o.push(+((x-x0)/w).toFixed(4),+((y1-y)/h).toFixed(4));return o;})};}
+  function addStroke(i,pts,o={}){const it=A.items[i];if(!it)throw new Error('頁碼不對');const col=o.color||PEN.c,lw=+o.width||PEN.w;const list=(it.marks||[]).slice();const L=list[list.length-1];
+    let merge=o.merge!==false&&last&&last.i===i&&performance.now()-last.t<2000&&L&&L.k==='ink'&&L.pen&&L.color===col&&L.pts&&Math.abs(L.lw-lw)<.01&&L.w===last.w&&L.h===last.h;
+    const strokes=merge?[...L.pts,pts]:[pts],m=strokeMark(i,strokes,col,lw);if(merge)list[list.length-1]=m;else list.push(m);it.marks=list;last={i,t:performance.now(),w:m.w,h:m.h};
+    A._lbl='畫筆';commit();if(E.on&&E.i===i)renderMarksDom();return{merged:!!merge,strokes:m.strokes.length,index:list.length};}
+  const inPage=e=>{const pg=$('#edPage');return pg&&e.target instanceof Node&&pg.contains(e.target)&&E.on;};
+  window.addEventListener('pointerdown',e=>{if(E.mode!=='pen'||e.button!==0||!inPage(e)||!E.cssBase)return;if(e.target.closest('.mkm,#edPop,.ftxBar'))return;e.preventDefault();e.stopImmediatePropagation();
+    const pts=[toPage(e)],s=liveSvg(),pa=document.createElementNS('http://www.w3.org/2000/svg','path'),k=E.scale||1;pa.setAttribute('fill','none');pa.setAttribute('stroke',PEN.c);pa.setAttribute('stroke-width',PEN.w*k);pa.setAttribute('stroke-linecap','round');pa.setAttribute('stroke-linejoin','round');s.append(pa);
+    const upd=()=>pa.setAttribute('d',pts.map((p,j)=>{const v=toView(p[0],p[1]);return(j?'L':'M')+v[0].toFixed(1)+' '+v[1].toFixed(1);}).join('')+(pts.length===1?'l.1 0':''));upd();
+    const mv=ev=>{const p=toPage(ev),q=pts[pts.length-1];if(Math.hypot(p[0]-q[0],p[1]-q[1])*k<1.5)return;pts.push(p);upd();};
+    const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);pa.remove();addStroke(E.i,pts.length>2?simp(pts,.35):pts);};
+    addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  function simp(P,eps){if(P.length<3)return P;const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const st=[[0,P.length-1]];while(st.length){const [a,b]=st.pop();let md=0,mi=-1;const [ax,ay]=P[a],[bx,by]=P[b],dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy)||1;
+    for(let i=a+1;i<b;i++){const d=Math.abs((P[i][0]-ax)*dy-(P[i][1]-ay)*dx)/L;if(d>md){md=d;mi=i;}}if(md>eps){keep[mi]=1;st.push([a,mi],[mi,b]);}}return P.filter((_,i)=>keep[i]);}
+  async function pickPen(){const v=await rabyChoose('畫筆：在頁面上按住拖曳寫字、畫圈（匯出是向量線，Acrobat、Chrome 都看得到）',[['go','開始畫',`目前 ${PEN.c}、${PEN.w} pt`],['#e11d48','紅'],['#2563eb','藍'],['#111111','黑'],['#16a34a','綠'],['w','粗細…']]);if(!v)return;
+    if(v==='w'){const w=await rabyChoose('粗細',[['1','細 1 pt'],['2','一般 2 pt'],['3.5','粗 3.5 pt'],['6','很粗 6 pt']]);if(w)PEN.w=+w;}else if(v!=='go')PEN.c=v;try{localStorage.setItem('raby_pdf_pen',JSON.stringify(PEN));}catch(e){}setMode('pen');}
+  const tools=$('#edTools');if(tools){const ref=tools.querySelector('[data-mode="shp"]')||tools.lastElementChild;const b=document.createElement('button');b.dataset.mode='pen';b.title='在頁面上手寫、畫圈（像筆在紙上）';b.textContent='畫筆';b.onclick=()=>pickPen();ref.after(b);}
+  const st=$('#edStamp');if(st&&!$('#edAddImg')){const b=document.createElement('button');b.id='edAddImg';b.className='pri2';b.textContent='放圖片';b.title='放一張圖片（Logo、照片），可以放在每一頁同一個角落';b.onclick=()=>pickImg();st.after(b);}
+  const _sm=setMode;setMode=async function(m){const r=await _sm.apply(this,arguments);if(m==='pen'){if($('#edHint'))$('#edHint').textContent='畫筆：按住拖曳寫字、畫圈。2 秒內同顏色的下一筆會併在一起。要移動、改大小、刪除：切到「選取」。';if($('#edPage'))$('#edPage').style.cursor='crosshair';}else if($('#edPage')&&E.mode!=='msr')$('#edPage').style.cursor='';return r;};
+  reg('image.add','放圖片到頁面上（Logo、照片）','url 或 file, page（第幾頁）或 pages（"all" 或陣列）, pos（c、tl、tr、bl、br、t、b）或 x、y（圖片中心，從左上角 pt）, width（pt）, margin（公釐）, opacity（0.05-1）',async a=>({nocommit:true,result:await addImage(a||{})}));
+  reg('pen.stroke','畫筆畫一筆（手寫、畫圈）','page, points [[x,y]…]（從左上角 pt）, color, width（pt）, merge（false＝不要跟上一筆併）',async a=>{const i=(a.page?(+a.page|0):(E.on?E.i+1:1))-1,it=A.items[i];if(!it)throw new Error('頁碼不對');if(!Array.isArray(a.points)||a.points.length<1)throw new Error('要給 points');
+    const F=await frame(it);return{nocommit:true,result:addStroke(i,a.points.map(p=>mapp(F.inv,+p[0],+p[1])),{color:a.color,width:a.width,merge:a.merge})};});
+  window.pdfAddImage=addImage;window.pdfPen={addStroke,PEN};
 })();
