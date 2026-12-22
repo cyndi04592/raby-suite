@@ -3918,3 +3918,57 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
       try{if(r==='all')closeAll({});else if(r==='keep')closeAll({lead:false});else if(r==='sel'){if(!P.selTrack)return toast('先點左邊的軌道名稱選一條軌道');closeAll({tracks:[P.selTrack]});}else if(r==='next')jump(1);else if(r==='prev')jump(-1);else if(r==='empty'){const x=dropEmpty({});if(!x.removed.length)toast('沒有空的軌道');}}catch(e){toast(e.message);}};
     ref.after(b);}
 })();
+
+/* v400 用滴管選顏色範圍再調（像調色面板的 HSL 次要調整：先在畫面上點要改的顏色，範圍照色相／飽和度／明暗圈出來，只調那一塊）。
+   c.hq={h 中心色相,hr 色相範圍±度,s0,s1 飽和度範圍,l0,l1 明暗範圍（0-1）,soft 邊緣柔和 0-100,inv 反過來,show 只看範圍（白＝選到）,
+   exp 曝光,con 對比,sat 飽和度,tp 色溫,tn 色調,hue 色相偏移（-100～100）}。跟 v228 一樣做成 33 格 3D LUT 用 rabyLut.apply，預覽和匯出一樣。 */
+(function(){
+  const N=33,CACHE=new Map(),pool=new WeakMap();
+  const {rgb2hsl,hsl2rgb}=(()=>{function a(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let h=0,s=0;if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;}return[h,s,l];}
+    function b(h,s,l){h=((h%360)+360)%360/360;if(s<=0)return[l,l,l];const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q,f=t=>{t<0&&(t+=1);t>1&&(t-=1);return t<1/6?p+(q-p)*6*t:t<.5?q:t<2/3?p+(q-p)*(2/3-t)*6:p;};return[f(h+1/3),f(h),f(h-1/3)];}return{rgb2hsl:a,hsl2rgb:b};})();
+  const DEF={h:0,hr:25,s0:.12,s1:1,l0:.06,l1:.96,soft:40,inv:false,show:false,exp:0,con:0,sat:0,tp:0,tn:0,hue:0};
+  const ss=(a,b,x)=>{if(b<=a)return x>=b?1:0;const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+  function wOf(q,h,s,l){const sf=.02+q.soft/100*.25,hs=4+q.soft/100*40;let d=Math.abs(((h-q.h)%360+540)%360-180);
+    const wh=1-ss(q.hr,q.hr+hs,d),wsat=ss(q.s0-sf,q.s0,s)*(1-ss(q.s1,q.s1+sf,s)),wl=ss(q.l0-sf,q.l0,l)*(1-ss(q.l1,q.l1+sf,l));let w=wh*wsat*wl;return q.inv?1-w:w;}
+  function active(q){return q&&(q.show||q.exp||q.con||q.sat||q.tp||q.tn||q.hue);}
+  function build(q0,forShow){const q={...DEF,...q0},key='hq'+JSON.stringify(q)+(forShow?'s':'');if(CACHE.has(key))return CACHE.get(key);const rgb=new Uint8Array(N*N*N*3);
+    for(let b=0;b<N;b++)for(let g=0;g<N;g++)for(let r=0;r<N;r++){let R=r/(N-1),G=g/(N-1),B=b/(N-1);const[h,s,l]=rgb2hsl(R,G,B),w=wOf(q,h,s,l);let o;
+      if(forShow){const v=w;o=[v,v,v];}
+      else if(w<=0)o=[R,G,B];
+      else{let x=[R,G,B];const e=Math.pow(2,q.exp/100*w);x=x.map(v=>v*e);x[0]+=q.tp/100*.12*w;x[2]-=q.tp/100*.12*w;x[1]-=q.tn/100*.1*w;
+        const c=1+q.con/100*w;x=x.map(v=>(v-.5)*c+.5);x=x.map(v=>Math.max(0,Math.min(1,v)));
+        if(q.sat||q.hue){let[h2,s2,l2]=rgb2hsl(...x);h2+=q.hue/100*60*w;s2=Math.max(0,Math.min(1,q.sat>=0?s2+(1-s2)*q.sat/100*w*.6:s2*(1+q.sat/100*w)));x=hsl2rgb(h2,s2,l2);}o=x;}
+      const i=(r+g*N+b*N*N)*3;rgb[i]=Math.round(o[0]*255);rgb[i+1]=Math.round(o[1]*255);rgb[i+2]=Math.round(o[2]*255);}
+    const L={n:N,rgb,key};if(CACHE.size>30)CACHE.clear();CACHE.set(key,L);return L;}
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&active(c.hq)&&window.rabyLut&&src){const show=c.hq.show&&!exporting&&!fullDraw.on;
+      const o=rabyLut.apply(src,sw,sh,build(c.hq,show),1);if(o){let k=pool.get(c);if(!k){k=document.createElement('canvas');pool.set(c,k);}if(k.width!==o.width||k.height!==o.height){k.width=o.width;k.height=o.height;}const kx=k.getContext('2d');kx.clearRect(0,0,k.width,k.height);kx.drawImage(o,0,0);src=k;}}
+    return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  function vid(c){return c&&kindOf(c)==='v'&&c.kind!=='text';}
+  function set(c,a){const q={...DEF,...(c.hq||{})};const NM={h:'hue0',hr:'range',s0:'sat0',s1:'sat0',l0:'light0',l1:'light0',soft:'soft',exp:'exposure',con:'contrast',sat:'saturation',tp:'temp',tn:'tint',hue:'hueShift'};const num=(k,v,lo,hi)=>{if(v==null)return;v=+v;if(!isFinite(v))throw new Error(NM[k]+' 要是數字');q[k]=clamp(v,lo,hi);};
+    if(a.color){const m=/^#?([0-9a-f]{6})$/i.exec(String(a.color));if(!m)throw new Error('color 要是 #色碼');const n=parseInt(m[1],16),[h,s,l]=rgb2hsl((n>>16)/255,(n>>8&255)/255,(n&255)/255);center(q,h,s,l);}
+    num('h',a.hue0,0,360);num('hr',a.range,2,180);if(a.sat0!=null){num('s0',a.sat0[0],0,1);num('s1',a.sat0[1],0,1);}if(a.light0!=null){num('l0',a.light0[0],0,1);num('l1',a.light0[1],0,1);}
+    num('soft',a.soft,0,100);num('exp',a.exposure,-200,200);num('con',a.contrast,-100,100);num('sat',a.saturation,-100,100);num('tp',a.temp,-100,100);num('tn',a.tint,-100,100);num('hue',a.hueShift,-100,100);
+    if(a.invert!=null)q.inv=!!a.invert;if(a.show!=null)q.show=!!a.show;c.hq=q;return q;}
+  function center(q,h,s,l){q.h=Math.round(h);if(s<.08)throw new Error('這個顏色幾乎是灰色，請點有顏色的地方（例如膚色、天空、衣服）');q.s0=+Math.max(.04,s-.35).toFixed(2);q.s1=1;q.l0=+Math.max(0,l-.32).toFixed(2);q.l1=+Math.min(1,l+.32).toFixed(2);}
+  function pick(c,u,v){const save=c.hq;c.hq=null;let col;try{draw();const X=Math.max(0,Math.min(cv.width-3,Math.round(u*cv.width)-2)),Y=Math.max(0,Math.min(cv.height-3,Math.round(v*cv.height)-2)),d=ctx.getImageData(X,Y,5,5).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];}col=[r/25/255,g/25/255,b/25/255];}finally{c.hq=save;}
+    const q={...DEF,...(c.hq||{})};const[h,s,l]=rgb2hsl(...col);center(q,h,s,l);c.hq=q;return{rgb:col.map(x=>Math.round(x*255)),h:q.h};}
+  let picking=false;
+  window.addEventListener('pointerdown',e=>{if(!picking||e.target!==cv)return;e.preventDefault();e.stopPropagation();picking=false;cv.style.cursor='';const c=sel();if(!vid(c))return;const r=cv.getBoundingClientRect();
+    try{const o=pick(c,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);P._lbl='選顏色範圍';commit();toast(`已選色相 ${o.h}° 附近，打開「只看範圍」確認選到哪裡`);}catch(er){toast(er.message);}},true);
+  window.addEventListener('keydown',e=>{if(picking&&e.key==='Escape'){picking=false;cv.style.cursor='';}},true);
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!vid(c))return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const box=el('div','hqBox');box.style.cssText='margin-top:8px;padding-top:6px;border-top:1px solid var(--line,#333)';const hd=el('div');hd.style.cssText='font-weight:700;margin-bottom:4px';hd.textContent='用滴管選顏色範圍再調';box.append(hd);
+    const tip=el('div');tip.style.cssText='font-size:11px;opacity:.65;margin-bottom:6px';tip.textContent='按「在畫面上點顏色」再點畫面（例如膚色、天空、衣服），只調那個顏色範圍。照顏色判斷，不是 AI。';box.append(tip);
+    const pk=uiBtn('🎯 在畫面上點顏色',()=>{picking=true;cv.style.cursor='crosshair';toast('點畫面上要改的顏色（Esc 取消）');});pk.id='bHqPick';box.append(uiRow('',pk));
+    if(c.hq){const q={...DEF,...c.hq};const sw=el('div');sw.style.cssText='height:10px;border-radius:5px;margin:4px 0;background:linear-gradient(90deg,'+[-1,-.5,0,.5,1].map(k=>`hsl(${q.h+k*q.hr},80%,50%)`).join(',')+')';box.append(sw);
+      const sh=el('label');sh.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';const cb=el('input');cb.type='checkbox';cb.id='hqShow';cb.checked=!!q.show;cb.onchange=()=>{c.hq={...c.hq,show:cb.checked};commit();};sh.append(cb,document.createTextNode('只看範圍（白＝選到）'));box.append(sh);
+      const iv=el('label');iv.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';const ci=el('input');ci.type='checkbox';ci.id='hqInv';ci.checked=!!q.inv;ci.onchange=()=>{c.hq={...c.hq,inv:ci.checked};commit();};iv.append(ci,document.createTextNode('反過來（調選到以外的地方）'));box.append(iv);
+      const rg=(lb,k,lo,hi,st)=>{const r=uiRange(()=>({...DEF,...c.hq})[k],v=>{c.hq={...c.hq,[k]:v};},lo,hi,st||1);r.dataset&&(r.dataset.hq=k);box.append(uiRow(lb,r));};
+      rg('色相範圍 ±','hr',2,90);rg('邊緣柔和','soft',0,100);rg('曝光','exp',-200,200);rg('對比','con',-100,100);rg('飽和度','sat',-100,100);rg('色溫','tp',-100,100);rg('色調','tn',-100,100);rg('色相偏移','hue',-100,100);
+      box.append(uiRow('',uiBtn('拿掉顏色範圍調整',()=>{delete c.hq;P._lbl='拿掉顏色範圍調整';commit();})));}
+    sec.append(box);};
+  reg('clip.hslSecondary','用顏色範圍調色（HSL 次要調整）：先選顏色範圍（color 或 pick 畫面位置），再調曝光、對比、飽和度、色溫、色調、色相','clip, pick {x,y}（畫面 0-1，從畫面取色）, color（#色碼）, hue0（中心色相）, range（色相範圍 ±度）, sat0 [下,上], light0 [下,上]（0-1）, soft, invert, show, exposure, contrast, saturation, temp, tint, hueShift, off',a=>{
+    const c=cmdClip(a);if(!vid(c))throw new Error('請選影片或圖片片段');if(a.off){delete c.hq;P._lbl='拿掉顏色範圍調整';return null;}
+    let picked=null;if(a.pick)picked=pick(c,+a.pick.x,+a.pick.y);const q=set(c,a);P._lbl='顏色範圍調整';return{...q,picked};});
+  window.prHslSecondary={build,wOf,pick,DEF};
+})();
