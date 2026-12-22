@@ -156,3 +156,37 @@ button,select{min-height:34px}
 .cmpNone{align-self:center;color:var(--mut,#9a9ca6)}
 @media (max-width:820px){#cmpMain{grid-template-columns:1fr;grid-template-rows:160px 1fr}#cmpList{border-right:0;border-bottom:1px solid var(--line,#3b3d47)}}
 .hfRow{gap:4px}.hfRow input{flex:1;min-width:0;width:0}
+
+/* ---------- v424 精簡介面：左邊一排圖示工具、上面一列只放目前用得到的、右邊預覽＋可收合的段落 ---------- */
+#menuBox{position:fixed;left:300px;bottom:330px;width:1px;height:1px;overflow:hidden;visibility:hidden}#menuBox>*{position:absolute!important;left:0;top:0}
+#rabyKeysBtn{display:none!important}
+#aiCmd,#aiCmdGo{display:none}#top.aiOn #aiCmd{display:block;flex:0 1 340px}#top.aiOn #aiCmdGo{display:inline-block}
+.cmpUI #tools{height:100%;overflow-y:auto;scrollbar-width:none;display:flex;padding:8px 5px;box-sizing:border-box}
+#tools button{position:relative;padding:0;display:grid;place-items:center;align-content:center;flex:none}#tools button>span{font-size:10px}#tools button svg{display:block;pointer-events:none}#tools .kb{position:absolute;right:3px;top:2px;font-size:9px}
+body:not(.edOn) #tools button.on{background:none;color:var(--mut);box-shadow:none}body.noDoc #tools button{opacity:.4}
+.cmpUI #bar2,.cmpUI #edBar{gap:2px;padding:4px 10px;min-height:40px;background:var(--panel);flex-wrap:nowrap}
+#bar2 .sep{height:18px;margin:0 6px}#bar2 #range{width:104px;height:28px}#bar2 #count{color:var(--mut);font-size:12.5px;margin-left:8px}body.noDoc #bar2{display:none}
+#edBar #edBack{display:inline-flex;align-items:center;gap:6px;background:none;border-color:transparent;box-shadow:none;margin-right:8px;flex:none}#edBar #edBack:hover{background:#ffffff14}
+#edPno{min-width:0;font-size:12.5px;white-space:nowrap}#edZoom{font-size:12.5px;min-width:42px}
+#edOpt{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 10px;overflow:hidden}#edOpt>*{margin:0!important}
+#edOpt #edHint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;min-width:0}#edBar:is([data-mode=hl],[data-mode=redact]) #edHint{display:none}#edLnkAuto{display:none}#edBar[data-mode=lnk] #edLnkAuto{display:inline-block}
+#edOpt button{padding:3px 9px}#edRedFind{min-width:0;flex-wrap:nowrap}#edRedFind .chk{white-space:nowrap}#edRedFind input[type=text],#edRedFind #edRedQ{min-width:50px;width:auto!important;flex:0 1 200px}#edBusy{white-space:nowrap}
+#edHintRow[hidden]{display:none}
+.cmpUI .tile{min-height:0;background:transparent;border-color:transparent;box-shadow:none;gap:4px;position:relative;justify-content:flex-end}.cmpUI .tile:hover{background:#ffffff0d}.cmpUI .tile.on{background:color-mix(in srgb,var(--acc) 16%,transparent);border-color:var(--acc);box-shadow:none}
+.cmpUI .tile .idx{text-align:center;color:var(--mut)}.cmpUI .tile.on .idx{color:var(--tx)}#grid.oneF .cap{display:none}
+@media (hover:hover){.cmpUI .tile .tbar button{position:absolute;top:12px;padding:0;width:26px;height:26px;border-radius:8px;background:#1b1b1ee6;opacity:0;transition:opacity .1s}.cmpUI .tile .tbar button:nth-of-type(1){right:72px}.cmpUI .tile .tbar button:nth-of-type(2){right:42px}.cmpUI .tile .tbar button:nth-of-type(3){right:12px}.cmpUI .tile:hover .tbar button{opacity:1}}
+.cmpUI #opts{padding:2px 14px 10px}.cmpUI #opts .row{margin:4px 0}.cmpUI #opts .row>label:first-child:not(.chk){width:48px}#opts .pwH{color:var(--mut);font-size:12px;line-height:1.6}#opts .pwH[hidden]{display:none}#opts #hfBox[hidden],#opts [hidden]{display:none!important}
+body.noPrev #prevWrap{display:none}body.noPrev #opts{max-height:none;flex:1}
+.cmpUI #welcome{background:var(--bg)}.cmpUI .wbox{background:none;border:0;box-shadow:none;width:min(620px,92%);text-align:center}
+.dz{display:flex;flex-direction:column;align-items:center;gap:8px;padding:44px 20px;border:1.5px dashed #ffffff2b;border-radius:22px;background:#ffffff08;color:var(--mut)}.dz b{font-size:19px;color:var(--tx);font-weight:600}.dz button{margin-top:10px;padding:9px 26px;font-size:14px}
+.wq{display:flex;justify-content:center;gap:3px;margin-top:18px;flex-wrap:wrap}.wq button{display:flex;flex-direction:column;align-items:center;gap:6px;width:76px;padding:12px 4px;background:none;border-color:transparent;box-shadow:none;color:var(--mut);font-size:12.5px;border-radius:14px}.wq button:hover{background:#ffffff12;color:var(--tx)}.wn{color:var(--mut);opacity:.7;font-size:12px;margin:18px 0 0}
+@media (min-width:821px){
+  .cmpUI #app{grid-template-columns:50px minmax(0,1fr) 330px}#top{grid-column:1/-1}.cmpUI #edTools{grid-column:1;grid-row:2;min-height:0}#main{grid-column:2;grid-row:2}#side{grid-column:3;grid-row:2}
+  body.showTxt.cmpUI #app{grid-template-columns:68px minmax(0,1fr) 330px}
+  body.noPanels #side{display:none}body.noPanels.cmpUI #app{grid-template-columns:50px minmax(0,1fr) 0}
+}
+@media (max-width:820px){.cmpUI #app{grid-template-rows:auto auto auto auto}#edTools{grid-row:2;grid-column:1;min-width:0}.cmpUI #tools.cmp{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line);height:auto;padding:4px 8px}#main{grid-row:3}#side{grid-row:4}.cmpUI #bar2,.cmpUI #edBar{flex-wrap:wrap}#edOpt{order:9;flex:1 1 100%;flex-wrap:wrap}#edOpt #edHint{white-space:normal}#gridWrap{min-height:52vh}#top .grow{display:none}}
+/* 螢光筆顏色用色點，不寫字 */
+.cmpUI #edHlOpts [data-hc]{width:26px;padding:0;font-size:0;display:grid;place-items:center}.cmpUI #edHlOpts [data-hc]::before{content:'';width:13px;height:13px;border-radius:50%;background:var(--dot);display:block}#edHlOpts [data-hc=yellow]{--dot:#ffd43b}#edHlOpts [data-hc=green]{--dot:#69db7c}#edHlOpts [data-hc=pink]{--dot:#ff8fc0}#edHlOpts [data-hc=blue]{--dot:#74c0fc}
+body:not(.showTxt).cmpUI #bgBox .hint{display:none}.cmpUI #opts #pnSkip{min-width:0;flex:1 1 60px!important;width:60px}
+.fdPan2[hidden]{display:none!important}

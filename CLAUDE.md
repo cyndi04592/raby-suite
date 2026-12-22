@@ -577,3 +577,11 @@
   - 屬性面板 `tidy()` 用列的標題文字找東西、重排原本的列：畫面（位置、縮放、旋轉、不透明＋疊加）、聲音、時間、調色，其他用 `fold(key,標題,列…)` 收成「更多…設定」（記在 localStorage `raby_pr_folds`，段落開關在 `raby_pr_secs`）。片段名稱旁 `#pMore` ⋯＝速度長度、換素材、拷貝貼上屬性、巢狀、標籤。新段落照舊用 `.psec`（h4 開頭）；少用的加進 sections 的 `more`。
   - 軌道表頭開關是圖示（鎖、眼睛、M、S）；素材庫排序、資料夾、大縮圖、預覽小檔在 ⋯（`#binMore`）；Tab 藏左右面板；/ 打開「叫 AI 剪」。
   - 測試 /home/user/t/v423（備份 /mnt/project-files/handoff/tests-v423）：leaf.mjs（真的滑鼠點每個選單每一項，all.sh 分組四個同時跑）、ui.mjs（工具、面板、播放列、快捷鍵、四種視窗大小、手機）、exp.mjs（匯出、拖素材、拖片段、拉尾巴、剃刀）、s1.mjs（畫面截圖）。
+- PDF v424 精簡介面（pdf.js 最後一個區塊＋pdf.css 最下面，跟 PS、AI、PR 同一套 `shared/compact.js`；這版沒看到 RA 桌面的 Acrobat，是照先前記下的功能清單分類）：
+  - 選單 `pdfMenus()`：檔案／編輯／頁面／留言／表單／簽署／保護／印刷／檢視／AI。`id()` 按原本有 id 的按鈕（搬進看不見的 `#menuBox`，清單 `MB`）、`tool()` 切到頁面編輯的工具（還在全部頁面時會先打開選到的那頁）、`sec()` 打開右邊的段落、`chk()` 切換匯出設定的勾選框、`red()` 先切到塗黑再按那顆。在編輯畫面時「頁面」選單作用在目前這頁。
+  - 左邊 `#edTools > #tools`：20 個工具疊成 11 格（`GROUPS`、名稱和圖示在 `INFO`）。`#edTools` 這個 id 要留著（`setMode()` 用它找按鈕）。以前的模組照舊把新工具按鈕加進 `#edTools`，再到 `GROUPS`／`INFO` 加一筆；沒加的不會疊格也沒有圖示。
+  - 上面一列：全部頁面＝`#bar2`（旋轉、刪除、只保留、插入、裁切、頁面大小、選頁、搜尋、留言、單頁）；編輯頁面＝`#edBar`（全部頁面、頁次、`#edOpt` 目前工具的選項、縮放）。頁碼欄 `#range` 改成「打了就選起來」，刪除／只保留一律作用在選到的頁，沒選不會動。
+  - 右邊 `#opts` 用 `C.sections` 分段：檔案、安全、印刷和保存格式、浮水印、頁碼、頁首頁尾、書籤，少用的（固定內容、背景、放進圖片時的頁面大小）在「更多功能」。Tab 藏右邊、檢視選單可以關掉成品預覽（localStorage `raby_pdf_noprev`）。
+  - 一開始的畫面：拖放框＋7 個圖示（選了要做的事再選檔，放進來就直接到那個功能）。
+  - 順便修好：搜尋面板按 ✕ 關不掉（`hidden` 被 display:flex 蓋過）。
+  - 測試 /home/user/t/v424（備份 /mnt/project-files/handoff/tests-v424）：mk.py 產生測試 PDF、leaf.mjs＋all.sh（每個選單每一項，grid／sel／ed 三種狀態）、ui.mjs（101 項）、four.mjs（四種 PDF 改字、塗黑、浮水印、頁碼後匯出，qpdf --check）、chips.mjs、ba.mjs。
