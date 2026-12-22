@@ -3557,3 +3557,118 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     try{return await _sm.apply(this,arguments);}finally{if(!done)window.rabyChoose=orig;}};
   window.pdfAutoFields=autoFields;
 })();
+/* v250 存成 PDF/A（長期保存格式，PDF/A-2b，像 Acrobat「PDF 標準」）：匯出時勾「長期保存格式（PDF/A）」，把做好的 PDF 再讀一次改成符合規定：
+   - 文件：加 XMP 中繼資料（pdfaid part 2／B，標題作者跟文件資訊一致）、sRGB 色彩描述檔（自己產生的 ICC v2，OutputIntent GTS_PDFA1）、檔案 ID；不能加密。
+   - 拿掉：JavaScript、開啟程式等不允許的動作、附件、自動動作（AA）、表單的 NeedAppearances／XFA、圖片的 Interpolate、轉換函數（TR／HTP）、其他物件自己的 Metadata。
+   - 註解：一律設成「可列印、不隱藏」；聲音、影片、3D、附件註解拿掉；沒有外觀的註解拿掉。
+   - 字型沒內嵌（例如原檔用電腦內建的 Arial、頁碼的 Helvetica、表單外觀的字）或用到印刷四色（DeviceCMYK）的頁面：整頁畫成 200dpi 圖片，原本的字變成看不見的字疊在原位（還是可以搜尋、複製），連結保留，其他註解拿掉。
+   驗證用 veraPDF（/home/user/vera/vp --flavour 2b）。 */
+(function(){
+  const R0=(doc,x)=>doc.res(x),isN=(v,s)=>v instanceof Name&&v.s===s;
+  /* ---- sRGB ICC v2（自己產生）---- */
+  function srgbICC(){const parts=[],tags=[];const be32=(a,v)=>{a.push((v>>>24)&255,(v>>>16)&255,(v>>>8)&255,v&255);},be16=(a,v)=>{a.push((v>>>8)&255,v&255);},s15=(a,v)=>be32(a,Math.round(v*65536)|0),str=(a,s)=>{for(const c of s)a.push(c.charCodeAt(0));};
+    const xyz=(x,y,z)=>{const a=[];str(a,'XYZ ');be32(a,0);s15(a,x);s15(a,y);s15(a,z);return a;};
+    const desc=t=>{const a=[];str(a,'desc');be32(a,0);be32(a,t.length+1);str(a,t);a.push(0);be32(a,0);be32(a,0);be16(a,0);a.push(0);for(let i=0;i<67;i++)a.push(0);return a;};
+    const text=t=>{const a=[];str(a,'text');be32(a,0);str(a,t);a.push(0);return a;};
+    const curv=()=>{const a=[];str(a,'curv');be32(a,0);const n=1024;be32(a,n);for(let i=0;i<n;i++){const v=i/(n-1),l=v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);be16(a,Math.round(l*65535));}return a;};
+    const T=[['desc',desc('sRGB IEC61966-2.1')],['cprt',text('No copyright, use freely')],['wtpt',xyz(.9642,1,.8249)],['rXYZ',xyz(.4361,.2225,.0139)],['gXYZ',xyz(.3851,.7169,.0971)],['bXYZ',xyz(.1431,.0606,.7141)]],tr=curv();
+    let off=128+4+12*(T.length+3);const data=[];const ent=[];const pad=()=>{while((off+data.length)%4)data.push(0);};
+    for(const[s,b]of T){pad();ent.push([s,off+data.length,b.length]);data.push(...b);}pad();const tro=off+data.length;data.push(...tr);['rTRC','gTRC','bTRC'].forEach(s=>ent.push([s,tro,tr.length]));pad();
+    const total=off+data.length,h=[];be32(h,total);be32(h,0);be32(h,0x02100000);str(h,'mntr');str(h,'RGB ');str(h,'XYZ ');[2026,1,1,0,0,0].forEach(v=>be16(h,v));str(h,'acsp');be32(h,0);be32(h,0);be32(h,0);be32(h,0);be32(h,0);be32(h,0);be32(h,0);s15(h,.9642);s15(h,1);s15(h,.8249);be32(h,0);while(h.length<128)h.push(0);
+    const tt=[];be32(tt,ent.length);for(const[s,o,n]of ent){str(tt,s);be32(tt,o);be32(tt,n);}const out=new Uint8Array(total);out.set(h,0);out.set(tt,128);out.set(data,off);return out;}
+  const xesc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  function xmp(m,iso){const alt=v=>`<rdf:Alt><rdf:li xml:lang="x-default">${xesc(v)}</rdf:li></rdf:Alt>`;let b='';
+    if(m.title)b+=`<dc:title>${alt(m.title)}</dc:title>`;if(m.author)b+=`<dc:creator><rdf:Seq><rdf:li>${xesc(m.author)}</rdf:li></rdf:Seq></dc:creator>`;if(m.subject)b+=`<dc:description>${alt(m.subject)}</dc:description>`;if(m.keywords)b+=`<pdf:Keywords>${xesc(m.keywords)}</pdf:Keywords>`;
+    return`<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>${b}<pdf:Producer>Raby PDF</pdf:Producer><xmp:CreateDate>${iso}</xmp:CreateDate><xmp:ModifyDate>${iso}</xmp:ModifyDate><xmp:MetadataDate>${iso}</xmp:MetadataDate></rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>`;}
+  const pad2=n=>String(n).padStart(2,'0');
+  function dates(d){const o=-d.getTimezoneOffset(),sg=o>=0?'+':'-',ao=Math.abs(o),Y=d.getFullYear(),M=pad2(d.getMonth()+1),D=pad2(d.getDate()),h=pad2(d.getHours()),mi=pad2(d.getMinutes()),s=pad2(d.getSeconds());
+    return{pdf:`D:${Y}${M}${D}${h}${mi}${s}${sg}${pad2(ao/60|0)}'${pad2(ao%60)}'`,iso:`${Y}-${M}-${D}T${h}:${mi}:${s}${sg}${pad2(ao/60|0)}:${pad2(ao%60)}`};}
+  /* ---- 檢查一頁要不要轉成圖片 ---- */
+  function fontEmb(doc,f){f=R0(doc,f);if(!(f instanceof Map))return true;const st=R0(doc,f.get('Subtype'));if(isN(st,'Type3'))return true;let fd=null;
+    if(isN(st,'Type0')){const ds=R0(doc,f.get('DescendantFonts'));const d0=Array.isArray(ds)?R0(doc,ds[0]):null;fd=d0 instanceof Map?R0(doc,d0.get('FontDescriptor')):null;}else fd=R0(doc,f.get('FontDescriptor'));
+    return fd instanceof Map&&['FontFile','FontFile2','FontFile3'].some(k=>fd.has(k));}
+  function csCMYK(doc,cs,depth){cs=R0(doc,cs);if(depth>5)return false;if(cs instanceof Name)return/^(DeviceCMYK|CMYK)$/.test(cs.s);if(Array.isArray(cs)){const t=R0(doc,cs[0]);if(!(t instanceof Name))return false;
+      if(t.s==='Indexed'||t.s==='I')return csCMYK(doc,cs[1],depth+1);if(t.s==='Separation'||t.s==='DeviceN')return csCMYK(doc,cs[t.s==='Separation'?2:2],depth+1);if(t.s==='Pattern'&&cs[1])return csCMYK(doc,cs[1],depth+1);}return false;}
+  async function scanRes(doc,res,seen,st,depth){res=R0(doc,res);if(!(res instanceof Map)||depth>8)return;
+    const cs=R0(doc,res.get('ColorSpace'));if(cs instanceof Map)for(const[,v]of cs)if(csCMYK(doc,v,0))st.cmyk=true;
+    const sh=R0(doc,res.get('Shading'));if(sh instanceof Map)for(const[,v]of sh){const s=R0(doc,v),d=s instanceof Stream?s.dict:s;if(d instanceof Map&&csCMYK(doc,d.get('ColorSpace'),0))st.cmyk=true;}
+    const xo=R0(doc,res.get('XObject'));if(xo instanceof Map)for(const[,v]of xo){const x=R0(doc,v);if(!(x instanceof Stream)||seen.has(x))continue;seen.add(x);const t=R0(doc,x.dict.get('Subtype'));
+      if(isN(t,'Image')){if(csCMYK(doc,x.dict.get('ColorSpace'),0))st.cmyk=true;}else if(isN(t,'Form')){await scanOps(doc,x,st);await scanRes(doc,x.dict.get('Resources'),seen,st,depth+1);}}
+    const pt=R0(doc,res.get('Pattern'));if(pt instanceof Map)for(const[,v]of pt){const x=R0(doc,v);if(x instanceof Stream&&!seen.has(x)){seen.add(x);await scanOps(doc,x,st);await scanRes(doc,x.dict.get('Resources'),seen,st,depth+1);}else if(x instanceof Map){const s=R0(doc,x.get('Shading'));const d=s instanceof Stream?s.dict:s;if(d instanceof Map&&csCMYK(doc,d.get('ColorSpace'),0))st.cmyk=true;}}}
+  async function scanOps(doc,s,st){try{const ops=await opsOf(doc,s);for(const o of ops){if(o.op==='k'||o.op==='K'){st.cmyk=true;return;}if((o.op==='cs'||o.op==='CS')&&o.a[0]instanceof Name&&/^(DeviceCMYK)$/.test(o.a[0].s)){st.cmyk=true;return;}}}catch(e){}}
+  async function needsFlat(doc,pg){const st={cmyk:false,font:false};const res=R0(doc,pg.inh.Resources);let c=pg.dict.get('Contents');const cr=R0(doc,c);for(const x of Array.isArray(cr)?cr:[c]){const s=R0(doc,x);if(s instanceof Stream)await scanOps(doc,s,st);}
+    const seen=new Set();await scanRes(doc,res,seen,st,0);
+    const an=R0(doc,pg.dict.get('Annots'));if(Array.isArray(an))for(const a of an){const ad=R0(doc,a);if(!(ad instanceof Map))continue;const ap=R0(doc,ad.get('AP'));if(!(ap instanceof Map))continue;
+      for(const[,v]of ap){const vv=R0(doc,v);const list=vv instanceof Stream?[vv]:vv instanceof Map?[...vv.values()].map(w=>R0(doc,w)).filter(w=>w instanceof Stream):[];
+        for(const s of list){await scanOps(doc,s,st);const r=R0(doc,s.dict.get('Resources'));await scanRes(doc,r,seen,st,1);const F=r instanceof Map?R0(doc,r.get('Font')):null;if(F instanceof Map)for(const[,f]of F)if(!fontEmb(doc,f))st.font=true;}}}
+    if(!st.font){const r=await renderPage(pg,.25,{annots:false});r.canvas.width=1;if(r.runs.some(x=>x.F&&!x.F.embedded&&!x.F.t3&&x.tmode!==3&&x.tmode!==7&&x.g&&x.g.some(g=>g.u&&g.u.trim())))st.font=true;}
+    return st;}
+  /* ---- 轉成圖片＋看不見的字 ---- */
+  async function flatPage(W,S,doc,pg){const k=200/72,r=await renderPage(pg,k,{});const PW=r.W/k,PH=r.H/k;const b=await new Promise(res=>r.canvas.toBlob(res,'image/jpeg',.9)),jd=new Uint8Array(await b.arrayBuffer());
+    const im=W.stream(`/Type /XObject /Subtype /Image /Width ${r.W} /Height ${r.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,jd);
+    let s=`q ${fx(PW)} 0 0 ${fx(PH)} 0 0 cm /RabyIm Do Q\n`;const lines=textLines(r.runs);let tf=false;const P=(x,y)=>{const p=mapp(r.base,x,y);return[p[0]/k,PH-p[1]/k];};
+    for(const l of lines){const t=String(l.text||'').replace(/\s+/g,' ').trim();if(!t)continue;const u=[...t].map(ch=>{const c=ch.codePointAt(0);if(c<0x10000)return c.toString(16).padStart(4,'0');const v=c-0x10000;return((0xD800+(v>>10)).toString(16)+(0xDC00+(v&1023)).toString(16));}).join('');
+      const p0=P(l.x,l.y),p1=P(l.x+l.cos*Math.max(l.len,1),l.y+l.sin*Math.max(l.len,1)),p2=P(l.x-l.sin*l.size,l.y+l.cos*l.size),vx=[p1[0]-p0[0],p1[1]-p0[1]],vy=[p2[0]-p0[0],p2[1]-p0[1]],w=Math.hypot(...vx),h=Math.hypot(...vy);if(!(w>.5&&h>.5))continue;
+      const n=u.length/4,fs=h,tz=Math.max(10,Math.min(1000,w/(n*fs)*100));if(!tf){s+='q BT 3 Tr\n';tf=true;}s+=`/RabyOCR ${fx(fs)} Tf ${fx(tz)} Tz ${[vx[0]/w,vx[1]/w,vy[0]/h,vy[1]/h,p0[0],p0[1]].map(v=>(+v).toFixed(5)).join(' ')} Tm <${u}> Tj\n`;}
+    if(tf)s+='ET Q\n';const fn=tf?ocrFont(W,S):0;const cn=W.stream('/Filter /FlateDecode',await deflate(enc(s)));r.canvas.width=1;
+    return{box:[0,0,PW,PH],im,cn,fn,base:r.base,k,PH,text:lines.length};}
+  const BADACT=new Set(['Launch','Sound','Movie','ResetForm','ImportData','Hide','SetOCGState','Rendition','Trans','GoTo3DView','JavaScript']),BADANN=new Set(['Sound','Movie','Screen','3D','FileAttachment','RichMedia','TrapNet']);
+  const NAMED=new Set(['NextPage','PrevPage','FirstPage','LastPage']);
+  async function toPDFA(blob,meta){const doc=await PDFDoc.load(await blob.arrayBuffer(),'pdfa'),R=x=>doc.res(x),done=new Map(),st={flat:[],flatWhy:{font:0,cmyk:0},act:0,ann:0,att:false,interp:0,text:0};
+    const badAct=a=>{a=R(a);if(!(a instanceof Map))return false;const s=R(a.get('S'));if(!(s instanceof Name))return false;if(BADACT.has(s.s))return true;if(s.s==='Named'){const n=R(a.get('N'));return!(n instanceof Name&&NAMED.has(n.s));}return false;};
+    const fixMap=(m,isCat)=>{let ch=false;const o=new Map(m);for(const k of['AA','JS'])if(o.has(k)&&!(k==='JS'&&!o.has('S'))){o.delete(k);ch=true;st.act++;}
+      for(const k of['A','OpenAction','Next'])if(o.has(k)&&badAct(o.get(k))){o.delete(k);ch=true;st.act++;}
+      if(!isCat&&o.has('Metadata')&&!isN(R(o.get('Type')),'Catalog')){o.delete('Metadata');ch=true;}
+      const t=R(o.get('Type'));if(isN(t,'ExtGState')||o.has('TR')||o.has('HTP')){for(const k of['TR','HTP'])if(o.has(k)){o.delete(k);ch=true;}if(o.has('TR2')&&!isN(R(o.get('TR2')),'Default')){o.delete('TR2');ch=true;}}
+      return ch?o:m;};
+    const fixAnnot=a=>{const o=new Map(a);const s=R(o.get('Subtype'));if(isN(s,'Popup'))return o;const f=nnum(R(o.get('F')),0);o.set('F',(f|4)&~(1|2|32|256));return o;};
+    /* 頁面 */
+    const W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();const S={};
+    for(let i=0;i<doc.pages.length;i++){const pg=doc.pages[i];if(pg.num==null)continue;const need=await needsFlat(doc,pg);const d=new Map(pg.dict);
+      if(need.font||need.cmyk){st.flat.push(i+1);if(need.font)st.flatWhy.font++;else st.flatWhy.cmyk++;const f=await flatPage(W,S,doc,pg);st.text+=f.text;
+        for(const k of['Contents','Resources','MediaBox','CropBox','BleedBox','TrimBox','ArtBox','Rotate','Group','Annots','AA','Metadata','PieceInfo','Thumb','StructParents','Tabs'])d.delete(k);
+        d.set('MediaBox',f.box);const fonts=new Map();if(f.fn)fonts.set('RabyOCR',new NewRef(f.fn));d.set('Resources',new Map([['XObject',new Map([['RabyIm',new NewRef(f.im)]])],['Font',fonts]]));d.set('Contents',new NewRef(f.cn));
+        const an=R(pg.dict.get('Annots'));if(Array.isArray(an)){const keep=[];for(const a of an){const ad=R(a);if(!(ad instanceof Map)||!isN(R(ad.get('Subtype')),'Link'))continue;const rc=narr(doc,ad.get('Rect'));if(!rc)continue;
+            const q=[[rc[0],rc[1]],[rc[2],rc[3]]].map(p=>{const m=mapp(f.base,p[0],p[1]);return[m[0]/f.k,f.PH-m[1]/f.k];});const o=fixMap(fixAnnot(ad));o.set('Rect',[Math.min(q[0][0],q[1][0]),Math.min(q[0][1],q[1][1]),Math.max(q[0][0],q[1][0]),Math.max(q[0][1],q[1][1])]);o.delete('P');o.delete('QuadPoints');
+            if(o.has('A')||o.has('Dest'))keep.push(new NewRef(W.add((()=>{const out=[];ser(o,out,r=>r.n+' 0 R');return out;})())));}
+          st.ann+=an.length-keep.length;if(keep.length)d.set('Annots',keep);}
+        done.set(pg.num,d);}
+      else{const an=R(pg.dict.get('Annots'));if(Array.isArray(an)){const keep=[];for(const a of an){const ad=R(a);if(!(ad instanceof Map)){continue;}const s=R(ad.get('Subtype'));
+            if(s instanceof Name&&BADANN.has(s.s)){st.ann++;continue;}if(!isN(s,'Popup')&&!isN(s,'Link')&&!(R(ad.get('AP')) instanceof Map)){const rc=narr(doc,ad.get('Rect'));if(rc&&Math.abs(rc[2]-rc[0])>0&&Math.abs(rc[3]-rc[1])>0){st.ann++;continue;}}keep.push(a);
+            if(a instanceof Ref)done.set(a.n,fixMap(fixAnnot(ad)));}
+          d.set('Annots',keep.map(a=>a instanceof Ref?a:fixAnnot(R(a))));}
+        done.set(pg.num,fixMap(d));}}
+    /* 其他物件 */
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2||done.has(n))continue;let v;try{v=doc.get(n);}catch(er){continue;}if(v==null)continue;
+      if(v instanceof Stream){const d=v.dict,t=R(d.get('Subtype'));let nd=null;if(isN(t,'Image')){if(d.has('Interpolate')||d.has('OPI')||d.has('Alternates')){nd=new Map(d);if(R(d.get('Interpolate'))===true)st.interp++;nd.delete('Interpolate');nd.delete('OPI');nd.delete('Alternates');}}
+        else if(isN(t,'Form')&&(d.has('OPI')||d.has('Subtype2')||d.has('Metadata'))){nd=new Map(d);nd.delete('OPI');nd.delete('Subtype2');nd.delete('Metadata');}
+        else if(isN(R(d.get('Type')),'Metadata')||isN(t,'XML'))continue;
+        if(nd)done.set(n,new Stream(nd,v.data));}
+      else if(v instanceof Map){const s=R(v.get('Subtype'));let o=fixMap(v);if(s instanceof Name&&(R(v.get('Rect'))!=null)&&!isN(R(v.get('Type')),'XObject'))o=fixAnnot(o);if(o!==v)done.set(n,o);}}
+    /* 文件 */
+    const rootRef=doc.trailer.get('Root'),cat=new Map(R(rootRef));const dt=dates(new Date()),m=meta||{};
+    for(const k of['AA','Perms','Requirements','Collection','NeedsRendering'])cat.delete(k);const oa=cat.get('OpenAction');if(oa&&badAct(oa)){cat.delete('OpenAction');st.act++;}
+    const nm=R(cat.get('Names'));if(nm instanceof Map){const n2=new Map(nm);if(n2.has('EmbeddedFiles'))st.att=true;n2.delete('JavaScript');n2.delete('EmbeddedFiles');n2.delete('AlternatePresentations');if(n2.size)cat.set('Names',n2);else cat.delete('Names');}
+    if(isN(R(cat.get('PageMode')),'UseAttachments'))cat.set('PageMode',new Name('UseNone'));
+    const af=R(cat.get('AcroForm'));if(af instanceof Map){const a2=new Map(af);a2.delete('NeedAppearances');a2.delete('XFA');cat.set('AcroForm',a2);}
+    const oc=R(cat.get('OCProperties'));if(oc instanceof Map){const o2=new Map(oc),D=R(o2.get('D'));if(D instanceof Map){const d2=new Map(D);d2.delete('AS');if(!d2.has('Name'))d2.set('Name',new Str(enc('(Default)')));o2.set('D',d2);}o2.delete('Configs');cat.set('OCProperties',o2);}
+    const icc=srgbICC(),iccN=W.stream('/N 3 /Filter /FlateDecode',await deflate(icc));
+    cat.set('OutputIntents',[new Map([['Type',new Name('OutputIntent')],['S',new Name('GTS_PDFA1')],['OutputConditionIdentifier',new Str(enc('(sRGB IEC61966-2.1)'))],['Info',new Str(enc('(sRGB IEC61966-2.1)'))],['DestOutputProfile',new NewRef(iccN)]])]);
+    const xb=new TextEncoder().encode(xmp(m,dt.iso)),mdN=W.add([`<< /Type /Metadata /Subtype /XML /Length ${xb.length} >>\nstream\n`,xb,'\nendstream']);cat.set('Metadata',new NewRef(mdN));cat.delete('Version');
+    done.set(rootRef.n,cat);
+    const inf=['<< /Producer (Raby PDF)'];const add=(k,v)=>{v=String(v||'').trim();if(v)inf.push(` /${k} ${pdfHexStr(v.slice(0,500))}`);};add('Title',m.title);add('Author',m.author);add('Subject',m.subject);add('Keywords',m.keywords);inf.push(` /CreationDate (${dt.pdf}) /ModDate (${dt.pdf}) >>`);
+    const oldInfo=doc.trailer.get('Info');
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;if(oldInfo instanceof Ref&&oldInfo.n===n)continue;let v=done.has(n)?done.get(n):doc.get(n);if(v==null)continue;if(v instanceof Stream&&/^(XRef|ObjStm|Metadata)$/.test((R(v.dict.get('Type'))||{}).s||''))continue;const out=[];ser(v,out,r=>r.n+' 0 R');W.set(n,out);}
+    const infoN=W.add([inf.join('')]);const id=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    const out=W.build(rootRef.n,infoN,`/ID [<${id}> <${id}>] `);out.pdfaStats=st;return out;}
+  window.pdfToPDFA=toPDFA;window.pdfSrgbICC=srgbICC;
+  const msgOf=st=>{const a=[];if(st.flat.length)a.push(`第 ${st.flat.join('、')} 頁${st.flatWhy.font?'有沒內嵌的字型':''}${st.flatWhy.font&&st.flatWhy.cmyk?'或':''}${st.flatWhy.cmyk?'用到印刷四色':''}，整頁轉成圖片（字還是可以搜尋、複製）`);if(st.flat.length&&A.pn&&A.pn.on)a.push('提醒：「編號」頁碼用的字型沒內嵌，會讓每頁都變圖片；想保留可以選取的字，請改用「頁首頁尾」放頁碼');if(st.att)a.push('附件拿掉了（PDF/A-2 不能帶一般附件）');if(st.act)a.push(`拿掉 ${st.act} 個不允許的動作（JavaScript 等）`);if(st.ann)a.push(`拿掉 ${st.ann} 個不允許的註解`);return a;};
+  const _m=makeOutPDF;makeOutPDF=async function(o){if(!o||!o.pdfa)return _m.apply(this,arguments);if(o.password)throw new Error('PDF/A 不能加密碼（長期保存的檔案規定不能加密），請把密碼拿掉');if(o.cmyk)throw new Error('PDF/A 跟「轉成 CMYK」不能一起用（這裡的 PDF/A 是 sRGB 色彩）');
+    const r=await _m.call(this,{...o,pdfa:false,password:'',lock:false});const blob=await toPDFA(r.blob,A.meta);const extra=msgOf(blob.pdfaStats);return{blob,msg:r.msg+'，已存成 PDF/A-2b（長期保存格式）'+(extra.length?'。'+extra.join('；'):'')};};
+  const ex=$('#cmykOut'),row=ex&&ex.closest('.row');if(row){const r=el('div','row');r.innerHTML='<label class="chk" title="存成 PDF/A-2b：政府、法院、檔案室常要求的長期保存格式。字型內嵌、色彩固定、沒有 JavaScript 和附件、不能加密"><input type="checkbox" id="pdfaOut"> 長期保存格式（PDF/A）</label>';row.after(r);}
+  const _e=exportPDF;exportPDF=async function(){if(!$('#pdfaOut')||!$('#pdfaOut').checked)return _e.apply(this,arguments);if(!A.items.length)return toast('還沒有加入任何檔案');toast('正在匯出並轉成 PDF/A…');
+    try{const{blob,msg}=await makeOutPDF({compress:$('#cmp').value,password:$('#pwOpen').value,lock:$('#pwLock').checked,formFlat:$('#formFlat').checked,cmyk:$('#cmykOut')&&$('#cmykOut').checked,pdfa:true});download(blob,($('#outName').value.trim()||'raby-pdf')+'-PDFA-'+stamp()+'.pdf');toast(msg);}catch(e){toast('匯出失敗：'+e.message);}};
+  $('#bExport').onclick=exportPDF;
+  const C0=CMDS['export.pdf'];if(C0){const run0=C0.run;C0.params+='、pdfa（true＝存成 PDF/A-2b 長期保存格式）';C0.run=async a=>{if(!a||!a.pdfa)return run0(a);if(!A.items.length)throw new Error('還沒有加入任何檔案');const{blob,msg}=await makeOutPDF(a);
+    if(!a.noDownload)download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-PDFA-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size,pdfa:blob.pdfaStats,msg,blob:a.noDownload?blob:undefined};return'nocommit';};}
+})();
