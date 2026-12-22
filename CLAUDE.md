@@ -585,3 +585,9 @@
   - 一開始的畫面：拖放框＋7 個圖示（選了要做的事再選檔，放進來就直接到那個功能）。
   - 順便修好：搜尋面板按 ✕ 關不掉（`hidden` 被 display:flex 蓋過）。
   - 測試 /home/user/t/v424（備份 /mnt/project-files/handoff/tests-v424）：mk.py 產生測試 PDF、leaf.mjs＋all.sh（每個選單每一項，grid／sel／ed 三種狀態）、ui.mjs（101 項）、four.mjs（四種 PDF 改字、塗黑、浮水印、頁碼後匯出，qpdf --check）、chips.mjs、ba.mjs。
+- AE v425 精簡介面（ae.js 最後一個區塊＋ae.css 最下面，跟 PS、AI、PR、PDF 同一套 `shared/compact.js`；對照 RA 桌面上的 After Effects 主畫面和選單順序）：
+  - 選單 `aeMenus()`：檔案／編輯／合成／圖層／效果／動畫／檢視／視窗／AI。`id()` 按原本有 id 的按鈕（在看不見的 `#menuBox`，清單 `MB`）、`pb()` 按屬性面板裡的按鈕（比對開頭文字或 #id）、`fx(名稱,段落,第幾個下拉)` 把某段落的下拉選單變成第二層選單（選了＝套用並打開那段），所以新效果只要段落裡第一個 select 是現成樣式就能直接進「效果」選單。
+  - 屬性段落表 `AE_SEC`：[標題開頭, 有沒有用到, 選單名稱]。沒用到的段落收起來，有套用或從選單／「＋ 加效果」打開的才出現。新段落照舊用 h4 開頭，再到 `AE_SEC` 加一行；沒加的會一直顯示、排在最前面。`tidy()` 先用 `flatten()` 把一層包一層的舊段落攤平成 `div.aeS`，它用列的標題文字找東西，改標題文字要一起改。新效果的欄位也要加進 `AE_FXK`（指令 `layer.clearEffects` 拿掉所有效果）。
+  - 工具列 `#bar > #aeTools`：選取 V、形狀 Q（矩形、橢圓、多邊形、星形、線）、鋼筆 G、文字 T、遮罩、操控點。形狀和文字改成「在畫面上拖出來／點一下」才加（以前是按了就放在正中間；`#bText`、`#bRect` 和「＋圖層」選單還是直接加）。用完回選取，Esc 取消。右邊六顆對齊：選一個＝對齊畫面、好幾個＝互相對齊。
+  - 時間軸：名字欄 `LBL` 改 230，開關在左邊（圖示），▸ 或 U 展開每個屬性一列（可單獨拖、點兩下刪），拖上緣改高度（localStorage `raby_ae_tlh`）。P／S／R 跳到位置／大小／旋轉的數字欄，標題左右拖也能改數字，Tab 藏屬性面板。F9 在 AE 是「平滑」，步驟記錄從選單開。
+  - 測試 /home/user/t/v425（備份 /mnt/project-files/handoff/tests-v425）：`sh all.sh "text 圖層 0/3" …`（真的滑鼠點每個選單每一項，四個同時跑）、ui.mjs（工具、面板）、u2-u5.mjs（時間軸、播放列、快捷鍵、加圖層、視窗大小）、re.mjs（自動存檔還原、範本）、perf.mjs、ba.mjs。測 filechooser 要先掛 `p.on('filechooser')`，不然第一次會漏接。
