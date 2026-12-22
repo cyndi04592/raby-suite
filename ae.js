@@ -212,8 +212,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__ae={C,play,pause,val,state,TPL,commit};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('ae',{save:()=>!C.layers.length?null:{data:{w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,markers:C.markers||[],wa:C.wa||null,layers:C.layers.map(l=>{const o=cpL(l);delete o._bb;o.src=l.img&&!l.vfile?l.img.src:null;delete o.img;delete o.vid;delete o.aud;delete o._ab;if(l.vfile){o.vf=l.vfile.name+'|'+l.vfile.size;delete o.vfile;}return o;})},files:C.layers.filter(l=>l.vfile).map(l=>l.vfile)},
-  load:async s=>{const d=s.data,ls=[];for(const o of d.layers){const l={...o,img:null};if(o.vf){const f=(s.files||[]).find(f=>f.name+'|'+f.size===o.vf);delete l.vf;if(!f||!window.__aeMediaAttach)continue;try{await window.__aeMediaAttach(l,f);}catch(e){continue;}ls.push(l);continue;}if(o.src){const im=new Image();await new Promise(r=>{im.onload=r;im.onerror=r;im.src=o.src;});if(!im.naturalWidth)continue;l.img=im;}delete l.src;ls.push(l);}
+const auto=rabyAuto('ae',{save:()=>!aeRootLayers().length?null:{data:{w:C.w,h:C.h,dur:aeRootDur(),bg:C.bg,bg2:C.bg2,markers:C.markers||[],wa:C.wa||null,layers:aeRootLayers().map(aeSer)},files:aeRootLayers().filter(l=>l.vfile).map(l=>l.vfile)},
+  load:async s=>{const d=s.data,ls=[];if(typeof aePcReset==='function')aePcReset();for(const o of d.layers){const l=await aeLoadL(o,s.files||[]);if(l)ls.push(l);}
     pause();Object.assign(C,{w:d.w,h:d.h,dur:d.dur,bg:d.bg,bg2:d.bg2,sel:null,t:0,noWelcome:true});C.markers=d.markers||[];C.wa=d.wa||null;C.layers=ls;cv.width=C.w;cv.height=C.h;uid=Math.max(0,...ls.map(l=>l.id))+1;hist=[];hi=-1;commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__ae.auto=auto;
@@ -1117,4 +1117,63 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   reg('marker.delete','刪標記',{at:'秒',index:'第幾個'},a=>{const i=a.index!=null?+a.index:C.markers.findIndex(m=>Math.abs(m.t-(+a.at))<.02);if(i<0||!C.markers[i])throw new Error('找不到標記');C.markers=C.markers.filter((q,j)=>j!==i);commit();});
   reg('marker.list','列出標記',{},()=>C.markers.map(m=>({...m})));
   window.aeWorkArea={set:setWA,addMarker,jump};
+})();
+
+/* 存檔用：一個圖層變成可以存的物件（預合成裡的圖層也一起轉），讀回來時反過來。 */
+function aeSer(l){const o=cpL(l);delete o._bb;delete o._pcK;o.src=l.img&&!l.vfile&&l.img.src?l.img.src:null;delete o.img;delete o.vid;delete o.aud;delete o._ab;if(l.vfile){o.vf=l.vfile.name+'|'+l.vfile.size;delete o.vfile;}if(l.pc)o.pc={...l.pc,layers:l.pc.layers.map(aeSer)};return o;}
+async function aeLoadL(o,files){const l={...o,img:null};if(o.vf){const f=files.find(f=>f.name+'|'+f.size===o.vf);delete l.vf;if(!f||!window.__aeMediaAttach)return null;try{await window.__aeMediaAttach(l,f);}catch(e){return null;}return l;}
+  if(o.src){const im=new Image();await new Promise(r=>{im.onload=r;im.onerror=r;im.src=o.src;});if(!im.naturalWidth)return null;l.img=im;}delete l.src;
+  if(o.pc){const ch=[];for(const x of o.pc.layers||[]){const y=await aeLoadL(x,files);if(y)ch.push(y);}l.pc={...o.pc,layers:ch};}return l;}
+var AE_PCS=[];
+function aeRootLayers(){let cur=C.layers;for(let i=AE_PCS.length-1;i>=0;i--){const fr=AE_PCS[i],inner=cur.map(cpL),dur=i===AE_PCS.length-1?C.dur:AE_PCS[i+1].dur;cur=fr.layers.map(l=>l.id===fr.id?{...l,pc:{...l.pc,layers:inner,dur}}:l);}return cur;}
+function aeRootDur(){return AE_PCS.length?AE_PCS[0].dur:C.dur;}
+
+/* v211 AE 預合成（像動畫軟體的 Pre-compose）：把幾個圖層包成一個圖層 `l.pc={layers,dur}`（type image，l.img 是畫布），整組可以一起移動、縮放、做進出場、加效果、遮罩。
+   畫的時候：drawLayer 最外層先把畫面存起來，暫時把 C.layers 換成裡面的圖層、C.t 換成「預合成開始後的秒數」、背景透明，呼叫 draw() 畫到畫布，複製到 l.img，畫面放回去，再照一般圖片圖層畫。
+   打開預合成（點兩下時間軸色條或屬性面板按鈕）＝切到裡面編輯，有自己的復原記錄；「完成」回到上一層並寫回。影片、聲音、鏡頭圖層不能放進預合成（照實講）。 */
+var aePcReset;
+(function(){
+  const mkImg=()=>{const c=document.createElement('canvas');Object.defineProperty(c,'naturalWidth',{get(){return c.width;}});Object.defineProperty(c,'naturalHeight',{get(){return c.height;}});return c;};
+  const K=document.createElement('canvas');let depth=0;
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.pc)return _dl.apply(this,arguments);if(t0<l.in||t0>=l.out)return;
+    const W=cv.width,H=cv.height;if(!l.img||!l.img.getContext)l.img=mkImg();const im=l.img;if(im.width!==W||im.height!==H){im.width=W;im.height=H;l._pcK=null;}
+    const tl=Math.max(0,t0-(ri||0)*(l.rdl||0)-l.in),key=l.pc;
+    if(depth<6&&!(l._pcK===key&&l._pcT===tl&&l._pcW===W)){depth++;if(K.width!==W||K.height!==H){K.width=W;K.height=H;}const kx=K.getContext('2d');kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+      const sv={layers:C.layers,t:C.t,bg:C.bg,bg2:C.bg2,sel:C.sel};ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.restore();
+      try{C.layers=l.pc.layers;C.t=tl;C.bg='rgba(0,0,0,0)';C.bg2=null;C.sel=null;draw();}finally{Object.assign(C,{layers:sv.layers,t:sv.t,bg:sv.bg,bg2:sv.bg2,sel:sv.sel});depth--;}
+      const ix=im.getContext('2d');ix.globalCompositeOperation='copy';ix.drawImage(cv,0,0);ix.globalCompositeOperation='source-over';ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.globalAlpha=1;ctx.filter='none';ctx.drawImage(K,0,0);ctx.restore();
+      l._pcK=key;l._pcT=tl;l._pcW=W;}
+    return _dl.apply(this,arguments);};
+  const BAD=l=>l.vid||l.type==='audio'||l.type==='camera'||l.vfile;
+  function precompose(ids,name){const set=new Set(ids.map(Number));const L=C.layers.filter(l=>set.has(l.id));if(!L.length)throw new Error('先選要包起來的圖層');
+    if(L.some(BAD))throw new Error('影片、聲音、鏡頭圖層不能放進預合成');
+    const t0=Math.min(...L.map(l=>l.in)),t1=Math.max(...L.map(l=>l.out)),sh=x=>Math.round((x-t0)*1000)/1000;
+    const kids=L.map(l=>{const n=cpL(l);n.in=sh(l.in);n.out=sh(l.out);for(const k in n.kf)n.kf[k]=n.kf[k].map(f=>({...f,t:sh(f.t)}));if(n.tr)n.tr=n.tr.map(q=>({...q,t:sh(q.t)}));if(n.masks)n.masks=n.masks.map(m=>m.kf?{...m,kf:m.kf.map(f=>({...f,t:sh(f.t)}))}:m);if(n.par!=null&&!set.has(n.par)){delete n.par;delete n.parRef;}delete n._bb;return n;});
+    C.layers.forEach(l=>{if(!set.has(l.id)&&set.has(l.par)){delete l.par;delete l.parRef;}if(l.matte&&0){}});
+    const top=Math.max(...L.map(l=>C.layers.indexOf(l)));const n=newLayer('image',{name:name||('預合成 '+uid),img:mkImg(),w:100,x:50,y:50,anIn:'none',anOut:'none',inDur:0,outDur:0,in:t0,out:t1,pc:{layers:kids,dur:Math.max(.1,t1-t0)}});n.img.width=cv.width;n.img.height=cv.height;
+    const rest=[];C.layers.forEach((l,i)=>{if(!set.has(l.id))rest.push(l);if(i===top)rest.push(n);});C.layers=rest;C.sel=n.id;return n;}
+  // 打開／完成
+  let bar=null;function showBar(){if(!AE_PCS.length){if(bar)bar.remove();bar=null;return;}if(!bar){bar=document.createElement('div');bar.className='pcBar';document.body.append(bar);}
+    bar.innerHTML='';const p=document.createElement('span');p.textContent='正在編輯預合成：'+AE_PCS.map(f=>f.name).join(' › ');const b=document.createElement('button');b.textContent='完成，回到上一層';b.onclick=()=>{try{closePC();}catch(e){toast(e.message);}};bar.append(p,b);}
+  const st=document.createElement('style');st.textContent='.pcBar{position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:30;background:#3a2c66;color:#fff;border:1px solid #8b74ff;border-radius:12px;padding:6px 10px;display:flex;gap:10px;align-items:center;font-size:13px;box-shadow:0 6px 20px #0008}.pcBar button{padding:4px 10px}';document.head.append(st);
+  function openPC(l){if(!l||!l.pc)throw new Error('這不是預合成');pause();AE_PCS.push({layers:C.layers,dur:C.dur,hist,hi,sel:C.sel,id:l.id,t:C.t,markers:C.markers,wa:C.wa,name:l.name});
+    C.layers=l.pc.layers.map(cpL);C.dur=l.pc.dur;C.t=clamp(C.t-l.in,0,C.dur);C.sel=null;C.markers=[];C.wa=null;hist=[];hi=-1;commit();showBar();toast('現在改的是「'+l.name+'」裡面；改好按上方「完成」');}
+  function closePC(){const fr=AE_PCS.pop();if(!fr)throw new Error('沒有打開的預合成');pause();const inner=C.layers.map(cpL),dur=C.dur;C.layers=fr.layers.map(cpL);const l=C.layers.find(x=>x.id===fr.id);
+    if(l){l.pc={...l.pc,layers:inner,dur};l._pcK=null;if(l.out-l.in>dur+.001)l.out=Math.round((l.in+dur)*1000)/1000;}hist=fr.hist;hi=fr.hi;C.dur=fr.dur;C.t=fr.t;C.markers=fr.markers;C.wa=fr.wa;C.sel=fr.id;commit();showBar();}
+  aePcReset=()=>{AE_PCS.length=0;showBar();};
+  // 取消預合成（拆開）
+  function unPC(l){if(!l||!l.pc)throw new Error('這不是預合成');const sh=x=>Math.round((x+l.in)*1000)/1000,kids=l.pc.layers.map(k=>{const n=cpL(k);n.id=uid++;n.in=sh(k.in);n.out=Math.min(C.dur,sh(Math.min(k.out,l.pc.dur)));for(const q in n.kf)n.kf[q]=n.kf[q].map(f=>({...f,t:sh(f.t)}));return n;});
+    const idm=new Map(l.pc.layers.map((k,i)=>[k.id,kids[i].id]));kids.forEach(n=>{if(n.par!=null)n.par=idm.get(n.par);});const i=C.layers.indexOf(l);C.layers.splice(i,1,...kids);C.sel=kids.length?kids[kids.length-1].id:null;return kids.length;}
+  // 時間軸點兩下色條＝打開
+  let lastPD={t:0,id:null};document.addEventListener('pointerdown',e=>{const b=e.target.closest&&e.target.closest('#tracks .bar');if(!b||e.button)return;const now=performance.now();if(now-lastPD.t<450){const L=sel();if(L&&L.pc&&!e.target.closest('.hl,.hr')){lastPD={t:0,id:null};setTimeout(()=>{try{openPC(L);}catch(er){toast(er.message);}},0);return;}}lastPD={t:now,id:null};},true);
+  // 屬性面板
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||l.type==='camera')return;const box=el('div');box.className='pcBox';
+    if(l.pc){box.append(el('h4','','預合成（'+l.pc.layers.length+' 個圖層）'));const r=el('div','srow');[['打開來改（點兩下色條也可以）',()=>openPC(l)],['拆開（變回原本的圖層）',()=>{unPC(l);commit();toast('已拆開');}]].forEach(([t,f])=>{const b=el('button','',t);b.onclick=()=>{try{f();}catch(e){toast(e.message);}};r.append(b);});box.append(r);P.prepend(box);}
+    else if(!BAD(l)){box.append(el('h4','','預合成（把圖層包成一組）'));const r=el('div','srow');const b=el('button','','預合成…');b.onclick=async()=>{const v=await rabyChoose('要把哪些圖層包成一個預合成？',[['one','只有「'+l.name+'」'],['up','「'+l.name+'」和它上面的全部圖層'],['all','全部圖層（影片、聲音、鏡頭除外）']]);if(!v)return;
+        const i=C.layers.indexOf(l),ids=(v==='one'?[l]:v==='up'?C.layers.slice(i):C.layers).filter(x=>!BAD(x)).map(x=>x.id);try{const n=precompose(ids);commit();toast('已包成「'+n.name+'」，點兩下色條可以打開來改');}catch(e){toast(e.message);}};r.append(b);box.append(r);P.append(box);}};
+  reg('layer.precompose','預合成：把圖層包成一個圖層','layers（id 陣列，或 "all"，不給＝選取的）, name',a=>{a=a||{};const ids=a.layers==='all'?C.layers.filter(l=>!BAD(l)).map(l=>l.id):Array.isArray(a.layers)?a.layers:[C.sel];return precompose(ids,a.name).id;});
+  reg('precomp.open','打開預合成來改','layer',a=>openPC(a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel()));
+  reg('precomp.close','改完預合成，回到上一層','',()=>closePC());
+  reg('precomp.unpack','拆開預合成','layer',a=>unPC(a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel()));
+  window.aePrecomp={precompose,openPC,closePC,unPC};
 })();
