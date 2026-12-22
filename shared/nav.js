@@ -21,6 +21,8 @@
   const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('raby-handoff',1);r.onupgradeneeded=()=>r.result.createObjectStore('box');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
   const put=async v=>{const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('box','readwrite');t.objectStore('box').put(v,'item');t.oncomplete=res;t.onerror=()=>rej(t.error);});};
   const take=async()=>{const d=await idb();return new Promise(res=>{const t=d.transaction('box','readwrite'),st=t.objectStore('box'),g=st.get('item');g.onsuccess=()=>{const v=g.result;if(v&&v.target===here&&Date.now()-v.ts<600000){st.delete('item');res(v);}else res(null);};g.onerror=()=>res(null);});};
+  /* v411：直接把檔案（加上說明 meta）送到另一個工具的新分頁，給「在 AI 中編輯」這種來回編輯用 */
+  window.rabyHandoff={send:async(href,blob,name,meta)=>{const w=window.open('about:blank','_blank');try{await put({target:href,blob,name,meta:meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;return true;}catch(e){if(w)w.close();throw e;}}};
   const ACCEPT={'ps.html':['image'],'lr.html':['image'],'ai.html':['image'],'ae.html':['image'],'pr.html':['image','video','audio'],'pdf.html':['image','pdf']};
   const say=m=>{if(typeof window.toast==='function')window.toast(m);};
   window.addEventListener('load',async()=>{
@@ -28,12 +30,12 @@
       const sb=document.createElement('button');sb.id='sendBtn';sb.textContent='送到 ▾';sb.title='把目前的成品直接送到另一個工具繼續做';sb.style.cssText='margin-left:6px;padding:3px 8px;white-space:nowrap';wrap.append(sb);
       const sm=document.createElement('div');sm.id='sendMenu';sm.style.cssText=menu.style.cssText+';left:auto;right:0';window.__sendMenu=sm;
       APPS.filter(a=>a[0]!==here).forEach(([href,tag,name,c])=>{const a=row(href,tag,'送到「'+name+'」',c);a.onclick=async e=>{e.preventDefault();sm.style.display='none';const w=window.open('about:blank','_blank');
-          try{const r=await window.RABY_EXPORT();if(!r||!r.blob){if(w)w.close();return;}const kind=r.blob.type==='application/pdf'?'pdf':r.blob.type.split('/')[0];
+          try{const r=await window.RABY_EXPORT(href);if(!r||!r.blob){if(w)w.close();return;}const kind=r.blob.type==='application/pdf'?'pdf':r.blob.type.split('/')[0];
             if(!ACCEPT[href].includes(kind)){if(w)w.close();return say('「'+name+'」收不了這種檔案');}
-            await put({target:href,blob:r.blob,name:r.name,ts:Date.now()});if(w)w.location.href=href;else location.href=href;}
+            await put({target:href,blob:r.blob,name:r.name,meta:r.meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;}
           catch(err){if(w)w.close();say('沒有送成功：'+err.message);}};sm.append(a);});
       document.body.append(sm);sb.onclick=e=>{e.stopPropagation();menu.style.display='none';if(sm.style.display!=='none'){sm.style.display='none';return;}const r=sb.getBoundingClientRect();sm.style.right='auto';sm.style.left=Math.max(6,r.left)+'px';sm.style.top=(r.bottom+6)+'px';sm.style.display='block';};document.addEventListener('click',()=>{sm.style.display='none';});}
-    try{const it=await take();if(it&&typeof window.RABY_IMPORT==='function'){await window.RABY_IMPORT(new File([it.blob],it.name||'檔案',{type:it.blob.type}));say('已收到從其他工具送來的檔案');}}catch(e){}
+    try{const it=await take();if(it&&typeof window.RABY_IMPORT==='function'){await window.RABY_IMPORT(new File([it.blob],it.name||'檔案',{type:it.blob.type}),it.meta||null);say('已收到從其他工具送來的檔案');}}catch(e){}
   });
 })();
 

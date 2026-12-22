@@ -5314,3 +5314,54 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     t.textContent='印出來 '+(i.wmm/10)+' × '+(i.hmm/10)+' 公分，輸出 '+i.outPpi+' ppi＝'+i.outW+' × '+i.outH+' 像素';box.append(t);
     const bb=el('div','btns');bb.append(uiBtn('印刷大尺寸輸出…',()=>ui('export'),'照印刷 ppi 重新算'));box.append(bb);P.append(box);};
 })();
+
+/* v411 向量智慧型物件（AI 的圖放進 PS 保持向量）：圖片圖層多 `l.vec={svg,w0,h0}`（SVG 原始文字和原本大小）。
+   畫面、輸出放大時（RS>1）直接用 SVG 照需要的大小重新畫（source() 包一層），所以放大、印刷大尺寸輸出都不糊；bmp 留一張高解析的點陣當備用（縮圖、濾鏡、遮罩）。
+   在上面用筆刷、扭曲等改了像素（bmp 換掉了）就變回一般圖片（會提示）。「在 AI 中編輯…」＝送到 AI 新分頁，AI 按「完成，送回 PS」用 BroadcastChannel 更新這一層（位置、縮放照留）。 */
+(function(){
+  const VI=new Map(),VB=new Map(),VC=new Map();
+  const url=svg=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  function sizeOf(svg){const d=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;if(!d||d.nodeName!=='svg')throw new Error('不是有效的 SVG');
+    const vb=(d.getAttribute('viewBox')||'').split(/[\s,]+/).map(Number);let w=parseFloat(d.getAttribute('width')),h=parseFloat(d.getAttribute('height'));
+    if(!(w>0))w=vb.length===4&&vb[2]>0?vb[2]:1000;if(!(h>0))h=vb.length===4&&vb[3]>0?vb[3]:1000;return[w,h];}
+  function loadImg(svg){let v=VI.get(svg);if(v)return v.p;const img=new Image();v={img,ok:false};v.p=new Promise((res,rej)=>{img.onload=()=>{v.ok=true;res(img);if(typeof dirty==='function')dirty();};img.onerror=()=>rej(new Error('SVG 讀不出來'));});img.src=url(svg);VI.set(svg,v);if(VI.size>60){const k=VI.keys().next().value;VI.delete(k);}return v.p;}
+  /* 備用點陣：長邊最多 4096、至少原本大小 */
+  function raster(img,w0,h0,maxL){const k=Math.min(4,(maxL||4096)/Math.max(w0,h0));const c=mk(w0*Math.max(1,k),h0*Math.max(1,k));c.getContext('2d').drawImage(img,0,0,c.width,c.height);return c;}
+  const setB=(l,b)=>Object.defineProperty(l.vec,'_b',{value:b,writable:true,configurable:true,enumerable:false});
+  const isVec=l=>l&&l.type==='image'&&l.vec&&l.vec.svg;
+  const _src=source;source=function(l){if(isVec(l)&&RS>1&&!l.mask&&!(l.sf&&l.sf.some(f=>f.on!==false))&&!paintingL(l)){const v=VI.get(l.vec.svg);
+      if(v&&v.ok){const q=Math.min(RS,Math.sqrt(4e7/Math.max(1,l.w*l.h))),W=Math.max(1,Math.round(l.w*q)),H=Math.max(1,Math.round(l.h*q));
+        if(W>l.bmp.width*1.05){let c=VC.get(l.id);if(!c||c.svg!==l.vec.svg||c.W!==W||c.H!==H){const cv=mk(W,H);cv.getContext('2d').drawImage(v.img,0,0,W,H);c={svg:l.vec.svg,W,H,cv};VC.set(l.id,c);}return{cv:c.cv,dw:l.w,dh:l.h};}}
+      else if(!v)loadImg(l.vec.svg).catch(()=>{});}
+    return _src.apply(this,arguments);};
+  /* 加進來：SVG 檔、AI 送過來的 */
+  async function addVector(svg,name){const[w0,h0]=sizeOf(svg),img=await loadImg(svg);const base=mk(w0,h0);base.getContext('2d').drawImage(img,0,0,w0,h0);addImage(base,name||'向量');
+    const l=sel();if(!l||l.type!=='image')return null;const hi=raster(img,w0,h0);l.bmp=hi;l.vec={svg,w0,h0};setB(l,hi);cache.delete(l.id);S._lbl='加入向量物件';commit();buildProps();return l;}
+  const _imp=importFiles;importFiles=async function(files){const rest=[];for(const f of files){if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml'){try{await addVector(await f.text(),f.name.replace(/\.[^.]+$/,''));toast('已加入向量物件：放大、輸出大圖都不會糊');}catch(e){toast(e.message);}}else rest.push(f);}
+    if(rest.length)return _imp.call(this,rest);};
+  /* 改了像素＝不再是向量 */
+  const _cm=commit;commit=function(){let lost=0;for(const l of S.layers){if(!isVec(l))continue;const b=l.vec._b;if(!b){setB(l,l.bmp);continue;}if(l.bmp!==b){delete l.vec;lost++;}}
+    const r=_cm.apply(this,arguments);if(lost)toast('改了向量物件的像素，它變成一般圖片了（放大會糊）');return r;};
+  /* 從 AI 更新 */
+  async function update(l,svg){if(!isVec(l))throw new Error('這層不是向量物件');const[w0,h0]=sizeOf(svg),img=await loadImg(svg),k=l.w/l.vec.w0,hi=raster(img,w0,h0);
+    l.bmp=hi;l.w=w0*k;l.h=h0*k;l.vec={svg,w0,h0};setB(l,hi);if(l.mask&&(l.mask.width!==hi.width||l.mask.height!==hi.height))l.mask=null;cache.delete(l.id);VC.delete(l.id);S._lbl='從 AI 更新向量';commit();buildProps();return{w:Math.round(l.w),h:Math.round(l.h)};}
+  let ch=null;try{ch=new BroadcastChannel('raby-rt');ch.onmessage=async e=>{const m=e.data||{};if(m.t!=='svg'||m.to!=='ps')return;const l=S.layers.find(x=>x.id===m.layer&&isVec(x));if(!l)return;
+      try{await update(l,m.svg);ch.postMessage({t:'ack',id:m.id});toast('已從 AI 更新「'+(l.name||'向量')+'」');}catch(er){toast(er.message);}};}catch(_){}
+  function editInAI(l){if(!isVec(l))throw new Error('這層不是向量物件');if(!window.rabyHandoff)throw new Error('這個版本沒有工具互傳');
+    return rabyHandoff.send('ai.html',new Blob([l.vec.svg],{type:'image/svg+xml'}),(l.name||'向量')+'.svg',{rt:{layer:l.id,name:l.name||'向量',from:'ps'}});}
+  function rasterize(l){if(!isVec(l))throw new Error('這層不是向量物件');delete l.vec;VC.delete(l.id);S._lbl='向量物件轉成一般圖片';commit();buildProps();}
+  /* 存檔：svg 是字串會跟著存；打開時先載入圖片 */
+  const _de=deserialize;deserialize=async function(){const r=await _de.apply(this,arguments);for(const l of S.layers)if(isVec(l)){setB(l,l.bmp);loadImg(l.vec.svg).catch(()=>{});}return r;};
+  const _lt=layerThumb;layerThumb=function(l){const c=_lt.apply(this,arguments);if(c&&isVec(l)){c.style.boxShadow='0 0 0 1.5px #ff9f43';c.dataset.vec='1';c.addEventListener('dblclick',e=>{e.stopPropagation();try{editInAI(l);}catch(er){toast(er.message);}});}return c;};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!isVec(l))return;const P=$('#props');if(!P)return;
+    const box=el('div','vecBox');box.append(el('h4','','向量物件（從 AI 來，放大不糊）'));const b=el('div','btns');
+    const e=uiBtn('在 AI 中編輯…',()=>{try{editInAI(l);toast('已在新分頁用 AI 打開，改好按上方「完成，送回 PS」');}catch(er){toast(er.message);}},'在 AI 改形狀、顏色、字，改好送回來會自動更新這一層');e.id='bVecEdit';e.className='pri';
+    b.append(e,uiBtn('轉成一般圖片',()=>{try{rasterize(l);}catch(er){toast(er.message);}},'之後可以用筆刷、仿製改像素，但放大會糊'));box.append(b);
+    const t=el('div','hint');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';t.textContent='可以移動、縮放、旋轉、加陰影；用筆刷、仿製、扭曲改像素會變成一般圖片。圖層縮圖點兩下也能回 AI 改。';box.append(t);P.prepend(box);};
+  window.psVecObj={addVector,update,editInAI,rasterize,isVec};
+  const tgt=a=>a&&a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.addVector','加入向量物件（SVG，放大、輸出大圖都不糊）','svg（文字）或 url、name',async a=>{a=a||{};let svg=a.svg;if(!svg&&a.url)svg=await (await fetch(a.url)).text();if(!svg)throw new Error('要給 svg 或 url');const l=await addVector(svg,a.name);return{nocommit:true,result:{layer:l&&l.id,w:l&&Math.round(l.w),h:l&&Math.round(l.h)}};});
+  reg('layer.updateVector','用新的 SVG 更新向量物件（位置、縮放照留）','layer、svg',async a=>({nocommit:true,result:await update(tgt(a),a.svg)}));
+  reg('layer.editInAI','在 AI 中編輯這個向量物件（開新分頁）','layer',a=>{editInAI(tgt(a));return{nocommit:true,result:true};});
+  reg('layer.vectorToPixels','向量物件轉成一般圖片','layer',a=>{rasterize(tgt(a));return{nocommit:true,result:true};});
+})();

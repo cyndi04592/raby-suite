@@ -4215,3 +4215,26 @@ var aiThread=(function(){
     else{const rep=Math.max(1,Math.min(100,+a.repeat||5));for(const q of pts)for(let k=0;k<rep;k++)moved+=step(objs,mode,+q[0],+q[1],0,0,R,st);}
     S.sel=objs.map(o=>o.id);S._lbl='液化：'+MODES[mode];return{objects:objs.length,moved};});
 })();
+
+/* v411 跟 PS 互通保持向量：「送到 PS」改送 SVG（PS 收到變成向量物件，放大不糊）；PS 的向量物件「在 AI 中編輯」＝這個分頁打開那份 SVG（不自動存檔，免得蓋掉你原本的 AI 作品），
+   改好按上方「完成，送回 PS」用 BroadcastChannel 傳回去更新那一層，PS 收到後這個分頁自己關掉。 */
+(function(){
+  const _ex=window.RABY_EXPORT;window.RABY_EXPORT=function(href){if(href==='ps.html'){if(!S.objs.length){toast('畫板上還沒有東西');return Promise.resolve(null);}const bd=curBoard();
+      return Promise.resolve({blob:new Blob([toSVG(bd)],{type:'image/svg+xml'}),name:(bd.name||'raby-ai')+'.svg'});}return _ex.apply(this,arguments);};
+  const _as=autosave;autosave=function(){if(window.__aiRT)return;return _as.apply(this,arguments);};
+  let ch=null;try{ch=new BroadcastChannel('raby-rt');}catch(_){}
+  const bar=document.createElement('div');bar.id='rtBar';bar.style.cssText='position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:10px;background:#3a2400;color:#ffc078;border:1px solid #8a5a00;border-radius:12px;padding:6px 12px;font-size:13px;box-shadow:0 4px 18px #0008';
+  bar.innerHTML='<span class="t"></span><button class="ok pri">完成，送回 PS</button><button class="no">不送了</button>';document.body.append(bar);
+  async function openRT(svg,rt){for(let i=0;i<60&&aiLoading;i++)await new Promise(r=>setTimeout(r,50));window.__aiRT=rt;
+    S.objs=[];S.sel=[];S.noWelcome=true;showWelcome();const d=new DOMParser().parseFromString(svg,'image/svg+xml').documentElement,vb=(d.getAttribute('viewBox')||'').split(/[\s,]+/).map(Number);
+    const W=parseFloat(d.getAttribute('width'))||vb[2]||1000,H=parseFloat(d.getAttribute('height'))||vb[3]||1000;S.doc={w:Math.round(W),h:Math.round(H),bg:'#ffffff',bgOn:false};S.curB=0;
+    importSVG(svg,false);commit();fit();bar.querySelector('.t').textContent='正在編輯 PS 的向量物件「'+(rt.name||'')+'」（這個分頁不會自動存檔）';bar.style.display='flex';return{objects:S.objs.length};}
+  function sendBack(){const rt=window.__aiRT;if(!rt)throw new Error('這個分頁不是從 PS 打開的');if(!ch)throw new Error('瀏覽器不支援分頁之間傳送');const svg=toSVG(curBoard()),id=Date.now()+'_'+Math.random();
+    return new Promise((res,rej)=>{const t=setTimeout(()=>{ch.removeEventListener('message',on);rej(new Error('PS 的分頁沒有回應（是不是關掉了？）'));},2500);
+      const on=e=>{if(e.data&&e.data.t==='ack'&&e.data.id===id){clearTimeout(t);ch.removeEventListener('message',on);res(true);}};ch.addEventListener('message',on);ch.postMessage({t:'svg',to:rt.from||'ps',layer:rt.layer,svg,id});});}
+  bar.querySelector('.ok').onclick=async()=>{try{await sendBack();toast('已送回 PS');window.__aiRT=null;bar.style.display='none';setTimeout(()=>{try{window.close();}catch(_){}},600);}catch(e){toast(e.message);}};
+  bar.querySelector('.no').onclick=async()=>{if(!(await rabyConfirm('不送回 PS？這裡改的不會保留')))return;window.__aiRT=null;bar.style.display='none';try{window.close();}catch(_){}};
+  const _im=window.RABY_IMPORT;window.RABY_IMPORT=function(f,meta){if(meta&&meta.rt)return f.text().then(t=>openRT(t,meta.rt));return _im.apply(this,arguments);};
+  window.aiRoundTrip={openRT,sendBack};
+  reg('roundtrip.send','把目前的畫板送回 PS 更新那個向量物件（只有從 PS「在 AI 中編輯」打開時能用）','',async()=>{await sendBack();return{nocommit:true,result:true};});
+})();
