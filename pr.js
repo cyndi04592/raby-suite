@@ -2083,3 +2083,49 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     box.append(det);const dn=h.parentNode.querySelector('.dnBox');if(dn)dn.after(box);else{const sec=h.parentNode;if(sec&&sec.classList&&sec.classList.contains('psec'))sec.append(box);else h.after(box);}}catch(e){}};
   window.prEq={PRE,build,on};
 })();
+/* v174 三向色輪＋曲線（像專業調色面板的「暗部／中間調／亮部」色輪）：片段 c.f.cw={sh:[色相,濃度,亮暗],mid:[…],hi:[…]}（色相度數、濃度 0-100、亮暗 -100～100），c.f.cvp＝曲線預設。
+   每個顏色各自一條：暗部＝lift（x+lift×(1−x)）、中間＝gamma（x^(1/(1+g))）、亮部＝gain（x×(1+gain)），再套曲線預設，做成 feComponentTransfer 表（33 點），
+   跟原本的調色濾鏡一起放進 canvas filter（prGradeUrl 包一層），所以預覽、匯出一樣。 */
+(function(){
+  const CURVES={none:['不用',x=>x],soft:['柔和對比（S 曲線）',x=>x+.35*(x-.5)*(1-Math.abs(2*x-1))*1.2],strong:['強烈對比',x=>x+.7*(x-.5)*(1-Math.abs(2*x-1))*1.2],
+    fade:['底片褪色（黑色變灰）',x=>.07+x*.9],matte:['霧面（黑白都收）',x=>.08+x*.84+.12*(x-.5)*(1-Math.abs(2*x-1))],lift:['提亮暗部',x=>x+.25*x*(1-x)**2*3],
+    crush:['壓暗暗部（更沉）',x=>Math.max(0,x-.18*(1-x)**3)],film:['電影感（S 曲線＋褪色黑）',x=>{const y=x+.5*(x-.5)*(1-Math.abs(2*x-1))*1.2;return .05+y*.93;}]};
+  const hueV=h=>{const t=h*Math.PI/180,r=Math.cos(t),g=Math.cos(t-2*Math.PI/3),b=Math.cos(t+2*Math.PI/3);return[r,g,b];};/* 0°＝紅，平均是 0，所以只改色不改亮 */
+  const w0=w=>!w||(!+w[1]&&!+w[2]);
+  function active(f){const cw=f.cw||{};return['sh','mid','hi'].some(k=>!w0(cw[k]))||(f.cvp&&f.cvp!=='none');}
+  function tables(f){const cw=f.cw||{},S=cw.sh||[0,0,0],M=cw.mid||[0,0,0],H=cw.hi||[0,0,0],vs=hueV(+S[0]),vm=hueV(+M[0]),vh=hueV(+H[0]),cf=(CURVES[f.cvp]||CURVES.none)[1];
+    return[0,1,2].map(c=>{const lift=S[1]/100*.14*vs[c]+S[2]/100*.18,g=M[1]/100*.35*vm[c]+M[2]/100*.45,gain=H[1]/100*.2*vh[c]+H[2]/100*.3,T=[];
+      for(let i=0;i<=32;i++){let x=i/32;x=x+lift*(1-x);x=Math.max(0,x);x=Math.pow(x,1/Math.max(.2,1+g));x=x*(1+gain);x=cf(Math.max(0,Math.min(1,x)));T.push(Math.max(0,Math.min(1,x)).toFixed(4));}return T.join(' ');});}
+  function url(f){if(!active(f))return'';const T=tables(f),key=T.join('|');let h=0;for(let i=0;i<key.length;i++)h=(h*31+key.charCodeAt(i))|0;const id='prw_'+(h>>>0).toString(36);
+    if(!document.getElementById(id)){let svg=document.getElementById('prGradeDefs');if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.id='prGradeDefs';svg.setAttribute('width','0');svg.setAttribute('height','0');svg.style.cssText='position:absolute;width:0;height:0';document.body.append(svg);}
+      const fe=document.createElementNS('http://www.w3.org/2000/svg','filter');fe.id=id;fe.setAttribute('color-interpolation-filters','sRGB');['x','y'].forEach(a=>fe.setAttribute(a,'0'));['width','height'].forEach(a=>fe.setAttribute(a,'1'));
+      fe.innerHTML=`<feComponentTransfer><feFuncR type="table" tableValues="${T[0]}"/><feFuncG type="table" tableValues="${T[1]}"/><feFuncB type="table" tableValues="${T[2]}"/></feComponentTransfer>`;svg.append(fe);}
+    return`url(#${id})`;}
+  const _g=prGradeUrl;prGradeUrl=function(f){const a=_g.apply(this,arguments),b=f?url(f):'';return a&&b?a+' '+b:(a||b);};
+  window.prWheels={tables,url,CURVES};
+  /* 色輪介面 */
+  const NAMES={sh:'暗部',mid:'中間調',hi:'亮部'};
+  function wheel(c,k){const box=el('div');box.style.cssText='display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;min-width:0';const D=86,cv=document.createElement('canvas'),dpr=devicePixelRatio||1;cv.width=cv.height=D*dpr;cv.style.cssText=`width:${D}px;height:${D}px;cursor:crosshair;touch-action:none`;cv.title=NAMES[k]+'色輪：拖曳加顏色（越外面越濃），點兩下歸零';
+    const get=()=>((c.f.cw||{})[k])||[0,0,0],set=v=>{c.f.cw={...(c.f.cw||{}),[k]:v};};
+    const draw=()=>{const x=cv.getContext('2d'),R=D*dpr/2;x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,cv.width,cv.height);const g=x.createConicGradient(-Math.PI/2+Math.PI/2,R,R);for(let i=0;i<=12;i++)g.addColorStop(i/12,`hsl(${i*30},70%,55%)`);
+      x.beginPath();x.arc(R,R,R-2*dpr,0,Math.PI*2);x.fillStyle=g;x.fill();const rg=x.createRadialGradient(R,R,0,R,R,R);rg.addColorStop(0,'rgba(60,60,60,1)');rg.addColorStop(1,'rgba(60,60,60,0)');x.fillStyle=rg;x.fill();
+      x.strokeStyle='rgba(255,255,255,.25)';x.lineWidth=dpr;x.beginPath();x.moveTo(R-6*dpr,R);x.lineTo(R+6*dpr,R);x.moveTo(R,R-6*dpr);x.lineTo(R,R+6*dpr);x.stroke();
+      const w=get(),t=(+w[0])*Math.PI/180,r=(+w[1])/100*(R-8*dpr);x.beginPath();x.arc(R+Math.cos(t)*r,R+Math.sin(t)*r,5*dpr,0,Math.PI*2);x.fillStyle='#fff';x.fill();x.strokeStyle='#000';x.stroke();};
+    let drag=false;const at=e=>{const b=cv.getBoundingClientRect(),dx=e.clientX-b.left-D/2,dy=e.clientY-b.top-D/2,R=D/2-8;let s=Math.min(1,Math.hypot(dx,dy)/R)*100;if(e.shiftKey)s=Math.min(s,30);let h=Math.atan2(dy,dx)*180/Math.PI;if(h<0)h+=360;const w=get();set([Math.round(h),Math.round(s),w[2]||0]);draw();lab();};
+    cv.onpointerdown=e=>{drag=true;cv.setPointerCapture(e.pointerId);at(e);};cv.onpointermove=e=>{if(drag)at(e);};cv.onpointerup=()=>{if(drag){drag=false;commit();}};cv.ondblclick=()=>{set([0,0,get()[2]||0]);draw();lab();commit();};
+    const t=el('div');t.style.cssText='font-size:11px;opacity:.85;white-space:nowrap';const lab=()=>{const w=get();t.textContent=NAMES[k]+(+w[1]?' '+w[1]+'%':'');};
+    const sl=el('input');sl.type='range';sl.min=-100;sl.max=100;sl.value=get()[2]||0;sl.style.width='80px';sl.title=NAMES[k]+'變亮／變暗';sl.oninput=()=>{const w=get();set([w[0]||0,w[1]||0,+sl.value]);};sl.onchange=()=>{commit();sl.blur();};sl.ondblclick=()=>{sl.value=0;sl.oninput();commit();};
+    draw();lab();box.append(cv,t,sl);return box;}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=typeof sel==='function'?sel():null;if(!c||!c.f||kindOf(c)!=='v'||c.kind==='text')return;
+    const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const hd=el('div');hd.style.cssText='font-size:12px;opacity:.75;margin:8px 0 2px';hd.textContent='色輪（拖曳加顏色，滑桿改亮暗，點兩下歸零）';const row=el('div');row.style.cssText='display:flex;gap:6px;justify-content:space-between';row.append(wheel(c,'sh'),wheel(c,'mid'),wheel(c,'hi'));
+    const s=el('select');Object.entries(CURVES).forEach(([k,v])=>s.append(new Option(v[0],k)));s.value=c.f.cvp||'none';s.onchange=()=>{c.f.cvp=s.value==='none'?undefined:s.value;commit();s.blur();};
+    const rs=uiBtn('色輪曲線歸零',()=>{delete c.f.cw;delete c.f.cvp;commit();buildProps();});
+    sec.append(hd,row,uiRow('曲線',s),uiRow('',rs));};
+  reg('clip.wheels','三向色輪和曲線（暗部、中間調、亮部各加一個顏色和亮暗）','clip（不給＝選取的）, shadows／midtones／highlights（[色相度數,濃度0-100,亮暗-100～100]，或 {hue,amount,lum}）, curve（'+Object.keys(CURVES).join('、')+'）, reset, toAll',a=>{
+    const c=a.clip!=null?P.clips.find(x=>x.id===+a.clip):P.clips.find(x=>x.id===P.sel);if(!c||!c.f)throw new Error('先選一段影片或圖片');if(a.reset){delete c.f.cw;delete c.f.cvp;}
+    const norm=v=>{if(v==null)return null;if(Array.isArray(v))return[((+v[0]||0)%360+360)%360,Math.max(0,Math.min(100,+v[1]||0)),Math.max(-100,Math.min(100,+v[2]||0))];return norm([v.hue,v.amount,v.lum]);};
+    const cw={...(c.f.cw||{})};[['shadows','sh'],['midtones','mid'],['highlights','hi']].forEach(([n,k])=>{const v=norm(a[n]);if(v)cw[k]=v;});c.f.cw=cw;
+    if(a.curve!=null){if(!CURVES[a.curve])throw new Error('沒有這種曲線：'+a.curve);c.f.cvp=a.curve==='none'?undefined:a.curve;}
+    if(a.toAll){let n=0;P.clips.forEach(q=>{if(q!==c&&q.f&&kindOf(q)==='v'&&q.kind!=='text'){q.f={...q.f,cw:JSON.parse(JSON.stringify(c.f.cw||{})),cvp:c.f.cvp};n++;}});return n;}return true;});
+})();
