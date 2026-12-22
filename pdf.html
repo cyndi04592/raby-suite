@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=112">
-<link rel="stylesheet" href="shared/theme.css?v=112">
+<link rel="stylesheet" href="pdf.css?v=113">
+<link rel="stylesheet" href="shared/theme.css?v=113">
 </head>
 <body>
 <div id="app">
@@ -104,6 +104,14 @@
       <h4>頁碼</h4>
       <div class="row"><label class="chk"><input type="checkbox" id="pnOn"> 加上頁碼</label><select id="pnFmt"><option value="nt">1 / 5</option><option value="n">1</option><option value="p">- 1 -</option></select><select id="pnPos"><option value="c">置中</option><option value="l">靠左</option><option value="r">靠右</option></select></div>
       <div class="row"><label>編號</label><select id="pnSkip" style="flex:1"><option value="0">每一頁都編</option><option value="1">第 1 頁（封面）不編，第 2 頁算 1</option><option value="2">前 2 頁不編</option><option value="3">前 3 頁不編</option></select><select id="pnV"><option value="b">頁尾</option><option value="t">頁首</option></select></div>
+      <h4>頁首頁尾</h4>
+      <div class="row"><label class="chk" title="在每一頁的上下角落加文字，例如公司名稱、日期、機密字樣"><input type="checkbox" id="hfOn"> 加上頁首頁尾文字</label></div>
+      <div id="hfBox" hidden>
+      <div class="row hfRow"><input id="hfTL" placeholder="左上"><input id="hfTC" placeholder="中上"><input id="hfTR" placeholder="右上"></div>
+      <div class="row hfRow"><input id="hfBL" placeholder="左下"><input id="hfBC" placeholder="中下"><input id="hfBR" placeholder="右下"></div>
+      <div class="row"><label>字</label><input type="number" id="hfSize" min="5" max="30" value="9" style="width:56px"><input type="color" id="hfColor" value="#555555"><select id="hfSkip"><option value="0">每一頁都加</option><option value="1">第 1 頁（封面）不加</option></select></div>
+      <div class="hint">可以打 {頁}、{總頁}、{日期}、{檔名}，匯出時自動換掉。離頁邊約 12 公釐。</div>
+      </div>
       <h4>書籤</h4>
       <div class="row"><label class="chk" title="合併好幾個檔案時，每個檔案在 PDF 的書籤（目錄）列一條，點了就跳過去"><input type="checkbox" id="bmOn" checked> 合併時每個檔案做一個書籤</label></div>
       <h4>圖片變成頁面時</h4>
@@ -158,9 +166,9 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/ai-connect.js?v=112"></script>
-<script src="shared/nav.js?v=112"></script>
-<script src="shared/autosave.js?v=112"></script>
-<script src="pdf.js?v=112"></script>
+<script src="shared/ai-connect.js?v=113"></script>
+<script src="shared/nav.js?v=113"></script>
+<script src="shared/autosave.js?v=113"></script>
+<script src="pdf.js?v=113"></script>
 </body>
 </html>

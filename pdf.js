@@ -2459,3 +2459,29 @@ reg('pages.crop','裁切頁面（四邊裁掉幾公釐，或自動裁掉白邊�
       await doCrop({pages:scope,top:t,right:r,bottom:b,left:l});toast('已裁切，匯出後才會真的變小（原本的內容還在，只是看不到）');}catch(e){toast(e.message);}}
   const ref=document.getElementById('bBlank');if(ref){const b=document.createElement('button');b.id='bCrop';b.textContent='裁切頁面';b.title='裁掉頁面四邊（可自動裁白邊），勾選的頁或全部';b.onclick=ui;ref.after(b);}
 })();
+
+/* v113：頁首頁尾文字（像 Acrobat 的頁首頁尾）：設定在 `A.pn.hf={on,tl,tc,tr,bl,bc,br,size,color,skip}`（跟頁碼放一起，所以進復原記錄；改的時候換新物件）。
+   buildPDF 包一層：只有呼叫時的 opt.pn 就是 A.pn（正式匯出、右邊預覽、轉圖片／Word）才加；內部用途（壓平、比對、單頁拆分）會傳新的 pn 物件，所以不會加。
+   每個位置變成一個暫時的 text 記號（中文字也能用，走原本改字的字型／補字流程），靠右／置中用 textBox 寬度往回推；位置算在裁切（v106）後的範圍內。
+   {頁}＝頁碼（照頁碼設定的起始號碼和跳過頁數）、{總頁}、{日期}、{檔名}。 */
+(function(){const HF_POS=['tl','tc','tr','bl','bc','br'],MM=72/25.4;
+  const today=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'/'+z(d.getMonth()+1)+'/'+z(d.getDate());};
+  async function hfMarks(it,i,n,hf,pn){const sk=Math.max(0,+hf.skip||0);if(i<sk)return[];const out=[],size=clamp(+hf.size||9,5,30),v=viewSize(it),c=it.crop||{t:0,r:0,b:0,l:0},mg=12*MM;
+    const ps=Math.max(0,+pn.skip||0),num=(+pn.start||1)+i-ps,tot=(+pn.start||1)+n-ps-1,nm=String((it.src&&it.src.name)||'').replace(/\.[^.]+$/,'');
+    const t=(-totalRot(it)+360)%360,rad=-t*Math.PI/180,dx=Math.cos(rad),dy=Math.sin(rad);
+    for(const k of HF_POS){const raw=String(hf[k]||'').trim();if(!raw)continue;const text=raw.replace(/\{頁\}/g,String(num)).replace(/\{總頁\}/g,String(tot)).replace(/\{日期\}/g,today()).replace(/\{檔名\}/g,nm);
+      const top=k[0]==='t',al=k[1],vy=top?c.t+mg*.75+size*.85:v.h-c.b-mg*.75,vx=al==='l'?c.l+mg:al==='r'?v.w-c.r-mg:(c.l+v.w-c.r)/2;
+      const p=await viewToPage(it,vx,vy),m={k:'text',x:p[0],y:p[1],size,color:/^#[0-9a-f]{6}$/i.test(hf.color||'')?hf.color:'#555555',text,font:'sans',bold:false,a:t,hf:1};
+      const w=al==='l'?0:textBox(m).w*(al==='r'?1:.5);m.x-=dx*w;m.y-=dy*w;out.push(m);}
+    return out;}
+  const _b=buildPDF;buildPDF=async function(items,opt){const hf=opt&&opt.pn&&opt.pn.hf;if(hf&&hf.on&&opt.pn===A.pn&&HF_POS.some(k=>String(hf[k]||'').trim())){const n=items.length,arr=[];for(let i=0;i<n;i++){const it=items[i],extra=await hfMarks(it,i,n,hf,opt.pn);arr.push(extra.length?{...it,marks:[...(it.marks||[]),...extra]}:it);}items=arr;}
+    return _b.call(this,items,opt);};
+  reg('headerfooter.set','頁首頁尾文字：在每一頁的上下角落加字','on（true／false）, tl, tc, tr, bl, bc, br（左上、中上、右上、左下、中下、右下的文字，可用 {頁}、{總頁}、{日期}、{檔名}）, size（pt，預設 9）, color, skip（前幾頁不加）',a=>{
+    const hf={...(A.pn.hf||{on:false,size:9,color:'#555555',skip:0})};for(const k of HF_POS)if(a[k]!=null)hf[k]=String(a[k]);if(a.size!=null)hf.size=clamp(+a.size,5,30);if(a.color)hf.color=a.color;if(a.skip!=null)hf.skip=clamp(+a.skip|0,0,99);hf.on=a.on!=null?!!a.on:true;A.pn={...A.pn,hf};});
+  const ids={tl:'#hfTL',tc:'#hfTC',tr:'#hfTR',bl:'#hfBL',bc:'#hfBC',br:'#hfBR'};let tm=0;
+  function fromUI(){const hf={on:$('#hfOn').checked,size:+$('#hfSize').value||9,color:$('#hfColor').value,skip:+$('#hfSkip').value||0};for(const k of HF_POS)hf[k]=$(ids[k]).value;A.pn={...A.pn,hf};$('#hfBox').hidden=!hf.on;clearTimeout(tm);tm=setTimeout(()=>commit(),500);}
+  function toUI(){const hf=A.pn.hf||{};$('#hfOn').checked=!!hf.on;$('#hfBox').hidden=!hf.on;for(const k of HF_POS)$(ids[k]).value=hf[k]||'';$('#hfSize').value=hf.size||9;$('#hfColor').value=hf.color||'#555555';$('#hfSkip').value=String(hf.skip||0);}
+  if($('#hfOn')){$('#hfOn').onchange=()=>{if($('#hfOn').checked&&!HF_POS.some(k=>$(ids[k]).value)){$('#hfTR').value='{日期}';$('#hfBC').value='第 {頁} 頁，共 {總頁} 頁';}fromUI();};
+    for(const k of HF_POS)$(ids[k]).addEventListener('input',fromUI);['#hfSize','#hfColor','#hfSkip'].forEach(s=>$(s).addEventListener('change',fromUI));
+    const _sf=syncForm;syncForm=function(){_sf.apply(this,arguments);toUI();};toUI();}
+})();
