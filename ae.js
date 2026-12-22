@@ -1006,3 +1006,33 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     const add=[row('角數',rng(()=>l.sides||(l.kind==='star'?5:6),v=>l.sides=v,3,30))];if(l.kind==='star')add.push(row('內圈',rng(()=>l.inr??45,v=>{l.inr=v;if(l.kf.inr&&l.kf.inr.length){const k=l.kf.inr.find(x=>Math.abs(x.t-C.t)<.5/C.fps);if(k)k.v=v;}},2,100)));add.push(row('尖角變圓',rng(()=>l.prnd||0,v=>l.prnd=v,0,100)));
     if(hRow)hRow.after(...add);else P.append(...add);};
 })();
+/* v193 調整圖層（像動畫軟體的 Adjustment Layer）：`l.adj={blur,vig,mono,inv,sepia}` 的圖片圖層，畫的內容＝它「下面已經畫好的畫面」套上效果，
+   所以透明度（可做關鍵影格、淡入淡出）、遮罩、混合模式、圖層效果的亮度對比飽和色相（v175 fx.cc）、出現的時間範圍全部照一般圖層的規則，只作用在下面的圖層。
+   drawLayer 最外層包一層：先把目前畫面複製到 l.img（畫布，naturalWidth 用 getter），再交給原本的流程畫。存檔時 img 不存，打開後自動重建。 */
+(function(){
+  const mkImg=()=>{const c=document.createElement('canvas');Object.defineProperty(c,'naturalWidth',{get(){return c.width;}});Object.defineProperty(c,'naturalHeight',{get(){return c.height;}});return c;};
+  const T=document.createElement('canvas');
+  function filt(a,k){const o=[];if(a.mono)o.push(`grayscale(${a.mono}%)`);if(a.sepia)o.push(`sepia(${a.sepia}%)`);if(a.inv)o.push('invert(1)');return o.join(' ');}
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.adj)return _dl.apply(this,arguments);if(ri||t0<l.in||t0>=l.out)return;
+    const W=cv.width,H=cv.height,a=l.adj,k=W/1920;if(!l.img||!l.img.getContext)l.img=mkImg();const c=l.img;if(c.width!==W||c.height!==H){c.width=W;c.height=H;}const x=c.getContext('2d');
+    x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='copy';x.filter=filt(a)||'none';x.drawImage(cv,0,0);x.globalCompositeOperation='source-over';
+    if(a.blur>0){if(T.width!==W||T.height!==H){T.width=W;T.height=H;}const tx=T.getContext('2d');tx.globalCompositeOperation='copy';tx.filter='none';tx.drawImage(c,0,0);x.filter=`blur(${(a.blur*k).toFixed(1)}px)`;x.drawImage(T,0,0);}
+    x.filter='none';if(a.vig>0){const g=x.createRadialGradient(W/2,H/2,Math.min(W,H)*.25,W/2,H/2,Math.hypot(W,H)/2);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(0,0,0,${Math.min(1,a.vig/100)})`);x.fillStyle=g;x.fillRect(0,0,W,H);}
+    return _dl.apply(this,arguments);};
+  function add(o){o=o||{};const l=newLayer('image',{name:'調整圖層',img:mkImg(),w:100,x:50,y:50,anIn:'none',anOut:'none',inDur:0,outDur:0,in:0,out:C.dur,adj:{blur:+o.blur||0,vig:+o.vignette||0,mono:+o.mono||0,inv:!!o.invert,sepia:+o.sepia||0}});
+    l.img.width=cv.width;l.img.height=cv.height;if(o.color&&typeof o.color==='object'){l.fx={...(l.fx||{}),cc:{br:o.color.brightness??100,ct:o.color.contrast??100,sa:o.color.saturation??100,hue:o.color.hue||0}};}
+    C.layers.push(l);C.sel=l.id;return l;}
+  function set(l,o){if(!l.adj)throw new Error('這不是調整圖層');const a={...l.adj};if(o.blur!=null)a.blur=Math.max(0,Math.min(200,+o.blur));if(o.vignette!=null)a.vig=Math.max(0,Math.min(100,+o.vignette));if(o.mono!=null)a.mono=Math.max(0,Math.min(100,+o.mono));if(o.sepia!=null)a.sepia=Math.max(0,Math.min(100,+o.sepia));if(o.invert!=null)a.inv=!!o.invert;l.adj=a;
+    if(o.color&&typeof o.color==='object'){const cc={...((l.fx||{}).cc||{br:100,ct:100,sa:100,hue:0})};const m={brightness:'br',contrast:'ct',saturation:'sa',hue:'hue'};for(const k in m)if(o.color[k]!=null)cc[m[k]]=+o.color[k];l.fx={...(l.fx||{}),cc};}}
+  window.aeAdjLayer={add,set};
+  const ref=document.getElementById('bCam')||document.getElementById('bPart');if(ref){const b=el('button','','＋調整圖層');b.id='bAdjL';b.title='加一層「調整圖層」：模糊、暗角、黑白、調色會套在它下面所有圖層上（可以做淡入淡出、加遮罩只調一塊）';
+    b.onclick=()=>{act('layer.addAdjust',{});toast('已加調整圖層：右邊調模糊、暗角、黑白，或在「效果」裡調亮度對比色相；只影響它下面的圖層');};ref.after(b);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||!l.adj)return;const P=$('#props');const box=el('div');box.className='adjBox';box.append(el('h4','','調整圖層（只影響下面的圖層）'));
+    const rw=(t,c)=>{const d=el('div','row');d.style.cssText='display:flex;gap:8px;align-items:center;margin:4px 0';const s=el('span');s.textContent=t;s.style.minWidth='64px';d.append(s,c);return d;};
+    const rg=(k,lo,hi)=>{const i=el('input');i.type='range';i.min=lo;i.max=hi;i.value=l.adj[k]||0;i.style.flex='1';i.oninput=()=>{l.adj={...l.adj,[k]:+i.value};draw();};i.onchange=()=>{commit();i.blur();};return i;};
+    box.append(rw('模糊',rg('blur',0,120)),rw('暗角',rg('vig',0,100)),rw('黑白',rg('mono',0,100)),rw('懷舊',rg('sepia',0,100)));
+    const ck=el('label');const ci=el('input');ci.type='checkbox';ci.checked=!!l.adj.inv;ci.onchange=()=>{l.adj={...l.adj,inv:ci.checked};commit();draw();};ck.append(ci,' 反相（負片）');box.append(rw('',ck));
+    box.append(el('p','hint','亮度、對比、飽和度、色相在下面的「效果」段落調。用不透明度做淡入淡出、用遮罩只調畫面的一塊。'));P.prepend(box);};
+  reg('layer.addAdjust','加一個調整圖層（模糊、暗角、黑白、調色套在下面所有圖層）','blur（以 1920 寬的像素）、vignette（0-100）、mono（0-100）、sepia、invert、color（{brightness,contrast,saturation,hue}）',a=>add(a||{}).id);
+  reg('layer.adjust','改調整圖層','layer, blur, vignette, mono, sepia, invert, color',a=>{const l=a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');set(l,a);});
+})();
