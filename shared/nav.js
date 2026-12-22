@@ -1,6 +1,6 @@
 'use strict';
 /* 共用選色面板（可打色碼、品牌色票）：所有載入 nav.js 的工具都會帶上 */
-(function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js']){const c=document.createElement('script');c.src=new URL(f,s.src).href;document.head.append(c);}})();
+(function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js']){const c=document.createElement('script');c.src=new URL(f,s.src).href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
 (function(){
   const APPS=[['ps.html','PS','修圖與廣告圖','#ff4d8d'],['lr.html','LR','照片調色','#31a8ff'],['ai.html','AI','向量圖示與 Logo','#ff9a3d'],['pr.html','PR','影片剪輯','#9b6bff'],['ae.html','AE','動態圖像','#d291ff'],['pdf.html','PDF','PDF 整理','#2fbf8f']];
