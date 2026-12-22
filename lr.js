@@ -2355,3 +2355,64 @@ window.lrRedEye=(function(){
   const _r=render;render=function(){const x=_r.apply(this,arguments);try{upd();}catch(e){}return x;};
   return{add,set,detect,fix1,toggle,state:ST};
 })();
+/* v320 堆疊（像相片管理的「堆疊」：連拍、同一場景好幾張收成一疊，底片條只看到最上面那張）。
+   localStorage raby-lr-stack＝{m:{「檔名|大小」:[堆疊id,順序]},open:{堆疊id:true}}（跟旗標星等一樣不放進調整，重開還在）。
+   收起來時 lrVisible() 和底片條只留第一張（封面），封面右上角「▤ N」點一下＝展開／收起；自動堆疊＝照拍攝時間，相差幾秒內的接成一疊。 */
+(function(){
+  const idOf=p=>(window.lrMeta?lrMeta.idOf(p):p.name+'|'+(p.file&&p.file.size||''));
+  const SK='raby-lr-stack';let ST={m:{},open:{}};try{ST=Object.assign(ST,JSON.parse(localStorage.getItem(SK)||'{}'));}catch(e){}
+  const save=()=>{try{localStorage.setItem(SK,JSON.stringify(ST));}catch(e){toast('瀏覽器存不下了，堆疊可能沒存到');}};
+  const sidOf=p=>(ST.m[idOf(p)]||[])[0]||null,ordOf=p=>(ST.m[idOf(p)]||[0,0])[1];
+  const members=sid=>L.photos.filter(p=>sidOf(p)===sid).sort((a,b)=>ordOf(a)-ordOf(b)||L.photos.indexOf(a)-L.photos.indexOf(b));
+  const coverOf=sid=>members(sid)[0]||null;
+  const hidden=p=>{const s=sidOf(p);if(!s||ST.open[s])return false;const ms=members(s);return ms.length>1&&ms[0]!==p;};
+  const _v=window.lrVisible||(()=>L.photos);window.lrVisible=()=>_v().filter(p=>!hidden(p));
+  function clean(){const live=new Set(L.photos.map(idOf));const cnt={};for(const[k,v]of Object.entries(ST.m))if(live.has(k))cnt[v[0]]=(cnt[v[0]]||0)+1;
+    for(const[k,v]of Object.entries(ST.m))if(live.has(k)&&cnt[v[0]]<2)delete ST.m[k];}
+  function stack(ps,cover){ps=[...new Set(ps)].filter(Boolean);if(ps.length<2)throw new Error('堆疊至少要 2 張照片（先多選）');
+    ps.forEach(p=>delete ST.m[idOf(p)]);clean();const sid='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+    const c=cover&&ps.includes(cover)?cover:ps[0];const ord=[c,...ps.filter(p=>p!==c).sort((a,b)=>L.photos.indexOf(a)-L.photos.indexOf(b))];
+    // 把成員排在封面後面連在一起（底片條、匯出順序也照這樣）
+    const at=Math.min(...ord.map(p=>L.photos.indexOf(p)));const rest=L.photos.filter(p=>!ord.includes(p));rest.splice(Math.min(at,rest.length),0,...ord);L.photos=rest;
+    ord.forEach((p,i)=>ST.m[idOf(p)]=[sid,i]);delete ST.open[sid];save();after();return{stack:sid,count:ord.length,cover:c.id};}
+  function unstack(ps){let n=0;const sids=new Set(ps.map(sidOf).filter(Boolean));for(const s of sids)for(const p of members(s)){delete ST.m[idOf(p)];n++;}sids.forEach(s=>delete ST.open[s]);save();after();return{unstacked:sids.size,photos:n};}
+  function toggle(p,v){const s=sidOf(p);if(!s)throw new Error('這張不在堆疊裡');ST.open[s]=v==null?!ST.open[s]:!!v;if(!ST.open[s])delete ST.open[s];save();
+    if(!ST.open[s]&&hidden(L.photos.find(q=>q.id===L.cur)||{})){const c=coverOf(s);if(c){L.cur=c.id;syncUI();render();}}after();return{stack:s,open:!!ST.open[s],count:members(s).length};}
+  function setCover(p){const s=sidOf(p);if(!s)throw new Error('這張不在堆疊裡');const ms=members(s).filter(q=>q!==p);[p,...ms].forEach((q,i)=>ST.m[idOf(q)]=[s,i]);
+    const at=Math.min(...[p,...ms].map(q=>L.photos.indexOf(q)));const rest=L.photos.filter(q=>q!==p&&!ms.includes(q));rest.splice(Math.min(at,rest.length),0,p,...ms);L.photos=rest;save();after();return{stack:s,cover:p.id};}
+  async function timeOf(p){if(p._tm!=null&&p._tm)return p._tm;let t=0;try{if(p.exif===undefined&&p.file&&window.lrExif)p.exif=await lrExif.readExif(p.file);const s=p.exif&&(p.exif.DateTimeOriginal||p.exif.time||p.exif.date);
+      if(s){const m=String(s).match(/(\d{4})[:\-/](\d\d)[:\-/](\d\d)[ T](\d\d):(\d\d):(\d\d)/);if(m)t=Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6]);}}catch(e){}
+    if(!t&&p.file&&p.file.lastModified)t=p.file.lastModified;p._tm=t;return t;}
+  async function auto(sec,ps){sec=Math.max(.5,Math.min(3600,+sec||5));ps=(ps||L.photos).filter(p=>!sidOf(p));const arr=[];for(const p of ps){const t=await timeOf(p);if(t)arr.push([t,p]);}
+    arr.sort((a,b)=>a[0]-b[0]);const groups=[];let g=[];for(const x of arr){if(g.length&&x[0]-g[g.length-1][0]>sec*1000){if(g.length>1)groups.push(g);g=[];}g.push(x);}if(g.length>1)groups.push(g);
+    groups.forEach(gr=>stack(gr.map(x=>x[1])));return{stacks:groups.length,photos:groups.reduce((s,g)=>s+g.length,0),seconds:sec};}
+  const after=()=>{buildStrip();const v=lrVisible();if(v.length&&!v.some(p=>p.id===L.cur)){const p=L.photos.find(q=>q.id===L.cur);const c=p&&sidOf(p)?coverOf(sidOf(p)):v[0];L.cur=(c||v[0]).id;syncUI();render();}};
+  const _bs=buildStrip;buildStrip=function(){_bs.apply(this,arguments);clean();document.querySelectorAll('#strip .th').forEach(d=>{const p=L.photos.find(q=>q.id===+d.dataset.id);if(!p)return;const s=sidOf(p);if(!s)return;
+      if(hidden(p)){d.style.display='none';return;}const ms=members(s),first=ms[0]===p;d.classList.add('stk');d.style.boxShadow=ST.open[s]?'inset 0 -3px 0 #f59f00':'';
+      if(first){const b=el('button','stkN',(ST.open[s]?'▾ ':'▤ ')+ms.length);b.title=ST.open[s]?'收起這一疊（S）':'展開這一疊（S）';b.style.cssText='position:absolute;right:2px;bottom:2px;font-size:10px;padding:0 4px;line-height:15px;border-radius:5px;background:#f59f00;color:#111;border:0;z-index:2;cursor:pointer';
+        b.onclick=e=>{e.stopPropagation();toggle(p);};if(getComputedStyle(d).position==='static')d.style.position='relative';d.append(b);}});};
+  const targets=()=>L.sel&&L.sel.size>1?L.photos.filter(p=>L.sel.has(p.id)):L.photos.filter(p=>p.id===L.cur);
+  const cur=()=>L.photos.find(p=>p.id===L.cur);
+  const byIds=ids=>ids?ids.map(i=>L.photos.find(p=>p.id===+i)).filter(Boolean):targets();
+  window.lrStack={stack,unstack,toggle,setCover,auto,members:sid=>members(sid).map(p=>p.id),sidOf,hidden,state:()=>ST};
+  reg('photo.stack','把照片收成一疊（底片條只看到第一張）','ids（照片 id 陣列，不給＝選取的）, cover（當封面的照片 id）',a=>{a=a||{};const ps=byIds(a.ids);return{nocommit:true,result:stack(ps,a.cover!=null?L.photos.find(p=>p.id===+a.cover):cur())};});
+  reg('photo.unstack','拆開堆疊','ids（不給＝目前這張所在的那疊）',a=>({nocommit:true,result:unstack(byIds(a&&a.ids))}));
+  reg('stack.toggle','展開／收起堆疊','id（這疊裡任一張的 id，不給＝目前這張）, open（true／false，不給＝切換）',a=>{a=a||{};const p=a.id!=null?L.photos.find(q=>q.id===+a.id):cur();if(!p)throw new Error('找不到照片');return{nocommit:true,result:toggle(p,a.open)};});
+  reg('stack.cover','把這張設成這一疊的封面','id',a=>{const p=a&&a.id!=null?L.photos.find(q=>q.id===+a.id):cur();if(!p)throw new Error('找不到照片');return{nocommit:true,result:setCover(p)};});
+  reg('stack.auto','照拍攝時間自動堆疊（連拍）','seconds（相差幾秒內算同一疊，預設 5）, ids',async a=>({nocommit:true,result:await auto(a&&a.seconds,a&&a.ids?byIds(a.ids):null)}));
+  reg('stack.expandAll','全部展開或收起','open（true＝全部展開）',a=>{const o=!!(a&&a.open);const s=new Set(L.photos.map(sidOf).filter(Boolean));ST.open={};if(o)s.forEach(x=>ST.open[x]=true);save();after();return{nocommit:true,result:{stacks:s.size,open:o}};});
+  reg('stack.list','列出堆疊','',()=>{const s=[...new Set(L.photos.map(sidOf).filter(Boolean))];return{nocommit:true,result:s.map(x=>({stack:x,open:!!ST.open[x],photos:members(x).map(p=>p.id)}))};});
+  // 快捷鍵：Ctrl+G 收成一疊、Ctrl+Shift+G 拆開、S 展開收起
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.code==='KeyG'){e.preventDefault();e.stopImmediatePropagation();try{if(e.shiftKey){const r=unstack(targets());toast(r.unstacked?'已拆開堆疊':'這張不在堆疊裡');}else{const r=stack(targets(),cur());toast(`已收成一疊（${r.count} 張），按 S 展開`);}}catch(er){toast(er.message);}return;}
+    if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&(e.key==='s'||e.key==='S')){const p=cur();if(p&&sidOf(p)){e.preventDefault();e.stopImmediatePropagation();const r=toggle(p);toast(r.open?'已展開這一疊':'已收起這一疊');}}},true);
+  // 介面：相簿那列後面加「堆疊…」
+  const b=el('button','','堆疊…');b.id='lrStackBtn';b.title='連拍、同一場景收成一疊（Ctrl+G 收、Ctrl+Shift+G 拆、S 展開收起）';b.style.cssText='font-size:12px;flex:1';
+  b.onclick=async()=>{const t=targets(),c=cur(),inS=c&&sidOf(c);const opts=[];if(t.length>1)opts.push(['stack','把選的 '+t.length+' 張收成一疊','Ctrl+G，目前這張當封面']);
+    if(inS)opts.push(['toggle',ST.open[inS]?'收起這一疊':'展開這一疊','S'],['cover','把目前這張設成封面',''],['unstack','拆開這一疊','Ctrl+Shift+G']);
+    opts.push(['auto','照拍攝時間自動堆疊…','連拍、幾秒內拍的收在一起'],['open','全部展開',''],['close','全部收起','']);
+    const v=await rabyChoose('堆疊',opts);if(!v)return;try{if(v==='stack'){const r=stack(t,c);toast(`已收成一疊（${r.count} 張）`);}else if(v==='toggle')toggle(c);else if(v==='cover'){setCover(c);toast('已設成封面');}else if(v==='unstack'){unstack([c]);toast('已拆開');}
+      else if(v==='auto'){const s=await rabyAsk('相差幾秒內拍的算同一疊？','5');if(s==null)return;const r=await auto(+s);toast(r.stacks?`收成 ${r.stacks} 疊（共 ${r.photos} 張）`:'沒有找到幾秒內連續拍的照片');}
+      else CMDS['stack.expandAll'].run({open:v==='open'});}catch(er){toast(er.message);}};
+  const row=$('#lrCollRow');if(row)row.append(b);
+})();
