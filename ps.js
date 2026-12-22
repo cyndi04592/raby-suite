@@ -1822,89 +1822,9 @@ reg('layers.align','多個圖層互相對齊或平均分佈','how（left、cente
 
 /* v51：選取主體（自動）。不是 AI 模型：用「畫面四周大多是背景」的假設，邊緣取背景顏色群、跟背景差很多又靠中間的當主體，
    兩邊各做顏色分群（k-means）反覆修正，再用相鄰像素平滑（顏色像的鄰居傾向同一邊），最後留大塊、補小洞。背景單純、主體跟背景顏色不同時效果最好。 */
-function subjectMask(){const W=S.doc.w,H=S.doc.h,full=mk(W,H);renderDoc(full,1);const k=Math.min(1,420/Math.max(W,H)),w=Math.max(8,Math.round(W*k)),h=Math.max(8,Math.round(H*k));
-  const sm=mk(w,h),sc=sm.getContext('2d');sc.drawImage(full,0,0,w,h);const D=sc.getImageData(0,0,w,h).data,N=w*h;
-  const out=mk(W,H),oc=out.getContext('2d');
-  let tr=0;for(let i=3;i<D.length;i+=4)if(D[i]<20)tr++;
-  if(tr>N*0.05){const id=oc.createImageData(W,H);const fd=full.getContext('2d').getImageData(0,0,W,H).data;for(let i=3;i<fd.length;i+=4)id.data[i]=fd[i]>40?255:0;oc.putImageData(id,0,0);return{cv:out,how:'alpha'};}
-  const Lb=new Float32Array(N*3);const lin=v=>(v/=255)<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4),f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;
-  for(let i=0;i<N;i++){const r=lin(D[i*4]),g=lin(D[i*4+1]),b=lin(D[i*4+2]);const X=f((r*0.4124+g*0.3576+b*0.1805)/0.95047),Y=f(r*0.2126+g*0.7152+b*0.0722),Z=f((r*0.0193+g*0.1192+b*0.9505)/1.08883);Lb[i*3]=116*Y-16;Lb[i*3+1]=500*(X-Y);Lb[i*3+2]=200*(Y-Z);}
-  const rnd=(s=>()=>(s=(s*1103515245+12345)&0x7fffffff)/0x7fffffff)(7);
-  const kmeans=(idx,K)=>{if(!idx.length)return[];const n=Math.min(idx.length,5000),smp=[];for(let i=0;i<n;i++)smp.push(idx[Math.floor(i*idx.length/n)]);const C=[];for(let j=0;j<K;j++){const p=smp[Math.floor(rnd()*smp.length)];C.push([Lb[p*3],Lb[p*3+1],Lb[p*3+2]]);}
-    for(let it=0;it<8;it++){const acc=C.map(()=>[0,0,0,0]);for(const p of smp){let bj=0,bd=1e9;for(let j=0;j<K;j++){const c=C[j],d=(Lb[p*3]-c[0])**2+(Lb[p*3+1]-c[1])**2+(Lb[p*3+2]-c[2])**2;if(d<bd){bd=d;bj=j;}}const a=acc[bj];a[0]+=Lb[p*3];a[1]+=Lb[p*3+1];a[2]+=Lb[p*3+2];a[3]++;}
-      acc.forEach((a,j)=>{if(a[3])C[j]=[a[0]/a[3],a[1]/a[3],a[2]/a[3]];});}return C;};
-  const dmin=(p,C)=>{let bd=1e9;for(const c of C){const d=(Lb[p*3]-c[0])**2+(Lb[p*3+1]-c[1])**2+(Lb[p*3+2]-c[2])**2;if(d<bd)bd=d;}return Math.sqrt(bd);};
-  const band=Math.max(2,Math.round(Math.max(w,h)*0.03)),onB=new Uint8Array(N),border=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(x<band||y<band||x>=w-band||y>=h-band){onB[y*w+x]=1;border.push(y*w+x);}
-  let bgC;const sal=rbdSaliency(Lb,w,h);let nf=0;const lab=new Uint8Array(N);
-  {let mxs=0;for(let i=0;i<N;i++)if(sal[i]>mxs)mxs=sal[i];if(mxs<0.05)throw new Error('畫面顏色太一致，找不到明顯的主體');
-   const hist=new Float64Array(256);for(let i=0;i<N;i++)hist[Math.min(255,Math.floor(sal[i]/mxs*255))]++;let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];let sB=0,wB=0,best=0,th=128;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=N-wB;if(!wF)break;sB+=t*hist[t];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>best){best=v;th=t;}}
-   const T=Math.max(th/255*mxs,0.15*mxs);for(let i=0;i<N;i++){sal[i]/=mxs;if(sal[i]>T/mxs){lab[i]=1;nf++;}}}
-  if(nf<N*0.003)throw new Error('找不到明顯的主體（主體太小或跟背景顏色太像）');
-  /* 鄰居相似度權重 */let bsum=0,bn=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;if(x+1<w){const q=p+1;bsum+=(Lb[p*3]-Lb[q*3])**2+(Lb[p*3+1]-Lb[q*3+1])**2+(Lb[p*3+2]-Lb[q*3+2])**2;bn++;}}const beta=1/(2*Math.max(1,bsum/bn));
-  const wR=new Float32Array(N),wD=new Float32Array(N);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;const dd=q=>Math.exp(-beta*((Lb[p*3]-Lb[q*3])**2+(Lb[p*3+1]-Lb[q*3+1])**2+(Lb[p*3+2]-Lb[q*3+2])**2));if(x+1<w)wR[p]=dd(p+1);if(y+1<h)wD[p]=dd(p+w);}
-  const LAM=14,SALW=30,uF=new Float32Array(N),uB=new Float32Array(N);
-  for(let it=0;it<5;it++){const fi=[],bi=[];for(let i=0;i<N;i++)(lab[i]?fi:bi).push(i);if(fi.length<10)break;const fgC=kmeans(fi,8);bgC=kmeans(bi,8);
-    for(let i=0;i<N;i++){uF[i]=dmin(i,fgC)+SALW*(1-sal[i]);uB[i]=dmin(i,bgC)+SALW*sal[i];}
-    for(let sw=0;sw<4;sw++)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;let cF=uF[p],cB=uB[p];
-      const nb=(q,ww)=>{const v=LAM*ww;if(lab[q])cB+=v;else cF+=v;};if(x>0)nb(p-1,wR[p-1]);if(x+1<w)nb(p+1,wR[p]);if(y>0)nb(p-w,wD[p-w]);if(y+1<h)nb(p+w,wD[p]);lab[p]=cF<cB?1:0;}}
-  /* 留大塊、補小洞 */
-  const comp=(val)=>{const id=new Int32Array(N).fill(-1),sizes=[],touch=[];const st=[];for(let i=0;i<N;i++){if(lab[i]!==val||id[i]>=0)continue;const c=sizes.length;let n=0,t=false;id[i]=c;st.push(i);while(st.length){const p=st.pop();n++;const x=p%w,y=(p-x)/w;if(x===0||y===0||x===w-1||y===h-1)t=true;for(const q of [x>0?p-1:-1,x<w-1?p+1:-1,y>0?p-w:-1,y<h-1?p+w:-1])if(q>=0&&lab[q]===val&&id[q]<0){id[q]=c;st.push(q);}}sizes.push(n);touch.push(t);}return{id,sizes,touch};};
-  let A=comp(1);if(!A.sizes.length)throw new Error('找不到明顯的主體');const big=Math.max(...A.sizes);for(let i=0;i<N;i++)if(lab[i]&&A.sizes[A.id[i]]<big*0.08)lab[i]=0;
-  const fgN=lab.reduce((s,v)=>s+v,0),Bc=comp(0);for(let i=0;i<N;i++)if(!lab[i]&&!Bc.touch[Bc.id[i]]&&Bc.sizes[Bc.id[i]]<fgN*0.015)lab[i]=1;
-  const m=mk(w,h),mc=m.getContext('2d'),mi=mc.createImageData(w,h);for(let i=0;i<N;i++){mi.data[i*4+3]=lab[i]?255:0;}mc.putImageData(mi,0,0);
-  oc.imageSmoothingQuality='high';oc.filter=`blur(${Math.max(0.6,0.5/k)}px)`;oc.drawImage(m,0,0,W,H);oc.filter='none';const od=oc.getImageData(0,0,W,H);for(let i=3;i<od.data.length;i+=4){const v=(od.data[i]-96)*255/64;od.data[i]=v<0?0:v>255?255:v;}oc.putImageData(od,0,0);
-  try{refineMask(full,out,k);}catch(e){}
-  return{cv:out,how:'color',share:fgN/N};}
-/* v63 邊緣修細：粗略遮罩是在小圖算的，放大後邊緣會有鋸齒、帶到一圈背景色。用導向濾波（guided filter，以照片明暗當參考）
-   在中解析度把遮罩邊緣貼齊照片真正的邊，再放大回去。只改邊緣附近，不改大範圍。 */
-function refineMask(full,out,k){const W=full.width,H=full.height,k2=Math.min(1,1400/Math.max(W,H)),w=Math.max(8,Math.round(W*k2)),h=Math.max(8,Math.round(H*k2)),N=w*h;
-  const a=mk(w,h),ac=a.getContext('2d');ac.imageSmoothingQuality='high';ac.drawImage(full,0,0,w,h);const D=ac.getImageData(0,0,w,h).data;
-  const b=mk(w,h),bc=b.getContext('2d');bc.imageSmoothingQuality='high';bc.drawImage(out,0,0,w,h);const M=bc.getImageData(0,0,w,h).data;
-  const I=new Float32Array(N),P=new Float32Array(N);for(let i=0;i<N;i++){I[i]=(D[i*4]*.299+D[i*4+1]*.587+D[i*4+2]*.114)/255;P[i]=M[i*4+3]/255;}
-  const r=Math.max(3,Math.round(1.6*k2/k)),eps=4e-4;
-  const box=src=>{const S2=new Float64Array((w+1)*(h+1));for(let y=0;y<h;y++){let row=0;for(let x=0;x<w;x++){row+=src[y*w+x];S2[(y+1)*(w+1)+x+1]=S2[y*(w+1)+x+1]+row;}}
-    const o=new Float32Array(N);for(let y=0;y<h;y++){const y0=Math.max(0,y-r),y1=Math.min(h,y+r+1);for(let x=0;x<w;x++){const x0=Math.max(0,x-r),x1=Math.min(w,x+r+1);o[y*w+x]=(S2[y1*(w+1)+x1]-S2[y0*(w+1)+x1]-S2[y1*(w+1)+x0]+S2[y0*(w+1)+x0])/((y1-y0)*(x1-x0));}}return o;};
-  const II=new Float32Array(N),IP=new Float32Array(N);for(let i=0;i<N;i++){II[i]=I[i]*I[i];IP[i]=I[i]*P[i];}
-  const mI=box(I),mP=box(P),mII=box(II),mIP=box(IP),A=new Float32Array(N),B=new Float32Array(N);
-  for(let i=0;i<N;i++){const v=mII[i]-mI[i]*mI[i],cv=mIP[i]-mI[i]*mP[i];A[i]=cv/(v+eps);B[i]=mP[i]-A[i]*mI[i];}
-  const mA=box(A),mB=box(B);const id=bc.createImageData(w,h);
-  for(let i=0;i<N;i++){let q=mA[i]*I[i]+mB[i];/* 只在邊緣帶裡換：原本很確定（全有／全無）的地方不動 */const p0=P[i];if(p0<=0.001&&q<0.6)q=0;else if(p0>=0.999&&q>0.4)q=1;q=(q-0.5)*1.6+0.5;id.data[i*4+3]=q<0?0:q>1?255:Math.round(q*255);}
-  bc.putImageData(id,0,0);const oc=out.getContext('2d');oc.clearRect(0,0,W,H);oc.imageSmoothingQuality='high';oc.drawImage(b,0,0,W,H);}
-
-/* 顯著度（學論文 Saliency Optimization from Robust Background Detection 的做法）：先切成約 500 塊色塊（SLIC），
-   跟畫面邊緣「連得很順」的色塊多半是背景（boundary connectivity），跟背景差很多的是主體，最後讓相鄰相似的色塊分數接近。回傳每個像素 0-1。 */
-function rbdSaliency(Lb,w,h){const N=w*h,K=500,st=Math.max(4,Math.round(Math.sqrt(N/K))),cx=[],lab=new Int32Array(N).fill(-1),dist=new Float32Array(N);
-  for(let y=st/2;y<h;y+=st)for(let x=st/2;x<w;x+=st){const p=Math.floor(y)*w+Math.floor(x);cx.push([Lb[p*3],Lb[p*3+1],Lb[p*3+2],x,y]);}
-  const M=10,inv=(M/st)**2;for(let it=0;it<8;it++){dist.fill(1e9);cx.forEach((c,k)=>{const x0=Math.max(0,Math.floor(c[3]-st)),x1=Math.min(w,Math.ceil(c[3]+st)),y0=Math.max(0,Math.floor(c[4]-st)),y1=Math.min(h,Math.ceil(c[4]+st));
-      for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const p=y*w+x,d=(Lb[p*3]-c[0])**2+(Lb[p*3+1]-c[1])**2+(Lb[p*3+2]-c[2])**2+((x-c[3])**2+(y-c[4])**2)*inv;if(d<dist[p]){dist[p]=d;lab[p]=k;}}});
-    const acc=cx.map(()=>[0,0,0,0,0,0]);for(let p=0;p<N;p++){const a=acc[lab[p]];if(!a)continue;a[0]+=Lb[p*3];a[1]+=Lb[p*3+1];a[2]+=Lb[p*3+2];a[3]+=p%w;a[4]+=Math.floor(p/w);a[5]++;}
-    acc.forEach((a,k)=>{if(a[5])cx[k]=[a[0]/a[5],a[1]/a[5],a[2]/a[5],a[3]/a[5],a[4]/a[5]];});}
-  /* 連通：每個標籤只留最大一塊，其他碎片併給鄰居 */
-  {const seen=new Int32Array(N).fill(-1),stk=[],pieces=[];for(let i=0;i<N;i++){if(seen[i]>=0)continue;const L=lab[i],mem=[];seen[i]=pieces.length;stk.push(i);while(stk.length){const p=stk.pop();mem.push(p);const x=p%w;for(const q of [x>0?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<N&&seen[q]<0&&lab[q]===L){seen[q]=pieces.length;stk.push(q);}}pieces.push({L,mem});}
-   const bestOf=new Map();pieces.forEach((pc,i)=>{const b=bestOf.get(pc.L);if(b==null||pieces[b].mem.length<pc.mem.length)bestOf.set(pc.L,i);});
-   pieces.forEach((pc,i)=>{if(bestOf.get(pc.L)===i)return;let nl=-1;for(const p of pc.mem){const x=p%w;for(const q of [x>0?p-1:-1,x<w-1?p+1:-1,p-w,p+w])if(q>=0&&q<N&&lab[q]!==pc.L){nl=lab[q];break;}if(nl>=0)break;}if(nl>=0)for(const p of pc.mem)lab[p]=nl;});}
-  const idm=new Map();let n=0;for(let p=0;p<N;p++){if(!idm.has(lab[p]))idm.set(lab[p],n++);lab[p]=idm.get(lab[p]);}
-  const C=new Float64Array(n*3),P=new Float64Array(n*2),cnt=new Float64Array(n),bnd=new Uint8Array(n);
-  for(let p=0;p<N;p++){const k=lab[p],x=p%w,y=(p-x)/w;C[k*3]+=Lb[p*3];C[k*3+1]+=Lb[p*3+1];C[k*3+2]+=Lb[p*3+2];P[k*2]+=x/w;P[k*2+1]+=y/h;cnt[k]++;if(x===0||y===0||x===w-1||y===h-1)bnd[k]=1;}
-  for(let k=0;k<n;k++){C[k*3]/=cnt[k];C[k*3+1]/=cnt[k];C[k*3+2]/=cnt[k];P[k*2]/=cnt[k];P[k*2+1]/=cnt[k];}
-  const cd=(a,b)=>Math.sqrt((C[a*3]-C[b*3])**2+(C[a*3+1]-C[b*3+1])**2+(C[a*3+2]-C[b*3+2])**2);
-  const adj=Array.from({length:n},()=>new Set());for(let p=0;p<N;p++){const x=p%w,a=lab[p];if(x<w-1&&lab[p+1]!==a){adj[a].add(lab[p+1]);adj[lab[p+1]].add(a);}if(p+w<N&&lab[p+w]!==a){adj[a].add(lab[p+w]);adj[lab[p+w]].add(a);}}
-  /* 四邊裡如果有一邊的顏色跟另外三邊差很多（常見：人或商品從下緣進入畫面），那一邊不當背景 */
-  {const side=[[],[],[],[]];for(let p=0;p<N;p++){const x=p%w,y=(p-x)/w,k=lab[p];if(y===0)side[0].push(k);if(y===h-1)side[1].push(k);if(x===0)side[2].push(k);if(x===w-1)side[3].push(k);}
-   const sk=side.map(a=>[...new Set(a)]);const sc4=sk.map((a,i)=>{const oth=sk.filter((_,j)=>j!==i).flat();let t=0,wt=0;for(const k of a){let m=1e9;for(const j of oth)m=Math.min(m,cd(k,j));t+=m*cnt[k];wt+=cnt[k];}return wt?t/wt:0;});
-   const ord=[...sc4].sort((a,b)=>a-b),med=(ord[1]+ord[2])/2,mi=sc4.indexOf(ord[3]);
-   if(ord[3]>12&&ord[3]>2.2*Math.max(med,2)){const keep=new Set(sk.filter((_,j)=>j!==mi).flat());for(const k of sk[mi])if(!keep.has(k))bnd[k]=0;}}
-  const B=[];for(let k=0;k<n;k++)if(bnd[k])B.push(k);
-  /* 每塊到其他塊的最短「顏色路徑」（邊緣的塊之間當作 0 距離相連） */
-  const geo=new Float32Array(n*n);const hp=[];const push=(d,k)=>{hp.push([d,k]);let i=hp.length-1;while(i){const pa=(i-1)>>1;if(hp[pa][0]<=hp[i][0])break;[hp[pa],hp[i]]=[hp[i],hp[pa]];i=pa;}};
-  const pop=()=>{const t=hp[0],l=hp.pop();if(hp.length){hp[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<hp.length&&hp[a][0]<hp[m][0])m=a;if(b<hp.length&&hp[b][0]<hp[m][0])m=b;if(m===i)break;[hp[m],hp[i]]=[hp[i],hp[m]];i=m;}}return t;};
-  const dd=new Float64Array(n);for(let s=0;s<n;s++){dd.fill(1e9);dd[s]=0;hp.length=0;push(0,s);while(hp.length){const [d,k]=pop();if(d>dd[k])continue;const nb=bnd[k]?[...adj[k],...B]:adj[k];for(const j of nb){const nd=d+(bnd[k]&&bnd[j]?0:cd(k,j));if(nd<dd[j]){dd[j]=nd;push(nd,j);}}}geo.set(dd,s*n);}
-  const sc=10,bgP=new Float64Array(n);for(let k=0;k<n;k++){let area=0,len=0;for(let j=0;j<n;j++){const e=Math.exp(-(geo[k*n+j]**2)/(2*sc*sc));area+=e;if(bnd[j])len+=e;}const bc=len/Math.sqrt(area);bgP[k]=1-Math.exp(-(bc*bc)/2);}
-  const ctr=new Float64Array(n);let cm=0;for(let k=0;k<n;k++){let s=0;for(let j=0;j<n;j++){const ds=(P[k*2]-P[j*2])**2+(P[k*2+1]-P[j*2+1])**2;s+=cd(k,j)*Math.exp(-ds/(2*0.25*0.25))*bgP[j];}ctr[k]=s;if(s>cm)cm=s;}
-  for(let k=0;k<n;k++)ctr[k]/=cm||1;
-  const s=new Float64Array(n);for(let k=0;k<n;k++)s[k]=ctr[k];const wij=(a,b)=>Math.exp(-(cd(a,b)**2)/(2*sc*sc))+0.1;
-  for(let it=0;it<150;it++)for(let k=0;k<n;k++){let num=ctr[k],den=bgP[k]+ctr[k];for(const j of adj[k]){const ww=wij(k,j);num+=ww*s[j];den+=ww;}s[k]=den?num/den:0;}
-  const out=new Float32Array(N);for(let p=0;p<N;p++)out[p]=s[lab[p]];return out;}
+function subjectMask(){const full=mk(S.doc.w,S.doc.h);renderDoc(full,1);return rabySubject.mask(full);}
+function refineMask(full,out,k){return rabySubject.refine(full,out,k);}
+function rbdSaliency(Lb,w,h){return rabySubject.saliency(Lb,w,h);}
 function selectSubject(o){o=o||{};const r=subjectMask();let cv=r.cv;if(o.add&&S.selA){const c=selToCv();c.getContext('2d').drawImage(cv,0,0);cv=c;}
   return setMaskSel(cv,r.how==='alpha'?'已選取：照透明背景切出主體':'已自動選取主體（照顏色判斷，不是 AI）。不準的地方用快速選取刷：直接刷＝加、按住 Alt 刷＝減');}
 reg('select.subject','自動選取主體（照顏色和位置判斷，不是 AI 模型，背景單純時最準）','add（true＝加到目前選取）',a=>{selectSubject(a);});
@@ -2628,3 +2548,11 @@ function pupInside(l,p){const b=docToBmp(l,p);if(b.x<0||b.y<0||b.x>=l.bmp.width|
     S.pup={al:{soft:.75,hard:1.5}[a.rigidity]||1};try{l.bmp=pupBitmap(l,pins);}finally{S.pup=null;}cache.delete(l.id);S._lbl='操控彎曲';});
   reg('layer.puppetStart','開始操控彎曲（在畫面上放釘子、拖曳）','',()=>{setTimeout(pupStart,0);});
 })();
+
+/* v132 選取天空（shared/subject.js 的 rabySubject.sky）：從上緣平滑的天空往下長，補上樹枝、鐵塔縫隙看出去的天空。不是 AI。 */
+function selectSky(o){o=o||{};const full=mk(S.doc.w,S.doc.h);renderDoc(full,1);const r=rabySubject.sky(full);let cv=r.cv;
+  if(o.invert){const c=mk(S.doc.w,S.doc.h),x=c.getContext('2d');x.fillRect(0,0,c.width,c.height);x.globalCompositeOperation='destination-out';x.drawImage(cv,0,0);cv=c;}
+  if(o.add&&S.selA){const c=selToCv();c.getContext('2d').drawImage(cv,0,0);cv=c;}
+  return setMaskSel(cv,o.invert?'已選取天空以外的地方（地面、建築、人）':'已選取天空（照顏色判斷，不是 AI）。換天空：貼上天空照片當新圖層，按「＋遮罩」就只露出天空');}
+reg('select.sky','自動選取天空（從畫面上面平滑的天空往下找，樹枝縫隙也會選到；不是 AI，雲紋很多或天空被擋住大半時會不準）','invert（true＝選天空以外）, add（true＝加到目前選取）',a=>{selectSky(a);});
+(function(){const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('選取天空',()=>{toast('正在找天空…');setTimeout(()=>{try{selectSky();}catch(e){toast(e.message);}},30);},'自動選出天空（換天空、只調天空用）。照顏色判斷，不是 AI');const f=[...b.children].find(e=>e.textContent==='選取主體');if(f)f.after(x);else b.prepend(x);};})();

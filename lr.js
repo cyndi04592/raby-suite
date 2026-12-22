@@ -1072,3 +1072,29 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     try{const r=await mergePano(order,{onProgress:m=>toast('合併全景：'+m)});toast('已接成一張全景加在最後（'+r.w+'×'+r.h+'）。會動的東西可能有疊影，邊緣已自動裁齊');}catch(e){toast(e.message);}};
   const ref=document.getElementById('bHdr')||[...document.querySelectorAll('button')].find(b=>b.textContent==='建立複本');if(ref){const b=el('button','','合併全景');b.id='bPano';b.title='選 2 張以上左右轉著拍、互相重疊的照片，接成一張寬的全景';b.onclick=ui;ref.after(b);}
 })();
+
+/* v132 自動遮罩：主體／天空（shared/subject.js，跟 PS 的選取主體、選取天空同一套，不是 AI）。
+   算出來的範圍存成「筆刷遮罩」（長邊 512 的透明度圖），所以之後可以再用筆刷補、擦，反轉、亮度範圍、調整滑桿都一樣能用。
+   範圍是照目前的裁切算的；之後改裁切要重新加一次。 */
+(function(){
+  function autoMask(kind,o){o=o||{};const p=need();const src=geom(p,p.s,1600);
+    const r=kind==='sky'?rabySubject.sky(src):rabySubject.mask(src);
+    const k=512/Math.max(src.width,src.height),w=Math.max(8,Math.round(src.width*k)),h=Math.max(8,Math.round(src.height*k));
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(r.cv,0,0,w,h);
+    runCmd('mask.add',{type:'brush'});const mk=p.s.mk,m=mk[mk.length-1];m.data=c.toDataURL('image/png');m.auto=kind;
+    const base=kind==='sky'?'天空':'主體';m.name=base+(o.invert?'以外':'')+' '+(mk.filter(q=>q.auto===kind).length);if(o.invert)m.inv=true;
+    const a={};for(const key of ['exp','con','hi','sh','temp','tint','sat','clar'])if(o[key]!=null)a[key]=+o[key];m.a=a;
+    return{name:m.name,share:+(r.share||0).toFixed(2)};}
+  reg('mask.auto','自動找出主體或天空，加一個局部調整遮罩（不是 AI：照顏色和位置判斷；之後可以用筆刷補、按住 Alt 擦）',
+    'kind（subject 主體／sky 天空）, invert（true＝改範圍以外，例如背景）, exp, con, hi, sh, temp, tint, sat, clar（這塊的調整）',a=>autoMask(/sky|天/.test(a.kind||'')?'sky':'subject',a));
+  function ui(kind){if(!cur())return toast('請先加入照片');toast(kind==='sky'?'正在找天空…':'正在找主體…');
+    setTimeout(()=>{try{autoMask(kind);commit();window.__lr.buildMk();render();const b=document.getElementById('mkBox');if(b)b.scrollIntoView({block:'nearest',behavior:'smooth'});
+      toast((kind==='sky'?'已選出天空':'已選出主體')+'，用下面的滑桿調這一塊。不準的地方：塗＝加、按住 Alt 塗＝擦（照顏色判斷，不是 AI）');}catch(e){toast(e.message);}},40);}
+  window.lrAutoMask=ui;
+  const addRow=()=>{const box=document.getElementById('mkBox');if(!box)return;const add=box.querySelector('.mkAdd');if(!add||box.querySelector('.mkAuto'))return;
+    const row=document.createElement('div');row.className='mkAdd mkAuto';
+    [['subject','＋ 主體','自動找出照片裡的主角（人、商品、動物）。照顏色判斷，背景單純最準'],['sky','＋ 天空','自動找出天空（樹枝縫隙也算）。適合壓暗天空、加藍、加雲的層次']].forEach(([k,lab,tip])=>{const b=document.createElement('button');b.textContent=lab;b.title=tip;b.dataset.auto=k;b.onclick=()=>ui(k);row.append(b);});
+    add.after(row);
+    const hint=[...box.querySelectorAll('p.hint')].find(q=>/沒有自動選主體/.test(q.textContent));if(hint)hint.textContent='按「＋ 漸層」或「＋ 放射」再在照片上拖一下，或按「＋ 主體」「＋ 天空」自動找範圍，然後用下面的滑桿調那一塊。';};
+  const start=()=>{const box=document.getElementById('mkBox');if(!box)return setTimeout(start,300);new MutationObserver(addRow).observe(box,{childList:true});addRow();};start();
+})();
