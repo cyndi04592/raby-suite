@@ -3510,3 +3510,50 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('reviewStamp.name','設定審閱章上的名字（只存在這台電腦）','name',a=>{localStorage.setItem(NAMEKEY,String(a.name||'').trim().slice(0,20));return{nocommit:true,result:who()};});
   window.pdfReviewStamp={make,stampCv,KINDS};
 })();
+/* v244 自動找表單欄位（像 Acrobat 準備表單的自動偵測）：每頁畫成 144dpi 黑白圖，找相連的深色區塊：
+   底線（高 ≤3pt、長 ≥36pt，上方 12pt 內沒有字壓在線上；被字隔開的底線（_____）照同一條高度接起來）＝一行文字欄位（高＝上方空白，最多 20pt）；
+   空的方框（寬 ≥40pt、高 12-80pt、裡面幾乎沒東西）＝文字欄位（高 >40pt 是多行）；小正方形空框（7-22pt）＝勾選框。整張表格（很大的格線）跳過。
+   名稱：底線／方框用左邊同一行最近的字（去掉冒號、底線），勾選框用右邊的字；找不到就照「文字1」編。已經有欄位（自己做的或原本表單）的位置不會重複做。
+   限制：表格裡的空格不做（要自己拖）；掃描檔（圖片）也能找線，但名字會是「文字1」這種（沒有字可以讀）；虛線底線、點點線（……）找不到。 */
+(function(){
+  async function detect(it){const v=viewSize(it),k=2;const r=await renderItem(it,k,true);const cv=r.canvas,W=cv.width,H=cv.height,d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data;
+    const dk=new Uint8Array(W*H);for(let i=0,j=0;i<dk.length;i++,j+=4)dk[i]=(d[j+3]>100&&(d[j]*.3+d[j+1]*.59+d[j+2]*.11)<150)?1:0;
+    /* 相連區塊（union-find） */const lab=new Int32Array(W*H).fill(-1),par=[];const f=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;if(!dk[i])continue;const n=[];if(x&&dk[i-1])n.push(lab[i-1]);if(y){if(dk[i-W])n.push(lab[i-W]);if(x&&dk[i-W-1])n.push(lab[i-W-1]);if(x<W-1&&dk[i-W+1])n.push(lab[i-W+1]);}
+      if(!n.length){lab[i]=par.length;par.push(par.length);}else{let m=f(n[0]);for(const q of n){const rq=f(q);if(rq!==m){par[Math.max(rq,m)]=Math.min(rq,m);m=Math.min(rq,m);}}lab[i]=m;}}
+    const B=new Map();for(let i=0;i<lab.length;i++){if(lab[i]<0)continue;const id=f(lab[i]),x=i%W,y=(i/W)|0;let b=B.get(id);if(!b){b={x0:x,y0:y,x1:x,y1:y,n:0};B.set(id,b);}if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;b.n++;}
+    const darkIn=(x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(W-1,Math.round(x1));y1=Math.min(H-1,Math.round(y1));let c=0,t=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){t++;c+=dk[y*W+x];}return t?c/t:0;};
+    const pt=k,out=[];let unders=[];
+    for(const b of B.values()){const w=b.x1-b.x0+1,h=b.y1-b.y0+1;
+      if(w>W*.6&&h>80*pt)continue;/* 大表格 */
+      if(h<=3*pt&&w>=4*pt&&b.n>w*h*.6)unders.push({...b});
+      else if(w>=7*pt&&w<=22*pt&&h>=7*pt&&h<=22*pt&&Math.abs(w-h)<.25*Math.max(w,h)&&darkIn(b.x0+w*.22,b.y0+h*.22,b.x1-w*.22,b.y1-h*.22)<.12&&b.n<w*h*.6)out.push({ft:'check',x:b.x0,y:b.y0,w,h});
+      else if(w>=40*pt&&h>=12*pt&&h<=80*pt&&b.n<(w+h)*2*3.5*pt&&darkIn(b.x0+3*pt,b.y0+3*pt,b.x1-3*pt,b.y1-3*pt)<.004){const ins=1.5*pt;out.push({ft:h>40*pt?'multi':'text',x:b.x0+ins,y:b.y0+ins,w:w-ins*2,h:h-ins*2,box:1});}}
+    /* 底線被字隔開（_ _ _）時接起來 */unders.sort((a,b)=>a.y1-b.y1||a.x0-b.x0);const M=[];for(const u of unders){const l=M.find(m=>Math.abs(m.y1-u.y1)<=1.5*pt&&u.x0-m.x1<=3*pt&&u.x0>=m.x0);if(l){l.x1=Math.max(l.x1,u.x1);l.y0=Math.min(l.y0,u.y0);}else M.push({...u});}
+    for(const u of M){const w=u.x1-u.x0+1;if(w<36*pt)continue;/* 方框的上下邊不算 */if(out.some(o=>o.box&&u.x0>=o.x-3*pt&&u.x1<=o.x+o.w+3*pt&&u.y1>=o.y-4*pt&&u.y0<=o.y+o.h+4*pt))continue;
+      /* 字壓在線上（文字底線、超連結）不算 */if(darkIn(u.x0,u.y0-12*pt,u.x1,u.y0-2*pt)>.06)continue;
+      let sp=2*pt;while(sp<20*pt&&u.y0-sp-1>0&&darkIn(u.x0,u.y0-sp-1*pt,u.x1,u.y0-sp)<.01)sp+=1*pt;out.push({ft:'text',x:u.x0,y:u.y0-sp,w,h:sp-1*pt,line:1});}
+    const res=out.filter(o=>o.h>=6*pt).map(o=>({ft:o.ft,x:o.x/k,y:o.y/k,w:o.w/k,h:o.h/k}));return{fields:res,size:v};}
+  function nameOf(lines,o){let best=null,bd=1e9;for(const l of lines){if(l.vert||Math.abs(l.sin)>.05)continue;const base=l.y,le=l.x,re=l.x+l.len;
+      if(o.ft==='check'){const cy=o.y+o.h/2;if(Math.abs(base-l.size*.35-cy)>l.size*.9)continue;if(le<o.x+o.w-2||le-(o.x+o.w)>l.size*3)continue;const dd=le-(o.x+o.w);if(dd<bd){bd=dd;best=l.text;}}
+      else{const yb=o.y+o.h;if(base<o.y-l.size*.3||base>yb+l.size*.4)continue;if(le>o.x+2)continue;let t=l.text;const cut=t.search(/[_＿]{3,}/);if(cut>=0)t=t.slice(0,cut);
+        const dd=o.x-Math.min(re,o.x);if(dd<bd&&dd<200){bd=dd;best=t;}}}
+    if(!best)return null;let s=best.replace(/[_＿]+/g,' ').replace(/[：:＊*\s]+$/,'').replace(/^[\s□☐■☑\d.、)）]+/,'').trim();if(o.ft!=='check'){const seg=s.split(/[\u2e80-\uffff]/.test(s)?/\s+/:/\s{2,}|\t/);s=seg[seg.length-1].trim();}return s.slice(0,30)||null;}
+  async function autoFields(o={}){const list=o.pages?pagesOf(o.pages):A.items.map((_,i)=>i);if(!list.length)throw new Error('沒有頁面');const used=allFldNames(),made=[];let skipped=0;
+    for(const i of list){const it=A.items[i];if(!it||it.src.type!=='pdf'&&it.src.type!=='img')continue;const {fields}=await detect(it);if(!fields.length)continue;
+      let lines=[];try{const [,PH0]=itemSize(it);if(it.src.type==='pdf'&&!(((it.rot||0)+(it.src.page.doc.box(it.src.page).rot||0))%360))lines=(await pageLines(it)).lines.map(l=>({...l,y:PH0-l.y,sin:-l.sin}));}catch(e){}
+      /* 原本就有的表單欄位：照 widget 位置跳過 */const exist=[];try{pageFields(it).forEach(([f,w])=>exist.push(w.rect));}catch(e){}
+      const [PW,PH]=itemSize(it),marks=[...(it.marks||[])];
+      for(const fd of fields){const cx=fd.x+fd.w/2,cy=PH-fd.y-fd.h/2;const hit=marks.some(m=>m.k==='fld'&&Math.abs(m.cx-cx)<Math.max(m.w,fd.w)/2&&Math.abs(m.cy-cy)<Math.max(m.h,fd.h)/2)||exist.some(r=>{const x0=Math.min(r[0],r[2]),x1=Math.max(r[0],r[2]),y0=Math.min(r[1],r[3]),y1=Math.max(r[1],r[3]);return cx>x0&&cx<x1&&cy>y0&&cy<y1;});
+        if(hit){skipped++;continue;}let nm=nameOf(lines,fd);if(nm){let b=nm,j=2;while(used.has(nm))nm=b+'-'+(j++);}else{const base=fd.ft==='check'?'勾選':fd.ft==='multi'?'多行文字':'文字';let j=1;while(used.has(base+j))j++;nm=base+j;}
+        if(o.dry){made.push({page:i+1,type:fd.ft,name:nm,x:+fd.x.toFixed(1),y:+fd.y.toFixed(1),w:+fd.w.toFixed(1),h:+fd.h.toFixed(1)});used.add(nm);continue;}
+        used.add(nm);marks.push({k:'fld',ft:fd.ft,name:nm,cx,cy,w:fd.w,h:fd.h,a:0});made.push({page:i+1,type:fd.ft,name:nm});}
+      if(!o.dry&&marks.length!==(it.marks||[]).length)it.marks=marks;if(o.onProgress)o.onProgress(i,list.length);}
+    if(!o.dry&&made.length){commit();if(E.on&&typeof renderMarksDom==='function')renderMarksDom();}return{fields:made,skipped};}
+  reg('form.autoDetect','自動找表單欄位：底線、空的方框做成文字欄位，小方框做成勾選框，名稱用旁邊的字','pages（"1-2"、"all"，預設全部）, dry（true＝只列出不做）',a=>autoFields({pages:a.pages,dry:!!a.dry}));
+  const _sm=setMode;setMode=async function(m){if(m!=='fld')return _sm.apply(this,arguments);const orig=window.rabyChoose;let done=false;
+    window.rabyChoose=async function(q,opts,o){if(q==='要做哪一種欄位？'&&!done){done=true;window.rabyChoose=orig;const list=[...opts,['auto','自動找欄位（整份文件）','找底線、空方框、勾選框，名字用旁邊的字']];const v=await orig.call(this,q,list,o);
+        if(v==='auto'){toast('找欄位中…');try{const r=await autoFields({});toast(r.fields.length?`找到 ${r.fields.length} 個欄位（${[...new Set(r.fields.map(f=>f.name))].slice(0,4).join('、')}${r.fields.length>4?'…':''}），點兩下可改名`:'沒有找到底線、方框或勾選框'+(r.skipped?`（${r.skipped} 個已經有欄位）`:''));}catch(e){toast(e.message);}return 'text';}return v;}return orig.apply(this,arguments);};
+    try{return await _sm.apply(this,arguments);}finally{if(!done)window.rabyChoose=orig;}};
+  window.pdfAutoFields=autoFields;
+})();
