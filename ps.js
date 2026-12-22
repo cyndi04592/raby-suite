@@ -2765,3 +2765,66 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     if(p.name&&!v){const t=el('p','','這個文件用了「'+p.name+'」，但這台電腦還沒有這個 LUT，請按「載入 .cube…」選同一個檔。');t.style.cssText='color:#ffb84d;font-size:12px;margin:2px 0 6px';row.after(t);}};
   reg('lut.load','載入 LUT 色彩檔（.cube 3D LUT）到這台電腦，LR、PR、PS 共用','url（.cube 網址）, name',async a=>{if(!a.url)throw new Error('要給 url');const t=await (await fetch(a.url)).text();const r=rabyLut.add(a.name||a.url.split('/').pop(),t);return r;});
 })();
+/* v153 一次調好光線顏色（像相機原始檔調整那種整合面板）：濾鏡 `raw`（FILTERS，光線組），可改可關。
+   順序：線性光下曝光、白平衡 → 轉回一般亮度 → 對比、亮部、陰影、白色、黑色（一條色調曲線 LUT）→ 清晰度（大範圍）、紋理（小範圍）局部對比 → 去除霧氣（暗通道）→ 自然飽和度、飽和度。
+   對話框開著時大圖先在 400 萬像素內算（拖滑桿才順），按確定後清快取重算原尺寸。 */
+(function(){
+  FILTERS.raw={n:'一次調好光線顏色（曝光、白平衡、清晰度…）',g:'光線',p:[['exp','曝光（格）',-4,4,0,.05],['con','對比',-100,100,0],['hi','亮部',-100,100,0],['sh','陰影',-100,100,0],['wh','白色',-100,100,0],['bk','黑色',-100,100,0],
+    ['temp','色溫（負＝冷、正＝暖）',-100,100,0],['tint','色調（負＝綠、正＝洋紅）',-100,100,0],['tex','紋理',-100,100,0],['clar','清晰度',-100,100,0],['dz','去除霧氣',-100,100,0],['vib','自然飽和度',-100,100,0],['sat','飽和度',-100,100,0]]};
+  const LIN=new Float32Array(256);for(let i=0;i<256;i++){const v=i/255;LIN[i]=v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);}
+  const GAM=new Float32Array(4097);for(let i=0;i<=4096;i++){const v=i/4096;GAM[i]=v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055;}
+  const toG=v=>v<=0?0:v>=1?1:GAM[(v*4096)|0];
+  const ss=(x,a,b)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
+  function toneLut(p){const N=1024,T=new Float32Array(N+1),C=p.con/100,H=p.hi/100,Sh=p.sh/100,Wh=p.wh/100,Bk=p.bk/100;
+    for(let i=0;i<=N;i++){let v=i/N;
+      // 黑白端點：白色正＝把接近白的拉到全白，黑色負＝把接近黑的壓到全黑
+      const wp=1-Wh*.25,bp=-Bk*.12;v=(v-bp)/(wp-bp);
+      // 陰影／亮部：只動暗半邊／亮半邊，邊界柔和
+      if(Sh)v=v+Sh*.42*v*Math.pow(1-v,2)*1.6*(v<0?0:1);
+      if(H)v=v+H*.42*(1-v)*v*v*1.6*(v>1?0:1);
+      // 對比：以中灰為中心的柔和 S 曲線
+      if(C){const x=Math.max(0,Math.min(1,v)),s=x<.5?.5*Math.pow(2*x,1+C*.9):1-.5*Math.pow(2*(1-x),1+C*.9);v=C>0?s:x+(s-x);}
+      T[i]=Math.max(0,Math.min(1,v));}
+    return T;}
+  function rawFilter(src,p,res){const W=src.width,H=src.height,ctx=src.getContext('2d'),id=ctx.getImageData(0,0,W,H),A=id.data,n=W*H;
+    const ex=Math.pow(2,p.exp||0),t=(p.temp||0)/100,ti=(p.tint||0)/100,kr=ex*(1+t*.32)*(1+ti*.08),kg=ex*(1-ti*.22),kb=ex*(1-t*.32)*(1+ti*.08);
+    const T=toneLut(p),N=1024,needTone=p.con||p.hi||p.sh||p.wh||p.bk;
+    const F=new Float32Array(n*3);
+    for(let i=0,j=0;i<A.length;i+=4,j+=3){let r=toG(LIN[A[i]]*kr),g=toG(LIN[A[i+1]]*kg),b=toG(LIN[A[i+2]]*kb);
+      if(needTone){const L=.2126*r+.7152*g+.0722*b,L2=T[Math.max(0,Math.min(N,(L*N)|0))];
+        // 亮度照色調曲線改，顏色差照比例保留（色相不跑），對比加的時候飽和度跟著一點
+        const k=L>.002?L2/L:1,cs=1+((p.con||0)/100)*.25;if(L2>=L||L<.002){const q=(1+(Math.min(k,4)-1)*.35)*cs;r=L2+(r-L)*q;g=L2+(g-L)*q;b=L2+(b-L)*q;}else{r*=k;g*=k;b*=k;const m=(r+g+b)/3;r=m+(r-m)*cs;g=m+(g-m)*cs;b=m+(b-m)*cs;}}
+      F[j]=r;F[j+1]=g;F[j+2]=b;}
+    // 局部對比用的模糊亮度（在縮小圖上算）
+    const lumCv=(rad)=>{const f=Math.max(1,Math.min(16,rad/3)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f)),c=mk(sw,sh),x=c.getContext('2d'),d=x.createImageData(sw,sh),D=d.data;
+      for(let y=0;y<sh;y++){const yy=Math.min(H-1,Math.floor((y+.5)*H/sh));for(let xx=0;xx<sw;xx++){const sx=Math.min(W-1,Math.floor((xx+.5)*W/sw)),j=(yy*W+sx)*3,v=Math.max(0,Math.min(255,(.2126*F[j]+.7152*F[j+1]+.0722*F[j+2])*255)),o=(y*sw+xx)*4;D[o]=D[o+1]=D[o+2]=v;D[o+3]=255;}}
+      x.putImageData(d,0,0);const bl=blurCvF(c,rad/f),u=mk(W,H),uc=u.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(bl,0,0,W,H);return uc.getImageData(0,0,W,H).data;};
+    const short=Math.min(W,H),cl=(p.clar||0)/100,tx=(p.tex||0)/100,dz=(p.dz||0)/100;
+    const BC=cl?lumCv(Math.max(4,short*.035)):null,BT=tx?lumCv(Math.max(1.2,res*2.2)):null;
+    let DK=null;if(dz){const f=Math.max(1,Math.round(short/300)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f)),c=mk(sw,sh),x=c.getContext('2d'),d=x.createImageData(sw,sh),D=d.data;
+      for(let y=0;y<sh;y++){const yy=Math.min(H-1,Math.floor((y+.5)*H/sh));for(let xx=0;xx<sw;xx++){const sx=Math.min(W-1,Math.floor((xx+.5)*W/sw)),j=(yy*W+sx)*3,o=(y*sw+xx)*4;D[o]=D[o+1]=D[o+2]=Math.max(0,Math.min(255,Math.min(F[j],F[j+1],F[j+2])*255));D[o+3]=255;}}
+      x.putImageData(d,0,0);const bl=blurCvF(c,Math.max(3,sw/40)),u=mk(W,H),uc=u.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(bl,0,0,W,H);DK=uc.getImageData(0,0,W,H).data;}
+    const vb=(p.vib||0)/100,st=(p.sat||0)/100;
+    for(let i=0,j=0;i<A.length;i+=4,j+=3){let r=F[j],g=F[j+1],b=F[j+2];
+      if(BC||BT){const L=.2126*r+.7152*g+.0722*b;let d=0;const mw=1-Math.pow(Math.abs(2*L-1),2)*.7;
+        if(BC)d+=(L-BC[i]/255)*cl*.9*mw;if(BT)d+=(L-BT[i]/255)*tx*1.1;r+=d;g+=d;b+=d;}
+      if(DK){const h=Math.min(.92,Math.max(0,DK[i]/255)*Math.abs(dz)*.85);if(dz>0){const q=1/(1-h);r=(r-h)*q;g=(g-h)*q;b=(b-h)*q;const m=(r+g+b)/3,k=1+dz*.25;r=m+(r-m)*k;g=m+(g-m)*k;b=m+(b-m)*k;}else{r=r*(1-h)+h;g=g*(1-h)+h;b=b*(1-h)+h;}}
+      if(vb||st){const L=.2126*r+.7152*g+.0722*b,mx=Math.max(r,g,b),mn=Math.min(r,g,b),s=mx>0?(mx-mn)/mx:0;
+        // 自然飽和度：淡的顏色加得多、膚色（偏橘紅）減半；飽和度：全部一樣
+        const skin=r>g&&g>b&&(r-b)>.06?.5:1;let k=1+st+(vb>0?vb*(1-s)*skin*1.2:vb*.9);k=Math.max(0,k);r=L+(r-L)*k;g=L+(g-L)*k;b=L+(b-L)*k;}
+      A[i]=r*255+.5;A[i+1]=g*255+.5;A[i+2]=b*255+.5;}
+    const o=mk(W,H);o.getContext('2d').putImageData(id,0,0);return o;}
+  window.__psRaw=rawFilter;
+  const PV=4e6,_rf=runFilter;
+  runFilter=function(src,k,p,res){if(k!=='raw')return _rf.apply(this,arguments);const W=src.width,H=src.height;
+    if(window.fdlg&&W*H>PV||(typeof fdlg!=='undefined'&&fdlg&&W*H>PV)){const s=Math.sqrt(PV/(W*H)),w=Math.max(1,Math.round(W*s)),h=Math.max(1,Math.round(H*s)),c=mk(w,h),x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);
+      const r=rawFilter(c,p,res*s),u=mk(W,H),uc=u.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(r,0,0,W,H);u.__lowres=1;return u;}
+    return rawFilter(src,p,res);};
+  const _fd=filterDialog;
+  filterDialog=function(l,i){_fd.apply(this,arguments);const d=document.getElementById('fDlg');if(!d)return;
+    if(l.sf[i]&&l.sf[i].k==='raw'){d.style.top='60px';d.style.width='320px';d.style.maxHeight='calc(100vh - 80px)';d.style.overflow='auto';
+      const note=el('div','','大照片調的時候先用比較小的預覽，按確定後會用原尺寸算一次。');note.style.cssText='color:var(--mut,#999);font-size:11px;margin-top:4px';d.querySelector('.btns').before(note);}
+    d.querySelectorAll('.btns button').forEach(b=>{const f0=b.onclick;b.onclick=function(){const r=f0.apply(this,arguments);try{fCache.delete(l.bmp);}catch(e){}dirty();return r;};});};
+  addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||!e.shiftKey||e.altKey||e.key.toLowerCase()!=='a')return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;if(document.querySelector('dialog[open]'))return;
+    e.preventDefault();e.stopPropagation();const l=S.layers.find(x=>x.id===S.sel);if(!l||l.type==='adjust'||l.type==='group')return toast('先選一個圖片圖層（文字、形狀會先變成圖片）');filterUI('raw');},true);
+})();
