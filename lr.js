@@ -2542,3 +2542,88 @@ window.lrRedEye=(function(){
   reg('develop.autoEach','每張照片各自跑一鍵變好看','ids（不給＝多選的）',a=>({nocommit:true,result:autoEach(a&&a.ids)}));
   window.lrQuickDev={nudge,autoEach,open};
 })();
+
+/* v344 沖印版面（像相片軟體列印模組的「照片組合／自訂套件」，做法自己寫）：一張照片照實際公分印在相紙上，
+   單張滿版、指定尺寸、或同一個尺寸排滿一整張（證件照 1 吋／2 吋放在 4×6 相紙）。每張照片一頁，匯出 PDF（紙張照毫米）或 JPG（照 dpi）。 */
+(function(){
+  const PAPER={'4x6':[101.6,152.4],'5x7':[127,177.8],'6x8':[152.4,203.2],a5:[148,210],a4:[210,297],letter:[215.9,279.4]};
+  const PN={'4x6':'4×6 吋相紙','5x7':'5×7 吋相紙','6x8':'6×8 吋相紙',a5:'A5',a4:'A4',letter:'Letter'};
+  const SIZES={'1in':[28,35,'1 吋（2.8×3.5 公分）'],'2in':[35,45,'2 吋／護照（3.5×4.5 公分）'],'2inb':[42,47,'2 吋大頭（4.2×4.7 公分）'],sq5:[50,50,'5×5 公分（簽證方形）'],
+    card:[90,54,'名片 9×5.4 公分'],'3x5':[88.9,127,'3×5 吋'],'4x6':[101.6,152.4,'4×6 吋'],'5x7':[127,177.8,'5×7 吋']};
+  const KEY='raby_lr_printlay';const D={mode:'package',paper:'4x6',orient:'auto',size:'2in',w:35,h:45,fill:true,count:0,gap:2,margin:3,cut:true,dpi:300,fmt:'pdf',ax:.5,ay:.45,bg:'#ffffff'};
+  const cfg=()=>{try{return Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return Object.assign({},D);}};
+  const save=o=>{try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}};
+  function cellMM(o){if(o.size==='custom')return[+o.w||35,+o.h||45];const s=SIZES[o.size];if(!s)throw new Error('沒有這個尺寸：'+o.size);return[s[0],s[1]];}
+  /* 算版面：回傳紙張（毫米）和每格的位置（毫米） */
+  function plan(o,photoAR){const pp=PAPER[o.paper];if(!pp)throw new Error('沒有這種紙：'+o.paper);const m=Math.max(0,+o.margin||0),g=Math.max(0,+o.gap||0);
+    const tries=o.orient==='p'?[[pp[0],pp[1]]]:o.orient==='l'?[[pp[1],pp[0]]]:[[pp[0],pp[1]],[pp[1],pp[0]]];let best=null;
+    for(const [PW,PH] of tries){let cells=[];
+      if(o.mode==='single'){const w=PW-2*m,h=PH-2*m;let cw=w,ch=h;if(!o.fill&&photoAR){if(w/h>photoAR)cw=h*photoAR;else ch=w/photoAR;}cells=[{x:(PW-cw)/2,y:(PH-ch)/2,w:cw,h:ch}];
+        const sc=o.fill?1:cw*ch/(w*h);if(!best||sc>best.score+1e-6)best={PW,PH,cells,score:sc};continue;}
+      let [cw,ch]=cellMM(o);
+      if(o.mode==='size'){if(cw>PW-2*m+1e-6||ch>PH-2*m+1e-6){[cw,ch]=[ch,cw];if(cw>PW-2*m+1e-6||ch>PH-2*m+1e-6)continue;}cells=[{x:(PW-cw)/2,y:(PH-ch)/2,w:cw,h:ch}];if(!best)best={PW,PH,cells,score:1};continue;}
+      for(const rot of [0,1]){const a=rot?ch:cw,b=rot?cw:ch;const cols=Math.floor((PW-2*m+g+1e-6)/(a+g)),rows=Math.floor((PH-2*m+g+1e-6)/(b+g));let n=cols*rows;if(n<1)continue;
+        const lim=o.count>0?Math.min(n,o.count|0):n;const gw=cols*a+(cols-1)*g,gh=rows*b+(rows-1)*g,x0=(PW-gw)/2,y0=(PH-gh)/2;const cs=[];
+        for(let i=0;i<lim;i++)cs.push({x:x0+(i%cols)*(a+g),y:y0+Math.floor(i/cols)*(b+g),w:a,h:b,rot:!!rot});
+        const sc=lim+(rot?-.01:0)+(PW<=PH?.001:0);if(!best||sc>best.score)best={PW,PH,cells:cs,score:sc,cols,rows};}}
+    if(!best)throw new Error('這個尺寸比紙張（扣掉留白）還大，放不下');return best;}
+  async function render(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+    const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
+  function put(x,im,X,Y,W,H,o,rot){x.save();x.beginPath();x.rect(X,Y,W,H);x.clip();
+    let w=W,h=H;if(rot){x.translate(X+W/2,Y+H/2);x.rotate(-Math.PI/2);w=H;h=W;x.translate(-w/2,-h/2);}else x.translate(X,Y);
+    const iw=im.width,ih=im.height;const s=o.fill?Math.max(w/iw,h/ih):Math.min(w/iw,h/ih),dw=iw*s,dh=ih*s;
+    const ox=o.fill?(w-dw)*Math.min(1,Math.max(0,o.ax)):(w-dw)/2,oy=o.fill?(h-dh)*Math.min(1,Math.max(0,o.ay)):(h-dh)/2;x.imageSmoothingQuality='high';x.drawImage(im,ox,oy,dw,dh);x.restore();}
+  async function pages(list,o,onP){const out=[];
+    for(let i=0;i<list.length;i++){const p=list[i];if(onP)onP(i,list.length);
+      const ar=(()=>{const g=geomM(p,p.s,400);return g.w/g.h;})();const pl=plan(o,ar);const k=o.dpi/25.4,W=Math.round(pl.PW*k),H=Math.round(pl.PH*k);
+      if(W*H>9e7)throw new Error('紙張太大或解析度太高（超過 9000 萬像素），請降低 dpi');
+      const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle=o.bg;x.fillRect(0,0,W,H);
+      const big=pl.cells.reduce((a,q)=>Math.max(a,q.w,q.h),0)*k;let im=await render(p,Math.min(8192,Math.ceil(big*1.05)));
+      for(const q of pl.cells)put(x,im,q.x*k,q.y*k,q.w*k,q.h*k,o,q.rot);
+      if(o.cut&&pl.cells.length>1||o.cut&&o.mode==='size'){x.strokeStyle='rgba(0,0,0,.28)';x.lineWidth=Math.max(1,.12*k);
+        for(const q of pl.cells)x.strokeRect(q.x*k+.5,q.y*k+.5,q.w*k-1,q.h*k-1);}
+      out.push({c,mmW:pl.PW,mmH:pl.PH,n:pl.cells.length});await new Promise(r=>setTimeout(r,0));}
+    return out;}
+  function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));
+    if(w==='all')return vis;if(w==='cur')return L.photos.filter(p=>p.id===L.cur);return sel.length>1?sel:L.photos.filter(p=>p.id===L.cur);}
+  async function make(a){const o=Object.assign(cfg(),a||{});if(o.size&&o.size!=='custom'&&!SIZES[o.size])throw new Error('沒有這個尺寸：'+o.size);
+    const list=listOf(o.which,a&&a.ids);if(!list.length)throw new Error('沒有照片');const pgs=await pages(list,o,a&&a.onProgress);
+    const base=(o.name||('沖印-'+(o.mode==='single'?PN[o.paper]:o.mode==='size'?'單張':'組合'))).replace(/[\\/:*?"<>|]/g,'_');let blob,name;
+    if(o.fmt==='jpg'){const one=async c=>{const bl=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));const u=new Uint8Array(await bl.arrayBuffer());if(u[2]===0xFF&&u[3]===0xE0&&u[6]===0x4A&&u[7]===0x46){const d=o.dpi|0;u[13]=1;u[14]=d>>8&255;u[15]=d&255;u[16]=d>>8&255;u[17]=d&255;}return new Blob([u],{type:'image/jpeg'});};/* JFIF 寫進 dpi，沖印店照尺寸印 */
+      if(pgs.length===1){blob=await one(pgs[0].c);name=base+'.jpg';}else{const fs=[];for(let i=0;i<pgs.length;i++)fs.push({name:`${base}-${i+1}.jpg`,blob:await one(pgs[i].c)});blob=await rabyZip(fs);name=base+'.zip';}}
+    else{blob=await lrSheet.pdfOf(pgs);name=base+'.pdf';}
+    if(!(a&&a.noDownload))download(blob,name);
+    return{pages:pgs.length,perPage:pgs.map(q=>q.n),paperMM:[pgs[0].mmW,pgs[0].mmH],px:[pgs[0].c.width,pgs[0].c.height],bytes:blob.size,name,blob:a&&a.noDownload?blob:undefined};}
+  function info(o){try{const p=L.photos.find(q=>q.id===L.cur);const ar=p?(()=>{const g=geomM(p,p.s,400);return g.w/g.h;})():1.5;const pl=plan(o,ar);
+      const t=o.mode==='single'?'一張照片放滿':o.mode==='size'?'一張':`${pl.cells.length} 張`;return{pl,text:`${PN[o.paper]}（${pl.PW>pl.PH?'橫':'直'}）放 ${t}，每張照片一頁。`};}catch(e){return{err:e.message};}}
+  function ui(){const o=cfg();const dl=document.createElement('dialog');dl.className='plDlg';dl.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px;min-width:380px';
+    const sel=(k,opts)=>`<select data-k="${k}">${opts.map(([v,t])=>`<option value="${v}"${String(o[k])===String(v)?' selected':''}>${t}</option>`).join('')}</select>`;
+    const num=(k,mn,mx,st)=>`<input type="number" data-k="${k}" min="${mn}" max="${mx}" step="${st||1}" value="${o[k]}" style="width:64px">`;
+    const vis=window.lrVisible?lrVisible():L.photos,ns=vis.filter(p=>L.sel.has(p.id)).length;
+    dl.innerHTML=`<h3 style="margin:0 0 10px">沖印版面（照實際尺寸印）</h3><div style="display:flex;gap:14px"><div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;flex:1">
+      <span>照片</span>${sel('which',[['auto',ns>1?`選取的 ${ns} 張（每張一頁）`:'目前這張'],['all',`目前看得到的 ${vis.length} 張`]])}
+      <span>方式</span>${sel('mode',[['package','同一個尺寸排滿一張（證件照）'],['size','指定尺寸印一張'],['single','放滿整張紙']])}
+      <span>紙張</span><span>${sel('paper',Object.keys(PAPER).map(k=>[k,PN[k]]))} ${sel('orient',[['auto','自動直橫'],['p','直'],['l','橫']])}</span>
+      <span class="plSz">尺寸</span><span class="plSz">${sel('size',[...Object.keys(SIZES).map(k=>[k,SIZES[k][2]]),['custom','自訂…']])}</span>
+      <span class="plCu">自訂</span><span class="plCu">寬 ${num('w',5,400,.5)} 高 ${num('h',5,400,.5)} 公釐</span>
+      <span class="plPk">最多幾張</span><span class="plPk">${num('count',0,99)} （0＝排滿）間距 ${num('gap',0,20,.5)} 公釐</span>
+      <span>留白</span><span>${num('margin',0,40,.5)} 公釐</span>
+      <span>照片放法</span><span><label><input type="checkbox" data-k="fill"${o.fill?' checked':''}> 裁切填滿格子</label> <label class="plPk"><input type="checkbox" data-k="cut"${o.cut?' checked':''}> 裁切線</label></span>
+      <span>上下位置</span><span><input type="range" data-k="ay" min="0" max="1" step=".05" value="${o.ay}" style="width:120px"> <small style="opacity:.7">填滿時臉要多一點就往上</small></span>
+      <span>格式</span><span>${sel('fmt',[['pdf','PDF（照紙張實際大小）'],['jpg','JPG']])} ${sel('dpi',[['300','300dpi'],['350','350dpi'],['400','400dpi'],['200','200dpi']])}</span></div>
+      <canvas class="plPrev" width="170" height="230" style="background:#0002;border-radius:8px;align-self:flex-start"></canvas></div>
+      <p class="plInfo" style="opacity:.8;font-size:12px;margin:10px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">匯出</button></div>`;
+    document.body.append(dl);const rd=()=>{const r=Object.assign({},o);dl.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;r[k]=e.type==='checkbox'?e.checked:(e.type==='number'||e.type==='range'||k==='dpi')?+e.value:e.value;});return r;};
+    const upd=()=>{const r=rd();dl.querySelectorAll('.plSz').forEach(e=>e.style.display=r.mode==='single'?'none':'');dl.querySelectorAll('.plCu').forEach(e=>e.style.display=r.mode!=='single'&&r.size==='custom'?'':'none');
+      dl.querySelectorAll('.plPk').forEach(e=>e.style.display=r.mode==='package'?'':'none');const f=info(r),cv=dl.querySelector('.plPrev'),x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);
+      dl.querySelector('.plInfo').textContent=f.err||f.text;if(f.err)return;const pl=f.pl,s=Math.min(150/pl.PW,210/pl.PH),X0=(cv.width-pl.PW*s)/2,Y0=(cv.height-pl.PH*s)/2;
+      x.fillStyle='#fff';x.fillRect(X0,Y0,pl.PW*s,pl.PH*s);x.fillStyle='#8aa4c8';x.strokeStyle='#355';for(const q of pl.cells){x.fillRect(X0+q.x*s,Y0+q.y*s,q.w*s,q.h*s);x.strokeRect(X0+q.x*s+.5,Y0+q.y*s+.5,q.w*s-1,q.h*s-1);}};
+    dl.addEventListener('input',upd);dl.addEventListener('change',upd);upd();dl.querySelector('[data-x]').onclick=()=>{dl.close();dl.remove();};
+    dl.querySelector('[data-ok]').onclick=async()=>{const r=rd();save(Object.assign({},r,{which:undefined}));const b=dl.querySelector('[data-ok]');b.disabled=true;
+      try{const res=await make(Object.assign({},r,{onProgress:(i,n)=>{b.textContent=`做版面 ${i+1}/${n}`;}}));toast(`沖印版面完成：${res.pages} 頁，每頁 ${res.perPage[0]} 張`);}catch(e){toast(e.message);}dl.close();dl.remove();};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  const ref=document.getElementById('bSheet')||document.getElementById('bSurvey');if(ref){const b=el('button','','沖印版面');b.id='bPrintLay';b.title='照實際公分印：證件照排滿一張相紙、指定尺寸、放滿整張紙，匯出 PDF／JPG';b.onclick=()=>{if(!L.photos.length)return toast('請先加入照片');ui();};ref.after(b);}
+  reg('export.printLayout','照實際尺寸排沖印版面（證件照、指定尺寸、滿版）','mode（package／size／single）、paper（4x6／5x7／6x8／a5／a4／letter）、orient（auto／p／l）、size（1in／2in／2inb／sq5／card／3x5／4x6／5x7／custom）、w、h（公釐）、count、gap、margin、fill、cut、ax、ay（0-1）、dpi、fmt（pdf／jpg）、which（auto／all／cur）、ids、name、noDownload',a=>make(a||{}));
+  reg('export.printLayoutPlan','只算沖印版面會放幾張（不畫）','同 export.printLayout',a=>{const o=Object.assign(cfg(),a||{});const pl=plan(o,a&&a.ar||1.5);return{nocommit:true,result:{paperMM:[pl.PW,pl.PH],count:pl.cells.length,cols:pl.cols,rows:pl.rows,cells:pl.cells}};});
+  window.lrPrintLay={make,plan,ui,SIZES,PAPER};
+})();
