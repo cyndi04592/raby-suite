@@ -1547,3 +1547,69 @@ var aePcReset;
     box.append(row('',s,ba),row('',bs,bd),row('',be,bi),el('p','hint','關鍵影格照這層的開始和結束放（後半段的動畫會貼齊結尾），推近、慢移這類照目前的大小位置算。'));
     const kc=P.querySelector('.kcBox');kc?kc.before(box):P.append(box);};
 })();
+
+/* v265 聲音頻譜圖層（像動態軟體的「聲音頻譜」效果，做法自己寫）：`l.spec={src 聲音／影片圖層 id,k:'bars'|'mirror'|'wave'|'circle',n 條數,c1,c2,lo,hi 頻率範圍 Hz,rel 放開秒,gain %,gap 間隔 %,rnd 圓角}` 的圖片圖層（l.img 是自己的畫布，存檔不存圖）。
+   聲音先算好頻譜表（22050Hz、每秒 60 格、2048 點 FFT、96 個對數頻帶、dB 照整首第 98 百分位往下 60dB 正規化），每格照圖層時間（aeVT 換成素材時間）查表，上升立刻跟、下降照 rel 慢慢掉，所以預覽和匯出一樣。 */
+(function(){
+  const mkImg=()=>{const c=document.createElement('canvas');Object.defineProperty(c,'naturalWidth',{get(){return c.width;}});Object.defineProperty(c,'naturalHeight',{get(){return c.height;}});return c;};
+  const FR=60,NB=96,SR=22050,N=2048,TAB=new Map(),BUSY=new Set();
+  const STY=[['bars','長條（由下往上）'],['mirror','長條（上下對稱）'],['wave','波形線'],['circle','圓形放射']];
+  const DEF={k:'bars',n:48,c1:'#31a8ff',c2:'#ff4d8d',lo:40,hi:12000,rel:.18,gain:100,gap:35,rnd:true};
+  const key=s=>s.id+'|'+(s.vfile?s.vfile.name+s.vfile.size:'');
+  function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}}
+    for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<len/2;j++){const u=i+j,v=u+len/2,tr=re[v]*cr-im[v]*ci,ti=re[v]*ci+im[v]*cr;re[v]=re[u]-tr;im[v]=im[u]-ti;re[u]+=tr;im[u]+=ti;const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr;}}}}
+  async function build(s){const k=key(s);if(TAB.has(k))return TAB.get(k);if(!s.vfile)throw new Error('來源圖層沒有聲音檔');
+    const buf=await s.vfile.arrayBuffer();let ab;try{ab=await new OfflineAudioContext(1,SR,SR).decodeAudioData(buf);}catch(e){throw new Error('這個檔案讀不到聲音');}
+    const n=Math.max(1,Math.ceil(ab.duration*SR)),oc=new OfflineAudioContext(1,n,SR),src=oc.createBufferSource();src.buffer=ab;src.connect(oc.destination);src.start();const x=(await oc.startRendering()).getChannelData(0);
+    const hop=SR/FR,m=Math.ceil(x.length/hop),win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));
+    const edges=[];for(let b=0;b<=NB;b++)edges.push(Math.max(1,Math.round(30*Math.pow(11000/30,b/NB)*N/SR)));for(let b=1;b<=NB;b++)if(edges[b]<=edges[b-1])edges[b]=edges[b-1]+1;
+    const db=new Float32Array(m*NB),re=new Float32Array(N),im=new Float32Array(N);
+    for(let f=0;f<m;f++){const c=Math.round(f*hop);for(let i=0;i<N;i++){const j=c-N/2+i;re[i]=(j>=0&&j<x.length?x[j]:0)*win[i];im[i]=0;}fft(re,im);
+      for(let b=0;b<NB;b++){let q=0,cn=0;for(let i=edges[b];i<edges[b+1]&&i<N/2;i++){q+=re[i]*re[i]+im[i]*im[i];cn++;}db[f*NB+b]=10*Math.log10(q/(cn||1)+1e-12);}if(f%600===599)await new Promise(r=>setTimeout(r,0));}
+    const so=Array.from(db.filter((_,i)=>i%7===0)).sort((a,b)=>a-b),ref=so[Math.floor(so.length*.98)]||0,out=new Uint8Array(m*NB);
+    for(let i=0;i<db.length;i++)out[i]=Math.max(0,Math.min(255,Math.round((db[i]-(ref-60))/60*255)));const t={v:out,m,freq:b=>30*Math.pow(11000/30,(b+.5)/NB)};TAB.set(k,t);return t;}
+  function valuesAt(l,t){const g={...DEF,...l.spec},s=C.layers.find(q=>q.id===g.src),n=Math.max(4,Math.min(256,Math.round(g.n))),out=new Float32Array(n);if(!s||!s.vfile)return{out,ok:false};
+    const T=TAB.get(key(s));if(!T){const k=key(s);if(!BUSY.has(k)){BUSY.add(k);build(s).then(()=>{BUSY.delete(k);l._sk=null;draw();}).catch(()=>BUSY.delete(k));}return{out,ok:false};}
+    if(t<s.in||t>=s.out||s.mute)return{out,ok:true};const st=window.aeVT?aeVT(s,t):(s.vin||0)+(t-s.in);if(!(st>=0))return{out,ok:true};
+    const i1=Math.min(T.m-1,Math.floor(st*FR));if(i1<0)return{out,ok:true};const rel=Math.max(.02,Math.min(1,+g.rel||.18)),dec=Math.exp(-1/(FR*rel)),back=Math.ceil(FR*rel*4);
+    const lo=Math.max(30,+g.lo||40),hi=Math.min(11000,Math.max(lo*1.5,+g.hi||12000)),b0=NB*Math.log(lo/30)/Math.log(11000/30),b1=NB*Math.log(hi/30)/Math.log(11000/30),gn=(+g.gain||100)/100;
+    for(let k=0;k<n;k++){const a=Math.floor(b0+(b1-b0)*k/n),b=Math.max(a+1,Math.floor(b0+(b1-b0)*(k+1)/n));let v=0;for(let i=Math.max(0,i1-back);i<=i1;i++){let q=0;for(let j=a;j<b&&j<NB;j++)q=Math.max(q,T.v[i*NB+j]);v=Math.max(q/255,v*dec);}
+      out[k]=Math.min(1,Math.pow(v,1.6)*gn);}return{out,ok:true};}
+  function render(l,t,c){const g={...DEF,...l.spec},W=c.width,H=c.height,x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);const {out}=valuesAt(l,t),n=out.length;
+    const vv=i=>Math.max(.025,out[i]);x.globalAlpha=1;
+    if(g.k==='circle'){const cx=W/2,cy=H/2,r0=W*.26,L=W*.2,half=Math.ceil(n/2),th=Math.max(1.5,2*Math.PI*r0/n*(1-(+g.gap||0)/100));x.lineCap=g.rnd?'round':'butt';x.lineWidth=th;
+      for(let i=0;i<n;i++){const pos=i<half?i:n-1-i,k=Math.min(n-1,Math.round(pos*(n-1)/Math.max(1,half-1))),a=-Math.PI/2+2*Math.PI*i/n,len=vv(k)*L+th*.5,ca=Math.cos(a),sa=Math.sin(a);const gr=x.createLinearGradient(cx+ca*r0,cy+sa*r0,cx+ca*(r0+L),cy+sa*(r0+L));gr.addColorStop(0,g.c1);gr.addColorStop(1,g.c2);x.strokeStyle=gr;
+        x.beginPath();x.moveTo(cx+ca*r0,cy+sa*r0);x.lineTo(cx+ca*(r0+len),cy+sa*(r0+len));x.stroke();}return;}
+    const gr=x.createLinearGradient(0,g.k==='mirror'?H/2:H,0,0);gr.addColorStop(0,g.c1);gr.addColorStop(1,g.c2);
+    if(g.k==='wave'){const pts=[];for(let i=0;i<n;i++)pts.push([W*(i+.5)/n,H*.5-vv(i)*H*.46]);const lw=Math.max(2,H*.025);x.lineWidth=lw;x.lineJoin='round';x.lineCap='round';x.strokeStyle=gr;
+      const path=(sgn)=>{x.beginPath();x.moveTo(0,H/2);x.lineTo(pts[0][0],H/2+(pts[0][1]-H/2)*sgn);for(let i=1;i<n;i++){const a=pts[i-1],b=pts[i];x.quadraticCurveTo(a[0],H/2+(a[1]-H/2)*sgn,(a[0]+b[0])/2,H/2+((a[1]+b[1])/2-H/2)*sgn);}x.lineTo(pts[n-1][0],H/2+(pts[n-1][1]-H/2)*sgn);x.lineTo(W,H/2);};
+      const gm=x.createLinearGradient(0,0,0,H);gm.addColorStop(0,g.c2);gm.addColorStop(.5,g.c1);gm.addColorStop(1,g.c2);x.strokeStyle=gm;path(1);x.stroke();x.globalAlpha=.35;path(-1);x.stroke();x.globalAlpha=1;return;}
+    const bw=W/n,w=Math.max(1,bw*(1-(+g.gap||0)/100));x.fillStyle=gr;
+    for(let i=0;i<n;i++){const h=vv(i)*(g.k==='mirror'?H:H),X=i*bw+(bw-w)/2,Y=g.k==='mirror'?(H-h)/2:H-h;x.beginPath();if(g.rnd&&x.roundRect)x.roundRect(X,Y,w,h,Math.min(w/2,h/2));else x.rect(X,Y,w,h);x.fill();}}
+  const sizeOf=k=>k==='circle'?[1000,1000]:k==='wave'?[1600,500]:[1600,420];
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(l&&l.spec&&t0>=l.in&&t0<l.out){if(!l.img||!l.img.getContext)l.img=mkImg();const[w,h]=sizeOf((l.spec||{}).k);const c=l.img;if(c.width!==w||c.height!==h){c.width=w;c.height=h;l._sk=null;}
+      const k=JSON.stringify(l.spec)+'|'+Math.round(t0*FR);if(l._sk!==k){render(l,t0,c);l._sk=k;}}return _dl.apply(this,arguments);};
+  const _enc=rabyFast.encode;rabyFast.encode=async function(o){for(const l of C.layers.filter(l=>l.spec)){const s=C.layers.find(q=>q.id===l.spec.src);if(s&&s.vfile)try{await build(s);}catch(e){}l._sk=null;}return _enc.apply(this,arguments);};
+  const srcs=()=>C.layers.filter(l=>l.vfile&&(l.type==='audio'||l.vid));
+  const pickSrc=a=>{if(a.source!=null){const s=C.layers.find(q=>q.id===+a.source||q.name===a.source);if(!s||!s.vfile)throw new Error('找不到這個聲音／影片圖層');return s.id;}const s=srcs()[0];if(!s)throw new Error('先加一段音樂或影片（上方「＋圖片／影片／音樂」）');return s.id;};
+  function norm(g,a){g={...g};if(a.style!=null){if(!STY.some(s=>s[0]===a.style))throw new Error('style 要是 '+STY.map(s=>s[0]).join('、'));g.k=a.style;}const num=(k,v,lo,hi)=>{if(v!=null&&isFinite(+v))g[k]=Math.max(lo,Math.min(hi,+v));};
+    num('n',a.bars,4,256);num('lo',a.low,30,8000);num('hi',a.high,100,11000);num('rel',a.smooth,.02,1);num('gain',a.gain,10,400);num('gap',a.gap,0,90);if(a.color1)g.c1=String(a.color1);if(a.color2)g.c2=String(a.color2);if(a.round!=null)g.rnd=!!a.round;if(a.source!=null)g.src=pickSrc(a);g.n=Math.round(g.n);return g;}
+  function add(a){a=a||{};const g=norm({...DEF,src:pickSrc(a)},a);const l=newLayer('image',{name:'聲音頻譜',img:mkImg(),w:g.k==='circle'?45:80,x:50,y:g.k==='circle'?50:78,anIn:'fade',anOut:'none',inDur:.4,outDur:0,in:0,out:C.dur,spec:g});
+    const[w,h]=sizeOf(g.k);l.img.width=w;l.img.height=h;C.layers.push(l);C.sel=l.id;return l;}
+  const find=a=>{const l=a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l||!l.spec)throw new Error('先選一個聲音頻譜圖層');return l;};
+  window.aeSpectrum={add,build,valuesAt,STY};
+  reg('layer.addSpectrum','加聲音頻譜（長條、上下對稱、波形線、圓形放射），跟著音樂跳','source（聲音／影片圖層，不給＝第一個）, style（bars／mirror／wave／circle）, bars（條數）, color1（底部）, color2（頂部）, low, high（頻率 Hz）, smooth（放開秒）, gain（%）, gap（間隔 %）, round',a=>{const l=add(a||{});return{layer:l.id};});
+  reg('layer.spectrum','改聲音頻譜圖層','layer, 同上',a=>{const l=find(a);const old=l.spec.k;l.spec=norm(l.spec,a||{});l._sk=null;if(old!==l.spec.k){const[w,h]=sizeOf(l.spec.k);l.img.width=w;l.img.height=h;}return l.spec;});
+  const ref=$('#bGen')||$('#bAdjL');if(ref){const b=document.createElement('button');b.id='bSpec';b.textContent='＋聲音頻譜';b.title='加一個跟著音樂跳的頻譜（長條、波形、圓形），適合 Podcast、音樂影片';
+    b.onclick=async()=>{if(!srcs().length)return toast('先加一段音樂或影片（上方「＋圖片／影片／音樂」）');const v=await rabyChoose('要哪一種頻譜？',STY.map(s=>[s[0],s[1]]));if(!v)return;try{act('layer.addSpectrum',{style:v});toast('已加聲音頻譜，右邊可以換顏色、條數、靈敏度');}catch(e){toast(e.message);}};ref.after(b);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||!l.spec)return;const P=$('#props'),g={...DEF,...l.spec};const box=el('div');box.className='specBox';box.append(el('h4','','聲音頻譜'));
+    const rw=(t,c)=>{const d=el('div','row');d.style.cssText='display:flex;gap:8px;align-items:center;margin:4px 0';const s=el('span');s.textContent=t;s.style.minWidth='64px';d.append(s,c);return d;};
+    const go=(o,c)=>{try{runCmd('layer.spectrum',{layer:l.id,...o});draw();if(c){commit();buildProps();}}catch(e){toast(e.message);}};
+    const ss=el('select');ss.id='specSrc';srcs().forEach(s=>ss.append(new Option(s.name,s.id)));ss.value=g.src;ss.onchange=()=>go({source:+ss.value},1);box.append(rw('跟著',ss));
+    const ks=el('select');ks.id='specSty';STY.forEach(([k,t])=>ks.append(new Option(t,k)));ks.value=g.k;ks.onchange=()=>go({style:ks.value},1);box.append(rw('樣式',ks));
+    [['color1','c1','底部顏色'],['color2','c2','頂部顏色']].forEach(([a,k,t])=>{const c=el('input');c.type='color';c.value=g[k];c.oninput=()=>go({[a]:c.value});c.onchange=()=>commit();box.append(rw(t,c));});
+    const rg=(t,a,k,lo,hi,st)=>{const i=el('input');i.type='range';i.min=lo;i.max=hi;i.step=st||1;i.value=g[k];i.style.flex='1';i.dataset.k=k;i.oninput=()=>go({[a]:+i.value});i.onchange=()=>{commit();i.blur();};box.append(rw(t,i));};
+    rg('條數','bars','n',8,128);rg('靈敏度','gain','gain',30,300);rg('放開','smooth','rel',.03,.8,.01);rg('間隔','gap','gap',0,80);rg('最低頻率','low','lo',30,500);rg('最高頻率','high','hi',2000,11000,100);
+    const rc=el('label');const ri=el('input');ri.type='checkbox';ri.checked=!!g.rnd;ri.onchange=()=>go({round:ri.checked},1);rc.append(ri,' 圓角');box.append(rw('',rc));
+    const tip=el('div');tip.style.cssText='font-size:12px;color:var(--mut);line-height:1.5';tip.textContent='大小、位置、透明度、效果照一般圖層調；靈敏度太高會一直頂到最上面。';box.append(tip);P.prepend(box);};
+})();
