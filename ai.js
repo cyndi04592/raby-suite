@@ -1626,7 +1626,7 @@ function lazyThumb(o,tp){if(o.isMask||o.type==='text')return tp;if(!('Intersecti
   const ph=tp;ph.dataset.oid=o.id;thumbIO.observe(ph);return ph;}
 
 /* v64：只換選取時，物件面板不整個重建（4000 個物件重建一次要 0.3 秒），只改「選取中」的標示 */
-{const _bl=buildLayers;const sigOf=()=>{const a=[S.curL,S.objs.length,[...(S.lcol||[])].join(),[...(S.gcol||[])].join(),[...(S.gopen||[])].join(),JSON.stringify(S.doc.layers)];for(const o of S.objs)a.push(o.id+'|'+o.L+'|'+(o.g||'')+'|'+o.name+'|'+(o.visible?1:0)+(o.locked?1:0)+(o.isMask?1:0)+(o.tp||'')+o.type);return a.join(';');};
+{const _bl=buildLayers;const sigOf=()=>{const a=[S.curL,S.objs.length,[...(S.lcol||[])].join(),[...(S.gcol||[])].join(),[...(S.gopen||[])].join(),JSON.stringify(S.doc.layers)];for(const o of S.objs)a.push(o.id+'|'+o.L+'|'+(o.g||'')+'|'+o.name+'|'+(o.visible?1:0)+(o.locked?1:0)+(o.isMask?1:0)+(o.tp||'')+o.type+'|'+(o.fill?o.fill.t+o.fill.c:'')+'|'+(o.stroke?(o.stroke.on?1:0)+o.stroke.c+o.stroke.w:'')+'|'+(o.type==='rect'?o.w+'x'+o.h:o.type==='ellipse'?o.rx+'x'+o.ry:o.subs?o.subs.reduce((n,q)=>n+q.nodes.length,0):''));return a.join(';');};/* v343：顏色、大小改了也要重做縮圖 */
   buildLayers=function(){const box=$('#layers');let sig='';try{sig=sigOf();}catch(e){}if(sig&&box&&box.__sig===sig&&box.childElementCount){const sel=new Set(S.sel);
       for(const r of box.querySelectorAll('.layer.sub')){let on;if(r.dataset.oid)on=sel.has(+r.dataset.oid);else if(r.dataset.mem!=null){const m=r.dataset.mem.split(',');on=m.length&&m.every(i=>sel.has(+i));}else continue;r.classList.toggle('on',!!on);}
       $('#lcount').textContent=S.objs.length+' 個';return;}
@@ -3603,4 +3603,54 @@ var aiThread=(function(){
     const r=reset(objs,o);S._lbl='改尺寸線';return r;});
   reg('dim.list','列出所有尺寸線','',()=>{const seen=new Set(),out=[];S.objs.forEach(o=>{if(!o.dim||seen.has(o.g))return;seen.add(o.g);const t=S.objs.find(q=>q.g===o.g&&q.type==='text');out.push({text:t&&t.text,length:+o.dim.len.toFixed(2),unit:o.dim.u});});return{nocommit:true,result:out};});
   window.aiDim={build,measureSel,reset,fmt,snapPts};
+})();
+/* v343 全域編輯（像 Illustrator 的「全域編輯」）：選一個物件，找出畫面上形狀一樣的（同樣大小的矩形、橢圓、路徑、同樣的字），
+   之後改這一個（顏色、外框、效果、改錨點、改大小）其他的一起改，各自的位置不動。
+   S.ge={src,ids,snap:Map(id→上一步的樣子),app}；commit 包一層傳過去。 */
+(function(){
+  const r2=v=>Math.round(v*2)/2;
+  const STY=['fill','stroke','opacity','blend','sh','fx','ap','font','weight','italic','ul','ls','lh','anchor','size','text','r'];
+  function shapeKey(o){if(o.type==='rect')return'r|'+r2(o.w)+'|'+r2(o.h)+'|'+r2(o.r||0)+'|'+r2(o.rot||0);if(o.type==='ellipse')return'e|'+r2(o.rx)+'|'+r2(o.ry)+'|'+r2(o.rot||0);
+    if(o.type==='text')return't|'+o.text+'|'+(o.font||'')+'|'+r2(o.size||0)+'|'+(o.vt?1:0);
+    return null;}
+  function pathKey(o){const f=o.subs[0].nodes[0];return'p|'+r2(o.rot||0)+'|'+o.subs.map(s=>(s.closed?'c':'o')+s.nodes.map(n=>[n.x-f.x,n.y-f.y,n.ix-f.x,n.iy-f.y,n.ox-f.x,n.oy-f.y].map(r2).join(',')).join(';')).join('/');}
+  const key=o=>o.type==='path'?(o.subs&&o.subs[0]&&o.subs[0].nodes.length?pathKey(o):null):shapeKey(o);
+  const appKey=o=>JSON.stringify([o.fill,o.stroke]);
+  const ok=o=>o&&V(o)&&!Lk(o)&&!o.isMask&&!o.clipBy&&!o.sym&&!o.x3of&&!o.abrOf&&['rect','ellipse','path','text'].includes(o.type);
+  function find(src,app){const k=key(src);if(!k)throw new Error('這種物件不能全域編輯（矩形、橢圓、路徑、文字才可以）');const ak=appKey(src);return S.objs.filter(o=>o.id===src.id||(ok(o)&&key(o)===k&&(!app||appKey(o)===ak))).map(o=>o.id);}
+  function start(a){a=a||{};const src=a.object!=null?byId(+a.object):byId(S.sel[0]);if(!src)throw new Error('請先選一個物件');if(!ok(src))throw new Error('這個物件不能全域編輯（藏起來、鎖住、遮色片、符號、群組成員不行）');
+    const ids=find(src,!!a.appearance);S.ge={src:src.id,ids,app:!!a.appearance,snap:new Map(ids.map(id=>[id,clone(byId(id))]))};S.sel=[src.id];render();buildProps();
+    if(!a.quiet)toast(ids.length>1?'全域編輯：找到 '+ids.length+' 個一樣的（虛線框），改這一個其他會一起改。按 Esc 結束':'畫面上沒有跟它一樣的物件');return {count:ids.length,ids};}
+  function stop(){if(!S.ge)return false;S.ge=null;render();buildProps();return true;}
+  /* 把 a（改之前）→ b（改之後）的變化套到 o（舊的 o0） */
+  function apply(a,b,o){let ch=false;for(const k of STY){if(JSON.stringify(a[k])!==JSON.stringify(b[k])){if(b[k]===undefined)delete o[k];else o[k]=JSON.parse(JSON.stringify(b[k]));ch=true;}}
+    if(o.type==='rect'&&(a.w!==b.w||a.h!==b.h)){const cx=o.x+o.w/2,cy=o.y+o.h/2;o.w=b.w;o.h=b.h;o.x=cx-b.w/2;o.y=cy-b.h/2;ch=true;}
+    if(o.type==='ellipse'&&(a.rx!==b.rx||a.ry!==b.ry)){o.rx=b.rx;o.ry=b.ry;ch=true;}
+    if((o.type==='rect'||o.type==='ellipse'||o.type==='text')&&a.rot!==b.rot){o.rot=b.rot;ch=true;}
+    if(o.type==='path'&&b.subs){const fa=a.subs[0].nodes[0],fb=b.subs[0]&&b.subs[0].nodes[0];if(fb){const ka=pathKey(a),kb=pathKey(b);
+      if(ka!==kb){/* 形狀變了（不是只移動）：新形狀照「跟第一點的距離」放在 o 原本的位置 */const f=o.subs[0].nodes[0],dx=f.x-fa.x,dy=f.y-fa.y;o.subs=b.subs.map(s=>({...s,nodes:s.nodes.map(n=>({...n,x:n.x+dx,y:n.y+dy,ix:n.ix+dx,iy:n.iy+dy,ox:n.ox+dx,oy:n.oy+dy}))}));ch=true;}}
+      if(a.rot!==b.rot){o.rot=b.rot;ch=true;}}
+    return ch;}
+  const _c=commit;commit=function(){const G=S.ge;if(G){const live=G.ids.filter(id=>byId(id));if(live.length<2||!byId(G.src)){S.ge=null;}else{
+      /* 找出這一步誰被改了：先看主要那個，沒改就看第一個改了的 */
+      const changed=live.filter(id=>JSON.stringify(G.snap.get(id))!==JSON.stringify(byId(id)));const s=changed.includes(G.src)?G.src:changed[0];
+      if(s!=null){const a=G.snap.get(s),b=byId(s);let n=0;for(const id of live){if(id===s)continue;const o=byId(id);if(apply(a,b,o))n++;}if(n&&!S._lbl)S._lbl='全域編輯（'+(n+1)+' 個）';}
+      G.ids=live;G.snap=new Map(live.map(id=>[id,clone(byId(id))]));}}
+    return _c.apply(this,arguments);};
+  const _r=restore;restore=function(){const r=_r.apply(this,arguments);const G=S.ge;if(G){G.ids=G.ids.filter(id=>byId(id));if(G.ids.length<2)S.ge=null;else G.snap=new Map(G.ids.map(id=>[id,clone(byId(id))]));}return r;};
+  const dov=drawOverlay;drawOverlay=function(){dov();const G=S.ge;if(!G)return;const u=1/S.zoom;for(const id of G.ids){if(id===G.src)continue;const o=byId(id);if(!o)continue;const b=aabb([o]);
+      overlay.append(sv('rect',{x:b.x-3*u,y:b.y-3*u,width:b.w+6*u,height:b.h+6*u,fill:'none',stroke:'#29a3ff','stroke-width':1.5*u,'stroke-dasharray':(4*u)+' '+(3*u),'pointer-events':'none'}));}};
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.ge&&!/INPUT|TEXTAREA|SELECT/.test((e.target.tagName||''))){stop();}},true);
+  /* 選了別的、不是這一組的東西＝結束 */
+  const _bp=buildProps;buildProps=function(){const G=S.ge;if(G&&S.sel.length&&!S.sel.every(id=>G.ids.includes(id))){S.ge=null;}_bp.apply(this,arguments);const P=$('#props');if(!P)return;
+    const g=S.ge;if(!g){const o=S.sel.length===1&&byId(S.sel[0]);if(!o||!ok(o))return;const k=key(o);if(!k)return;const n=S.objs.filter(x=>x.id!==o.id&&ok(x)&&key(x)===k).length;if(!n)return;
+      const box=el('div','geBox');box.style.cssText='margin:6px 0;padding:6px 8px;border:1px dashed #29a3ff66;border-radius:10px';const b=el('button',null,'全域編輯（還有 '+n+' 個一樣的）');b.id='bGlobalEdit';b.title='改這一個，畫面上形狀一樣的會一起改（位置不動）';b.onclick=()=>{try{start({});}catch(er){toast(er.message);}};box.append(b);P.prepend(box);return;}
+    const box=el('div','geBox');box.style.cssText='margin:6px 0;padding:6px 8px;border:1px solid #29a3ff;border-radius:10px;background:#29a3ff14';
+    box.innerHTML='<b>全域編輯中：'+g.ids.length+' 個</b><div class="hint">改顏色、外框、效果、大小、錨點都會一起改；拖曳移動只動這一個。</div>';
+    const lab=el('label');const cb=el('input');cb.type='checkbox';cb.id='geApp';cb.checked=g.app;cb.onchange=()=>{try{start({object:g.src,appearance:cb.checked});}catch(er){toast(er.message);}};lab.append(cb,document.createTextNode(' 只找顏色也一樣的'));
+    const x=el('button',null,'結束全域編輯');x.id='bGlobalEnd';x.onclick=stop;box.append(lab,document.createElement('br'),x);P.prepend(box);};
+  try{const m=MENUS.find(m=>m[0]==='選取');if(m)m[1].push(null,['全域編輯（形狀一樣的一起改）…','',()=>{try{start({});}catch(e){toast(e.message);}}]);}catch(e){}
+  reg('object.globalEdit','全域編輯：改這一個，形狀一樣的物件一起改','object, appearance（true＝顏色也要一樣才算）, off（true＝結束）',a=>{if(a.off)return{nocommit:true,result:stop()};return{nocommit:true,result:start(a)};});
+  reg('object.findSame','找出形狀一樣的物件（不改）','object, appearance',a=>{const o=a.object!=null?byId(+a.object):byId(S.sel[0]);if(!o)throw new Error('請先選一個物件');return{nocommit:true,result:find(o,!!a.appearance)};});
+  window.aiGlobalEdit={start,stop,find,key};
 })();
