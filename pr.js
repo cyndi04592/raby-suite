@@ -1542,3 +1542,41 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const _ws=setWs;setWs=function(w){const r=_ws.apply(this,arguments);const s=localStorage.getItem('raby_pr_scopes');if(w==='color'&&s!=='0')show(true,true);else if(w!=='color'&&s!=='1')show(false,true);return r;};
   const s0=localStorage.getItem('raby_pr_scopes');if(s0==='1'||(s0!=='0'&&document.body.dataset.ws==='color'))show(true,true);
 })();
+/* v125 自動置中（像剪輯軟體的「自動重新構圖」，不是 AI）：橫的影片放進直的畫面時，自動找畫面裡的主體（會動的地方＋跟整體顏色差很多的地方），
+   每 0.25 秒取一格算主體的左右位置，平滑後變成位置關鍵影格，讓主體一直在畫面中間。動得很少就只設一個固定位置。
+   限制：同時有好幾個主體、背景一直在動（車流、樹葉）時會被拉走，要照實講；可以再手動改關鍵影格。 */
+(function(){
+  async function scan(c,o){const m=mediaOf(c);if(!m||m.kind!=='video'&&m.kind!=='image')throw new Error('先選一段影片');
+    if(m.kind==='image')return[{lt:0,u:.5}];
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});
+    const W=96,H=Math.max(16,Math.round(96*(v.videoHeight||9)/(v.videoWidth||16))),k=document.createElement('canvas');k.width=W;k.height=H;const x=k.getContext('2d',{willReadFrequently:true});
+    const step=o.step||.25,n=Math.max(2,Math.ceil(c.dur/step)+1),out=[];let prev=null;
+    for(let i=0;i<n;i++){const lt=Math.min(c.dur-.001,i*step),st=c.in+lt*c.speed;await new Promise(res=>{const t0=setTimeout(res,3000);v.onseeked=()=>{clearTimeout(t0);res();};v.currentTime=st;});
+      x.drawImage(v,0,0,W,H);const d=x.getImageData(0,0,W,H).data,N=W*H,lum=new Float32Array(N);let mr=0,mg=0,mb=0;for(let j=0;j<N;j++){mr+=d[j*4];mg+=d[j*4+1];mb+=d[j*4+2];lum[j]=.299*d[j*4]+.587*d[j*4+1]+.114*d[j*4+2];}mr/=N;mg/=N;mb/=N;
+      const col=new Float32Array(W);let tot=0;for(let y=0;y<H;y++)for(let xx=0;xx<W;xx++){const j=y*W+xx,ct=Math.hypot(d[j*4]-mr,d[j*4+1]-mg,d[j*4+2]-mb)/255,mo=prev?Math.abs(lum[j]-prev[j])/255:0,cb=1-.35*Math.abs(xx/W-.5)*2,w=(ct*ct*.6+mo*2.2)*cb;col[xx]+=w;tot+=w;}
+      prev=lum;/* 取權重最高的那一段（比整體平均穩，不會被兩邊的雜訊拉走） */const sm=new Float32Array(W),R=Math.max(2,Math.round(W*.08));for(let xx=0;xx<W;xx++){let s=0;for(let q=-R;q<=R;q++){const z=xx+q;if(z>=0&&z<W)s+=col[z];}sm[xx]=s;}
+      let bi=0;for(let xx=1;xx<W;xx++)if(sm[xx]>sm[bi])bi=xx;let sw=0,sx=0;for(let xx=Math.max(0,bi-R*2);xx<=Math.min(W-1,bi+R*2);xx++){sw+=col[xx];sx+=col[xx]*(xx+.5);}
+      out.push({lt,u:tot>1e-3&&sw>0?sx/sw/W:.5});if(o.onProgress)o.onProgress((i+1)/n);}
+    v.removeAttribute('src');v.load();return out;}
+  function smoothPath(p,maxV){const u=p.map(q=>q.u);/* 先中位數去掉跳動，再雙向平滑，最後限制移動速度 */const med=u.map((_,i)=>{const w=u.slice(Math.max(0,i-2),i+3).sort((a,b)=>a-b);return w[w.length>>1];});
+    let s=med.slice();for(let it=0;it<3;it++){s=s.map((v,i)=>((s[i-1]??v)+2*v+(s[i+1]??v))/4);}
+    for(let i=1;i<s.length;i++){const dt=p[i].lt-p[i-1].lt,d=s[i]-s[i-1],m=maxV*dt;if(Math.abs(d)>m)s[i]=s[i-1]+Math.sign(d)*m;}
+    for(let i=s.length-2;i>=0;i--){const dt=p[i+1].lt-p[i].lt,d=s[i]-s[i+1],m=maxV*dt;if(Math.abs(d)>m)s[i]=s[i+1]+Math.sign(d)*m;}return s;}
+  async function autoReframe(c,o={}){if(!c)throw new Error('先選一段影片');if(c.kind==='text'||c.kind==='nest')throw new Error('只有影片可以自動置中');const m=mediaOf(c);if(!m)throw new Error('找不到素材');
+    const sw=m.w||(m.kind==='video'?1920:1),sh=m.h||1080,W=P.w,H=P.h;
+    const pts=await scan(c,o),s=smoothPath(pts,o.speed||.35);
+    /* 換成位置 x（畫面寬 %）：cover 時影片顯示寬 Dw，主體在 u 要往反方向移；不能露出黑邊 */
+    const base=Math.max(W/sw,H/sh)*(c.scale||1),Dw=sw*base,lim=Math.max(0,(Dw-W)/2)/W*100,toX=u=>clamp(-(u-.5)*Dw/W*100,-lim,lim);
+    c.fit='cover';const xs=s.map(toX),span=Math.max(...xs)-Math.min(...xs);
+    if(lim<.5){c.kf=null;toast('這段影片的比例跟畫面差不多，不需要左右移動');return{keys:0};}
+    if(span<lim*.12||o.static){const mid=xs.slice().sort((a,b)=>a-b)[xs.length>>1];c.x=mid;c.kf=null;return{keys:0,x:mid};}
+    /* 每 0.5 秒一個關鍵影格就夠（中間線性內插），轉折明顯的地方保留 */const keys=[];for(let i=0;i<pts.length;i++){if(i%2&&i!==pts.length-1)continue;keys.push({t:+pts[i].lt.toFixed(3),x:+xs[i].toFixed(2),y:c.y||0,scale:c.scale||1,rot:c.rot||0,op:c.op??1});}
+    c.kf=keys;c.kfE='linear';c.x=keys[0].x;return{keys:keys.length,span:+span.toFixed(1)};}
+  async function run(a){const c=a&&a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();const r=await autoReframe(c,a||{});commit();buildProps&&buildProps();return r;}
+  reg('clip.autoReframe','自動置中：橫的影片放到直的畫面時，讓主體一直在中間（會加位置關鍵影格）','clip（不給＝選取的）, static（true＝只找一個固定位置）, speed（每秒最多移動畫面寬的比例，預設 0.35）',a=>run(a));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind==='text'||c.kind==='nest'||isAdjClip&&isAdjClip(c))return;const m=mediaOf(c);if(!m||m.kind!=='video')return;
+    const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面')||$('#props');const b=el('button','','自動置中（跟著主體）');b.id='bReframe';b.title='橫的影片放進直的畫面時，自動找主體、加位置關鍵影格讓它一直在中間（不是 AI）';
+    b.onclick=async()=>{b.disabled=true;const t=b.textContent;try{const r=await autoReframe(c,{onProgress:p=>{b.textContent='分析中 '+Math.round(p*100)+'%';}});commit();buildProps();toast(r.keys?'已加 '+r.keys+' 個位置關鍵影格，主體會一直在中間；不對的地方可以再拖位置修':r.x!=null?'主體幾乎沒移動，已放在固定位置':'不需要移動');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t;}};
+    const body=sec.querySelector('.pbody')||sec;body.append(b);};
+})();
