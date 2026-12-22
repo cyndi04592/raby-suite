@@ -306,7 +306,7 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
 (function(){
-  const KEYS=[[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
+  const KEYS=[[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
   function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';if(JSON.stringify(a.wa||null)!==JSON.stringify(b.wa||null))return'工作區域';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
@@ -2244,4 +2244,54 @@ var aePcReset;
       else{R('片數','n',2,36,1);R('起始角度','rot',-180,180,1);R('每秒轉幾度','sp',-180,180,1);R('範圍（0＝整個畫面）','r',0,100,1);}
       box.append(el('div','hint','用時間算的，匯出每次一樣。拼貼以圖層外框（不含旋轉）當一格；鏡射、萬花筒以圖層中心為中心，移動圖層就會換花樣。數值不能做關鍵影格。'));}
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
+/* v330 亂碼解碼＋文字內容關鍵影格（動態設計常用的「字一個個從亂碼解出來」和「同一個文字圖層在不同時間換字」，做法自己寫）：
+   `l.scr={set auto/latin/num/sym/bin/cjk,st（圖層開始後幾秒開始解）,d（解完要幾秒）,o lr/rl/mid/rand,sp（亂碼每秒換幾次）,out（最後反過來變回亂碼）,hide（還沒輪到的字不顯示＝打字機式）}`；
+   `l.stk=[{t（合成秒）,text}]`＝到那個時間換成那段字（跳著換，不是漸變）。都在 drawLayer 外層暫時換 l.text，所以字型、描邊、漸層、逐字動畫、遮罩、效果照用。
+   亂碼用固定亂數（圖層 id、第幾個字、第幾次換），匯出每次一樣。 */
+(function(){
+  const SETS={auto:['一般（英文數字＋中文）','ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'],latin:['英文大寫','ABCDEFGHIJKLMNOPQRSTUVWXYZ'],num:['數字','0123456789'],sym:['符號','#%&*+=?@$<>/\\|{}[]~^'],bin:['01（駭客感）','01'],cjk:['中文','的一是不了人我在有他這中大來上個國到說們為子和你地出道也時年得就那要下以生會自著去之過家學對可她裡後小麼心多天而能好都然沒日於起還發成事只作當想看文無開手十用主行方又如前所本見經頭面公同三已老從動兩長知民樣現分將外但身些與高意進把法此實回二理美點月明其種聲全工己話兒者向情部正名定女問力機給等幾很業最間新什打便位因重被走電四第門相次東政海口使教西再平真聽世氣信北少關并內加化由卻代軍產入先山五太水萬市眼體別處總才場師書比住員九笑性通目華報立馬命張活難神數件安表原車白應路期叫死常提感金何更反合放做系計或司利受光王果親界及今京務制解各任至清物台象記邊共風戰干接它許八特覺望直服毛林題建南影臉']};
+  const ORD=[['lr','從左到右'],['rl','從右到左'],['mid','從中間往外'],['rand','隨機']];
+  const h32=(a,b,c)=>{let x=Math.imul(a^0x9e3779b9,0x85ebca6b)^Math.imul(b+0x632be5ab,0xc2b2ae35)^Math.imul(c+7,0x27d4eb2f);x^=x>>>15;x=Math.imul(x,0x2c1b3c6d);x^=x>>>12;return (x>>>0)/4294967296;};
+  const CJK=/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
+  function srcText(l,t){const a=l.stk;if(!a||!a.length)return l.text;let s=l.text;for(const k of a){if(t>=k.t-1e-6)s=k.text;else break;}return s;}
+  function scramble(l,s,t){const c=l.scr,ch=[...String(s)],idx=ch.map((x,i)=>i).filter(i=>!/\s/.test(ch[i]));const n=idx.length;if(!n)return s;
+    const st=l.in+(+c.st||0),d=Math.max(.05,+c.d||1.2),sp=clamp(+c.sp||15,1,60),fr=Math.floor(t*sp),id=l.id|0;
+    const rank=new Map();const ord=c.o||'lr';let list=idx.slice();if(ord==='rl')list.reverse();else if(ord==='mid'){const m=(n-1)/2;list.sort((a,b)=>Math.abs(idx.indexOf(a)-m)-Math.abs(idx.indexOf(b)-m));}else if(ord==='rand')list.sort((a,b)=>h32(id,a,999)-h32(id,b,999));
+    list.forEach((i,k)=>rank.set(i,n>1?k/(n-1):0));
+    const outSt=c.out?l.out-d-.05:Infinity;
+    return ch.map((x,i)=>{if(!rank.has(i))return x;const r=rank.get(i);let done=t>=st+r*d*.85+d*.15*(r);/* 解開的時間 */
+      if(c.out&&t>=outSt){const r2=1-r;if(t>=outSt+r2*d)done=false;}
+      if(done)return x;if(c.hide&&t<st+r*d)return CJK.test(x)?'\u3000':' ';
+      const set=(c.set||'auto')==='auto'?(CJK.test(x)?SETS.cjk[1]:SETS.auto[1]):SETS[c.set]?SETS[c.set][1]:SETS.auto[1];
+      const q=[...set];let y=q[Math.floor(h32(id,i,fr)*q.length)];if(c.set!=='cjk'&&CJK.test(x)&&!/cjk|auto/.test(c.set||'auto'))y=y+'';return y;}).join('');}
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!l||l.type!=='text'||(!l.scr&&!(l.stk&&l.stk.length)))return _dl.apply(this,arguments);
+    const old=l.text;let s=srcText(l,t0);if(l.scr)s=scramble(l,s,t0);l.text=s;try{return _dl.apply(this,arguments);}finally{l.text=old;}};
+  function setScr(l,a){if(l.type!=='text')throw new Error('亂碼解碼只能用在文字圖層');if(a.off){delete l.scr;return null;}
+    const c={set:'auto',st:0,d:1.2,o:'lr',sp:15,...(l.scr||{})};if(a.set!=null){if(!SETS[a.set])throw new Error('set 只能是 '+Object.keys(SETS).join('、'));c.set=a.set;}
+    if(a.order!=null){if(!ORD.some(x=>x[0]===a.order))throw new Error('order 只能是 lr、rl、mid、rand');c.o=a.order;}
+    if(a.start!=null)c.st=clamp(+a.start||0,0,600);if(a.dur!=null)c.d=clamp(+a.dur||1.2,.05,60);if(a.speed!=null)c.sp=clamp(+a.speed||15,1,60);if(a.out!=null)c.out=!!a.out;if(a.hide!=null)c.hide=!!a.hide;l.scr=c;return c;}
+  function srcKey(l,a){if(l.type!=='text')throw new Error('文字內容關鍵影格只能用在文字圖層');const act=a.action||'add';let arr=(l.stk||[]).slice();
+    if(act==='list')return arr;if(act==='clear'){delete l.stk;return [];}
+    const t=a.t!=null?clamp(+a.t,0,C.dur):C.t;
+    if(act==='remove'){const i=a.index!=null?(+a.index)-1:arr.findIndex(k=>Math.abs(k.t-t)<.5/C.fps);if(i<0||!arr[i])throw new Error('這個時間沒有換字點');arr.splice(i,1);}
+    else{if(a.text==null)throw new Error('要給 text（換成什麼字）');const tx=String(a.text).slice(0,500);const i=arr.findIndex(k=>Math.abs(k.t-t)<.5/C.fps);if(i>=0)arr[i]={t:arr[i].t,text:tx};else arr.push({t:Math.round(t*C.fps)/C.fps,text:tx});arr.sort((x,y)=>x.t-y.t);}
+    if(arr.length)l.stk=arr;else delete l.stk;return arr;}
+  reg('text.scramble','亂碼解碼：字從亂碼一個個解出來','layer, set（'+Object.keys(SETS).join('、')+'）, start（圖層開始後幾秒）, dur（解完幾秒）, order（lr、rl、mid、rand）, speed（亂碼每秒換幾次）, out（結尾變回亂碼）, hide（還沒輪到的字先不顯示）, off',a=>{const l=cmdLayer(a);const r=setScr(l,a);commit();buildProps&&buildProps();return{nocommit:true,result:r};});
+  reg('text.sourceKey','文字內容關鍵影格：到某個時間換成另一段字','layer, action（add、remove、clear、list）, t（秒，不給＝播放頭）, text, index（remove 用，從 1）',a=>{const l=cmdLayer(a);const r=srcKey(l,a);if((a.action||'add')==='list')return{nocommit:true,result:r};commit();buildProps&&buildProps();return{nocommit:true,result:r};});
+  window.aeScramble={scramble,srcText,SETS};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const PP=$('#props');if(!PP||!l||l.type!=='text')return;
+    const box=el('div','scrBox');box.append(el('h4','','亂碼解碼、換字'));const run=(f,a)=>{try{f(l,a);commit();buildProps();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeScr';s.append(new Option('不要',''));Object.entries(SETS).forEach(([k,v])=>s.append(new Option(v[0],k)));s.value=l.scr?l.scr.set:'';s.onchange=()=>{s.blur();run(setScr,s.value?{set:s.value}:{off:true});};box.append(row('亂碼解碼',s));
+    if(l.scr){const c=l.scr,o=el('select');ORD.forEach(([v,t])=>o.append(new Option(t,v)));o.value=c.o||'lr';o.onchange=()=>{o.blur();run(setScr,{order:o.value});};
+      const num=(v,f,w)=>{const i=el('input');i.type='number';i.step='.1';i.value=v;i.style.width=(w||54)+'px';i.onchange=()=>{i.blur();f(+i.value);};return i;};
+      box.append(row('順序',o),row('開始',num(c.st||0,v=>run(setScr,{start:v})),el('span','hint','秒後，解'),num(c.d,v=>run(setScr,{dur:v})),el('span','hint','秒')));
+      const ck=(txt,k)=>{const w=el('label');w.style.cssText='display:flex;gap:4px;align-items:center;width:auto';const i=el('input');i.type='checkbox';i.checked=!!c[k];i.onchange=()=>run(setScr,{[k]:i.checked});w.append(i,document.createTextNode(txt));return w;};
+      box.append(row('',ck('結尾變回亂碼','out'),ck('還沒輪到的先不顯示','hide')));}
+    const lst=el('div');lst.style.cssText='font-size:12px;margin:4px 0';(l.stk||[]).forEach((k,i)=>{const r=el('div');r.style.cssText='display:flex;gap:6px;align-items:center';const tt=el('span','hint',k.t.toFixed(2)+' 秒');const tx=el('span','',k.text.replace(/\n/g,' ⏎ ').slice(0,24));tx.style.flex='1';
+      const go=el('button','','跳');go.onclick=()=>{C.t=k.t;draw();};const x=el('button','','✕');x.onclick=()=>run(srcKey,{action:'remove',index:i+1});r.append(tt,tx,go,x);lst.append(r);});
+    const add=el('button','','◆ 在播放頭換成別的字…');add.id='aeSrcKey';add.onclick=async()=>{const v=await rabyAsk('從現在（'+C.t.toFixed(2)+' 秒）開始換成：',srcText(l,C.t),{multi:true});if(v==null)return;run(srcKey,{text:v});};
+    const tip=el('div','hint','換字是到那個時間直接換（不是慢慢變），原本的字＝最一開始的樣子。');tip.style.fontSize='11px';
+    box.append(el('div','hint','文字內容變化'),lst,add,tip);
+    const at=PP.querySelector('.cntBox')||PP.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else PP.append(box);};
 })();
