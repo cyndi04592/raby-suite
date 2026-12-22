@@ -1716,3 +1716,80 @@ var aePcReset;
       box.append(el('div','hint','用時間算的，匯出每次一樣。數值不能做關鍵影格；要「扭一下就恢復」用「開頭變正常」。'));}
     const at=P.querySelector('.keyBox')||P.querySelector('.esBox')||P.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
+/* v282 操控點（釘子）動畫（像 AE 的操控工具）：在圖層上釘幾根釘子，拖釘子＝圖層照釘子彎曲（最小平方剛性變形，跟 PS 操控彎曲同一套），
+   每次拖都在播放頭記一格，兩格之間慢慢變過去，所以可以做手揮、尾巴擺、旗子飄。釘子存在圖層座標（跟遮罩一樣），圖層移動縮放旋轉時跟著走。 */
+(function(){
+  const near=(a,b)=>Math.abs(a-b)<.5/(C.fps||30);let ON=false,K=null,Rg=null;
+  function mls(P,Q,x,y,al){const n=P.length;let sw=0,px=0,py=0,qx=0,qy=0;const w=new Float64Array(n);
+    for(let i=0;i<n;i++){const d2=(P[i][0]-x)**2+(P[i][1]-y)**2;if(d2<1e-9)return[Q[i][0],Q[i][1]];w[i]=1/Math.pow(d2,al);sw+=w[i];px+=w[i]*P[i][0];py+=w[i]*P[i][1];qx+=w[i]*Q[i][0];qy+=w[i]*Q[i][1];}
+    px/=sw;py/=sw;qx/=sw;qy/=sw;if(n===1)return[x-px+qx,y-py+qy];let a=0,b=0;for(let i=0;i<n;i++){const ax=P[i][0]-px,ay=P[i][1]-py,bx=Q[i][0]-qx,by=Q[i][1]-qy;a+=w[i]*(ax*bx+ay*by);b+=w[i]*(ax*by-ay*bx);}
+    const m=Math.hypot(a,b);if(m<1e-12)return[x-px+qx,y-py+qy];const c=a/m,s=b/m,vx=x-px,vy=y-py;return[c*vx-s*vy+qx,s*vx+c*vy+qy];}
+  function offAt(pn,t){const k=pn.kf||[];if(!k.length)return[0,0];if(t<=k[0].t)return[k[0].dx,k[0].dy];const L=k[k.length-1];if(t>=L.t)return[L.dx,L.dy];
+    for(let i=1;i<k.length;i++)if(t<=k[i].t){const a=k[i-1],b=k[i],p=ez('inout',(t-a.t)/Math.max(1e-6,b.t-a.t));return[a.dx+(b.dx-a.dx)*p,a.dy+(b.dy-a.dy)*p];}return[0,0];}
+  function keyAt(pn,t,dx,dy){const k=(pn.kf||[]).filter(x=>!near(x.t,t));k.push({t:+t.toFixed(4),dx:+dx.toFixed(5),dy:+dy.toFixed(5)});k.sort((a,b)=>a.t-b.t);return k;}
+  const app=(m,x,y)=>[m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f];
+  function pinsAt(l,t,ri){const m=aeMaskX(l,t,ri||0);return{m,P:l.pin.pins.map(p=>app(m,p.u,p.v)),Q:l.pin.pins.map(p=>{const o=offAt(p,t);return app(m,p.u+o[0],p.v+o[1]);})};}
+  const active=(l,t)=>l.pin&&l.pin.pins&&l.pin.pins.length&&l.pin.pins.some(p=>{const o=offAt(p,t);return Math.abs(o[0])+Math.abs(o[1])>1e-6;});
+  function tri(c,src,a,b,d,ua,ub,ud){const den=(ub[0]-ua[0])*(ud[1]-ua[1])-(ud[0]-ua[0])*(ub[1]-ua[1]);if(!den)return;
+    const m11=((b[0]-a[0])*(ud[1]-ua[1])-(d[0]-a[0])*(ub[1]-ua[1]))/den,m12=((d[0]-a[0])*(ub[0]-ua[0])-(b[0]-a[0])*(ud[0]-ua[0]))/den,m21=((b[1]-a[1])*(ud[1]-ua[1])-(d[1]-a[1])*(ub[1]-ua[1]))/den,m22=((d[1]-a[1])*(ub[0]-ua[0])-(b[1]-a[1])*(ud[0]-ua[0]))/den;
+    c.save();c.beginPath();const cx=(a[0]+b[0]+d[0])/3,cy=(a[1]+b[1]+d[1])/3,ex=p=>{const dl=Math.hypot(p[0]-cx,p[1]-cy)||1;return[p[0]+(p[0]-cx)/dl*.7,p[1]+(p[1]-cy)/dl*.7];};
+    c.moveTo(...ex(a));c.lineTo(...ex(b));c.lineTo(...ex(d));c.closePath();c.clip();c.setTransform(m11,m21,m12,m22,a[0]-m11*ua[0]-m12*ua[1],a[1]-m21*ua[0]-m22*ua[1]);
+    const sx=Math.max(0,Math.floor(Math.min(ua[0],ub[0],ud[0])-2)),sy=Math.max(0,Math.floor(Math.min(ua[1],ub[1],ud[1])-2)),sw=Math.min(src.width,Math.ceil(Math.max(ua[0],ub[0],ud[0])+2))-sx,sh=Math.min(src.height,Math.ceil(Math.max(ua[1],ub[1],ud[1])+2))-sy;if(sw>0&&sh>0)c.drawImage(src,sx,sy,sw,sh,sx,sy,sw,sh);c.restore();}
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.pin||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);const t=t0-(ri||0)*(l.rdl||0);if(!active(l,t))return _dl.apply(this,arguments);
+    const W=cv.width,H=cv.height,sx=W/C.w,sy=H/C.h;if(!K||K.width!==W||K.height!==H){K=document.createElement('canvas');K.width=W;K.height=H;}const kx=K.getContext('2d');kx.clearRect(0,0,W,H);kx.drawImage(cv,0,0);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.restore();const r=_dl.apply(this,arguments);
+    const {P,Q}=pinsAt(l,t0,ri||0);const Pp=P.map(p=>[p[0]*sx,p[1]*sy]),Qp=Q.map(p=>[p[0]*sx,p[1]*sy]);
+    /* 這層畫出來的範圍（外框＋旋轉），網格只鋪在這裡 */
+    let x0=0,y0=0,x1=W,y1=H;const bb=l._bb;if(!ri&&bb&&bb.w>0){const s=state(l,t);const cx=s.x/100*C.w*sx,cy=s.y/100*C.h*sy,ca=Math.abs(Math.cos(bb.rot*Math.PI/180)),sa=Math.abs(Math.sin(bb.rot*Math.PI/180)),hw=(bb.w*ca+bb.h*sa)/2*sx,hh=(bb.w*sa+bb.h*ca)/2*sy,mg=.04*Math.max(W,H)+(s.blur||0)*2;
+      x0=Math.max(0,Math.floor(cx-hw-mg));y0=Math.max(0,Math.floor(cy-hh-mg));x1=Math.min(W,Math.ceil(cx+hw+mg));y1=Math.min(H,Math.ceil(cy+hh+mg));}
+    const rw=Math.max(1,x1-x0),rh=Math.max(1,y1-y0);if(!Rg)Rg=document.createElement('canvas');if(Rg.width<rw||Rg.height<rh){Rg.width=Math.max(Rg.width,rw);Rg.height=Math.max(Rg.height,rh);}
+    const rg=Rg.getContext('2d');rg.clearRect(0,0,Rg.width,Rg.height);rg.drawImage(cv,x0,y0,rw,rh,0,0,rw,rh);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.drawImage(K,0,0);
+    const N=exporting?28:18,nx=Math.max(2,Math.round(N*Math.min(1,rw/rh*1.0)+(rw>rh?0:0))),ny=Math.max(2,Math.round(N*Math.min(1,rh/rw))),al=(l.pin.st||1),G=[],U=[];
+    for(let j=0;j<=ny;j++){G.push([]);U.push([]);for(let i=0;i<=nx;i++){const X=x0+rw*i/nx,Y=y0+rh*j/ny;G[j].push(mls(Pp,Qp,X,Y,al));U[j].push([X-x0,Y-y0]);}}
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){tri(ctx,Rg,G[j][i],G[j][i+1],G[j+1][i],U[j][i],U[j][i+1],U[j+1][i]);tri(ctx,Rg,G[j][i+1],G[j+1][i+1],G[j+1][i],U[j][i+1],U[j+1][i+1],U[j+1][i]);}
+    ctx.restore();return r;};
+  /* 畫面上的釘子 */
+  const _d=draw;draw=function(){const r=_d.apply(this,arguments);const l=sel();if(!l||!l.pin||!l.pin.pins.length||C.playing||exporting||C.t<l.in||C.t>=l.out||!(ON||l.pin.show!==false))return r;
+    const {Q}=pinsAt(l,C.t,0),rr=cv.getBoundingClientRect(),s=6*C.w/rr.width;ctx.save();ctx.lineWidth=s/3;Q.forEach((q,i)=>{const pn=l.pin.pins[i],k=(pn.kf||[]).some(x=>near(x.t,C.t));ctx.fillStyle=k?'#ffd400':'#ffffff';ctx.strokeStyle='#000';ctx.beginPath();ctx.arc(q[0],q[1],s,0,Math.PI*2);ctx.fill();ctx.stroke();});ctx.restore();return r;};
+  const ptOf=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*C.w,(e.clientY-r.top)/r.height*C.h];};
+  function hitPin(l,X,Y){const {Q}=pinsAt(l,C.t,0),r=cv.getBoundingClientRect(),tol=10*C.w/r.width;let b=-1,bd=tol;Q.forEach((q,i)=>{const d=Math.hypot(q[0]-X,q[1]-Y);if(d<bd){bd=d;b=i;}});return b;}
+  function addPin(l,X,Y){const m=aeMaskX(l,C.t,0),loc=aeMaskInv(m,X,Y);if(!l.pin)l.pin={pins:[],st:1};const id=(l.pin.pins.reduce((a,p)=>Math.max(a,p.id),0)||0)+1;
+    /* 新釘子在「目前變形後的畫面」上點的話，要換回原本位置：用反向（Q→P）的變形近似 */
+    let u=loc[0],v=loc[1];if(active(l,C.t)){const {P,Q}=pinsAt(l,C.t,0);const back=mls(Q,P,X,Y,l.pin.st||1),b2=aeMaskInv(m,back[0],back[1]);const off=[loc[0]-b2[0],loc[1]-b2[1]];u=b2[0];v=b2[1];l.pin={...l.pin,pins:l.pin.pins.concat([{id,u,v,kf:[{t:+C.t.toFixed(4),dx:off[0],dy:off[1]}]}])};return id;}
+    l.pin={...l.pin,pins:l.pin.pins.concat([{id,u,v,kf:[{t:+C.t.toFixed(4),dx:0,dy:0}]}])};return id;}
+  function movePin(l,i,X,Y){const m=aeMaskX(l,C.t,0),loc=aeMaskInv(m,X,Y),pn=l.pin.pins[i];const kf=keyAt(pn,C.t,loc[0]-pn.u,loc[1]-pn.v);l.pin={...l.pin,pins:l.pin.pins.map((p,j)=>j===i?{...p,kf}:p)};}
+  cv.addEventListener('pointerdown',e=>{if(e.button||C.playing||!ON)return;const l=sel();if(!l||C.t<l.in||C.t>=l.out)return;e.preventDefault();e.stopImmediatePropagation();const p=ptOf(e);
+    let i=l.pin?hitPin(l,p[0],p[1]):-1;if(i>=0&&e.altKey){l.pin={...l.pin,pins:l.pin.pins.filter((_,j)=>j!==i)};if(!l.pin.pins.length)delete l.pin;commit();buildProps();draw();return;}
+    if(i<0){addPin(l,p[0],p[1]);i=l.pin.pins.length-1;commit();buildProps();draw();}
+    cv.setPointerCapture(e.pointerId);let moved=false;const mv=ev=>{const q=ptOf(ev);movePin(l,i,q[0],q[1]);moved=true;draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved){commit();buildProps();}};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&ON){ON=false;buildProps();draw();}});
+  /* 屬性面板 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','pinBox');box.append(el('h4','','操控點（釘子動畫）'));const n=l.pin?l.pin.pins.length:0;
+    const b=el('button',ON?'pri':'',ON?'完成（Esc）':'在畫面上加釘子／拖釘子');b.id='aePin';b.onclick=()=>{ON=!ON;buildProps();draw();toast(ON?'點圖層加釘子，拖釘子＝彎曲（在播放頭記一格），Alt 點釘子＝刪掉':'釘子模式關掉了');};box.append(b);
+    if(n){const st=el('select');[['0.75','柔軟'],['1','一般'],['1.5','硬']].forEach(([v,t])=>st.append(new Option(t,v)));st.value=String(l.pin.st||1);st.onchange=()=>{l.pin={...l.pin,st:+st.value};commit();draw();st.blur();};box.append(row('硬度',st));
+      const ks=[...new Set(l.pin.pins.flatMap(p=>(p.kf||[]).map(k=>k.t)))].sort((a,c)=>a-c);
+      const bt=(t,f)=>{const x=el('button','',t);x.onclick=f;return x;};const r2=el('div','btns');
+      r2.append(bt('◀',()=>{const k=ks.filter(x=>x<C.t-1e-3).pop();if(k!=null){C.t=k;draw();buildProps();}}),bt('▶',()=>{const k=ks.find(x=>x>C.t+1e-3);if(k!=null){C.t=k;draw();buildProps();}}),
+        bt('這格記住目前樣子',()=>{l.pin={...l.pin,pins:l.pin.pins.map(p=>{const o=offAt(p,C.t);return{...p,kf:keyAt(p,C.t,o[0],o[1])};})};commit();buildProps();draw();}),
+        bt('刪掉這格',()=>{l.pin={...l.pin,pins:l.pin.pins.map(p=>({...p,kf:(p.kf||[]).filter(k=>!near(k.t,C.t))}))};commit();buildProps();draw();}),
+        bt('清掉全部釘子',()=>{delete l.pin;ON=false;commit();buildProps();draw();}));box.append(r2);
+      box.append(el('div','hint',n+' 根釘子、'+ks.length+' 格動畫。先在開頭釘好（不動），再把播放頭往後移、拖釘子＝那一格的樣子。'));}
+    else box.append(el('div','hint','釘子＝固定點：至少釘 2 根（例如身體和手），拖其中一根，其他地方照著自然彎。'));
+    const at=P.querySelector('.dstBox')||P.querySelector('.keyBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+  /* 指令：位置都用畫面 % */
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.puppet','操控點（釘子）動畫：加釘子、在某個時間把釘子拖到新位置（圖層跟著彎）','layer, action（add 加釘子／move 拖釘子／remove／clear／list／stiffness）, x, y（畫面 %，加釘子的位置）, index（第幾根，從 0）, to（[x%,y%] 拖到哪）, t（秒，預設播放頭）, stiffness（0.75 柔軟／1／1.5 硬）',a=>{
+    const l=pick(a);if(!l)throw new Error('沒有選取圖層');const act=a.action||'add',t0=C.t;if(a.t!=null)C.t=+a.t;try{
+    if(act==='list')return{nocommit:true,result:(l.pin?l.pin.pins:[]).map((p,i)=>{const {Q}=pinsAt(l,C.t,0);return{index:i,x:+(Q[i][0]/C.w*100).toFixed(2),y:+(Q[i][1]/C.h*100).toFixed(2),keys:(p.kf||[]).map(k=>k.t)};})};
+    if(act==='clear'){delete l.pin;return{cleared:true};}
+    if(act==='stiffness'){if(!l.pin)throw new Error('還沒有釘子');l.pin={...l.pin,st:clamp(+a.stiffness||1,.5,2)};return{st:l.pin.st};}
+    if(act==='add'){if(C.t<l.in||C.t>=l.out)throw new Error('這個時間圖層不在畫面上');addPin(l,(+a.x||50)/100*C.w,(+a.y||50)/100*C.h);if(a.stiffness)l.pin={...l.pin,st:clamp(+a.stiffness,.5,2)};return{index:l.pin.pins.length-1,count:l.pin.pins.length};}
+    const i=+a.index||0;if(!l.pin||!l.pin.pins[i])throw new Error('沒有第 '+i+' 根釘子');
+    if(act==='remove'){l.pin={...l.pin,pins:l.pin.pins.filter((_,j)=>j!==i)};if(!l.pin.pins.length)delete l.pin;return{removed:i};}
+    if(act==='move'){const to=a.to||[a.x,a.y];movePin(l,i,(+to[0])/100*C.w,(+to[1])/100*C.h);return{index:i,t:C.t};}
+    throw new Error('action 要是 add／move／remove／clear／list／stiffness');}finally{C.t=t0;}});
+  window.aePuppet={offAt,pinsAt,mls,on:v=>{ON=!!v;}};
+})();
