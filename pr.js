@@ -1864,3 +1864,65 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const b=uiBtn('用聲音對齊',async()=>{b.disabled=true;toast('正在比對聲音…');try{const r=await syncAudio(c);commit();const ref=P.clips.find(x=>x.id===r.ref);toast('已對齊到「'+(ref&&mediaOf(ref)?mediaOf(ref).name:'參考片段')+'」，'+(Math.abs(r.moved)>=.005?'移動 '+r.moved.toFixed(2)+' 秒':'位置不用動')+(r.in>0.005?'、前面剪掉 '+r.in.toFixed(2)+' 秒':'')+'（相似度 '+r.confidence+' 倍，越高越可靠）');}catch(e){toast(e.message);}b.disabled=false;});
     b.id='bSyncA';b.title='另外錄的聲音或第二台相機：照聲音自動對齊到別條軌道上的片段（要錄到同一段聲音）';const sec=h.parentNode,box=sec&&sec.querySelector('.dnBox');if(box)box.after(b);else if(sec&&sec.classList.contains('psec'))sec.append(b);else h.after(b);}catch(e){}};
 })();
+/* v152 剪輯工具（學專業剪輯軟體的修剪做法）：P.etool＝sel 選取（V）／ripple 波紋修剪（B）／roll 滾動修剪（N）／slip 內滑（Y）／slide 外滑（U）。
+   拖曳時每次從按下那一刻的片段狀態重算（trimOp），所以來回拖不會累積誤差。指令 clip.ripple／clip.roll／clip.slip／clip.slide、edit.tool。 */
+(function(){
+  P.etool='sel';const EPS=.03,MIN=.1;
+  const spd=c=>c.speed||1,same=c=>P.clips.filter(k=>k.id!==c.id&&k.track===c.track&&(k.nest||0)===(c.nest||0));
+  const head=c=>hasSrc(c)&&c.kind!=='nest'?(c.in||0)/spd(c):Infinity,tail=c=>{if(!hasSrc(c)||c.kind==='nest')return Infinity;const m=mediaOf(c);return m?(m.dur-(c.in||0))/spd(c)-c.dur:Infinity;};
+  const prevOf=c=>same(c).find(k=>Math.abs(k.start+k.dur-c.start)<EPS),nextOf=c=>same(c).find(k=>Math.abs(k.start-(c.start+c.dur))<EPS);
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const trimL=(c,d)=>{c.start+=d;c.dur-=d;if(hasSrc(c)&&c.kind!=='nest')c.in=(c.in||0)+d*spd(c);};
+  // 回傳實際用到的位移（受素材長度、最短 0.1 秒限制）
+  const OPS={
+    ripple(c,side,d){const after=same(c).filter(k=>k.start>=c.start+c.dur-EPS);let dd;
+      if(side==='r'){dd=clamp(d,MIN-c.dur,tail(c));c.dur+=dd;after.forEach(k=>k.start+=dd);}
+      else{dd=clamp(d,-head(c),c.dur-MIN);if(hasSrc(c)&&c.kind!=='nest')c.in=(c.in||0)+dd*spd(c);c.dur-=dd;after.forEach(k=>k.start-=dd);}
+      return dd;},
+    roll(c,side,d){const a=side==='r'?c:prevOf(c),b=side==='r'?nextOf(c):c;if(!a||!b)throw new Error('這一邊沒有緊接著的片段，滾動修剪要在兩段接在一起的地方用（可以改用一般拖曳或波紋修剪）');
+      const dd=clamp(d,Math.max(MIN-a.dur,-head(b)),Math.min(b.dur-MIN,tail(a)));a.dur+=dd;trimL(b,dd);return dd;},
+    slip(c,side,d){if(!hasSrc(c)||c.kind==='nest')throw new Error('內滑只能用在影片和聲音（圖片、字幕沒有前後內容可以滑）');
+      const m=mediaOf(c),lo=-(m.dur-(c.in||0))+c.dur*spd(c),hi=c.in||0;const dIn=clamp(-d*spd(c),-hi,-lo);c.in=(c.in||0)+dIn;return-dIn/spd(c);},
+    slide(c,side,d){const p=prevOf(c),n=nextOf(c);if(!p&&!n)throw new Error('外滑要用在前後有接著片段的地方（前後片段會跟著變長變短）');
+      let lo=-c.start,hi=Infinity;if(p)lo=Math.max(lo,MIN-p.dur,-Infinity);if(p)hi=Math.min(hi,tail(p));if(n){hi=Math.min(hi,n.dur-MIN);lo=Math.max(lo,-head(n));}
+      if(!p){const pe=same(c).filter(k=>k.start+k.dur<=c.start+EPS).reduce((a,k)=>Math.max(a,k.start+k.dur),0);lo=Math.max(lo,pe-c.start);}
+      if(!n){const ns=same(c).filter(k=>k.start>=c.start+c.dur-EPS).reduce((a,k)=>Math.min(a,k.start),Infinity);hi=Math.min(hi,ns-c.start-c.dur);}
+      const dd=clamp(d,lo,hi);if(p)p.dur+=dd;c.start+=dd;if(n)trimL(n,dd);return dd;}};
+  window.prTrim=OPS;
+  const NAMES={sel:'選取',ripple:'波紋修剪',roll:'滾動修剪',slip:'內滑',slide:'外滑'},KEYS={sel:'v',ripple:'b',roll:'n',slip:'y',slide:'u'};
+  const TIPS={sel:'一般拖曳：移動片段、拉頭尾改長度',ripple:'拉片段頭尾改長度，後面的片段自動跟著往前／往後，不留空隙',roll:'拉兩段接在一起的地方，前一段變長、後一段就變短（總長不變）',slip:'拖片段本身：位置和長度不變，換成素材裡前面或後面的內容',slide:'拖片段本身：內容不變，在前後兩段之間左右移動（前後片段自動變長變短）'};
+  const _cd=clipDrag;
+  clipDrag=function(e,c,mode){const t=P.etool;if(t==='sel'||e.button!==0||e.altKey)return _cd.apply(this,arguments);
+    const useMove=t==='slip'||t==='slide',useEdge=t==='ripple'||t==='roll';if((useMove&&mode!=='move')||(useEdge&&mode==='move'))return _cd.apply(this,arguments);
+    e.stopPropagation();if(P.sel!==c.id){P.sel=c.id;markSel();buildProps();}
+    if(trackLocked(c)){toast('「'+trackOf(c.track).name+'」鎖住了，要先解開');return;}
+    if(c.kind==='nest'&&t!=='ripple'){toast('巢狀片段不能用'+NAMES[t]+'，請用一般拖曳');return;}
+    const snapAll=P.clips.map(k=>[k,cpClip(k)]),x0=e.clientX;let moved=false,err=null,last=0;
+    const reset=()=>snapAll.forEach(([k,o])=>{k.start=o.start;k.dur=o.dur;k.in=o.in;});
+    const paint=()=>snapAll.forEach(([k])=>{const d=document.querySelector(`.clip[data-id="${k.id}"]`);if(d){d.style.left=(k.start*P.pps)+'px';d.style.width=Math.max(4,k.dur*P.pps)+'px';}});
+    const mv=ev=>{if(!moved&&Math.abs(ev.clientX-x0)<3)return;moved=true;reset();try{last=OPS[t](c,mode==='move'?null:mode,(ev.clientX-x0)/P.pps);}catch(er){err=er.message;reset();}paint();
+      const tip=document.getElementById('trimTip');if(tip){tip.style.display='block';tip.style.left=ev.clientX+14+'px';tip.style.top=ev.clientY-30+'px';tip.textContent=NAMES[t]+' '+(last>=0?'+':'')+last.toFixed(2)+' 秒'+(t==='slip'?'｜素材從 '+((c.in||0)).toFixed(2)+' 秒開始':'');}
+      if(t==='slip'||t==='slide'){cancelAnimationFrame(window.__trimRaf);window.__trimRaf=requestAnimationFrame(()=>{try{seekTo(t==='slip'?c.start+.001:c.start+.001);}catch(_){}});}};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);const tip=document.getElementById('trimTip');if(tip)tip.style.display='none';
+      if(err){toast(err);return;}if(!moved)return;window.__tlForce=true;commit();};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);};
+  function setTool(t){if(!NAMES[t])throw new Error('沒有這個工具：'+t);P.etool=t;document.querySelectorAll('#etools button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+    const tl=document.getElementById('tlScroll');if(tl)tl.dataset.etool=t;}
+  window.prSetTool=setTool;
+  reg('edit.tool','換剪輯工具','tool（sel 選取、ripple 波紋修剪、roll 滾動修剪、slip 內滑、slide 外滑）',a=>{setTool(a.tool||'sel');return{nocommit:true,result:{tool:P.etool}};});
+  const one=(name,side)=>a=>{const c=cmdClip(a);if(trackLocked(c))throw new Error('軌道鎖住了');const s=side?(a.side==='l'||a.side==='start'?'l':'r'):null;const d=OPS[name](c,s,+a.delta||0);window.__tlForce=true;return{applied:+d.toFixed(3),start:c.start,dur:c.dur,in:c.in};};
+  reg('clip.ripple','波紋修剪：改片段頭或尾的長度，後面的片段跟著移','clip、side（l 頭／r 尾）、delta（秒，正＝往右）',one('ripple',1));
+  reg('clip.roll','滾動修剪：移動兩段之間的接點（前一段變長、後一段變短）','clip、side（l＝這段開頭那個接點／r＝這段結尾那個接點）、delta（秒）',one('roll',1));
+  reg('clip.slip','內滑：位置長度不變，換素材裡前後的內容','clip、delta（秒，正＝片段往右拖＝看到更前面的內容）',one('slip',0));
+  reg('clip.slide','外滑：內容不變，在前後片段之間移動','clip、delta（秒）',one('slide',0));
+  // 介面：分割按鈕前面一組工具
+  const css=document.createElement('style');css.textContent=`#etools{display:inline-flex;gap:2px;background:var(--field,#222);border-radius:var(--r2,8px);padding:2px}#etools button{padding:3px 7px;min-width:0;font-size:12px;background:transparent;border:0}#etools button.on{background:var(--acc,#9b6cff);color:#fff}
+#trimTip{position:fixed;z-index:99;display:none;background:#000c;color:#fff;font:12px ui-monospace,monospace;padding:3px 8px;border-radius:6px;pointer-events:none}
+#tlScroll[data-etool=ripple] .clip .hl,#tlScroll[data-etool=ripple] .clip .hr{background:#f5c84288}#tlScroll[data-etool=roll] .clip .hl,#tlScroll[data-etool=roll] .clip .hr{background:#ff6b6b88}#tlScroll[data-etool=slip] .clip,#tlScroll[data-etool=slide] .clip{cursor:ew-resize}`;document.head.append(css);
+  const tip=document.createElement('div');tip.id='trimTip';document.body.append(tip);
+  const g=document.createElement('span');g.id='etools';g.title='剪輯工具';
+  Object.keys(NAMES).forEach(t=>{const b=document.createElement('button');b.dataset.t=t;b.textContent=NAMES[t];b.title=TIPS[t]+'（'+KEYS[t].toUpperCase()+'）';b.onclick=()=>setTool(t);g.append(b);});
+  const ref=document.getElementById('bSplit');if(ref)ref.before(g);setTool('sel');
+  addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    const t=Object.keys(KEYS).find(x=>KEYS[x]===e.key.toLowerCase());if(!t)return;e.preventDefault();setTool(t);toast(NAMES[t]+'：'+TIPS[t]);});
+})();
