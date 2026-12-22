@@ -716,7 +716,7 @@ window.__lr.auto=auto;
     c.putImageData(im,0,0);Object.assign(ov.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});}
   let pend=0;const _r=render;render=function(){const x=_r.apply(this,arguments);if(clipOn&&!pend){pend=requestAnimationFrame(()=>{pend=0;drawClip();});}return x;};addEventListener('resize',()=>clipOn&&drawClip());
   reg('view.clipping','過曝／死黑警告（紅＝太亮沒細節、藍＝太暗沒細節）','on（true/false，不給＝切換）',a=>{clipOn=a.on!=null?!!a.on:!clipOn;drawClip();return clipOn;});
-  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||L.cropMode||L.pick)return;
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||L.cropMode||L.pick||window.__lrSurvey)return;
     const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;if(e.altKey)return;
     if(mod&&k==='a'&&!e.shiftKey){e.preventDefault();e.stopImmediatePropagation();const v=lrVisible();L.sel=new Set(v.map(p=>p.id));buildStrip();toast('已選 '+v.length+' 張（篩選中只選看得到的）');return;}
     if(mod||e.shiftKey)return;
@@ -1140,4 +1140,60 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   ctl._lbM={sync(){sel.value=lbOf().mode||'subject';sel.disabled=!cur();}};
   box.append(el('p','hint','不是 AI 深度圖：「主體清楚」用照顏色找的主體，背景複雜時邊緣可能不準；拉高模糊量時頭髮、細邊會比較硬。'));
   if(h){let n=h.nextElementSibling;while(n&&n.tagName!=='H4')n=n.nextElementSibling;if(n)P.insertBefore(box,n);else P.append(box);}else P.append(box);
+})();
+
+/* v148 圖庫格狀檢視（G）＋並排比較（N）（像專業相片軟體的 Grid／Survey 檢視，做法自己寫）：
+   #lrGrid 蓋在 #stage 上。格狀：所有看得到的照片（照篩選）大縮圖，旗標、星等、檔名、有調過的點；點＝選、Ctrl／Shift 點＝多選、點兩下或 Enter／E＝回單張、
+   方向鍵移動、P／X／U／0-5 照常（會更新格子）、滑桿改縮圖大小（記在 localStorage raby_lr_gsz）。
+   並排比較：選 2-9 張按 N，每張用 GX 照自己的調整畫成格子大小（長邊上限 1600），點一張＝變成目前這張（藍框），X 標不要後自動拿掉、只剩一張回單張。 */
+(function(){
+  const st=$('#stage');if(!st)return;const G2=el('div');G2.id='lrGrid';G2.style.cssText='position:absolute;inset:0;z-index:6;background:#121316;display:none;flex-direction:column';st.append(G2);
+  const bar=el('div');bar.style.cssText='display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--line,#2a2c31);font-size:12px;color:var(--mut,#aaa)';
+  const ttl=el('b');ttl.style.color='var(--tx,#eee)';const tip=el('span');tip.style.flex='1';const sz=el('input');sz.type='range';sz.min=100;sz.max=360;sz.value=localStorage.getItem('raby_lr_gsz')||180;sz.title='縮圖大小';sz.style.width='120px';
+  const back=el('button');back.textContent='回單張（E）';bar.append(ttl,tip,sz,back);const body=el('div');body.style.cssText='flex:1;overflow:auto;padding:10px';G2.append(bar,body);
+  let mode='';const rt=p=>p.rt||{f:0,st:0};
+  function close(){mode='';window.__lrSurvey=false;G2.style.display='none';render();}
+  back.onclick=()=>{close();};
+  sz.oninput=()=>{localStorage.setItem('raby_lr_gsz',sz.value);if(mode==='grid')buildGrid();};sz.onchange=()=>sz.blur();
+  function badge(t,p){const r=rt(p);if(r.f){const f=el('span');f.textContent=r.f===1?'⚑':'✕';f.style.cssText=`position:absolute;left:6px;top:4px;font-size:15px;color:${r.f===1?'#fff':'#ff5a5a'};text-shadow:0 0 3px #000`;t.append(f);}
+    if(r.st){const s=el('span');s.textContent='★'.repeat(r.st);s.style.cssText='position:absolute;right:6px;bottom:22px;font-size:12px;color:#ffd84a;text-shadow:0 0 3px #000';t.append(s);}
+    if(p.edited){const e=el('span');e.textContent='●';e.title='有調過';e.style.cssText='position:absolute;right:6px;top:4px;font-size:10px;color:#31a8ff';t.append(e);}if(r.f===-1)t.style.opacity='.45';}
+  function buildGrid(){const vis=lrVisible(),S2=+sz.value;ttl.textContent='格狀檢視';tip.textContent=vis.length+' 張'+(L.sel.size>1?'，選了 '+L.sel.size+' 張':'')+'　點兩下或 E 回單張，N 並排比較選取的照片，P／X／數字鍵挑片';
+    body.textContent='';body.style.display='grid';body.style.gridTemplateColumns=`repeat(auto-fill,minmax(${S2}px,1fr))`;body.style.gap='10px';body.style.alignContent='start';
+    vis.forEach((p,i)=>{const t=el('div');t.dataset.id=p.id;const on=p.id===L.cur,ms=L.sel.size>1&&L.sel.has(p.id);t.style.cssText=`position:relative;background:#1b1d21;border-radius:var(--r2,8px);padding:6px 6px 20px;cursor:pointer;outline:${on?'2px solid #31a8ff':ms?'2px solid #7fb8ff88':'1px solid transparent'};outline-offset:1px`;
+      const im=el('img');im.src=p.ethumb||p.thumb;im.draggable=false;im.loading='lazy';im.style.cssText=`width:100%;height:${S2*.72}px;object-fit:contain;display:block`;const nm=el('div');nm.textContent=p.name;nm.style.cssText='position:absolute;left:6px;right:6px;bottom:3px;font-size:11px;color:var(--mut,#999);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      t.append(im,nm);badge(t,p);
+      t.onclick=e=>{if(e.ctrlKey||e.metaKey){if(!L.sel.size)L.sel.add(L.cur);L.sel.has(p.id)&&p.id!==L.cur?L.sel.delete(p.id):L.sel.add(p.id);}else if(e.shiftKey&&L.cur!=null){const a=vis.findIndex(q=>q.id===L.cur);const[lo,h]=a<i?[a,i]:[i,a];L.sel=new Set(vis.slice(lo,h+1).map(q=>q.id));}else{L.sel=new Set();L.cur=p.id;}buildStrip();syncUI();};
+      t.ondblclick=()=>{L.sel=new Set();L.cur=p.id;close();buildStrip();syncUI();render();};body.append(t);});
+    const o=body.querySelector(`[data-id="${L.cur}"]`);if(o&&o.scrollIntoViewIfNeeded)o.scrollIntoViewIfNeeded(false);}
+  let sv=0;async function buildSurvey(){const ids=[...L.sel].filter(id=>L.photos.some(p=>p.id===id&&lrVisible().includes(p))),ps=ids.map(id=>L.photos.find(p=>p.id===id));if(ps.length<2){close();return;}
+    const my=++sv;ttl.textContent='並排比較';tip.textContent=ps.length+' 張　點一張＝選它（藍框），X 標不要會拿掉，P 留用、數字鍵打星，E 回單張';body.textContent='';body.style.display='grid';
+    const n=ps.length,cols=n<=2?2:n<=4?2:3,rows=Math.ceil(n/cols);body.style.gridTemplateColumns=`repeat(${cols},1fr)`;body.style.gridTemplateRows=`repeat(${rows},1fr)`;body.style.gap='8px';body.style.alignContent='stretch';
+    const cells=ps.map(p=>{const t=el('div');t.dataset.id=p.id;t.style.cssText=`position:relative;min-height:0;background:#0d0e10;border-radius:var(--r2,8px);outline:${p.id===L.cur?'2px solid #31a8ff':'1px solid #2a2c31'};display:flex;align-items:center;justify-content:center;overflow:hidden;padding-bottom:18px`;
+      const c=el('canvas');c.style.cssText='max-width:100%;max-height:100%;object-fit:contain';const im=el('img');im.src=p.ethumb||p.thumb;im.style.cssText='max-width:100%;max-height:100%;object-fit:contain;position:absolute;filter:blur(1px)';
+      const nm=el('div');nm.textContent=p.name;nm.style.cssText='position:absolute;left:8px;bottom:2px;font-size:11px;color:var(--mut,#999)';t.append(im,c,nm);badge(t,p);
+      t.onclick=()=>{L.cur=p.id;syncUI();cells.forEach(x=>x.t.style.outline=x.p.id===L.cur?'2px solid #31a8ff':'1px solid #2a2c31');buildStrip();};body.append(t);return{t,c,im,p};});
+    await new Promise(r=>requestAnimationFrame(r));
+    for(const x of cells){if(my!==sv)return;const r=x.t.getBoundingClientRect(),side=Math.min(1600,Math.round(Math.max(r.width,r.height-18)*(devicePixelRatio||1)));
+      try{if(window.brushPreload)await brushPreload(x.p.s);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)break;const src=geom(x.p,x.p.s,side);GX.upload(src);GX.draw(x.p.s,false);x.c.width=src.width;x.c.height=src.height;x.c.getContext('2d').drawImage(GX.canvas,0,0,src.width,src.height);x.im.remove();}catch(e){}
+      await new Promise(r=>setTimeout(r,0));}}
+  function open(m){if(!L.photos.length)return toast('請先加入照片');if(m==='survey'&&!(L.sel.size>1))return toast('先在底片條或格狀檢視 Ctrl 點選 2 張以上，再按 N 並排比較');mode=m;window.__lrSurvey=m==='survey';G2.style.display='flex';m==='grid'?buildGrid():buildSurvey();}
+  window.lrView=v=>{if(v==='grid'||v==='survey')open(v);else close();return mode||'loupe';};
+  const _bs=buildStrip;buildStrip=function(){_bs.apply(this,arguments);if(mode==='grid')buildGrid();else if(mode==='survey'){const want=[...L.sel].filter(id=>{const p=L.photos.find(q=>q.id===id);return p&&rt(p).f!==-1&&lrVisible().includes(p);});
+      const now=[...body.children].map(t=>+t.dataset.id);if(want.length<2){L.sel=new Set();close();}else if(want.join()!==now.join()){L.sel=new Set(want);buildSurvey();}else[...body.children].forEach(t=>{const p=L.photos.find(q=>q.id===+t.dataset.id);[...t.querySelectorAll('span')].forEach(s=>s.remove());t.style.opacity='';if(p)badge(t,p);});}};
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;if(e.ctrlKey||e.metaKey||e.altKey)return;
+    const k=e.key.toLowerCase();if(k==='g'){e.preventDefault();e.stopImmediatePropagation();mode==='grid'?close():open('grid');return;}
+    if(k==='n'){e.preventDefault();e.stopImmediatePropagation();open('survey');return;}
+    if(!mode)return;
+    /* 並排比較時挑片只作用在目前這張（藍框），跟專業軟體一樣 */
+    if(mode==='survey'&&/^[pxu0-5]$/.test(k)){e.preventDefault();e.stopImmediatePropagation();const o=k==='p'?{flag:1}:k==='x'?{flag:-1}:k==='u'?{flag:0}:{stars:+k};try{runCmd('photo.rate',{ids:[L.cur],...o});}catch(er){}
+      if(k==='x'){const left=[...L.sel].filter(id=>{const q=L.photos.find(z=>z.id===id);return q&&rt(q).f!==-1;});if(left.length&&!left.includes(L.cur)){L.cur=left[0];syncUI();}buildStrip();}return;}
+    if(k==='e'||k==='enter'||k==='escape'){e.preventDefault();e.stopImmediatePropagation();close();return;}
+    if(mode==='grid'&&/^arrow/.test(k)){e.preventDefault();e.stopImmediatePropagation();const vis=lrVisible(),i=vis.findIndex(p=>p.id===L.cur),cols=Math.max(1,Math.round(body.clientWidth/((+sz.value)+10)));
+      const d=k==='arrowleft'?-1:k==='arrowright'?1:k==='arrowup'?-cols:cols,j=clamp((i<0?0:i)+d,0,vis.length-1);if(vis[j]){L.sel=new Set();L.cur=vis[j].id;buildStrip();syncUI();}}},true);
+  /* 上方按鈕 */
+  const ref=document.getElementById('bHdr')||document.getElementById('bPano');const mk=(id,t,tt,f)=>{const b=el('button');b.id=id;b.textContent=t;b.title=tt;b.onclick=f;return b;};
+  const bg=mk('bGrid','格狀（G）','所有照片大縮圖，挑片用（G 開關）',()=>mode==='grid'?close():open('grid')),bn=mk('bSurvey','並排比較（N）','選 2 張以上，並排看哪張最好',()=>open('survey'));
+  const tb=ref?ref.parentNode:document.querySelector('#top,header,.top');if(tb){if(ref)ref.before(bg,bn);else tb.append(bg,bn);}
+  reg('view.mode','切換檢視：單張、格狀、並排比較','mode（loupe 單張、grid 格狀、survey 並排比較，要先多選 2 張以上）',a=>{const m=a.mode||'grid';if(m==='survey'&&!(L.sel.size>1))throw new Error('先多選 2 張以上');window.lrView(m==='loupe'?'':m);return{nocommit:true,result:mode||'loupe'};});
 })();
