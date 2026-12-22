@@ -1137,7 +1137,7 @@ addEventListener('keydown',e=>{
   if(map[k]){setTool(map[k]);return;}
   if(e.key==='Enter'||e.key==='Escape'){if(S.pen)finishPen();else if(e.key==='Escape'){S.edit=null;setSel([]);}return;}
   if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();
-    if(S.tool==='direct'&&S.node&&byId(S.edit)){const o=byId(S.edit),s=o.subs[S.node.si];s.nodes.splice(S.node.ni,1);S.node=null;if(s.nodes.length<2){o.subs.splice(o.subs.indexOf(s),1);}if(!o.subs.length){S.objs=S.objs.filter(x=>x!==o);S.sel=[];S.edit=null;}commit();}
+    if(S.tool==='direct'&&S.node&&byId(S.edit)&&!(window.aiAnchors&&aiAnchors.tot()>1)){const o=byId(S.edit),s=o.subs[S.node.si];s.nodes.splice(S.node.ni,1);S.node=null;if(s.nodes.length<2){o.subs.splice(o.subs.indexOf(s),1);}if(!o.subs.length){S.objs=S.objs.filter(x=>x!==o);S.sel=[];S.edit=null;}commit();}
     else if(S.pen){const o=byId(S.pen);if(o){o.subs[0].nodes.pop();if(!o.subs[0].nodes.length){S.objs=S.objs.filter(x=>x!==o);S.pen=null;S.sel=[];}}commit();}
     else delSel();return;}
   if(e.key.startsWith('Arrow')){const list=selObjs().filter(o=>!o.locked);if(!list.length)return;e.preventDefault();const s=e.shiftKey?10:1,dx=e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0,dy=e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0;list.forEach(o=>translate(o,clone(o),dx,dy));render();refreshProps();clearTimeout(addEventListener.t);addEventListener.t=setTimeout(commit,400);}
@@ -1217,7 +1217,7 @@ addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTARE
   if(mod&&!e.altKey&&((k==='f'&&!e.shiftKey)||(k==='b'&&!e.shiftKey)||(k==='v'&&e.shiftKey))){e.preventDefault();e.stopImmediatePropagation();pasteInPlace(k==='f'?'front':k==='b'?'back':'place');return;}
   if(mod&&!e.altKey&&!e.shiftKey&&k==='x'){const l=selObjs();if(!l.length)return;e.preventDefault();e.stopImmediatePropagation();clip=l.map(clone);delSel();toast('已剪下');return;}
   /* 直接選取：方向鍵移動選到的錨點 */
-  if(!mod&&!e.altKey&&e.key.startsWith('Arrow')&&S.tool==='direct'&&S.node&&byId(S.edit)){e.preventDefault();e.stopImmediatePropagation();const o=byId(S.edit),n=o.subs[S.node.si]&&o.subs[S.node.si].nodes[S.node.ni];if(!n)return;const s=e.shiftKey?10:1,dx=e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0,dy=e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0;
+  if(!mod&&!e.altKey&&e.key.startsWith('Arrow')&&S.tool==='direct'&&S.node&&byId(S.edit)&&!(window.aiAnchors&&aiAnchors.tot()>1)){e.preventDefault();e.stopImmediatePropagation();const o=byId(S.edit),n=o.subs[S.node.si]&&o.subs[S.node.si].nodes[S.node.ni];if(!n)return;const s=e.shiftKey?10:1,dx=e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0,dy=e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0;
     for(const q of['x','ix','ox'])n[q]+=dx;for(const q of['y','iy','oy'])n[q]+=dy;render();clearTimeout(pasteInPlace.t);pasteInPlace.t=setTimeout(commit,400);}},true);
 reg('edit.pasteInPlace','原地貼上（位置跟複製時一樣）','where（front＝貼在選取物件前面、back＝後面、place＝最上面）',a=>{pasteInPlace(a.where||'place');});
 reg('pen.anchor','鋼筆：新增、刪除或轉換錨點','object, action（add、delete、corner＝變尖角、smooth＝變平滑）, sub, index（錨點編號）, t（add 用：0-1 在第 index 段的哪裡）',a=>{const o=cmdObj(a);if(o.type!=='path')throw new Error('這不是路徑');const si=+a.sub||0,s=o.subs[si];if(!s)throw new Error('沒有這個子路徑');const i=+a.index||0,n=s.nodes[i];if(!n)throw new Error('沒有這個錨點');
@@ -3653,4 +3653,84 @@ var aiThread=(function(){
   reg('object.globalEdit','全域編輯：改這一個，形狀一樣的物件一起改','object, appearance（true＝顏色也要一樣才算）, off（true＝結束）',a=>{if(a.off)return{nocommit:true,result:stop()};return{nocommit:true,result:start(a)};});
   reg('object.findSame','找出形狀一樣的物件（不改）','object, appearance',a=>{const o=a.object!=null?byId(+a.object):byId(S.sel[0]);if(!o)throw new Error('請先選一個物件');return{nocommit:true,result:find(o,!!a.appearance)};});
   window.aiGlobalEdit={start,stop,find,key};
+})();
+/* ---------- v349 一次選很多錨點：直接選取拖框、Shift 點、套索工具（Q）、一起移動／刪除、平均錨點 ----------
+   以前直接選取一次只能選一個錨點（S.node）。現在 NS＝Map(物件 id → Set("子路徑,第幾點"))，可以跨好幾條路徑。
+   直接選取：空白處拖框＝框住的錨點（所有看得到、沒鎖的路徑），Shift 點錨點＝加／減；拖任何一個選到的錨點＝全部一起移（Shift 鎖水平垂直）；
+   方向鍵一起移（Shift 10）；Delete 一起刪；Ctrl+Alt+J＝平均（對齊到平均位置）。套索 Q：畫一圈，圈裡的錨點被選（Shift 加、Alt 減），之後切到直接選取。 */
+(function(){
+  const NS=new Map();let D=null;
+  const tot=()=>{let n=0;NS.forEach(s=>n+=s.size);return n;};
+  const paths=()=>S.objs.filter(o=>o.type==='path'&&V(o)&&!Lk(o)&&!o.isMask);
+  const nodeOf=(o,k)=>{const[si,ni]=k.split(',').map(Number);return o.subs[si]&&o.subs[si].nodes[ni];};
+  function clear(){NS.clear();}
+  function each(f){NS.forEach((set,id)=>{const o=byId(id);if(!o){NS.delete(id);return;}set.forEach(k=>{const n=nodeOf(o,k);if(n)f(n,o,k);});});}
+  function selectIn(test,mode){if(mode!=='add'&&mode!=='sub')clear();for(const o of paths())o.subs.forEach((s,si)=>s.nodes.forEach((n,ni)=>{if(!test(n.x,n.y))return;const k=si+','+ni;let set=NS.get(o.id);if(mode==='sub'){if(set){set.delete(k);if(!set.size)NS.delete(o.id);}return;}if(!set)NS.set(o.id,set=new Set());set.add(k);}));
+    sync();return tot();}
+  function sync(){const ids=[...NS.keys()];if(ids.length){S.sel=ids;S.edit=ids[0];const k=[...NS.get(ids[0])][0];const[si,ni]=k.split(',').map(Number);S.node={si,ni};}else{S.node=null;}render();try{buildProps();}catch(e){}}
+  function moveAll(dx,dy){each(n=>{n.x+=dx;n.y+=dy;n.ix+=dx;n.iy+=dy;n.ox+=dx;n.oy+=dy;});}
+  function delAll(){const by=new Map();NS.forEach((set,id)=>by.set(id,[...set].map(k=>k.split(',').map(Number))));let n=0;
+    by.forEach((ks,id)=>{const o=byId(id);if(!o)return;ks.sort((a,b)=>b[0]-a[0]||b[1]-a[1]).forEach(([si,ni])=>{if(o.subs[si]){o.subs[si].nodes.splice(ni,1);n++;}});o.subs=o.subs.filter(s=>s.nodes.length>=2);if(!o.subs.length)S.objs=S.objs.filter(x=>x!==o);});
+    clear();S.node=null;S.sel=S.sel.filter(id=>byId(id));if(!byId(S.edit))S.edit=null;S._lbl='刪除錨點（'+n+' 個）';commit();return n;}
+  function average(axis){if(tot()<2)throw new Error('先選兩個以上的錨點');let sx=0,sy=0,c=0;each(n=>{sx+=n.x;sy+=n.y;c++;});const ax=sx/c,ay=sy/c;
+    each(n=>{const dx=axis==='h'?0:ax-n.x,dy=axis==='v'?0:ay-n.y;n.x+=dx;n.y+=dy;n.ix+=dx;n.iy+=dy;n.ox+=dx;n.oy+=dy;});S._lbl='平均錨點';commit();return{x:+ax.toFixed(2),y:+ay.toFixed(2)};}
+  /* 畫：選到的錨點實心、同一條路徑其他錨點空心 */
+  const _ov=drawOverlay;drawOverlay=function(){const r=_ov.apply(this,arguments);try{if(!NS.size||(S.tool!=='direct'&&S.tool!=='lasso'))return r;const u=1/S.zoom,C='#4da3ff';
+      NS.forEach((set,id)=>{const o=byId(id);if(!o)return;o.subs.forEach((s,si)=>s.nodes.forEach((n,ni)=>{const on=set.has(si+','+ni),at={x:n.x-4*u,y:n.y-4*u,width:8*u,height:8*u,fill:on?C:'#fff',stroke:C,'stroke-width':1.5*u,'data-mn':id+'|'+si+','+ni};if(id===S.edit)at['data-n']=si+','+ni;overlay.append(sv('rect',at));}));});
+      if(D&&(D.mode==='box'||D.mode==='lasso')){const st={fill:'#4da3ff14',stroke:C,'stroke-width':u,'stroke-dasharray':(4*u)+' '+(3*u)};if(D.mode==='box'){const x=Math.min(D.p0.x,D.p1.x),y=Math.min(D.p0.y,D.p1.y);overlay.append(sv('rect',{x,y,width:Math.abs(D.p1.x-D.p0.x),height:Math.abs(D.p1.y-D.p0.y),...st}));}
+        else overlay.append(sv('polygon',{points:D.pts.map(p=>p.x+','+p.y).join(' '),...st}));}}catch(e){}return r;};
+  function hitNode(e){const t=e.target;if(t&&t.dataset){if(t.dataset.mn){const[id,k]=t.dataset.mn.split('|');return{id:+id,k};}if(t.dataset.n&&S.edit)return{id:S.edit,k:t.dataset.n};}return null;}
+  svg.addEventListener('pointerdown',e=>{if(e.button!==0||spaceDown||e.ctrlKey||e.metaKey)return;const t=S.tool;if(t!=='direct'&&t!=='lasso')return;const raw=toDoc(e);
+    if(t==='lasso'){e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);D={mode:'lasso',pts:[raw],add:e.shiftKey,sub:e.altKey};return;}
+    if(e.target.dataset&&e.target.dataset.hd)return;const h=hitNode(e);
+    if(h){const set=NS.get(h.id);const has=set&&set.has(h.k);
+      if(e.shiftKey){e.stopImmediatePropagation();if(!NS.size&&S.node&&S.edit){NS.set(S.edit,new Set([S.node.si+','+S.node.ni]));}let s2=NS.get(h.id);if(!s2)NS.set(h.id,s2=new Set());if(s2.has(h.k))s2.delete(h.k);else s2.add(h.k);if(!s2.size)NS.delete(h.id);sync();return;}
+      if(e.altKey&&h.id===S.edit)return;e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);
+      if(!has){clear();NS.set(h.id,new Set([h.k]));S.edit=h.id;S.sel=[h.id];const[si,ni]=h.k.split(',').map(Number);S.node={si,ni};render();}
+      const orig=[];each(n=>orig.push([n,{...n}]));D={mode:'move',p0:raw,orig,moved:false};return;}
+    if(e.altKey)return;const o=hitObj(e,raw);if(o)return;
+    e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);D={mode:'box',p0:raw,p1:raw,add:e.shiftKey};},true);
+  svg.addEventListener('pointermove',e=>{if(!D)return;e.stopImmediatePropagation();const p=toDoc(e);
+    if(D.mode==='box'){D.p1=p;drawOverlay();return;}
+    if(D.mode==='lasso'){const q=D.pts[D.pts.length-1];if(Math.hypot(p.x-q.x,p.y-q.y)*S.zoom>=3){D.pts.push(p);drawOverlay();}return;}
+    if(D.mode==='move'){let dx=p.x-D.p0.x,dy=p.y-D.p0.y;if(!D.moved&&Math.hypot(dx,dy)*S.zoom<3)return;D.moved=true;if(e.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}
+      D.orig.forEach(([n,s])=>Object.assign(n,{x:s.x+dx,y:s.y+dy,ix:s.ix+dx,iy:s.iy+dy,ox:s.ox+dx,oy:s.oy+dy}));render();}},true);
+  svg.addEventListener('pointerup',e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;
+    if(d.mode==='box'){const x0=Math.min(d.p0.x,d.p1.x),x1=Math.max(d.p0.x,d.p1.x),y0=Math.min(d.p0.y,d.p1.y),y1=Math.max(d.p0.y,d.p1.y);
+      if((x1-x0)*S.zoom<3&&(y1-y0)*S.zoom<3){if(!d.add){clear();S.edit=null;S.node=null;setSel([]);}else drawOverlay();return;}selectIn((x,y)=>x>=x0&&x<=x1&&y>=y0&&y<=y1,d.add?'add':'new');return;}
+    if(d.mode==='lasso'){if(d.pts.length<3){if(!d.add&&!d.sub){clear();sync();}drawOverlay();return;}const P=d.pts;const inside=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){if((P[i].y>y)!==(P[j].y>y)&&x<(P[j].x-P[i].x)*(y-P[i].y)/(P[j].y-P[i].y)+P[i].x)c=!c;}return c;};
+      const n=selectIn(inside,d.sub?'sub':d.add?'add':'new');if(n){setTool('direct');S.edit=[...NS.keys()][0];sync();}toast(n?'選了 '+n+' 個錨點（直接選取：拖其中一個＝全部一起移）':'圈裡沒有錨點');return;}
+    if(d.mode==='move'){if(d.moved){S._lbl='移動錨點（'+tot()+' 個）';commit();}}},true);
+  addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))return;const mod=e.ctrlKey||e.metaKey;
+    if(mod&&e.altKey&&e.key.toLowerCase()==='j'&&tot()>1){e.preventDefault();e.stopImmediatePropagation();averageUI();return;}
+    if(S.tool!=='direct'||tot()<2)return;
+    if(!mod&&!e.altKey&&e.key.startsWith('Arrow')){e.preventDefault();e.stopImmediatePropagation();const s=e.shiftKey?10:1;moveAll(e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0,e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0);S._lbl='移動錨點（'+tot()+' 個）';commit();return;}
+    if(!mod&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();e.stopImmediatePropagation();const n=delAll();toast('已刪除 '+n+' 個錨點');}},true);
+  async function averageUI(){const v=await rabyChoose('平均錨點（對齊到它們的平均位置）',[['h','水平（上下對齊成一條橫線）'],['v','垂直（左右對齊成一條直線）'],['both','兩者（全部疊在一點）']]);if(!v)return;try{average(v);toast('已平均 '+tot()+' 個錨點');}catch(er){toast(er.message);}}
+  /* 換工具、復原、一般選取時清掉 */
+  const _st=setTool;setTool=function(t){if(t!=='direct'&&t!=='lasso')clear();return _st.apply(this,arguments);};
+  const _rs=restore;restore=function(){clear();return _rs.apply(this,arguments);};
+  const _ss=setSel;setSel=function(ids){if(!D){const keep=new Set((ids||[]).map(Number));[...NS.keys()].forEach(id=>{if(!keep.has(id))NS.delete(id);});}return _ss.apply(this,arguments);};
+  /* 屬性面板：選了 2 個以上錨點時多一塊 */
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);try{const n=tot();if(n<2||S.tool!=='direct')return r;const P=$('#props');const box=document.createElement('div');box.className='ancBox';
+      box.innerHTML='<h4>選了 '+n+' 個錨點</h4><div style="display:flex;gap:4px;flex-wrap:wrap"><button data-a="h">水平對齊</button><button data-a="v">垂直對齊</button><button data-a="both">疊成一點</button><button data-a="del">刪掉這些錨點</button></div><p class="hint" style="font-size:11px;opacity:.6;margin:4px 0">拖其中一個＝全部一起移；方向鍵一起移；Ctrl+Alt+J 平均</p>';
+      box.querySelectorAll('button').forEach(b=>b.onclick=()=>{try{if(b.dataset.a==='del')toast('已刪除 '+delAll()+' 個錨點');else{average(b.dataset.a);toast('已對齊');}}catch(er){toast(er.message);}});P.prepend(box);}catch(e){}return r;};
+  /* 套索工具按鈕 */
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="direct"]');
+  if(tb&&!tb.querySelector('button[data-t="lasso"]')){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4c4.5 0 7 1.8 7 4s-2.5 4-7 4-7-1.8-7-4 2.5-4 7-4z" stroke-dasharray="2.5 2"/><path d="M5 11c-1 2 0 4 2 4s2 2 1 3"/></svg><span>套索</span>';
+    b.dataset.t='lasso';b.title='套索 (Q)：畫一圈選錨點（Shift 加、Alt 減）';b.setAttribute('aria-label',b.title);b.onclick=()=>setTool('lasso');after?after.after(b):tb.append(b);}
+  Object.assign(LABEL,{lasso:'套索'});Object.assign(HINTS,{lasso:'畫一圈：圈裡的錨點被選（Shift 加選、Alt 減選），然後用直接選取拖、方向鍵移、Delete 刪、Ctrl+Alt+J 平均'});
+  addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))return;if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='q'&&!S.pen){const ta=document.querySelector('#inlText');if(ta&&document.activeElement===ta)return;e.preventDefault();e.stopImmediatePropagation();setTool('lasso');}},true);
+  window.aiAnchors={NS,selectIn,moveAll,delAll,average,tot};
+  const list=()=>{const out=[];NS.forEach((set,id)=>set.forEach(k=>{const o=byId(id),n=o&&nodeOf(o,k);if(n)out.push({object:id,sub:+k.split(',')[0],index:+k.split(',')[1],x:+n.x.toFixed(2),y:+n.y.toFixed(2)});}));return out;};
+  reg('anchors.select','選錨點（框住或圈住的，可以跨好幾條路徑）','rect [x,y,w,h] 或 points [[x,y]…]（套索）, objects（只看這些）, mode new/add/sub',a=>{let test;
+    if(a.rect){const[x,y,w,h]=a.rect;test=(px,py)=>px>=x&&px<=x+w&&py>=y&&py<=y+h;}else if(a.points&&a.points.length>2){const P=a.points.map(p=>({x:p[0],y:p[1]}));test=(x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){if((P[i].y>y)!==(P[j].y>y)&&x<(P[j].x-P[i].x)*(y-P[i].y)/(P[j].y-P[i].y)+P[i].x)c=!c;}return c;};}
+    else if(a.objects)test=()=>true;else throw new Error('要給 rect 或 points（或 objects＝那些路徑全部的錨點）');
+    if(S.tool!=='direct')setTool('direct');
+    const ids=a.objects?[].concat(a.objects).map(Number):null;const n=ids?selectInObjs(ids,test,a.mode):selectIn(test,a.mode);return{nocommit:true,result:{count:n,anchors:list()}};});
+  function selectInObjs(ids,test,mode){if(mode!=='add'&&mode!=='sub')clear();ids.forEach(id=>{const o=byId(id);if(!o||o.type!=='path')return;o.subs.forEach((s,si)=>s.nodes.forEach((n,ni)=>{if(!test(n.x,n.y))return;const k=si+','+ni;let set=NS.get(id);if(mode==='sub'){if(set)set.delete(k);return;}if(!set)NS.set(id,set=new Set());set.add(k);}));if(NS.get(id)&&!NS.get(id).size)NS.delete(id);});sync();return tot();}
+  reg('anchors.move','把選到的錨點一起移','dx, dy',a=>{if(!tot())throw new Error('先選錨點');moveAll(+a.dx||0,+a.dy||0);S._lbl='移動錨點（'+tot()+' 個）';return list();});
+  reg('anchors.delete','刪掉選到的錨點','',()=>{if(!tot())throw new Error('先選錨點');return{nocommit:true,result:delAll()};});
+  reg('anchors.average','平均錨點：選到的錨點對齊到平均位置','axis h（水平線）／v（垂直線）／both',a=>({nocommit:true,result:average(a.axis||'both')}));
+  reg('anchors.list','列出選到的錨點','',()=>({nocommit:true,result:list()}));
 })();
