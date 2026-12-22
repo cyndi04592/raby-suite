@@ -2499,3 +2499,56 @@ var aePcReset;
   reg('layers.deleteSelected','刪除所有選取的圖層','',()=>{const n=delAll();C._lbl='刪除 '+n+' 個圖層';return n;});
   window.aeMulti={ids,set:setSel,align,M};
 })();
+/* v360 速度感模糊（像動畫軟體的放射模糊、旋轉模糊、方向模糊，做法自己寫）：l.rbl={k:'zoom'|'spin'|'dir',amt,ang,cx,cy,fin,fout,p}（換新物件）。
+   drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（遮罩、效果、3D、父子照用）→把這層複製 N 份（預覽 12、匯出 24），每份照種類放大／旋轉／平移一點，
+   用 lighter＋每份 1/N 疊起來＝真正的平均（透明的地方也對）→原本畫面墊回。中心＝圖層中心＋cx／cy（圖層寬高 %）。
+   fin＝開頭幾秒模糊慢慢消失（衝進來、甩進來），fout＝最後幾秒慢慢變模糊。用時間算，匯出每次一樣。 */
+(function(){
+  const keep=document.createElement('canvas'),S=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const KINDS={zoom:'放射（往外衝）',spin:'旋轉',dir:'方向（拉線）'};
+  const PRE={zoomIn:['衝進來（放射，開頭變清楚）',{k:'zoom',amt:40,fin:.6}],zoom:['放射速度感',{k:'zoom',amt:18}],zoomOut:['衝出去（結尾放射）',{k:'zoom',amt:45,fout:.6}],
+    spinIn:['轉進來（旋轉，開頭變清楚）',{k:'spin',amt:60,fin:.6}],spin:['旋轉模糊',{k:'spin',amt:20}],whipL:['甩進來（橫向，開頭變清楚）',{k:'dir',amt:25,ang:0,fin:.5}],
+    dir:['橫向速度線',{k:'dir',amt:10,ang:0}],drop:['往下掉（直向）',{k:'dir',amt:15,ang:90}]};
+  const sm=t=>t*t*(3-2*t);
+  function amtK(l,t){const D=l.rbl,s=t-l.in,e=l.out-t;if(!(D.fin>0)&&!(D.fout>0))return 1;let k=0;if(D.fin>0&&s<D.fin)k=Math.max(k,1-sm(Math.max(0,s/D.fin)));if(D.fout>0&&e<D.fout)k=Math.max(k,sm(1-Math.max(0,e/D.fout)));return k;}
+  const on=l=>l&&l.rbl&&KINDS[l.rbl.k]&&l.type!=='camera'&&l.type!=='audio'&&!l.nul;
+  function apply(l,t,bb){const D=l.rbl,k=amtK(l,t);if(k<=.001||!bb||!(bb.w>0))return;const A=(D.amt??20)*k;if(Math.abs(A)<.05)return;
+    fit(S);const sx=S.getContext('2d');sx.setTransform(1,0,0,1,0,0);sx.globalCompositeOperation='copy';sx.drawImage(cv,0,0);sx.globalCompositeOperation='source-over';
+    const r=(bb.rot||0)*Math.PI/180,ox=(D.cx||0)/100*bb.w,oy=(D.cy||0)/100*bb.h,cx=bb.x+ox*Math.cos(r)-oy*Math.sin(r),cy=bb.y+ox*Math.sin(r)+oy*Math.cos(r);
+    const N=exporting?24:12,K=cv.width/1920,ang=(D.ang||0)*Math.PI/180;
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.globalCompositeOperation='lighter';ctx.globalAlpha=1/N;ctx.filter='none';
+    for(let i=0;i<N;i++){const f=N>1?i/(N-1):0;ctx.setTransform(1,0,0,1,0,0);
+      if(D.k==='zoom'){const s=1+A/100*f;ctx.translate(cx,cy);ctx.scale(s,s);ctx.translate(-cx,-cy);}
+      else if(D.k==='spin'){const a=A*Math.PI/180*(f-.5);ctx.translate(cx,cy);ctx.rotate(a);ctx.translate(-cx,-cy);}
+      else{const d=A*K*4*(f-.5);ctx.translate(Math.cos(ang)*d,Math.sin(ang)*d);}
+      ctx.drawImage(S,0,0);}
+    ctx.restore();}
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    try{apply(l,t0,bb);}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const num=(v,a,b)=>Math.max(a,Math.min(b,+v));
+  function setRbl(l,a){if(!l||l.type==='camera'||l.type==='audio'||l.nul)throw new Error('這種圖層不能加速度感模糊');if(a.off||a.preset==='none'||a.kind==='none'){delete l.rbl;return{off:true};}
+    let d={...(l.rbl||{k:'zoom',amt:18})};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));d={...p[1],p:a.preset};}
+    if(a.kind){if(!KINDS[a.kind])throw new Error('kind 要是 '+Object.keys(KINDS).join('、'));d.k=a.kind;}
+    if(a.amount!=null)d.amt=num(a.amount,-200,200);if(a.angle!=null)d.ang=num(a.angle,-360,360);if(a.x!=null)d.cx=num(a.x,-200,200);if(a.y!=null)d.cy=num(a.y,-200,200);
+    if(a.settleIn!=null)d.fin=num(a.settleIn,0,30);if(a.growOut!=null)d.fout=num(a.growOut,0,30);
+    if(!a.preset&&(a.kind||a.amount!=null||a.angle!=null||a.x!=null||a.y!=null||a.settleIn!=null||a.growOut!=null))delete d.p;l.rbl=d;return{...d};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.radialBlur','速度感模糊：放射、旋轉、方向（可以開頭變清楚做衝進來）','layer, preset（'+Object.keys(PRE).join('／')+'／none）, kind（zoom／spin／dir）, amount（放射 %、旋轉度、方向長度）, angle（方向角度）, x, y（中心偏移，圖層 %）, settleIn（開頭幾秒變清楚）, growOut（結尾幾秒變模糊）, off',
+    a=>{a=a||{};const l=pick(a);if(!l)throw new Error('找不到圖層');C._lbl='速度感模糊';const r=setRbl(l,a);return r;});
+  window.aeRadialBlur={PRE,KINDS,setRbl,amtK};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','rblBox');box.append(el('h4','','速度感模糊（放射、旋轉、方向）'));const run=a=>{try{C._lbl='速度感模糊';setRbl(l,a);commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeRbl';s.append(new Option('不模糊','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.rbl&&!l.rbl.p)s.append(new Option('自訂','custom'));
+    s.value=l.rbl?(l.rbl.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.rbl){const D=l.rbl;const ks=el('select');ks.id='aeRblKind';Object.entries(KINDS).forEach(([k,v])=>ks.append(new Option(v,k)));ks.value=D.k;ks.onchange=()=>{run({kind:ks.value});ks.blur();};box.append(row('種類',ks));
+      const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.rbl||{})[k]??0,v=>{if(l.rbl){l.rbl={...l.rbl,[k]:v};delete l.rbl.p;C._lbl='速度感模糊';draw();}},mn,mx,st)));
+      R(D.k==='spin'?'角度':D.k==='zoom'?'放射 %':'長度','amt',D.k==='spin'?-180:-100,D.k==='spin'?180:150,1);
+      if(D.k==='dir')R('方向角度','ang',-180,180,1);else{R('中心左右 %','cx',-100,100,1);R('中心上下 %','cy',-100,100,1);}
+      R('開頭變清楚（秒）','fin',0,5,.1);R('結尾變模糊（秒）','fout',0,5,.1);
+      box.append(el('div','hint','把這層疊好幾份平均起來，所以光暈、投影也會一起糊。數值不能做關鍵影格；要「衝進來」用「開頭變清楚」。'));}
+    const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
