@@ -3051,3 +3051,45 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     const tip=P.querySelector('p');if(tip)P.insertBefore(b,tip);else P.append(b);};
   if(window.RABY_KEYS)RABY_KEYS.push(["Ctrl+'",'顯示／隱藏格線']);
 })();
+/* v185 智慧型物件（可以替換內容的圖層，做樣品圖 mockup 用）：圖層多一個 `l.so={src（原本內容的畫布，不會被改）,pts（扭曲／透視的四個角，文件座標）,box（做扭曲時的位置 {x,y,w,h}）}`，每次改都換新物件。
+   扭曲／透視時改用 so.src 當來源（不會越扭越糊），角從上次的四個角開始（圖層之後移動、縮放、旋轉也跟著換算），套用後記住四個角。
+   「替換內容…」＝新照片照原本內容的大小裁滿（或整張放進），再用同樣的四個角重新扭曲，所以手機螢幕、包裝盒這類樣品圖換一張圖就好。
+   限制（照實講）：直接在智慧型物件上用筆刷、仿製等改像素的工具，換內容後那些筆畫會不見；圖層遮罩、濾鏡、樣式會留著（遮罩在扭曲後會拿掉，跟一般扭曲一樣）。 */
+(function(){
+  const box=l=>({x:l.x,y:l.y,w:l.w,h:l.h,rot:l.rot||0});
+  function mapPts(l){const so=l.so;if(!so||!so.pts||!so.box)return null;const b=so.box;return so.pts.map(p=>{const u=(p.x-b.x)/b.w,v=(p.y-b.y)/b.h,q=rot({x:u*l.w,y:v*l.h},l.rot||0);return{x:l.x+q.x,y:l.y+q.y};});}
+  const _wc=warpCorners;warpCorners=function(l){return mapPts(l)||_wc.apply(this,arguments);};
+  const _ws=warpStart;warpStart=function(persp){const l=sel();if(l&&l.so&&l.type==='image'&&!l.locked){const pts=mapPts(l)||_wc(l);l.bmp=l.so.src;l.mask=null;
+      /* 來源換成原本內容：位置先改成四個角的外框，畫面預覽才會從原本內容開始 */let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+      const r=_ws.apply(this,arguments);if(S.warp&&S.warp.id===l.id)S.warp.pts=pts.map(p=>({...p}));dirty();return r;}return _ws.apply(this,arguments);};
+  const _wa=warpApply;warpApply=function(){const w=S.warp,l=w&&S.layers.find(x=>x.id===w.id);if(l&&l.so){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;w.pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+      l.so={...l.so,pts:w.pts.map(p=>({x:p.x,y:p.y})),box:{x:(x0+x1)/2,y:(y0+y1)/2,w:x1-x0,h:y1-y0}};}return _wa.apply(this,arguments);};
+  function convert(l){if(!l)throw new Error('先選一個圖層');if(l.locked)throw new Error('這層鎖住了');if(l.so)return l;
+    if(l.type==='text'||l.type==='shape'){const n=layerToImage(l);S.layers[idxOf(l)]=n;cache.delete(n.id);l=n;}if(l.type!=='image')throw new Error('只有圖片、文字、形狀可以變成智慧型物件');
+    l.so={src:l.bmp,pts:null,box:null};S._lbl='轉成智慧型物件';commit();buildProps();buildLayers&&buildLayers();return l;}
+  function rasterize(l){if(!l||!l.so)throw new Error('這層不是智慧型物件');delete l.so;S._lbl='智慧型物件轉成一般圖層';commit();buildProps();buildLayers&&buildLayers();}
+  function fill(img,W,H,mode){const c=mk(W,H),g=c.getContext('2d'),iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height,k=mode==='contain'?Math.min(W/iw,H/ih):Math.max(W/iw,H/ih);g.imageSmoothingQuality='high';g.drawImage(img,(W-iw*k)/2,(H-ih*k)/2,iw*k,ih*k);return c;}
+  function replace(l,img,mode){if(!l||!l.so)throw new Error('先選一個智慧型物件');if(l.locked)throw new Error('這層鎖住了');const s=l.so.src,ns=fill(img,s.width,s.height,mode||'cover');
+    if(l.so.pts){const pts=mapPts(l),r0=l.bmp.width/Math.max(1e-6,l.w),tmp={...l,bmp:ns,mask:null,w:ns.width/r0,h:ns.height/r0};const out=warpBitmap(tmp,pts);l.bmp=out;l.x=tmp.x;l.y=tmp.y;l.w=tmp.w;l.h=tmp.h;l.rot=0;l.flipX=false;l.flipY=false;l.mask=null;
+      let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});l.so={src:ns,pts:pts.map(p=>({...p})),box:{x:(x0+x1)/2,y:(y0+y1)/2,w:x1-x0,h:y1-y0}};}
+    else{l.bmp=ns;l.so={...l.so,src:ns};if(l.mask&&(l.mask.width!==ns.width||l.mask.height!==ns.height))l.mask=null;}
+    if(l.sf)l.sf=l.sf.map(f=>f.m&&(f.m.width!==l.bmp.width||f.m.height!==l.bmp.height)?{...f,m:null}:f);cache.delete(l.id);S._lbl='替換內容';commit();buildProps();return{w:Math.round(l.w),h:Math.round(l.h),warped:!!l.so.pts};}
+  async function imgFrom(a){if(a.image)return a.image;let b=a.file;if(!b&&a.url)b=await (await fetch(a.url)).blob();if(!b)throw new Error('要給 url 或 file');return await createImageBitmap(b);}
+  window.psSmart={convert,rasterize,replace,mapPts};
+  const tgt=a=>a&&a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.smartObject','轉成智慧型物件（之後可以替換內容、扭曲不會越來越糊），或轉回一般圖層','layer, off（true＝轉回一般圖層）',a=>{const l=tgt(a);if(a.off){rasterize(l);return{smart:false};}const n=convert(l);return{smart:true,layer:n.id};});
+  reg('layer.replaceContents','替換智慧型物件的內容（新照片照原本大小裁滿，扭曲、透視會重新套用）','layer, url 或 file, fit（cover 裁滿、contain 整張放進）',async a=>{const l=tgt(a);const img=await imgFrom(a);return replace(l,img,a.fit);});
+  const pick=()=>new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>res(i.files[0]||null);i.click();});
+  async function replaceUI(l){const f=await pick();if(!f)return;const m=await rabyChoose('新照片怎麼放？',[['cover','裁滿（建議）','照原本內容的比例裁切，不留白'],['contain','整張放進','照片完整，可能留透明邊']]);if(!m)return;
+    try{const r=replace(l,await createImageBitmap(f),m);toast(r.warped?'已換好，扭曲／透視也重新套用了':'已換好內容');}catch(e){toast(e.message);}}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||!['image','text','shape'].includes(l.type)||S.multi&&S.multi.size>1)return;const P=$('#props');
+    P.append(el('h4','',l.so?'智慧型物件（可以替換內容）':'智慧型物件'));const b=el('div','btns');
+    if(l.so){const r=uiBtn('替換內容…',()=>replaceUI(l),'換一張照片，位置、大小、扭曲透視、濾鏡、樣式都留著');r.className='pri';b.append(r,uiBtn('轉回一般圖層',()=>{try{rasterize(l);}catch(e){toast(e.message);}}));P.append(b);
+      const t=el('div','hint');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';t.textContent=(l.so.pts?'已記住扭曲的四個角，換內容會自動套上。':'')+'直接在上面用筆刷、仿製改的地方，換內容後會不見。';P.append(t);}
+    else{b.append(uiBtn('轉成智慧型物件',()=>{try{convert(l);toast('已轉成智慧型物件：之後可以「替換內容」，扭曲也不會越來越糊');}catch(e){toast(e.message);}},'做樣品圖（手機螢幕、包裝盒）時用：先扭曲貼好，之後換照片就好'));P.append(b);}};
+  const _lt=layerThumb;layerThumb=function(l){const c=_lt.apply(this,arguments);if(c&&l.so){c.style.boxShadow='0 0 0 1.5px #4da3ff';c.title='智慧型物件（可以替換內容）。'+(c.title||'');}return c;};
+  /* 存檔：so.src 是畫布，要另外轉成圖片 */
+  const _se=serialize;serialize=function(){const s=_se.apply(this,arguments);if(!S.layers.some(l=>l.so))return s;const d=JSON.parse(s);d.layers.forEach(o=>{const l=S.layers.find(x=>x.id===o.id);if(l&&l.so)o.so={pts:l.so.pts,box:l.so.box,ssrc:bmpURL(l.so.src)};});return JSON.stringify(d);};
+  const _sa=serializeAuto;serializeAuto=async function(){const out=await _sa.apply(this,arguments);for(const o of out.layers){const l=S.layers.find(x=>x.id===o.id);if(l&&l.so)o.so={pts:l.so.pts,box:l.so.box,ssrc:await cvBlob(l.so.src)};}return out;};
+  const _de=deserialize;deserialize=async function(txt){const d=typeof txt==='string'?JSON.parse(txt):txt;if(d&&Array.isArray(d.layers))for(const o of d.layers){if(o.so&&o.so.ssrc){o.so={pts:o.so.pts||null,box:o.so.box||null,src:await toCv(o.so.ssrc)};}else if(o.so&&!o.so.src)delete o.so;}return _de.call(this,d);};
+})();
