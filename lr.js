@@ -1455,3 +1455,37 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   reg('export.contactSheet','把照片排成印樣（多張一頁）匯出 PDF／JPG','ids、which（auto／all／sel）、paper（a4／a3／letter）、orient（p／l）、cols、rows、margin、gap（公釐）、title、name、stars、bg、fmt（pdf／jpg）、dpi、noDownload',a=>make(a||{}));
   window.lrSheet={make,pdfOf};
 })();
+/* v195 印刷預覽（像相片軟體的「軟打樣」，做法自己寫）：Shift+S 或上方「印刷預覽」。兩種看法：
+   sim＝模擬印出來（太鮮豔的顏色換成印得出來的最近顏色；可加「紙白和墨黑」：白不是螢幕的純白、黑不是純黑，對比會變低）；warn＝螢光粉紅標出印不出來的顏色。
+   色域判斷用 shared/color.js 的 rabyColor.printCheck（四色印刷大概色域），事先做成 32 階的查表。只是預覽，不改照片；正式以印刷廠打樣為準。 */
+(function(){
+  const N=32;let LUT=null;function lut(){if(LUT)return LUT;LUT=new Uint8Array(N*N*N*4);const h=v=>v.toString(16).padStart(2,'0');
+    for(let r=0;r<N;r++)for(let g=0;g<N;g++)for(let b=0;b<N;b++){const R=Math.round(r*255/(N-1)),G=Math.round(g*255/(N-1)),B=Math.round(b*255/(N-1)),q=rabyColor.printCheck('#'+h(R)+h(G)+h(B)),i=((r*N+g)*N+b)*4;
+      if(!q||q.ok){LUT[i]=R;LUT[i+1]=G;LUT[i+2]=B;LUT[i+3]=0;}else{const f=q.fix;LUT[i]=parseInt(f.slice(1,3),16);LUT[i+1]=parseInt(f.slice(3,5),16);LUT[i+2]=parseInt(f.slice(5,7),16);LUT[i+3]=1;}}return LUT;}
+  const O={on:false,mode:'sim',paper:true};try{Object.assign(O,JSON.parse(localStorage.getItem('raby_lr_proof')||'{}'),{on:false});}catch(e){}
+  const save=()=>{try{localStorage.setItem('raby_lr_proof',JSON.stringify({mode:O.mode,paper:O.paper}));}catch(e){}};
+  const ov=el('canvas');ov.id='spOv';ov.style.cssText='position:fixed;pointer-events:none;z-index:5;display:none';document.body.append(ov);
+  const tag=el('div','spTag');tag.style.cssText='position:fixed;z-index:6;display:none;padding:4px 10px;border-radius:10px;background:#000b;color:#fff;font-size:12px;pointer-events:auto;gap:8px;align-items:center';document.body.append(tag);
+  let last=null;
+  function compute(){const v=$('#view');if(!v||!v.width)return null;const W=Math.min(900,v.width),H=Math.max(1,Math.round(W*v.height/v.width));ov.width=W;ov.height=H;const c=ov.getContext('2d',{willReadFrequently:true});c.drawImage(v,0,0,W,H);
+    const im=c.getImageData(0,0,W,H),d=im.data,T=lut(),s=255/(N-1);let out=0,n=0;const pw=[246,244,238],pk=[30,28,28];
+    for(let i=0;i<d.length;i+=4){if(d[i+3]<8)continue;n++;const r=Math.round(d[i]/s),g=Math.round(d[i+1]/s),b=Math.round(d[i+2]/s),j=((r*N+g)*N+b)*4,bad=T[j+3];if(bad)out++;
+      if(O.mode==='warn'){if(bad){d[i]=255;d[i+1]=43;d[i+2]=214;d[i+3]=255;}else d[i+3]=0;}
+      else{let R=d[i],G=d[i+1],B=d[i+2];if(bad){/* 換成印得出來的：用查表的修正量（保留原本細節） */R=Math.max(0,Math.min(255,R+T[j]-r*s));G=Math.max(0,Math.min(255,G+T[j+1]-g*s));B=Math.max(0,Math.min(255,B+T[j+2]-b*s));}
+        if(O.paper){R=pk[0]+R*(pw[0]-pk[0])/255;G=pk[1]+G*(pw[1]-pk[1])/255;B=pk[2]+B*(pw[2]-pk[2])/255;}d[i]=R;d[i+1]=G;d[i+2]=B;d[i+3]=255;}}
+    c.putImageData(im,0,0);return{pct:n?out/n*100:0};}
+  function drawP(){if(!O.on||!cur()){ov.style.display='none';tag.style.display='none';return;}const v=$('#view'),r=v.getBoundingClientRect();if(!r.width){ov.style.display='none';return;}
+    last=compute();if(!last)return;Object.assign(ov.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});
+    tag.innerHTML='';const t=el('span');t.textContent=(O.mode==='sim'?'印刷預覽（模擬印出來）':'印不出來的顏色＝粉紅')+'　約 '+last.pct.toFixed(1)+'% 超出印刷色域';
+    const m=el('button','',O.mode==='sim'?'改看警告':'改看模擬');m.onclick=()=>{O.mode=O.mode==='sim'?'warn':'sim';save();drawP();};
+    const p=el('label');const pc=el('input');pc.type='checkbox';pc.checked=O.paper;pc.onchange=()=>{O.paper=pc.checked;save();drawP();};p.append(pc,' 紙白墨黑');
+    const x=el('button','','✕');x.onclick=()=>setOn(false);tag.append(t,m);if(O.mode==='sim')tag.append(p);tag.append(x);
+    Object.assign(tag.style,{display:'flex',left:(r.left+8)+'px',top:(r.top+8)+'px'});}
+  function setOn(v){O.on=v==null?!O.on:!!v;drawP();if(O.on)toast('印刷預覽：只是預覽，不改照片；正式以印刷廠打樣為準');return O.on;}
+  let pend=0;const _r=render;render=function(){const x=_r.apply(this,arguments);if(O.on&&!pend){pend=requestAnimationFrame(()=>{pend=0;drawP();});}return x;};addEventListener('resize',()=>O.on&&drawP());
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='S'||e.key==='s')){e.preventDefault();e.stopImmediatePropagation();setOn();}},true);
+  const ref=document.getElementById('bSheet')||document.getElementById('bSurvey');if(ref){const b=el('button','','印刷預覽');b.id='bProof';b.title='看照片印出來大概的樣子（太鮮豔的顏色會變暗變灰），或標出印不出來的顏色（Shift+S）';b.onclick=()=>{if(!cur())return toast('請先加入照片');setOn();};ref.after(b);}
+  reg('view.softProof','印刷預覽：模擬印出來的樣子或標出印不出來的顏色','on（不給＝切換）, mode（sim 模擬、warn 標出來）, paper（紙白墨黑 true/false）',a=>{a=a||{};if(a.mode)O.mode=a.mode==='warn'?'warn':'sim';if(a.paper!=null)O.paper=!!a.paper;save();const on=setOn(a.on);return{on,mode:O.mode,outOfGamut:last?+last.pct.toFixed(2):null};});
+  window.lrProof={get:()=>({...O,pct:last&&last.pct})};
+})();
