@@ -112,7 +112,7 @@ function spec(o){const a=paint(o),b=boxOf(o),tr=o.rot?`rotate(${R(o.rot)} ${R(b.
   if(tr)a.transform=tr;return{tag:o.type,a};}
 function gradDefs(){const st=o=>o.fill.st&&o.fill.st.length>1?o.fill.st.map(q=>`<stop offset="${R(q[0])}" stop-color="${q[1]}"${q[2]!=null&&q[2]<1?` stop-opacity="${R(q[2])}"`:''}/>`).join(''):`<stop offset="0" stop-color="${o.fill.c}"/><stop offset="1" stop-color="${o.fill.c2}"/>`;
   return S.objs.filter(o=>V(o)).map(o=>(o.type!=='image'&&o.fill.t==='lin'?`<linearGradient id="g${o.id}" gradientTransform="rotate(${R(o.fill.a)} .5 .5)">${st(o)}</linearGradient>`:o.type!=='image'&&o.fill.t==='rad'?`<radialGradient id="g${o.id}">${st(o)}</radialGradient>`:'')+
-    (o.type!=='image'&&o.stroke&&o.stroke.on&&(o.stroke.t==='lin'||o.stroke.t==='rad')?(o.stroke.t==='lin'?`<linearGradient id="gs${o.id}" gradientTransform="rotate(${R(o.stroke.a||0)} .5 .5)"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></linearGradient>`:`<radialGradient id="gs${o.id}"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></radialGradient>`):'')+(hasFx(o)?fxFilter(o):'')+(o.isMask&&o.type!=='image'&&o.type!=='text'?clipDef(o):'')).join('')+tpDefs();}
+    (o.type!=='image'&&o.stroke&&o.stroke.on&&(o.stroke.t==='lin'||o.stroke.t==='rad')?(o.stroke.t==='lin'?`<linearGradient id="gs${o.id}" gradientTransform="rotate(${R(o.stroke.a||0)} .5 .5)"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></linearGradient>`:`<radialGradient id="gs${o.id}"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></radialGradient>`):'')+(hasFx(o)?fxFilter(o):'')+(o.isMask&&o.type!=='text'&&(o.type!=='image'||o.om)?clipDef(o):'')).join('')+tpDefs();}
 const fxOn=o=>o.fx&&(o.fx.blur>0||o.fx.gl);
 const hasFx=o=>(o.sh&&o.sh.on)||fxOn(o);
 /* 效果（v31）：陰影、模糊、外光暈合成一個 filter */
@@ -123,7 +123,7 @@ function fxFilter(o){const f=o.fx||{},sh=o.sh&&o.sh.on;let p='',m='';const base=
   return`<filter id="s${o.id}" x="-60%" y="-60%" width="220%" height="220%">${p}<feMerge>${m}<feMergeNode in="${base}"/></feMerge></filter>`;}
 /* 剪裁遮色片（v31）：isMask 的物件當形狀，clipBy 指向它的物件只顯示形狀裡面 */
 function clipDef(o){const{tag,a}=spec(o);const keep={};['x','y','width','height','rx','cx','cy','ry','d','transform','fill-rule'].forEach(k=>{if(a[k]!=null)keep[k]=a[k];});return`<clipPath id="c${o.id}" clipPathUnits="userSpaceOnUse"><${tag} ${Object.keys(keep).map(k=>`${k}="${esc(keep[k])}"`).join(' ')}/></clipPath>`;}
-const clipOf=o=>{if(!o.clipBy)return null;const m=byId(o.clipBy);return m&&m.isMask&&m.visible&&m.type!=='image'&&m.type!=='text'?m:null;};
+const clipOf=o=>{if(!o.clipBy)return null;const m=byId(o.clipBy);return m&&m.isMask&&m.visible&&(m.type!=='image'||m.om)&&m.type!=='text'?m:null;};
 var lastDefs=null,lastOrder=[],lastBoards=null;
 /* v57：一次拖很多物件（150 個以上）時，拖曳中只在畫面上加位移，不重新產生每個形狀；放開時才真的重畫 */
 function liteMove(d,dx,dy){if(d.lite===false)return false;
@@ -153,7 +153,7 @@ function render(only){
     if(o.type==='image'&&e.getAttribute('href')!==o.href)e.setAttribute('href',o.href);
     if(o.type==='text'){const lines=tLines(o),tpp=tpOf(o),key=o.text+'|'+o.x+'|'+o.size+'|'+(o.lh||1.25)+'|'+(o.bw?[o.bw,o.font,o.weight,o.italic,o.ls].join(','):'')+'|'+(tpp?tpp.id+'@'+(o.po||0):'');if(e._t!==key){e.textContent='';if(tpp){const t=sv('textPath',{href:'#tp'+tpp.id,startOffset:(o.po||0)+'%'});t.textContent=o.text.replace(/\n/g,' ');e.append(t);}else lines.forEach((s,i)=>{const t=sv('tspan',{x:R(o.x),dy:i?R(o.size*(o.lh||1.25)):0});t.textContent=s||' ';e.append(t);});e._t=key;}}
     /* v57：順序沒變就不重新排 DOM（以前每次每個元素都重新 append，5000 個物件拖一下就要整頁重排） */
-    const cm=clipOf(o);if(cm){let w=wraps.get(o.id);if(!w){w=sv('g',{});wraps.set(o.id,w);}const cp_=`url(#c${cm.id})`;if(w.getAttribute('clip-path')!==cp_)w.setAttribute('clip-path',cp_);if(e.parentNode!==w)w.append(e);order.push(w);}else{const w=wraps.get(o.id);if(w){w.remove();wraps.delete(o.id);}order.push(e);}
+    const cm=clipOf(o);if(cm){let w=wraps.get(o.id);if(!w){w=sv('g',{});wraps.set(o.id,w);}const cp_=`url(#c${cm.id})`,an_=cm.om?'mask':'clip-path';if(w.getAttribute(an_)!==cp_)w.setAttribute(an_,cp_);w.removeAttribute(cm.om?'clip-path':'mask');if(e.parentNode!==w)w.append(e);order.push(w);}else{const w=wraps.get(o.id);if(w){w.remove();wraps.delete(o.id);}order.push(e);}
     if(!e.parentNode||e.parentNode===content||e.parentNode.parentNode===content)syncAp(o,e);
     const tk=o.type==='text'&&V(o)?[e._t,o.rot,a.x,a.y,a['font-size'],a['font-family'],a['font-weight'],a['letter-spacing'],a.style].join('|'):null;
     if(tk!=null&&!e.isConnected){e._bk=null;pendT.push([o,e,tk]);}
@@ -491,7 +491,7 @@ function importImage(f){const rd=new FileReader();rd.onload=()=>{const im=new Im
 async function importFiles(files){for(const f of files){if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml')importSVG(await f.text());else if(f.type.startsWith('image/'))importImage(f);}}
 
 /* ---------- 匯出與存檔 ---------- */
-function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(o)&&!o.isMask).map(o=>{const{tag,a}=spec(o);delete a['xml:space'];const cm=clipOf(o),W=x=>cm?`<g clip-path="url(#c${cm.id})">${x}</g>`:x;
+function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(o)&&!o.isMask).map(o=>{const{tag,a}=spec(o);delete a['xml:space'];const cm=clipOf(o),W=x=>cm?`<g ${cm.om?'mask':'clip-path'}="url(#c${cm.id})">${x}</g>`:x;
     if(o.type==='text'){const b=tboxes.get(o.id);if(o.rot&&b)a.transform=`rotate(${R(o.rot)} ${R(b.x+b.width/2)} ${R(b.y+b.height/2)})`;a.style=(a.style?a.style+';':'')+'white-space:pre';}
     if(o.type==='image')a.href=o.href;
     const mk1=a=>{const at=Object.keys(a).map(k=>`${k}="${esc(a[k])}"`).join(' ');
@@ -663,7 +663,7 @@ function makeClip(){const list=selObjs();if(list.length<2)return toast('請選 2
   if(m.type==='image'||m.type==='text')return toast('最上面要是形狀或路徑（文字、圖片不能當範圍）');
   const g=uid++;m.isMask=true;delete m.clipBy;list.forEach(o=>{o.g=g;if(o!==m)o.clipBy=m.id;});commit();toast('已建立剪裁遮色片，只顯示形狀裡面（Ctrl+Alt+7 釋放）');}
 function releaseClip(){const list=selObjs(),ms=new Set(list.filter(o=>o.isMask).map(o=>o.id));list.forEach(o=>{if(o.clipBy)ms.add(o.clipBy);});if(!ms.size)return toast('選取的東西沒有剪裁遮色片');
-  S.objs.forEach(o=>{if(ms.has(o.id)){delete o.isMask;delete o.g;}if(o.clipBy&&ms.has(o.clipBy)){delete o.clipBy;delete o.g;}});commit();toast('已釋放剪裁遮色片');}
+  S.objs.forEach(o=>{if(ms.has(o.id)){delete o.isMask;delete o.om;delete o.g;}if(o.clipBy&&ms.has(o.clipBy)){delete o.clipBy;delete o.g;}});commit();toast('已釋放剪裁遮色片');}
 
 /* --- 再次變形（Ctrl+D）：重複上一次 Alt 拖曳複製的位移 --- */
 function transformAgain(){const list=selObjs();if(!list.length)return toast('先選物件；Alt＋拖曳複製一次後，Ctrl+D 會照同樣距離一直複製');const t=S.lastTf||{dx:20,dy:20};
@@ -2238,4 +2238,30 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   const _r=render;render=function(){const x=_r.apply(this,arguments);if(window.__fdPlace)__fdPlace();return x;};
   window.aiFreeDistortUI=ui;
   const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('彎曲'));m[1].splice(i>=0?i+1:m[1].length,0,['自由扭曲（拖四個角、透視）…','',()=>ui()]);}
+})();
+/* v182 不透明度遮色片（像向量軟體「透明度」面板的不透明度遮色片）：選 2 個以上，最上面的那個（形狀、路徑或圖片）變成遮色片，
+   它的明暗決定下面東西的透明度：白＝完全看得到、黑＝看不到、灰＝半透明（所以放一個白到黑的漸層＝慢慢淡出、放一張照片＝照片明暗變透明度）。
+   跟剪裁遮色片共用 isMask／clipBy（遮色片物件多一個 `om:{clip,inv}`），畫面和 SVG 用 <mask>（同一個 id c{遮色片 id}，所以只換屬性名字）。
+   clip＝遮色片外面看不到（預設，跟剪裁一樣）；inv＝反轉（黑＝看得到）。匯出 PDF 時這些物件會變成圖片（跟剪裁、濾鏡一樣）。 */
+(function(){
+  const _cd=clipDef;clipDef=function(o){if(!o.om)return _cd.apply(this,arguments);const{tag,a}=spec(o);const b={...a};delete b['clip-path'];delete b.mask;delete b['pointer-events'];delete b['data-id'];if(o.type==='image')b.href=o.href;
+    const at=Object.keys(b).map(k=>`${k}="${esc(b[k])}"`).join(' '),clip=o.om.clip!==false,inv=!!o.om.inv,big='x="-100000" y="-100000" width="200000" height="200000"';
+    return`<mask id="c${o.id}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" ${big} style="mask-type:luminance">${clip===inv?`<rect ${big} fill="#fff"/>`:''}${inv?`<filter id="omi${o.id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="-1 0 0 0 1 0 -1 0 0 1 0 0 -1 0 1 0 0 0 1 0"/></filter><g filter="url(#omi${o.id})">`:'<g>'}<${tag} ${at}/></g></mask>`;};
+  function make(opt){opt=opt||{};const list=selObjs();if(list.length<2)throw new Error('請選 2 個以上：最上面的會變成遮色片（白＝看得到、黑＝看不到）');const m=list[list.length-1];
+    if(m.type==='text')throw new Error('最上面要是形狀、路徑或圖片（文字請先轉成外框）');if(list.some(o=>o.isMask&&o!==m)||list.some(o=>o.clipBy))throw new Error('選取的東西已經有遮色片，先釋放');
+    const g=uid++;m.isMask=true;m.om={clip:opt.clip!==false,inv:!!opt.inv};delete m.clipBy;list.forEach(o=>{o.g=g;if(o!==m)o.clipBy=m.id;});S._lbl='不透明度遮色片';commit();return{mask:m.id,objects:list.length-1};}
+  function maskOfSel(){const list=selObjs();let m=list.find(o=>o.isMask&&o.om);if(!m){const c=list.find(o=>o.clipBy);const k=c&&byId(c.clipBy);if(k&&k.om)m=k;}return m||null;}
+  function set(opt){const m=maskOfSel();if(!m)throw new Error('選取的東西沒有不透明度遮色片');m.om={...m.om};if(opt.clip!=null)m.om.clip=!!opt.clip;if(opt.inv!=null)m.om.inv=!!opt.inv;S._lbl='不透明度遮色片設定';commit();return{...m.om};}
+  window.aiOpacityMask={make,set,maskOfSel};
+  reg('mask.opacity','不透明度遮色片：最上面物件的明暗決定下面東西的透明度（白看得到、黑看不到）','objects（id 陣列，不給＝目前選取）, clip（遮色片外面看不到，預設 true）, invert（反轉）',a=>{if(Array.isArray(a.objects))S.sel=a.objects.map(Number);return make({clip:a.clip,inv:a.invert});});
+  reg('mask.opacitySet','改不透明度遮色片的設定','clip, invert',a=>set({clip:a.clip,inv:a.invert}));
+  reg('mask.opacityRelease','釋放不透明度遮色片（遮色片變回一般物件）','',()=>{if(!maskOfSel())throw new Error('選取的東西沒有不透明度遮色片');releaseClip();});
+  const run=f=>()=>{try{f();}catch(e){toast(e.message);}};
+  const M=MENUS.find(m=>m[0]==='物件');if(M){const i=M[1].findIndex(it=>it&&/剪裁遮色片|只顯示/.test(it[0]));M[1].splice(i>=0?i+1:M[1].length,0,['不透明度遮色片（最上面的明暗＝透明度）','',run(()=>{make();toast('已建立：遮色片白的地方看得到、黑的地方看不到，灰的半透明');})]);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const list=selObjs();if(!list.length)return;const P=$('#props'),m=maskOfSel();const box=el('div');
+    if(m){box.append(el('h4','','不透明度遮色片'));const chk=(t,v,f)=>{const c=el('input');c.type='checkbox';c.checked=v;c.onchange=()=>{try{f(c.checked);}catch(e){toast(e.message);}c.blur();};const lb=el('label');lb.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';lb.append(c,document.createTextNode(t));return lb;};
+      box.append(chk('遮色片外面看不到（剪裁）',m.om.clip!==false,v=>set({clip:v})),chk('反轉（黑的地方看得到）',!!m.om.inv,v=>set({inv:v})));const b=el('div','btns');b.append(uiBtn('釋放',run(()=>releaseClip())));box.append(b);
+      const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999)';t.textContent='遮色片白＝看得到、黑＝看不到、灰＝半透明。要改遮色片的形狀或漸層，在圖層面板點「遮」那一列。';box.append(t);}
+    else if(list.length>=2&&!list.some(o=>o.isMask||o.clipBy)&&list[list.length-1].type!=='text'){box.append(el('h4','','不透明度遮色片'));const b=el('div','btns');b.append(uiBtn('最上面的明暗變成透明度',run(()=>{make();toast('已建立：遮色片白的地方看得到、黑的地方看不到');}),'例如上面放白到黑的漸層＝慢慢淡出'));box.append(b);}
+    else return;const h=[...P.querySelectorAll('h4')].find(x=>x.textContent==='剪裁遮色片');if(h){let n=h.nextSibling;while(n&&n.tagName!=='H4')n=n.nextSibling;P.insertBefore(box,n||null);}else P.append(box);};
 })();
