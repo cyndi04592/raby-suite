@@ -3008,3 +3008,46 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
   const box=$('#lbtns');if(box){const b=document.createElement('button');b.id='lComps';b.textContent='構圖';b.title='圖層構圖：一份檔案存好幾個版本（A／B 方案、中英文版），點一下切換、一次匯出';b.onclick=ui;box.append(b);}
   const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(pan)draw();return r;};
 })();
+/* v177 格線＋參考線版面（像 Photoshop 的「格點」和「新增參考線版面」）：
+   格線：Ctrl+' 開關，間距（畫布像素）＋細分，設定存在 localStorage `raby_ps_grid`={on,gs,sub,snap}；畫在畫面最上層（細線），開著時移動圖層會靠齊格線（包 rabyRulers.snapLines，只有 PS 頁面）。
+   參考線版面：欄數、欄間距、列數、列間距、四邊留白 → 一次加好參考線（可選先清掉舊的），一步復原。 */
+(function(){
+  let G={on:false,gs:0,sub:4,snap:true};try{Object.assign(G,JSON.parse(localStorage.getItem('raby_ps_grid')||'{}'));}catch(e){}
+  const save=()=>{try{localStorage.setItem('raby_ps_grid',JSON.stringify(G));}catch(e){}};
+  const gsOf=()=>G.gs>0?G.gs:Math.max(8,Math.round(Math.max(S.doc.w,S.doc.h)/12/10)*10);
+  function drawGrid(c){if(!G.on)return;const gs=gsOf(),sub=Math.max(1,G.sub|0),st=gs/sub,z=S.zoom;if(st*z<4&&gs*z<6)return;const W=c.canvas.width,H=c.canvas.height;
+    const x0=Math.max(0,Math.floor((-S.panX/z)/st)*st),x1=Math.min(S.doc.w,(W-S.panX)/z),y0=Math.max(0,Math.floor((-S.panY/z)/st)*st),y1=Math.min(S.doc.h,(H-S.panY)/z);
+    c.save();c.setTransform(1,0,0,1,0,0);c.lineWidth=1;const line=(major)=>{c.strokeStyle=major?'rgba(120,160,255,.55)':'rgba(120,160,255,.2)';c.beginPath();
+      if(st*z>=4||major){for(let x=x0;x<=x1+1e-6;x+=st){const m=Math.abs(x/gs-Math.round(x/gs))<1e-6;if(m!==major)continue;const X=Math.round(x*z+S.panX)+.5;c.moveTo(X,Math.max(0,S.panY));c.lineTo(X,Math.min(H,S.doc.h*z+S.panY));}
+        for(let y=y0;y<=y1+1e-6;y+=st){const m=Math.abs(y/gs-Math.round(y/gs))<1e-6;if(m!==major)continue;const Y=Math.round(y*z+S.panY)+.5;c.moveTo(Math.max(0,S.panX),Y);c.lineTo(Math.min(W,S.doc.w*z+S.panX),Y);}}c.stroke();};
+    line(false);line(true);c.restore();}
+  const _dp=drawPatch;drawPatch=function(c){try{drawGrid(c);}catch(e){}return _dp.apply(this,arguments);};
+  const hook=()=>{if(!window.rabyRulers)return setTimeout(hook,60);const _s=rabyRulers.snapLines;rabyRulers.snapLines=function(){const r=_s.apply(this,arguments);if(!G.on||!G.snap)return r;const gs=gsOf(),xs=[...r.xs],ys=[...r.ys];if(S.doc.w/gs<=400)for(let x=gs;x<S.doc.w;x+=gs)xs.push(x);if(S.doc.h/gs<=400)for(let y=gs;y<S.doc.h;y+=gs)ys.push(y);return{xs,ys};};};hook();
+  function setGrid(o){if(o.on!=null)G.on=!!o.on;if(o.size!=null){const v=+o.size;G.gs=v>0?Math.max(2,Math.min(5000,v)):0;}if(o.sub!=null)G.sub=Math.max(1,Math.min(20,+o.sub|0));if(o.snap!=null)G.snap=!!o.snap;save();dirtyView=true;return{...G,size:gsOf()};}
+  function layout(o){o=o||{};const W=S.doc.w,H=S.doc.h,n=v=>Math.max(0,+v||0),mt=n(o.top),mb=n(o.bottom),ml=n(o.left),mr=n(o.right),cols=Math.max(0,Math.min(48,o.columns|0)),rows=Math.max(0,Math.min(48,o.rows|0)),cg=n(o.gutter),rg=n(o.rowGutter!=null?o.rowGutter:o.gutter);
+    const g=o.clear?[]:[...(S.doc.guides||[])],add=(or,p)=>{p=Math.round(p*100)/100;if(p<0||p>(or==='v'?W:H))return;if(!g.some(q=>q.o===or&&Math.abs(q.p-p)<.5))g.push({o:or,p});};
+    if(ml||mr||mt||mb){add('v',ml);add('v',W-mr);add('h',mt);add('h',H-mb);}
+    const iw=W-ml-mr,ih=H-mt-mb;if(cols>0){const cw=(iw-cg*(cols-1))/cols;if(cw<=0)throw new Error('欄間距太大，放不下');for(let i=0;i<cols;i++){const x=ml+i*(cw+cg);add('v',x);add('v',x+cw);}}
+    if(rows>0){const rh=(ih-rg*(rows-1))/rows;if(rh<=0)throw new Error('列間距太大，放不下');for(let i=0;i<rows;i++){const y=mt+i*(rh+rg);add('h',y);add('h',y+rh);}}
+    if(o.center){add('v',W/2);add('h',H/2);}
+    S.doc={...S.doc,guides:g};S._lbl='參考線版面';if(window.rabyRulers)rabyRulers.toggleGuides(true);commit();return g.length;}
+  async function layoutUI(){const d=document.createElement('dialog');d.className='glDlg';const L=JSON.parse(localStorage.getItem('raby_ps_glay')||'{"columns":12,"gutter":20,"rows":0,"rowGutter":20,"m":40,"clear":true}');
+    d.innerHTML=`<h3 style="margin:0 0 8px">參考線版面</h3><p style="font-size:12px;opacity:.75;margin:0 0 8px">一次加好欄、列和留白的參考線（畫布 ${S.doc.w}×${S.doc.h} 像素）。</p>
+      <div style="display:grid;grid-template-columns:auto 80px;gap:6px 10px;align-items:center">
+      <label>欄數</label><input type=number min=0 max=48 data-k=columns value=${L.columns}><label>欄間距（像素）</label><input type=number min=0 data-k=gutter value=${L.gutter}>
+      <label>列數</label><input type=number min=0 max=48 data-k=rows value=${L.rows}><label>列間距（像素）</label><input type=number min=0 data-k=rowGutter value=${L.rowGutter}>
+      <label>四邊留白（像素）</label><input type=number min=0 data-k=m value=${L.m}></div>
+      <label style="display:flex;gap:6px;margin-top:8px"><input type=checkbox data-k=clear ${L.clear?'checked':''}>先清掉原本的參考線</label><label style="display:flex;gap:6px"><input type=checkbox data-k=center ${L.center?'checked':''}>加中心線</label>
+      <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button data-a=x>取消</button><button data-a=ok class=pri>建立</button></div>`;
+    document.body.append(d);d.showModal();return new Promise(res=>{d.onclick=e=>{const a=e.target.dataset&&e.target.dataset.a;if(!a)return;if(a==='ok'){const v={};d.querySelectorAll('[data-k]').forEach(i=>v[i.dataset.k]=i.type==='checkbox'?i.checked:+i.value);try{localStorage.setItem('raby_ps_glay',JSON.stringify(v));}catch(e){}
+          try{const n=layout({columns:v.columns,gutter:v.gutter,rows:v.rows,rowGutter:v.rowGutter,top:v.m,bottom:v.m,left:v.m,right:v.m,clear:v.clear,center:v.center});toast('已加好參考線（共 '+n+' 條）。Ctrl+; 可以隱藏');}catch(er){toast(er.message);return;}}d.close();d.remove();res(a==='ok');};d.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();d.close();d.remove();res(false);}};});}
+  async function gridUI(){const v=await rabyAsk('格線間距（畫布像素，0＝自動）和細分，例如「100 4」',`${G.gs||0} ${G.sub}`);if(v==null)return;const m=String(v).trim().split(/[\s,，]+/);setGrid({on:true,size:+m[0]||0,sub:m[1]?+m[1]:G.sub});toast('格線每 '+gsOf()+' 像素，細分 '+G.sub+' 格（Ctrl+\' 開關）');}
+  window.psGrid={setGrid,layout,G:()=>({...G,size:gsOf()})};
+  reg('view.grid','顯示格線（移動時會靠齊）','on, size（間距畫布像素，0＝自動）, sub（細分）, snap',a=>{const r=setGrid({on:a.on!=null?a.on:!G.on,size:a.size,sub:a.sub,snap:a.snap});return{nocommit:true,result:r};});
+  reg('guide.layout','新增參考線版面（欄、列、留白）','columns, gutter, rows, rowGutter, top, bottom, left, right（或 margin 四邊一樣）, center, clear',a=>{if(a.margin!=null)['top','bottom','left','right'].forEach(k=>{if(a[k]==null)a[k]=a.margin;});return layout(a);});
+  addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.key==="'"||e.code==='Quote')){const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;e.preventDefault();setGrid({on:!G.on});toast(G.on?'格線開（移動時會靠齊格線）':'格線關');}},true);
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);if(sel())return;const P=$('#props'),h=[...P.querySelectorAll('h4')].find(x=>x.textContent==='畫布');if(!h)return;const b=el('div','btns');
+    const g=uiBtn(G.on?'關掉格線':'顯示格線',()=>{setGrid({on:!G.on});buildProps();},'Ctrl+\'：格線，移動圖層時會靠齊');const gs=uiBtn('格線設定…',gridUI,'格線間距和細分');const gl=uiBtn('參考線版面…',layoutUI,'一次加好欄、列、留白的參考線');b.append(g,gs,gl);
+    const tip=P.querySelector('p');if(tip)P.insertBefore(b,tip);else P.append(b);};
+  if(window.RABY_KEYS)RABY_KEYS.push(["Ctrl+'",'顯示／隱藏格線']);
+})();
