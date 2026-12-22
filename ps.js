@@ -4591,3 +4591,95 @@ var drawCrop;
   const _rf=runFilter;runFilter=function(src,k,p,res){res=res||1;if(k==='halftone')return halftone(src,p,res);if(k==='oil')return oil(src,p,res);if(k==='emboss')return emboss(src,p,res);if(k==='solarize')return solarize(src,p);return _rf.apply(this,arguments);};
   window.psStylize={halftone,oil,emboss,solarize};
 })();
+/* ---------- v346 背景橡皮擦＋去除邊緣色 ----------
+   背景橡皮擦（工具 bger，Shift+E 在橡皮擦／背景橡皮擦之間切換）：刷過的地方，只擦掉跟「取樣顏色」相近的像素。
+   取樣 cont＝一直取筆刷中心底下的顏色、once＝只取按下那一點、swatch＝用第二色（背景色）；限制 adj＝只擦跟中心相連的、any＝筆刷裡全部相近的；
+   容差 BG.tol（0-100％）；保護前景色（跟前景色很像的不擦）。一筆之內透明度＝min(目前, 原本×(1−權重))，不會越刷越多；照選取範圍；鎖透明像素時不擦。
+   去除邊緣色（去光暈）：defringe＝離透明處 width 像素以內的邊緣像素，顏色換成往裡面的實心顏色；white／black＝把白底、黑底混進來的顏色算回去。 */
+(function(){
+  const BG=Object.assign({samp:'cont',lim:'adj',tol:40,prot:false},JSON.parse(localStorage.getItem('raby_ps_bger')||'{}'));
+  const save=()=>localStorage.setItem('raby_ps_bger',JSON.stringify(BG));
+  const hexRgb3=h=>{const n=parseInt(String(h||'#000').slice(1),16);return[n>>16&255,n>>8&255,n&255];};
+  /* 核心：在圖層 l 上照 bmp 座標的點擦一筆 */
+  function begin(l,o){const w=l.bmp.width,h=l.bmp.height,cv=cloneCv(l.bmp),c=cv.getContext('2d',{willReadFrequently:true}),id=c.getImageData(0,0,w,h);
+    let sm=null;if(S.selA){sm=selSoftIn(l).getContext('2d').getImageData(0,0,w,h).data;}
+    l.bmp=cv;const k=w/l.w;return{l,cv,c,id,orig:new Uint8ClampedArray(id.data),w,h,sm,o,r:Math.max(1,(o.size||S.brush.size)*k/2),hard:o.hard==null?S.brush.hard:o.hard,samp:null,last:null,n:0,
+      fg:o.protect?hexRgb3(o.fg||S.brush.color):null};}
+  function sampleAt(st,x,y){const{orig,w,h}=st;let r=0,g=0,b=0,n=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const X=Math.round(x)+i,Y=Math.round(y)+j;if(X<0||Y<0||X>=w||Y>=h)continue;const p=(Y*w+X)*4;if(orig[p+3]<16)continue;r+=orig[p];g+=orig[p+1];b+=orig[p+2];n++;}return n?[r/n,g/n,b/n]:null;}
+  function dab(st,x,y){const{w,h,id,orig,sm,r}=st,d=id.data,o=st.o;
+    if(o.sampling==='swatch'){if(!st.samp)st.samp=hexRgb3(o.color||S.brush.color2);}
+    else if(o.sampling==='once'){if(!st.samp)st.samp=sampleAt(st,x,y);}
+    else{const s=sampleAt(st,x,y);if(s)st.samp=s;}
+    if(!st.samp)return null;const[sr,sg,sb]=st.samp,T=Math.max(1,(o.tolerance==null?BG.tol:o.tolerance)*2.55),T0=T*.7,inner=r*Math.min(.98,Math.max(.05,st.hard));
+    const x0=Math.max(0,Math.floor(x-r)),y0=Math.max(0,Math.floor(y-r)),x1=Math.min(w,Math.ceil(x+r+1)),y1=Math.min(h,Math.ceil(y+r+1));if(x1<=x0||y1<=y0)return null;
+    const bw=x1-x0,bh=y1-y0,W=new Float32Array(bw*bh),fg=st.fg;
+    for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){const dd=Math.hypot(i+.5-x,j+.5-y);if(dd>r)continue;const p=(j*w+i)*4;if(orig[p+3]===0)continue;
+      const dr=orig[p]-sr,dg=orig[p+1]-sg,db=orig[p+2]-sb,cd=Math.sqrt((dr*dr+dg*dg+db*db)/3);if(cd>=T)continue;
+      if(fg){const fr=orig[p]-fg[0],fgg=orig[p+1]-fg[1],fb=orig[p+2]-fg[2];if(Math.sqrt((fr*fr+fgg*fgg+fb*fb)/3)<Math.max(12,T*.5))continue;}
+      const cw=cd<=T0?1:1-(cd-T0)/(T-T0),fw=dd<=inner?1:Math.max(0,1-(dd-inner)/Math.max(.5,r-inner));W[(j-y0)*bw+i-x0]=cw*fw;}
+    if((o.limits||BG.lim)==='adj'){const cx=Math.min(bw-1,Math.max(0,Math.floor(x)-x0)),cy=Math.min(bh-1,Math.max(0,Math.floor(y)-y0)),keep=new Uint8Array(bw*bh),q=[];
+      /* 從中心附近最近一個有權重的點開始長 */let s0=-1;if(W[cy*bw+cx]>0)s0=cy*bw+cx;else{let best=1e9;for(let j=Math.max(0,cy-2);j<=Math.min(bh-1,cy+2);j++)for(let i=Math.max(0,cx-2);i<=Math.min(bw-1,cx+2);i++)if(W[j*bw+i]>0){const e=(i-cx)**2+(j-cy)**2;if(e<best){best=e;s0=j*bw+i;}}}
+      if(s0<0)return null;keep[s0]=1;q.push(s0);while(q.length){const p=q.pop(),px=p%bw,py=(p-px)/bw;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=px+dx,ny=py+dy;if(nx<0||ny<0||nx>=bw||ny>=bh)continue;const nn=ny*bw+nx;if(!keep[nn]&&W[nn]>0){keep[nn]=1;q.push(nn);}}}
+      for(let i=0;i<W.length;i++)if(!keep[i])W[i]=0;}
+    let cnt=0;for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){let k=W[(j-y0)*bw+i-x0];if(!(k>0))continue;const p=j*w+i;if(sm)k*=sm[p*4+3]/255;if(k<=0)continue;const na=Math.round(orig[p*4+3]*(1-k));if(na<d[p*4+3]){d[p*4+3]=na;cnt++;}}
+    st.n+=cnt;return[x0,y0,x1,y1];}
+  function stroke(st,pts){let box=null;const step=Math.max(1,st.r*.25);
+    for(const q of pts){if(!st.last){const b=dab(st,q.x,q.y);if(b)box=b;st.last=q;continue;}const L=Math.hypot(q.x-st.last.x,q.y-st.last.y),n=Math.max(1,Math.ceil(L/step));
+      for(let i=1;i<=n;i++){const t=i/n,b=dab(st,st.last.x+(q.x-st.last.x)*t,st.last.y+(q.y-st.last.y)*t);if(b)box=box?[Math.min(box[0],b[0]),Math.min(box[1],b[1]),Math.max(box[2],b[2]),Math.max(box[3],b[3])]:b;}st.last=q;}
+    if(box){st.c.putImageData(st.id,0,0,box[0],box[1],box[2]-box[0],box[3]-box[1]);try{markBox(st.cv,st.base||st.cv,box[0],box[1],box[2],box[3]);}catch(e){}layerDirty(st.l,box[0],box[1],box[2],box[3]);}return box;}
+  function check(l){if(!l)throw new Error('請先選一個圖片圖層');if(l.type!=='image')throw new Error('背景橡皮擦只能用在圖片圖層（文字、形狀請先點陣化）');if(l.locked||l.lockPx)throw new Error('這一層鎖住了');if(l.lockA)throw new Error('這一層鎖了透明像素，擦不掉（屬性面板「鎖定」可以解開）');}
+  /* 滑鼠 */let cur=null,live=null;
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='bger'||e.button||(typeof spaceDown!=='undefined'&&spaceDown)||e.ctrlKey||e.metaKey)return;e.preventDefault();e.stopImmediatePropagation();
+    const l=sel();try{check(l);}catch(er){toast(er.message);return;}
+    live=begin(l,{sampling:BG.samp,limits:BG.lim,tolerance:BG.tol,protect:BG.prot});view.setPointerCapture(e.pointerId);stroke(live,[docToBmp(l,toDoc(e))]);
+    const mv=ev=>{cur=toDoc(ev);if(live)stroke(live,[docToBmp(l,cur)]);};
+    const up=()=>{view.removeEventListener('pointermove',mv);view.removeEventListener('pointerup',up);const st=live;live=null;if(st&&st.n){S._lbl='背景橡皮擦';commit();}else if(st){toast('沒有擦到：筆刷中心要放在想擦掉的顏色上（或把容差調大）');}};
+    view.addEventListener('pointermove',mv);view.addEventListener('pointerup',up);},true);
+  view.addEventListener('pointermove',e=>{if(S.tool==='bger'){cur=toDoc(e);dirtyView=true;}});view.addEventListener('pointerleave',()=>{if(S.tool==='bger'){cur=null;dirtyView=true;}});
+  /* 游標：圓圈＋中心十字（十字＝取樣的地方） */
+  const _dp=drawPatch;drawPatch=function(c){const r=_dp.apply(this,arguments);try{if(S.tool==='bger'&&cur){const p=toScr(cur),R=Math.max(2,S.brush.size*S.zoom/2);c.save();c.setTransform(1,0,0,1,0,0);
+      c.lineWidth=3;c.strokeStyle='#0009';c.beginPath();c.arc(p.x,p.y,R,0,7);c.moveTo(p.x-5,p.y);c.lineTo(p.x+5,p.y);c.moveTo(p.x,p.y-5);c.lineTo(p.x,p.y+5);c.stroke();c.lineWidth=1.2;c.strokeStyle='#fff';c.stroke();c.restore();}}catch(e){}return r;};
+  /* 上方選項 */const opt=$('#opt');let bar=null;
+  function ui(){if(bar||!opt)return;bar=el('span');bar.id='bgeOpt';bar.style.cssText='display:none;gap:8px;align-items:center;flex-wrap:wrap';
+    bar.innerHTML='<label>取樣 <select id="bgeSamp"><option value="cont">一直取筆刷中心的顏色</option><option value="once">只取按下那一點</option><option value="swatch">用第二色（背景色）</option></select></label><label>範圍 <select id="bgeLim"><option value="adj">只擦相連的</option><option value="any">筆刷裡相近的都擦</option></select></label><label>容差 <input type="range" id="bgeTol" min="1" max="100"><span id="bgeTolV"></span>%</label><label><input type="checkbox" id="bgeProt"> 保護前景色</label>';
+    const g=opt.querySelector('.grow');g?g.before(bar):opt.append(bar);
+    const sa=bar.querySelector('#bgeSamp'),li=bar.querySelector('#bgeLim'),to=bar.querySelector('#bgeTol'),tv=bar.querySelector('#bgeTolV'),pr=bar.querySelector('#bgeProt');
+    const sync=()=>{sa.value=BG.samp;li.value=BG.lim;to.value=BG.tol;tv.textContent=BG.tol;pr.checked=BG.prot;};sync();bar._sync=sync;
+    sa.onchange=()=>{BG.samp=sa.value;save();sa.blur();};li.onchange=()=>{BG.lim=li.value;save();li.blur();};to.oninput=()=>{BG.tol=+to.value;tv.textContent=BG.tol;save();};pr.onchange=()=>{BG.prot=pr.checked;save();};}
+  const HIDE=['oColor','oOp','oTol','oCont'];
+  function showBar(on){ui();if(!bar)return;bar.style.display=on?'inline-flex':'none';bar._sync&&bar._sync();
+    HIDE.forEach(id=>{const i=$('#'+id),lb=i&&i.closest('label');if(!lb)return;if(on){if(lb.dataset.bgeH==null){lb.dataset.bgeH=lb.style.display;lb.style.display='none';}}else if(lb.dataset.bgeH!=null){lb.style.display=lb.dataset.bgeH;delete lb.dataset.bgeH;}});}
+  /* 工具按鈕 */
+  const ic='<path d="M6 15l-2.5-2.5a1.5 1.5 0 010-2.1L10 3.9a1.5 1.5 0 012.1 0l3 3a1.5 1.5 0 010 2.1L9 15z"/><path d="M4 17h12" stroke-dasharray="1.5 2"/><circle cx="15.5" cy="15" r="1.4"/>',tip='背景橡皮擦 (Shift+E)',hint='刷過的地方只擦掉跟筆刷中心十字底下相近的顏色（頭髮、樹枝旁邊的背景）；[ ] 改大小；上方選取樣、範圍、容差';
+  TOOLS.push(['bger','',tip]);ICON.bger=ic;LABEL.bger='背景橡皮擦';if(typeof HINTS!=='undefined')HINTS.bger=hint;
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="eraser"]');if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>背景擦</span>';b.dataset.t='bger';b.title=tip+'：'+hint;b.append(el('i','kb','⇧E'));b.onclick=()=>setTool('bger');after?after.after(b):tb.append(b);}
+  const _st=setTool;setTool=function(t){_st.apply(this,arguments);showBar(t==='bger');if(t==='bger'){view.style.cursor='none';$('#sHint')&&($('#sHint').textContent=hint);}dirtyView=true;};
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='e'){e.preventDefault();e.stopImmediatePropagation();setTool(S.tool==='bger'?'eraser':'bger');toast(S.tool==='bger'?'背景橡皮擦':'橡皮擦');}},true);
+  /* 去除邊緣色 */
+  function defringe(l,o){o=o||{};if(!l||l.type!=='image')throw new Error('請先選一個圖片圖層');if(l.locked||l.lockPx)throw new Error('這一層鎖住了');
+    const mode=o.mode||'defringe',wd=Math.max(1,Math.min(20,Math.round(o.width||1))),w=l.bmp.width,h=l.bmp.height,src=l.bmp.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h),d=src.data;let n=0;
+    if(mode==='white'||mode==='black'){const m=mode==='white'?255:0;for(let i=0;i<d.length;i+=4){const a=d[i+3];if(a===0||a===255)continue;const A=a/255;for(let c=0;c<3;c++)d[i+c]=Math.max(0,Math.min(255,(d[i+c]-m*(1-A))/A));n++;}}
+    else{const N=w*h,good=new Uint8Array(N);for(let p=0;p<N;p++)good[p]=d[p*4+3]>=250?1:0;
+      /* 離透明處 wd 以內的實心像素也算邊緣 */for(let k=0;k<wd;k++){const g2=good.slice();for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;if(!good[p])continue;if(x===0||y===0||x===w-1||y===h-1)continue;if(!good[p-1]||!good[p+1]||!good[p-w]||!good[p+w])g2[p]=0;}good.set(g2);}
+      for(let k=0;k<wd+3;k++){const add=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;if(good[p]||d[p*4+3]===0)continue;let r=0,g=0,b=0,c=0;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const X=x+i,Y=y+j;if(X<0||Y<0||X>=w||Y>=h)continue;const q=Y*w+X;if(good[q]){r+=d[q*4];g+=d[q*4+1];b+=d[q*4+2];c++;}}if(c)add.push(p,r/c,g/c,b/c);}
+        if(!add.length)break;for(let i=0;i<add.length;i+=4){const p=add[i];d[p*4]=add[i+1];d[p*4+1]=add[i+2];d[p*4+2]=add[i+3];good[p]=1;n++;}}}
+    const cv=mk(w,h);cv.getContext('2d').putImageData(src,0,0);if(S.selA)editPixels(l,(c,v)=>{c.clearRect(0,0,v.width,v.height);c.drawImage(cv,0,0);});else l.bmp=cv;return n;}
+  function cmdL(a){const l=a.layer!=null?S.layers.find(x=>x.id===a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');return l;}
+  /* 屬性面板 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type!=='image'||P.querySelector('.dfBox'))return;
+    const box=el('div','dfBox');box.append(el('h4','','去背的邊緣'));const r=el('div','btns');
+    const mkb=(t,id,ti,fn)=>{const b=el('button','',t);b.id=id;b.title=ti;b.onclick=fn;r.append(b);};
+    mkb('去除邊緣色…','bDefringe','邊緣一圈（去背後殘留的背景色、光暈）換成往裡面的顏色',async()=>{const v=await rabyAsk('去除邊緣色：處理邊緣幾像素（1-20，頭髮細的用 1-2）','2');if(v==null)return;try{const n=CMDS['image.defringe'].run({width:+v||2});toast(n?'已處理邊緣':'沒有半透明或邊緣像素');}catch(e){toast(e.message);}});
+    mkb('去白邊','bDeWhite','從白底去背的：把邊緣混進來的白色算回去',()=>{try{CMDS['image.defringe'].run({mode:'white'});toast('已去掉白邊');}catch(e){toast(e.message);}});
+    mkb('去黑邊','bDeBlack','從黑底去背的：把邊緣混進來的黑色算回去',()=>{try{CMDS['image.defringe'].run({mode:'black'});toast('已去掉黑邊');}catch(e){toast(e.message);}});
+    mkb('背景橡皮擦','bBgEr','切到背景橡皮擦（Shift+E）',()=>setTool('bger'));
+    box.append(r);P.append(box);};
+  window.psBgErase={BG,begin,stroke,defringe};
+  reg('image.bgErase','背景橡皮擦：只擦掉跟取樣顏色相近的像素','layer, points [[x,y]]（畫布像素）, size, tolerance 0-100, sampling cont/once/swatch, limits adj/any, protect, color（swatch 用）, hardness 0-1',a=>{
+    const l=cmdL(a);check(l);const pts=(a.points||[]).map(p=>docToBmp(l,{x:+p[0],y:+p[1]}));if(!pts.length)throw new Error('要給 points');
+    const st=begin(l,{size:a.size?+a.size:S.brush.size,hard:a.hardness!=null?+a.hardness:S.brush.hard,sampling:a.sampling||BG.samp,limits:a.limits||BG.lim,tolerance:a.tolerance!=null?+a.tolerance:BG.tol,protect:a.protect!=null?!!a.protect:BG.prot,color:a.color,fg:a.fg});
+    stroke(st,pts);if(!st.n)return{nocommit:true,result:{erased:0}};S._lbl='背景橡皮擦';commit();return{nocommit:true,result:{erased:st.n}};});
+  reg('image.defringe','去除邊緣色（去背後的光暈、白邊、黑邊）','layer, mode defringe/white/black, width（像素）',a=>{const l=cmdL(a);const n=defringe(l,a);S._lbl=a.mode==='white'?'去白邊':a.mode==='black'?'去黑邊':'去除邊緣色';commit();buildProps();return n;});
+  reg('eraser.bgOptions','背景橡皮擦的設定','sampling, limits, tolerance, protect',a=>{if(a.sampling)BG.samp=a.sampling;if(a.limits)BG.lim=a.limits;if(a.tolerance!=null)BG.tol=Math.max(1,Math.min(100,+a.tolerance));if(a.protect!=null)BG.prot=!!a.protect;save();bar&&bar._sync&&bar._sync();return{nocommit:true,result:{...BG}};});
+})();
