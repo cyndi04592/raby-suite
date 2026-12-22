@@ -3258,3 +3258,96 @@ var aiInShape=(function(){
   reg('perspective.grid','打開／關掉透視格點，或設定位置','on, horizon（地平線 y）, left（左消失點 x）, right（右消失點 x）, ox, oy（原點）, reset',a=>{if(a.reset)S.doc.pg={...def(),on:true};const P={...(pg()||def())};if(a.horizon!=null)P.hy=+a.horizon;if(a.left!=null)P.vl=+a.left;if(a.right!=null)P.vr=+a.right;if(a.ox!=null)P.ox=+a.ox;if(a.oy!=null)P.oy=+a.oy;S.doc.pg=P;const on=show(a.on===undefined?true:!!a.on);return{on,grid:{...S.doc.pg}};});
   reg('perspective.attach','把選取的形狀、文字貼到透視格點的一個面上（照它相對原點的位置）','plane（L 左牆／R 右牆／F 地面）, objects（id 陣列，不給＝選取的）',a=>({nocommit:true,result:attach(a.plane,a.objects)}));
 })();
+
+/* v301 沿路徑的筆刷（像向量軟體的「線條圖筆刷」「散佈筆刷」，做法自己寫）：
+   線條圖筆刷＝把一組圖形照路徑長度拉長、跟著彎；散佈筆刷＝沿路徑撒很多份（大小、角度、偏移可以隨機，固定亂數）。
+   筆刷存在 S.doc.brushes（跟著文件）；套上去後原本的路徑藏起來（o.abr＝設定），結果是一個群組（成員 o.abrOf＝原路徑 id），改設定會重新產生。 */
+(function(){
+  const R=v=>Math.round(v*100)/100;
+  const BUILT={
+    taper:['毛筆筆觸（線條圖）','art','M0 50 C30 38 70 34 100 36 C160 40 240 42 300 50 C240 58 160 60 100 64 C70 66 30 62 0 50Z'],
+    ink:['乾筆墨線（線條圖）','art','M0 50 C20 40 60 36 120 40 L130 34 L140 41 C200 44 260 46 300 50 C250 56 200 58 150 60 L140 66 L128 60 C70 64 25 60 0 50Z'],
+    arrow:['箭頭（線條圖）','art','M0 44 L250 44 L250 30 L300 50 L250 70 L250 56 L0 56Z'],
+    ribbon:['波浪緞帶（線條圖）','art','M0 40 C50 20 100 60 150 40 C200 20 250 60 300 40 L300 60 C250 80 200 40 150 60 C100 80 50 40 0 60Z'],
+    stars:['星星（散佈）','scatter','M50 0 L61 35 L98 35 L68 57 L79 92 L50 70 L21 92 L32 57 L2 35 L39 35Z'],
+    dots:['圓點（散佈）','scatter','M50 10 C72 10 90 28 90 50 C90 72 72 90 50 90 C28 90 10 72 10 50 C10 28 28 10 50 10Z'],
+    hearts:['愛心（散佈）','scatter','M50 88 C20 66 4 48 4 30 C4 16 15 6 28 6 C38 6 46 12 50 20 C54 12 62 6 72 6 C85 6 96 16 96 30 C96 48 80 66 50 88Z'],
+    leaves:['葉子（散佈）','scatter','M10 50 C30 20 70 14 95 22 C86 50 60 80 22 78 C30 66 44 56 60 46 C44 52 26 58 10 50Z']};
+  const DEF={size:100,spacing:120,rot:true,rj:0,sj:0,scat:0,seed:1,flip:false,overlap:0};
+  const rng=seed=>{let a=seed>>>0||1;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};};
+  function list(){return(S.doc.brushes||[]);}
+  function builtinSrc(k){const b=BUILT[k];const o=newObj('path',{subs:parseD(b[2]),name:b[0]});o.fill={t:'solid',c:'#1d1d1f',c2:'#ffffff',a:0};o.stroke={on:false,c:'#000000',w:1,dash:'',cap:'round',join:'round'};return o;}
+  function getBrush(v){if(v==null)throw new Error('要給筆刷名稱');const u=list().find(b=>b.id===v||b.name===v);if(u)return u;
+    const k=BUILT[v]?v:Object.keys(BUILT).find(k=>BUILT[k][0]===v||BUILT[k][0].startsWith(v));if(!k)throw new Error('找不到筆刷「'+v+'」');return{id:k,name:BUILT[k][0],kind:BUILT[k][1],objs:[builtinSrc(k)],built:true,keepColor:false};}
+  function srcPaths(b){const out=[];for(const o of b.objs){const p=warpPrep(o);if(p)out.push(p);}if(!out.length)throw new Error('筆刷裡沒有可以用的形狀');return out;}
+  function bb(ps){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>samplePath(p,12).forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}));return{x:x0,y:y0,w:Math.max(1e-6,x1-x0),h:Math.max(1e-6,y1-y0)};}
+  /* 路徑的長度表 */
+  function table(sub){const pts=[];const n=sub.nodes;const S2=segs(sub);if(!S2.length)return null;S2.forEach(([a,b2],si)=>{for(let i=si?1:0;i<=24;i++){const[x,y]=bez(n[a],n[b2],i/24);pts.push([x,y]);}});
+    const L=[0];for(let i=1;i<pts.length;i++)L.push(L[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));const tot=L[L.length-1];if(tot<1e-3)return null;
+    const at=s=>{s=Math.max(0,Math.min(tot,s));let lo=0,hi=L.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(L[m]<s)lo=m;else hi=m;}const k=(s-L[lo])/Math.max(1e-9,L[hi]-L[lo]),x=pts[lo][0]+(pts[hi][0]-pts[lo][0])*k,y=pts[lo][1]+(pts[hi][1]-pts[lo][1])*k;
+      let i0=Math.max(0,lo-1),i1=Math.min(pts.length-1,hi+1);let tx=pts[i1][0]-pts[i0][0],ty=pts[i1][1]-pts[i0][1];const d=Math.hypot(tx,ty)||1;return{x,y,tx:tx/d,ty:ty/d};};
+    return{tot,at,closed:sub.closed};}
+  function style(dst,src,b,path){if(b.keepColor)return;const c=(path.stroke&&path.stroke.on)?path.stroke.c:(path.fill&&path.fill.c)||'#1d1d1f';dst.fill={t:'solid',c,c2:'#ffffff',a:0};dst.stroke={...dst.stroke,on:false};}
+  function build(path,b,o){o={...DEF,...(o||{})};const p=warpPrep(path);if(!p)throw new Error('先選一條路徑（或形狀）');const src=srcPaths(b),B=bb(src),out=[];const sw=path.stroke&&path.stroke.on?path.stroke.w:2,nf=b.built?Math.max(14,sw*6)/Math.max(B.w*(b.kind==='art'?0:1),B.h):1;const rnd=rng(o.seed*7919+13);
+    for(const sub of p.subs){const T=table(sub);if(!T)continue;
+      if(b.kind==='art'){const cy=B.y+B.h/2,sc=o.size/100*nf;
+        const f=(x,y)=>{const u=(x-B.x)/B.w*T.tot,q=T.at(u);let v=(y-cy)*sc;if(o.flip)v=-v;let X=q.x-q.ty*v,Y=q.y+q.tx*v;
+          if(!T.closed){if(u<0){X+=q.tx*u;Y+=q.ty*u;}else if(u>T.tot){X+=q.tx*(u-T.tot);Y+=q.ty*(u-T.tot);}}return[X,Y];};
+        for(const s0 of src){const n=clone(s0);const nseg=s0.subs.reduce((q,s)=>q+segs(s).length,0),parts=Math.max(2,Math.min(24,Math.ceil(T.tot/Math.max(1,nseg)/16)));n.subs=s0.subs.map(s=>warpSplit(s,parts));mapSubs(n,n,f);style(n,s0,b,path);out.push(n);}}
+      else{const base=Math.max(B.w,B.h)*o.size/100*nf,gap=Math.max(2,base*o.spacing/100);const cnt=Math.min(2000,Math.max(1,Math.floor((T.tot+(T.closed?0:gap*.001))/gap)+(T.closed?0:1)));
+        const cx=B.x+B.w/2,cy=B.y+B.h/2;for(let i=0;i<cnt;i++){const s=T.closed?i*T.tot/cnt:(cnt===1?T.tot/2:i*T.tot/(cnt-1)),q=T.at(s);
+          const k=o.size/100*nf*(1-o.sj/100*rnd()),ang=(o.rot?Math.atan2(q.ty,q.tx):0)+(o.rj?(rnd()*2-1)*o.rj*Math.PI/180:0),off=o.scat?(rnd()*2-1)*o.scat/100*base:0;
+          const X=q.x-q.ty*off,Y=q.y+q.tx*off,ca=Math.cos(ang),sa=Math.sin(ang);
+          const f=(x,y)=>{const dx=(x-cx)*k,dy=(y-cy)*k;return[X+dx*ca-dy*sa,Y+dx*sa+dy*ca];};
+          for(const s0 of src){const n=clone(s0);mapSubs(n,s0,f);style(n,s0,b,path);out.push(n);}}}}
+    if(!out.length)throw new Error('路徑太短，畫不出筆刷');return out;}
+  function apply(path,bname,opts){const b=getBrush(bname);const o={...DEF,...((path.abr&&path.abr.o)||{}),...(opts||{})};
+    const made=build(path,b,o),g=uid++,L=path.L,old=S.objs.filter(x=>x.abrOf===path.id);let idx=old.length?S.objs.indexOf(old[0]):S.objs.indexOf(path)+1;
+    S.objs=S.objs.filter(x=>x.abrOf!==path.id);if(idx>S.objs.length)idx=S.objs.length;
+    made.forEach((n,i)=>{n.id=uid++;n.name=b.name.replace(/（.*/,'')+' '+(i+1);n.g=made.length>1?g:undefined;n.abrOf=path.id;n.L=L;n.visible=true;n.locked=false;delete n.isMask;delete n.clipBy;});
+    S.objs.splice(Math.min(idx,S.objs.length),0,...made);path.abr={b:b.built?b.id:b.id,name:b.name,kind:b.kind,o};path.visible=false;if(!/筆刷路徑/.test(path.name))path.name+='（筆刷路徑）';
+    S.sel=made.map(n=>n.id);return{brush:b.name,kind:b.kind,objects:made.length,path:path.id};}
+  function release(path){const n=S.objs.filter(x=>x.abrOf===path.id).length;S.objs=S.objs.filter(x=>x.abrOf!==path.id);delete path.abr;path.visible=true;path.name=path.name.replace('（筆刷路徑）','');S.sel=[path.id];return n;}
+  function expand(path){const m=S.objs.filter(x=>x.abrOf===path.id);m.forEach(x=>delete x.abrOf);S.objs=S.objs.filter(x=>x!==path);S.sel=m.map(x=>x.id);return m.length;}
+  function define(objs,name,kind,keepColor){if(!objs.length)throw new Error('先選要做成筆刷的圖形');const src=objs.filter(o=>o.type!=='image').map(o=>o.type==='text'?outlineText(o):o).map(o=>clone(o));
+    if(!src.length)throw new Error('圖片不能做成筆刷（請先描圖）');name=String(name||('我的筆刷 '+(list().length+1))).slice(0,30);const b={id:'b'+uid++,name,kind:kind==='scatter'?'scatter':'art',objs:src,keepColor:keepColor!==false};
+    S.doc.brushes=list().filter(x=>x.name!==name).concat([b]);return{id:b.id,name,kind:b.kind};}
+  const pathFor=a=>{let o=a&&a.object!=null?S.objs.find(x=>x.id===+a.object||x.name===a.object):null;if(!o){const s=selObjs();o=s.find(x=>x.abr)||s.map(x=>x.abrOf&&S.objs.find(y=>y.id===x.abrOf)).find(Boolean)||s.find(x=>x.type!=='text'&&x.type!=='image');}
+    if(!o)throw new Error('先選一條路徑（用鋼筆、鉛筆或形狀畫的線）');return o;};
+  const opt=a=>{const o={};const m={size:['size',5,1000],spacing:['spacing',10,1000],rotateJitter:['rj',0,180],sizeJitter:['sj',0,95],scatter:['scat',0,300],seed:['seed',1,99999]};for(const k in m)if(a[k]!=null&&isFinite(+a[k]))o[m[k][0]]=Math.max(m[k][1],Math.min(m[k][2],+a[k]));
+    if(a.rotate!=null)o.rot=!!a.rotate;if(a.flip!=null)o.flip=!!a.flip;return o;};
+  window.aiBrushes={BUILT,list,apply,build,define,release,expand,getBrush};
+  reg('brush.apply','把選取的路徑套上筆刷（線條圖＝照路徑拉長彎曲；散佈＝沿路徑撒很多份）','brush（名稱：'+Object.values(BUILT).map(b=>b[0].replace(/（.*/,'')).join('、')+' 或自己做的）, object, size（%）, spacing（散佈間距 %）, rotate（跟著方向轉）, rotateJitter（度）, sizeJitter（%）, scatter（偏移 %）, seed, flip',a=>{a=a||{};const p=pathFor(a);const r=apply(p,a.brush||(p.abr&&p.abr.b)||'taper',opt(a));S._lbl='套用筆刷';return r;});
+  reg('brush.define','把選取的圖形做成筆刷（存在這份文件裡）','name, kind（art 線條圖／scatter 散佈）, keepColor（保留原本顏色，預設 true）',a=>{a=a||{};const r=define(selObjs(),a.name,a.kind,a.keepColor);S._lbl='做成筆刷';return r;});
+  reg('brush.release','拿掉路徑上的筆刷（變回原本的線）','object',a=>{const p=pathFor(a||{});if(!p.abr)throw new Error('這條路徑沒有套筆刷');S._lbl='拿掉筆刷';return release(p);});
+  reg('brush.expand','筆刷變成一般圖形（刪掉原本的路徑，之後不能再改筆刷設定）','object',a=>{const p=pathFor(a||{});if(!p.abr)throw new Error('這條路徑沒有套筆刷');S._lbl='擴展筆刷';return expand(p);});
+  reg('brush.libraryList','列出筆刷','',()=>({nocommit:true,result:Object.values(BUILT).map(b=>({name:b[0],kind:b[1],builtIn:true})).concat(list().map(b=>({name:b.name,kind:b.kind,builtIn:false})))}));
+  reg('brush.deleteDefined','刪掉自己做的筆刷','name',a=>{const n=list().length;S.doc.brushes=list().filter(b=>b.name!==(a&&a.name)&&b.id!==(a&&a.name));if(S.doc.brushes.length===n)throw new Error('找不到這個筆刷');return true;});
+  /* 介面：浮動面板 */
+  function ui(){document.querySelector('.abrPan')?.remove();const pan=document.createElement('div');pan.className='abrPan';
+    pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:300px;max-height:75vh;overflow:auto;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px;display:grid;gap:8px';
+    const cur=()=>{try{return pathFor({});}catch(e){return null;}};
+    const draw=()=>{const p=cur(),o={...DEF,...((p&&p.abr&&p.abr.o)||{})};pan.innerHTML='';const h=document.createElement('b');h.textContent='沿路徑的筆刷';pan.append(h);
+      const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px';
+      const items=Object.keys(BUILT).map(k=>[k,BUILT[k][0],BUILT[k][1]]).concat(list().map(b=>[b.id,b.name,b.kind,1]));
+      for(const[k,name,kind,mine]of items){const bt=document.createElement('button');bt.dataset.b=k;bt.textContent=name;bt.title=kind==='art'?'線條圖：照路徑拉長彎曲':'散佈：沿路徑撒很多份';bt.style.cssText='text-align:left;font-size:12px;padding:6px'+(p&&p.abr&&p.abr.b===k?';outline:2px solid var(--acc,#ff9a3c)':'');
+        bt.onclick=()=>{try{runCmd('brush.apply',{brush:k});commit();draw();}catch(e){toast(e.message);}};if(mine)bt.oncontextmenu=e=>{e.preventDefault();rabyConfirm('刪掉筆刷「'+name+'」？').then(ok=>{if(!ok)return;runCmd('brush.deleteDefined',{name});commit();draw();});};grid.append(bt);}
+      pan.append(grid);
+      if(p&&p.abr){const row=(t,k,arg,lo,hi)=>{const d=document.createElement('label');d.style.cssText='display:flex;gap:8px;align-items:center';d.append(t);const i=document.createElement('input');i.type='range';i.min=lo;i.max=hi;i.value=o[k];i.style.flex='1';i.dataset.k=k;
+          i.oninput=()=>{try{runCmd('brush.apply',{[arg]:+i.value});render();}catch(e){}};i.onchange=()=>{commit();i.blur();};d.append(i);pan.append(d);};
+        row('大小','size','size',10,400);if(p.abr.kind==='scatter'){row('間距','spacing','spacing',20,400);row('大小隨機','sj','sizeJitter',0,90);row('角度隨機','rj','rotateJitter',0,180);row('偏移','scat','scatter',0,200);
+          const ck=document.createElement('label');ck.innerHTML='<input type="checkbox" id="abrRot"> 跟著路徑方向轉';ck.querySelector('input').checked=o.rot;ck.querySelector('input').onchange=e=>{runCmd('brush.apply',{rotate:e.target.checked});commit();};pan.append(ck);
+          const sd=document.createElement('button');sd.textContent='換一組隨機';sd.onclick=()=>{runCmd('brush.apply',{seed:Math.floor(Math.random()*9999)+1});commit();};pan.append(sd);}
+        else{const ck=document.createElement('label');ck.innerHTML='<input type="checkbox" id="abrFlip"> 上下翻過來';ck.querySelector('input').checked=o.flip;ck.querySelector('input').onchange=e=>{runCmd('brush.apply',{flip:e.target.checked});commit();};pan.append(ck);}
+        const r2=document.createElement('div');r2.style.cssText='display:flex;gap:6px;flex-wrap:wrap';const b1=document.createElement('button');b1.textContent='拿掉筆刷';b1.onclick=()=>{runCmd('brush.release',{});commit();draw();};
+        const b2=document.createElement('button');b2.textContent='變成一般圖形';b2.title='刪掉原本的路徑，之後不能再改筆刷設定';b2.onclick=()=>{runCmd('brush.expand',{});commit();draw();};r2.append(b1,b2);pan.append(r2);}
+      else{const p2=document.createElement('p');p2.className='hint';p2.textContent=p?'點上面的筆刷套到選取的路徑。':'先選一條路徑（鋼筆、鉛筆或形狀畫的線），再點筆刷。';pan.append(p2);}
+      const mk=document.createElement('div');mk.style.cssText='display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line,#444);padding-top:8px';
+      const m1=document.createElement('button');m1.id='abrDefArt';m1.textContent='選取的圖形→線條圖筆刷';const m2=document.createElement('button');m2.id='abrDefSc';m2.textContent='→散佈筆刷';
+      const def=kind=>async()=>{const nm=await rabyAsk('筆刷名稱','我的筆刷 '+(list().length+1));if(nm==null)return;try{runCmd('brush.define',{name:nm,kind});commit();draw();toast('已做成筆刷：選一條路徑再點它');}catch(e){toast(e.message);}};m1.onclick=def('art');m2.onclick=def('scatter');mk.append(m1,m2);pan.append(mk);
+      const hint=document.createElement('p');hint.className='hint';hint.textContent='線條圖筆刷照路徑長度拉長，散佈筆刷沿路徑撒很多份。原本的路徑會藏起來，按「拿掉筆刷」可以還原；自己做的筆刷存在這份文件裡（右鍵刪除）。';pan.append(hint);
+      const x=document.createElement('button');x.textContent='關閉';x.onclick=()=>pan.remove();pan.append(x);};
+    draw();document.body.append(pan);pan._draw=draw;}
+  window.aiBrushes.ui=ui;
+  const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['沿路徑的筆刷（線條圖、散佈）…','',()=>ui()]);
+})();
