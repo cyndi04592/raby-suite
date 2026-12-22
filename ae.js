@@ -891,3 +891,51 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     if(h){let n=h.nextSibling;const stop=x=>!x||x.tagName==='H4';while(n&&!stop(n.nextSibling))n=n.nextSibling;(n||h).after(box);}else P.append(box);syncProps();};
   {const st=document.createElement('style');st.textContent='.spdBox .srow select{flex:1}';document.head.append(st);}
 })();
+/* v175 圖層效果和混合模式（像動畫軟體的「投影、外光暈、色彩校正、混合模式」，做法自己寫）：
+   `l.fx={sh:{c,dist,ang,blur,op},gl:{c,r,amt},cc:{br,ct,sa,hue}}`、`l.bm`（混合模式，canvas globalCompositeOperation 名稱）。
+   drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（所以遮罩、3D、動態模糊、父子都照用）→ 把這層當成一張圖，用 canvas filter（亮度對比飽和色相、drop-shadow 光暈和投影）和混合模式疊回去。
+   距離、模糊以 1920 寬為準照畫面縮放。效果數值不能做關鍵影格（要照實講）。 */
+(function(){
+  const BM=[['source-over','一般'],['multiply','色彩增值（變暗）'],['screen','濾色（變亮）'],['overlay','覆蓋'],['soft-light','柔光'],['hard-light','實光'],['color-dodge','加亮顏色'],['color-burn','加深顏色'],['lighter','相加（發光）'],['darken','變暗'],['lighten','變亮'],['difference','差異化'],['hue','色相'],['saturation','飽和度'],['color','顏色'],['luminosity','明度']];
+  const keep=document.createElement('canvas'),A=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const rgba=(hex,a)=>{const h=String(hex||'#000').replace('#',''),f=h.length===3?h.split('').map(x=>x+x).join(''):h.padEnd(6,'0');return`rgba(${parseInt(f.slice(0,2),16)},${parseInt(f.slice(2,4),16)},${parseInt(f.slice(4,6),16)},${a})`;};
+  function filterOf(l){const f=l.fx||{},k=cv.width/1920,out=[];const cc=f.cc;if(cc){if(cc.br&&cc.br!==100)out.push(`brightness(${cc.br}%)`);if(cc.ct&&cc.ct!==100)out.push(`contrast(${cc.ct}%)`);if(cc.sa!=null&&cc.sa!==100)out.push(`saturate(${cc.sa}%)`);if(cc.hue)out.push(`hue-rotate(${cc.hue}deg)`);}
+    const g=f.gl;if(g&&g.amt>0){const n=Math.max(1,Math.min(4,Math.round(g.amt/25))),r=Math.max(1,(g.r||20)*k);for(let i=0;i<n;i++)out.push(`drop-shadow(0 0 ${(r*(i+1)/n).toFixed(1)}px ${rgba(g.c||'#ffffff',Math.min(1,g.amt/100*1.2))})`);}
+    const s=f.sh;if(s&&s.op>0){const a=(s.ang??135)*Math.PI/180,d=(s.dist??12)*k;out.push(`drop-shadow(${(Math.cos(a)*d).toFixed(1)}px ${(Math.sin(a)*d).toFixed(1)}px ${((s.blur??14)*k).toFixed(1)}px ${rgba(s.c||'#000000',s.op/100)})`);}
+    return out.join(' ');}
+  const on=l=>l&&l.type!=='camera'&&l.type!=='audio'&&((l.bm&&l.bm!=='source-over')||!!filterOf(l));
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();
+    const r=_dl.apply(this,arguments),bb=l._bb;fit(A);const ax=A.getContext('2d');ax.setTransform(1,0,0,1,0,0);ax.globalCompositeOperation='copy';ax.drawImage(cv,0,0);ax.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='copy';ctx.drawImage(keep,0,0);ctx.globalCompositeOperation=l.bm||'source-over';const fs=filterOf(l);if(fs)ctx.filter=fs;ctx.drawImage(A,0,0);ctx.restore();l._bb=bb;return r;};
+  window.aeFxFilter=filterOf;
+  const PRE={none:null,soft:{sh:{c:'#000000',dist:10,ang:120,blur:24,op:45}},hard:{sh:{c:'#000000',dist:8,ang:135,blur:0,op:70}},long:{sh:{c:'#000000',dist:40,ang:135,blur:30,op:40}},
+    glow:{gl:{c:'#ffffff',r:24,amt:70}},neon:{gl:{c:'#22d3ee',r:18,amt:100}},warm:{gl:{c:'#ffb347',r:40,amt:60}}};
+  function setFx(l,a){let f={...(l.fx||{})};if(a.reset){f={};delete l.bm;}
+    if(a.preset){if(!(a.preset in PRE))throw new Error('沒有這個效果：'+a.preset+'（可用 '+Object.keys(PRE).join('、')+'）');if(a.preset==='none')f={};else Object.assign(f,JSON.parse(JSON.stringify(PRE[a.preset])));}
+    const num=(v,lo,hi)=>v==null||!isFinite(+v)?undefined:Math.max(lo,Math.min(hi,+v));
+    if(a.shadow===false)delete f.sh;else if(a.shadow&&typeof a.shadow==='object'){const s=a.shadow;f.sh={c:s.color||(f.sh&&f.sh.c)||'#000000',dist:num(s.distance,0,400)??(f.sh?f.sh.dist:12),ang:num(s.angle,-360,360)??(f.sh?f.sh.ang:135),blur:num(s.blur,0,200)??(f.sh?f.sh.blur:14),op:num(s.opacity,0,100)??(f.sh?f.sh.op:50)};}
+    if(a.glow===false)delete f.gl;else if(a.glow&&typeof a.glow==='object'){const g=a.glow;f.gl={c:g.color||(f.gl&&f.gl.c)||'#ffffff',r:num(g.size,1,300)??(f.gl?f.gl.r:24),amt:num(g.amount,0,100)??(f.gl?f.gl.amt:70)};}
+    if(a.color===false)delete f.cc;else if(a.color&&typeof a.color==='object'){const c=a.color,o=f.cc||{br:100,ct:100,sa:100,hue:0};f.cc={br:num(c.brightness,0,300)??o.br,ct:num(c.contrast,0,300)??o.ct,sa:num(c.saturation,0,300)??o.sa,hue:num(c.hue,-180,180)??o.hue};}
+    if(a.blend!=null){const b=a.blend==='normal'?'source-over':a.blend==='add'?'lighter':a.blend;if(!BM.some(x=>x[0]===b))throw new Error('沒有這種混合模式：'+a.blend);if(b==='source-over')delete l.bm;else l.bm=b;}
+    if(Object.keys(f).length)l.fx=f;else delete l.fx;}
+  reg('layer.effect','圖層效果：投影、外光暈、調色、混合模式','layer（不給＝選取的）, preset（'+Object.keys(PRE).join('、')+'）, shadow（{color,distance,angle,blur,opacity} 或 false）, glow（{color,size,amount} 或 false）, color（{brightness,contrast,saturation,hue} 或 false）, blend（normal、multiply、screen、overlay、soft-light、add…）, reset',a=>{
+    const l=a.layer!=null?C.layers.find(x=>x.id===a.layer||x.name===a.layer):sel();if(!l)throw new Error('先選一個圖層');setFx(l,a);commit();if(typeof buildProps==='function')buildProps();return{fx:l.fx||null,blend:l.bm||'source-over'};});
+  /* 屬性面板 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='camera'||l.type==='audio')return;const P=$('#props'),box=el('div'),h=el('h4');h.textContent='效果（投影、光暈、調色、混合模式）';box.append(h);
+    const redraw=()=>{if(typeof draw==='function')draw();};
+    const bm=el('select');BM.forEach(([v,t])=>bm.append(new Option(t,v)));bm.value=l.bm||'source-over';bm.onchange=()=>{runCmd('layer.effect',{layer:l.id,blend:bm.value});bm.blur();};box.append(row('混合模式',bm));
+    const pre=el('select');[['','（快速套用…）'],['soft','柔和投影'],['hard','硬投影'],['long','長投影'],['glow','白色光暈'],['neon','霓虹光'],['warm','暖色光暈'],['none','全部拿掉']].forEach(([v,t])=>pre.append(new Option(t,v)));pre.onchange=()=>{if(pre.value)runCmd('layer.effect',{layer:l.id,preset:pre.value});};box.append(row('快速',pre));
+    const f=l.fx||{};const rng=(get,set,lo,hi,st)=>{const r=el('input');r.type='range';r.min=lo;r.max=hi;r.step=st||1;r.value=get();r.oninput=()=>{set(+r.value);redraw();};r.onchange=()=>{commit();r.blur();};return r;};
+    const col=(get,set)=>{const c=el('input');c.type='color';c.value=get();c.oninput=()=>{set(c.value);redraw();};c.onchange=()=>commit();return c;};
+    const chk=(t,has,make)=>{const c=el('input');c.type='checkbox';c.checked=has;c.onchange=()=>{make(c.checked);commit();buildProps();};const lb=el('label');lb.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0 2px;font-weight:600';lb.append(c,document.createTextNode(t));return lb;};
+    box.append(chk('投影',!!f.sh,v=>setFx(l,{shadow:v?{}:false})));
+    if(f.sh){const s=()=>l.fx.sh,u=(k,v)=>{l.fx={...l.fx,sh:{...l.fx.sh,[k]:v}};};box.append(row('顏色',col(()=>s().c,v=>u('c',v))),row('距離',rng(()=>s().dist,v=>u('dist',v),0,200)),row('角度',rng(()=>s().ang,v=>u('ang',v),0,360)),row('柔和',rng(()=>s().blur,v=>u('blur',v),0,120)),row('濃度',rng(()=>s().op,v=>u('op',v),0,100)));}
+    box.append(chk('外光暈',!!f.gl,v=>setFx(l,{glow:v?{}:false})));
+    if(f.gl){const g=()=>l.fx.gl,u=(k,v)=>{l.fx={...l.fx,gl:{...l.fx.gl,[k]:v}};};box.append(row('顏色',col(()=>g().c,v=>u('c',v))),row('大小',rng(()=>g().r,v=>u('r',v),1,150)),row('強度',rng(()=>g().amt,v=>u('amt',v),0,100)));}
+    box.append(chk('調色',!!f.cc,v=>setFx(l,{color:v?{}:false})));
+    if(f.cc){const c=()=>l.fx.cc,u=(k,v)=>{l.fx={...l.fx,cc:{...l.fx.cc,[k]:v}};};box.append(row('亮度',rng(()=>c().br,v=>u('br',v),0,200)),row('對比',rng(()=>c().ct,v=>u('ct',v),0,200)),row('飽和度',rng(()=>c().sa,v=>u('sa',v),0,300)),row('色相',rng(()=>c().hue,v=>u('hue',v),-180,180)));}
+    const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';t.textContent='效果數值不能做關鍵影格；投影和光暈照這層的形狀（透明的地方）算。';box.append(t);
+    const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/^抖動/.test(x.textContent))||h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
