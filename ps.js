@@ -4813,3 +4813,89 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);dirty();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
   window.psRender={flare,light,clouds,lightMap};
 })();
+
+/* v369 內容感知填色（自己挑取樣範圍，像 Photoshop 內容感知填色工作區的「取樣區域」）：
+   一般的「移除圈起來的東西」會從四周自動找紋理，常常把旁邊的人、商品的一角也拼進來。這裡先顯示綠色＝會拿來取樣的地方，
+   用筆刷加減（Alt＝減），再按預覽；可以輸出到新圖層（原圖不動）。用的是 shared/inpaint.js 的 pmInpaint（多了 ex：不要取樣的地方），不是 AI。 */
+(function(){
+  const bb=(d,w,h,th)=>{let x0=w,y0=h,x1=-1,y1=-1,n=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>th){n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}return x1<0?null:{x0,y0,x1,y1,n};};
+  const dataOf=c=>c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height).data;
+  function holeOf(l){if(!l||l.type!=='image')throw new Error('請先點選一個圖片圖層（文字、形狀要先點陣化）');if(!S.selA)throw new Error('請先用框選、套索或選取主體，把要拿掉的東西圈起來');
+    const m=selSoftIn(l),b=bb(dataOf(m),m.width,m.height,20);if(!b)throw new Error('選取範圍不在這個圖層上');return{m,b};}
+  function marginOf(b){const hw=b.x1-b.x0+1,hh=b.y1-b.y0+1;return Math.round(clamp(Math.min(hw,hh)*.9+Math.max(hw,hh)*.2+16,24,2400));}
+  /* 預設取樣範圍：auto＝四周（跟一般補洞一樣大）、ring＝只取緊貼的一圈、all＝整張圖 */
+  function defaultAllow(l,H,mode,ringW){const w=l.bmp.width,h=l.bmp.height,a=mk(w,h),c=a.getContext('2d');c.fillStyle='#fff';
+    if(mode==='all')c.fillRect(0,0,w,h);
+    else if(mode==='ring'){const r=Math.max(6,ringW||Math.round(Math.max(H.b.x1-H.b.x0,H.b.y1-H.b.y0)*.35+8));for(const k of[.34,.67,1])for(let t=0;t<16;t++){const an=t/16*Math.PI*2;c.drawImage(H.m,Math.cos(an)*r*k,Math.sin(an)*r*k);}c.globalCompositeOperation='source-in';c.fillRect(0,0,w,h);c.globalCompositeOperation='source-over';}
+    else{const g=marginOf(H.b);c.fillRect(H.b.x0-g,H.b.y0-g,H.b.x1-H.b.x0+1+2*g,H.b.y1-H.b.y0+1+2*g);}
+    c.globalCompositeOperation='destination-out';c.drawImage(H.m,0,0);c.globalCompositeOperation='source-over';return a;}
+  /* 補：回傳 {out（只有補的那塊、邊緣羽化）, x, y} */
+  function run(l,H,allow,q){const w=l.bmp.width,h=l.bmp.height,ad=dataOf(allow),ab=bb(ad,w,h,20);if(!ab)throw new Error('綠色的取樣範圍是空的，請用筆刷塗一些要拿來補的地方');
+    const b=H.b,rx0=Math.max(0,Math.min(b.x0,ab.x0)-4),ry0=Math.max(0,Math.min(b.y0,ab.y0)-4),rx1=Math.min(w-1,Math.max(b.x1,ab.x1)+4),ry1=Math.min(h-1,Math.max(b.y1,ab.y1)+4),rw=rx1-rx0+1,rh=ry1-ry0+1;
+    const s=Math.min(1,(q||900)/Math.max(rw,rh)),sw=Math.max(8,Math.round(rw*s)),sh=Math.max(8,Math.round(rh*s));
+    const sm=(src,smooth)=>{const c=mk(sw,sh),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=smooth;x.imageSmoothingQuality='high';x.drawImage(src,rx0,ry0,rw,rh,0,0,sw,sh);return c;};
+    const small=sm(l.bmp,true),sc=small.getContext('2d',{willReadFrequently:true}),id=sc.getImageData(0,0,sw,sh),hd=dataOf(sm(H.m,true)),al=dataOf(sm(allow,true));
+    const N=sw*sh,hole=new Uint8Array(N),ex=new Uint8Array(N);for(let i=0;i<N;i++)if(hd[i*4+3]>8)hole[i]=1;{const hb=hole.slice();for(let y=0;y<sh;y++)for(let x=0;x<sw;x++)if(hb[y*sw+x])for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<sw&&Y<sh)hole[Y*sw+X]=1;}}
+    let okN=0;for(let i=0;i<N;i++){if(hole[i])continue;if(al[i*4+3]<128)ex[i]=1;else okN++;}if(okN<60)throw new Error('取樣範圍太小，請多塗一些綠色');
+    const r=pmInpaint(id.data,sw,sh,hole,{ex});if(!r)throw new Error('綠色的取樣範圍太窄，找不到夠大的完整紋理，請塗寬一點');sc.putImageData(id,0,0);
+    const big=mk(rw,rh),bc=big.getContext('2d');bc.imageSmoothingQuality='high';bc.drawImage(small,0,0,rw,rh);
+    const fm=mk(rw,rh),fc=fm.getContext('2d');fc.filter='blur('+(s<1?1.5/s:1.2)+'px)';fc.drawImage(H.m,rx0,ry0,rw,rh,0,0,rw,rh);fc.filter='none';fc.globalCompositeOperation='lighter';fc.drawImage(H.m,rx0,ry0,rw,rh,0,0,rw,rh);
+    bc.globalCompositeOperation='destination-in';bc.drawImage(fm,0,0);return{out:big,x:rx0,y:ry0};}
+  function apply(l,R,output){if(output==='new'){const bm=mk(l.bmp.width,l.bmp.height);bm.getContext('2d').drawImage(R.out,R.x,R.y);
+      const n=newLayer('image',{bmp:bm,x:l.x,y:l.y,w:l.w,h:l.h,rot:l.rot,flipX:l.flipX,flipY:l.flipY,name:'內容感知填色'});addAbove(n);return n;}
+    const cv=cloneCv(l.bmp);cv.getContext('2d').drawImage(R.out,R.x,R.y);l.bmp=cv;return l;}
+  /* ---- 對話框 ---- */
+  let D=null;
+  function close(){if(D){D.pan.remove();removeEventListener('keydown',D.key,true);D=null;}}
+  function open(){let l=sel(),H;try{H=holeOf(l);}catch(e){return toast(e.message);}close();
+    const cfg=(()=>{try{return JSON.parse(localStorage.getItem('raby_ps_caf')||'{}');}catch(e){return{};}})();
+    const st={l,H,mode:cfg.mode||'auto',out:cfg.out||'new',q:cfg.q||900,bs:cfg.bs||40,sub:false,res:null,show:true,timer:0};st.allow=defaultAllow(l,H,st.mode);
+    const w=l.bmp.width,h=l.bmp.height,g=marginOf(H.b)*1.6;st.v={x:Math.max(0,H.b.x0-g),y:Math.max(0,H.b.y0-g)};st.v.w=Math.min(w,H.b.x1+g)-st.v.x;st.v.h=Math.min(h,H.b.y1+g)-st.v.y;
+    const k=Math.min(560/st.v.w,440/st.v.h,4);st.k=k;
+    const pan=el('div','cafPan');pan.style.cssText='position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:14px;padding:12px;box-shadow:0 12px 40px #0008;color:var(--tx,#eee);font-size:13px;max-width:96vw';
+    pan.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b>內容感知填色（自己挑取樣範圍）</b><span style="opacity:.7">綠色＝拿來補的地方，紅色＝要補掉的地方</span></div>
+      <canvas class="cafCv" style="display:block;border-radius:8px;cursor:crosshair;touch-action:none;background:#000"></canvas>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px">
+        <label>取樣範圍 <select class="cafMode"><option value="auto">自動（四周）</option><option value="ring">只取緊貼的一圈</option><option value="all">整張圖</option></select></label>
+        <label><input type="radio" name="cafB" value="add" checked> 塗＝加取樣</label><label><input type="radio" name="cafB" value="sub"> 塗＝不要這裡（Alt）</label>
+        <label>筆刷 <input type="range" class="cafBs" min="5" max="300" value="${st.bs}" style="width:90px"></label>
+        <label><input type="checkbox" class="cafShow" checked> 顯示取樣範圍</label><label><input type="checkbox" class="cafRes" checked> 看補好的樣子</label>
+      </div><div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:6px">
+        <label>輸出 <select class="cafOut"><option value="new">新圖層（原圖不動）</option><option value="cur">直接改這個圖層</option></select></label>
+        <label>品質 <select class="cafQ"><option value="900">標準</option><option value="1400">精細（比較慢）</option></select></label>
+        <span class="cafInfo" style="opacity:.75;flex:1"></span>
+        <button class="cafRun">重新預覽</button><button class="cafCancel">取消</button><button class="cafOk pri">確定</button></div>
+      <div style="opacity:.6;margin-top:4px">從附近找相像的紋理拼上，不是 AI。拼到不要的東西時，用「不要這裡」把它塗掉再預覽。</div>`;
+    document.body.append(pan);const $$=s=>pan.querySelector(s),cv=$$('.cafCv');cv.width=Math.round(st.v.w*k);cv.height=Math.round(st.v.h*k);
+    $$('.cafMode').value=st.mode;$$('.cafOut').value=st.out;$$('.cafQ').value=String(st.q);
+    const save=()=>{try{localStorage.setItem('raby_ps_caf',JSON.stringify({mode:st.mode,out:st.out,q:st.q,bs:st.bs}));}catch(e){}};
+    const tint=(src,col)=>{const c=mk(cv.width,cv.height),x=c.getContext('2d');x.drawImage(src,st.v.x,st.v.y,st.v.w,st.v.h,0,0,c.width,c.height);x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,c.width,c.height);return c;};
+    function draw(){const x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);x.drawImage(l.bmp,st.v.x,st.v.y,st.v.w,st.v.h,0,0,cv.width,cv.height);
+      if(st.res&&$$('.cafRes').checked)x.drawImage(st.res.out,st.v.x-st.res.x,st.v.y-st.res.y,st.v.w,st.v.h,0,0,cv.width,cv.height);
+      if($$('.cafShow').checked){x.globalAlpha=.38;x.drawImage(tint(st.allow,'#22c55e'),0,0);x.globalAlpha=st.res&&$$('.cafRes').checked?.0:.42;x.drawImage(tint(H.m,'#ef4444'),0,0);x.globalAlpha=1;}}
+    st.draw=draw;
+    async function preview(){const info=$$('.cafInfo');info.textContent='正在拼…';await new Promise(r=>setTimeout(r,20));const t=performance.now();
+      try{st.res=run(l,H,st.allow,st.q);info.textContent='好了（'+((performance.now()-t)/1000).toFixed(1)+' 秒）';}catch(e){st.res=null;info.textContent=e.message;}draw();}
+    st.preview=preview;const later=()=>{clearTimeout(st.timer);st.timer=setTimeout(preview,350);};
+    $$('.cafMode').onchange=e=>{st.mode=e.target.value;st.allow=defaultAllow(l,H,st.mode);save();draw();later();};
+    $$('.cafOut').onchange=e=>{st.out=e.target.value;save();};$$('.cafQ').onchange=e=>{st.q=+e.target.value;save();later();};$$('.cafBs').oninput=e=>{st.bs=+e.target.value;save();};
+    $$('.cafShow').onchange=draw;$$('.cafRes').onchange=draw;$$('.cafRun').onclick=preview;$$('.cafCancel').onclick=close;
+    $$('.cafOk').onclick=async()=>{if(!st.res)await preview();if(!st.res)return;apply(l,st.res,st.out);S._lbl='內容感知填色';commit();buildProps();close();toast(st.out==='new'?'已補在新圖層「內容感知填色」（原圖沒動，不滿意可以刪掉那層）':'已補上（不滿意按復原）');};
+    let pd=null;const toB=e=>{const r=cv.getBoundingClientRect();return[st.v.x+(e.clientX-r.left)*cv.width/r.width/k,st.v.y+(e.clientY-r.top)*cv.height/r.height/k];};
+    const dab=(p,q)=>{const c=st.allow.getContext('2d'),sub=pd.sub;c.save();c.globalCompositeOperation=sub?'destination-out':'source-over';c.strokeStyle='#fff';c.lineCap='round';c.lineWidth=st.bs/k;c.beginPath();c.moveTo(q[0],q[1]);c.lineTo(p[0],p[1]);c.stroke();c.restore();
+      if(!sub){c.save();c.globalCompositeOperation='destination-out';c.drawImage(H.m,0,0);c.restore();}};
+    cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);const p=toB(e);pd={sub:e.altKey||pan.querySelector('input[name=cafB]:checked').value==='sub',last:p};dab(p,p);draw();});
+    cv.addEventListener('pointermove',e=>{if(!pd)return;const p=toB(e);dab(p,pd.last);pd.last=p;draw();});
+    cv.addEventListener('pointerup',()=>{if(!pd)return;pd=null;later();});
+    const key=e=>{if(!D)return;if(e.key==='Escape'){close();e.stopImmediatePropagation();e.preventDefault();}else if(e.key==='Enter'&&!/INPUT|SELECT/.test((e.target.tagName||''))){$$('.cafOk').click();e.stopImmediatePropagation();e.preventDefault();}};addEventListener('keydown',key,true);
+    D={pan,key,st};draw();preview();}
+  const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b&&S.selA){const x=uiBtn('內容感知填色…',open,'像「移除圈起來的東西」，但可以自己用筆刷挑要從哪裡取樣（綠色），結果可以放在新圖層');const f=[...b.children].find(c=>c.textContent==='移除圈起來的東西');if(f)f.after(x);else b.append(x);}return v;};
+  /* 指令：矩形都是畫布座標 */
+  const rectB=(l,r)=>{const P=[[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]].map(p=>docToBmp(l,{x:p[0],y:p[1]}));const xs=P.map(p=>p.x),ys=P.map(p=>p.y);return[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];};
+  reg('image.contentFill','內容感知填色：補掉選取範圍，可以指定從哪裡取樣（不是 AI）','layer, sample（auto 四周／ring 緊貼一圈／all 整張）, include（[[x,y,w,h]] 畫布座標，加取樣）, exclude（[[x,y,w,h]] 不要從這裡取樣）, output（new 新圖層／cur 改這層，預設 new）, quality（900／1400）',a=>{
+    const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();const H=holeOf(l);const allow=defaultAllow(l,H,a.sample||'auto'),c=allow.getContext('2d');
+    for(const r of a.include||[]){const q=rectB(l,r);c.fillStyle='#fff';c.fillRect(...q);}for(const r of a.exclude||[]){const q=rectB(l,r);c.clearRect(...q);}c.globalCompositeOperation='destination-out';c.drawImage(H.m,0,0);
+    const R=run(l,H,allow,+a.quality||900),n=apply(l,R,a.output==='cur'?'cur':'new');S._lbl='內容感知填色';return{layer:n.id,output:a.output==='cur'?'cur':'new'};});
+  reg('image.contentFillPanel','打開內容感知填色視窗','',()=>{open();return{nocommit:true,result:!!D};});
+  window.psContentFill={open,run,defaultAllow,holeOf,get state(){return D&&D.st;}};
+})();

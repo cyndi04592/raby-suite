@@ -1,18 +1,18 @@
 /* 芮比共用：補洞（像早期內容感知填色的做法，不是 AI）。多層 PatchMatch＋投票（Wexler 2007／Barnes 2009），洞邊用 pull-push 補平亮度差。
-   pmInpaint(rgba Uint8ClampedArray（會被改）, W, H, hole Uint8Array（1＝要補）, {sk}) → 成功回傳 rgba，沒有可用來源回傳 null。PS（patchRepair）、LR（去除雜物「找相像紋理」）共用。 */
+   pmInpaint(rgba Uint8ClampedArray（會被改）, W, H, hole Uint8Array（1＝要補）, {sk, ex（Uint8Array，1＝不要從這裡取樣）}) → 成功回傳 rgba，沒有可用來源回傳 null。PS（patchRepair）、LR（去除雜物「找相像紋理」）共用。 */
 function pmInpaint(d,W,H,hole,o){o=o||{};if(o.sk==null)o.sk=.1;const R=3,PS=(2*R+1);
   // 金字塔
-  const lv=[{w:W,h:H,c:Float32Array.from(d),m:Uint8Array.from(hole)}];
+  const lv=[{w:W,h:H,c:Float32Array.from(d),m:Uint8Array.from(hole),e:o.ex?Uint8Array.from(o.ex):null}];
   let hmax=0;{let x0=W,y0=H,x1=-1,y1=-1;for(let i=0;i<W*H;i++)if(hole[i]){const x=i%W,y=(i/W)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}hmax=Math.max(x1-x0+1,y1-y0+1);}
-  while(hmax>10&&Math.min(lv[lv.length-1].w,lv[lv.length-1].h)>=4*PS){const a=lv[lv.length-1],w=a.w>>1,h=a.h>>1,c=new Float32Array(w*h*4),m=new Uint8Array(w*h);
+  while(hmax>10&&Math.min(lv[lv.length-1].w,lv[lv.length-1].h)>=4*PS){const a=lv[lv.length-1],w=a.w>>1,h=a.h>>1,c=new Float32Array(w*h*4),m=new Uint8Array(w*h);const e=a.e?new Uint8Array(w*h):null;if(e)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=2*y*a.w+2*x;e[y*w+x]=a.e[i]|a.e[i+1]|a.e[i+a.w]|a.e[i+a.w+1];}
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){let n=0;const j=(y*w+x)*4;let hm=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const i=(2*y+dy)*a.w+2*x+dx;if(a.m[i]){hm=1;continue;}n++;for(let k=0;k<4;k++)c[j+k]+=a.c[i*4+k];}
       if(n)for(let k=0;k<4;k++)c[j+k]/=n;m[y*w+x]=hm;}
-    lv.push({w,h,c,m});hmax>>=1;}
+    lv.push({w,h,c,m,e});hmax>>=1;}
   let nnx=null,nny=null,pw=0,ph=0;let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
-  for(let L=lv.length-1;L>=0;L--){const{w,h,c,m}=lv[L],N=w*h;
+  for(let L=lv.length-1;L>=0;L--){const{w,h,c,m,e:ex}=lv[L],N=w*h;
     // 合法的來源中心：整個方塊都在圖內、沒有洞
     const ok=new Uint8Array(N);{const rowH=new Int32Array(N);// 每列水平 PS 個內有沒有洞
-      for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++){s+=m[y*w+x];if(x>=PS)s-=m[y*w+x-PS];if(x>=PS-1)rowH[y*w+x-R]=s;}}
+      for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++){s+=m[y*w+x]|(ex?ex[y*w+x]:0);if(x>=PS)s-=m[y*w+x-PS]|(ex?ex[y*w+x-PS]:0);if(x>=PS-1)rowH[y*w+x-R]=s;}}
       for(let x=R;x<w-R;x++){let s=0;for(let y=0;y<h;y++){s+=rowH[y*w+x];if(y>=PS)s-=rowH[(y-PS)*w+x];if(y>=PS-1&&s===0)ok[(y-R)*w+x]=1;}}}
     const okList=[];for(let i=0;i<N;i++)if(ok[i])okList.push(i);if(okList.length<24&&!nnx){if(L===0)return null;continue;}
     // 目標：洞擴大 R 的範圍
