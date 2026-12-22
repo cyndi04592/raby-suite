@@ -3761,3 +3761,68 @@ var drawCrop;
       for(const q of pts){const b=docToBmp(l,q);b.pr=q.pr==null?1:+q.pr;st.pts.push(b);(BD.on?dabStroke:_ps)(st);}}
     finally{S.brush.size=s0;S.brush.color=c0;S.brush.op=o0;}S._lbl='筆刷';return true;});
 })();
+
+/* v263 資料組（像 Photoshop 的「變數／資料組」）：用 CSV（或從 Excel 複製貼上）一列做一張圖。欄位名稱＝圖層名稱：
+   文字圖層換字、圖片圖層換成同名的圖（cover 填滿原本的框；智慧型物件照原本扭曲）、形狀圖層填 #色碼 換顏色；欄位名稱加「（顯示）」＝控制那層顯示（顯示／隱藏）。「檔名」欄＝輸出的檔名。 */
+(function(){
+  const IMGS=new Map();let LAST='';
+  function parseCSV(t){t=String(t||'').replace(/^\uFEFF/,'');const first=t.split(/\r?\n/)[0]||'',sep=first.includes('\t')?'\t':(first.split(';').length>first.split(',').length?';':',');const rows=[];let row=[],f='',q=false;
+    for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++;}else q=false;}else f+=c;}else if(c==='"'&&f==='')q=true;else if(c===sep){row.push(f);f='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);f='';if(row.some(x=>x!==''))rows.push(row);row=[];}else f+=c;}
+    row.push(f);if(row.some(x=>x!==''))rows.push(row);if(rows.length<2)throw new Error('至少要有標題列＋一列資料（第一列寫圖層名稱）');const head=rows[0].map(h=>h.trim());return{head,rows:rows.slice(1).map(r=>head.map((_,j)=>r[j]!=null?r[j]:''))};}
+  const VIS=/[（(](顯示|visible)[)）]$/i,isFile=h=>/^(檔名|檔案名稱|filename|file)$/i.test(h);
+  function plan(head){const cols=[],unknown=[];head.forEach((h,j)=>{if(isFile(h))return;const vis=VIS.test(h),nm=h.replace(VIS,'').trim(),ls=S.layers.filter(l=>(l.name||'').trim()===nm);if(!ls.length){unknown.push(h);return;}cols.push({j,h,vis,ls});});return{cols,unknown,fileCol:head.findIndex(isFile)};}
+  const keyOf=s=>String(s||'').trim().toLowerCase().replace(/^.*[\\/]/,'');
+  function findImg(v){const k=keyOf(v);if(!k)return null;if(IMGS.has(k))return IMGS.get(k);const b=k.replace(/\.[a-z0-9]+$/,'');for(const[n,f]of IMGS)if(n.replace(/\.[a-z0-9]+$/,'')===b)return f;return null;}
+  const IC=new Map();async function loadImg(v){const f=findImg(v);let src=f;if(!f){if(!/^(https?:|data:image\/)/i.test(String(v).trim()))return null;src=String(v).trim();}if(IC.has(src))return IC.get(src);
+    let bm=null;try{if(src instanceof Blob)bm=await createImageBitmap(src);else{const r=await fetch(src);if(r.ok)bm=await createImageBitmap(await r.blob());}}catch(e){bm=null;}IC.set(src,bm);return bm;}
+  const cover=(img,W,H)=>{const c=mk(W,H),g=c.getContext('2d'),iw=img.width,ih=img.height,k=Math.max(W/iw,H/ih);g.imageSmoothingQuality='high';g.drawImage(img,(W-iw*k)/2,(H-ih*k)/2,iw*k,ih*k);return c;};
+  const TRUE=/^(顯示|是|有|true|yes|show|1|v|✓|o)$/i,FALSE=/^(隱藏|否|無|false|no|hide|0|x|✗)$/i;
+  async function applyRow(P,r,notes){for(const c of P.cols){const v=r[c.j];for(const l of c.ls){if(c.vis){if(TRUE.test(v.trim()))l.visible=true;else if(FALSE.test(v.trim()))l.visible=false;continue;}if(v==='')continue;
+      if(l.type==='text'){l.text=v.replace(/\\n/g,'\n');measureText(l);}
+      else if(l.type==='image'){const img=await loadImg(v);if(!img){notes.add('找不到圖片「'+v+'」（請一起選這些圖片檔）');continue;}if(l.so&&window.psSmart)psSmart.replace(l,img,'cover');else{const nb=cover(img,l.bmp.width,l.bmp.height);l.bmp=nb;if(l.mask&&(l.mask.width!==nb.width||l.mask.height!==nb.height))l.mask=null;}}
+      else if(l.type==='shape'){if(/^#?[0-9a-f]{6}$/i.test(v.trim())){l.fill=(v.trim()[0]==='#'?'':'#')+v.trim();l.fillOn=true;}else notes.add('「'+c.h+'」是形狀圖層，要填 #色碼');}
+      else notes.add('「'+c.h+'」這種圖層不能換內容（可以用「（顯示）」欄控制顯示）');}}}
+  const snapL=()=>S.layers.map(l=>[l,{...l}]),undo=s=>{s.forEach(([l,o])=>{for(const k of Object.keys(l))if(!(k in o))delete l[k];Object.assign(l,o);});};
+  function rowsOf(spec,n){if(!spec)return[...Array(n).keys()];const out=new Set();String(spec).split(/[,，、\s]+/).forEach(p=>{const m=p.match(/^(\d+)(?:-(\d+|end))?$/);if(!m)return;const a=+m[1],b=m[2]?(m[2]==='end'?n:+m[2]):a;for(let i=a;i<=Math.min(b,n);i++)if(i>=1)out.add(i-1);});return[...out].sort((x,y)=>x-y);}
+  function check(a){const d=parseCSV(a.csv!=null?a.csv:LAST),P=plan(d.head);const miss=new Set();P.cols.forEach(c=>{if(c.vis||!c.ls.some(l=>l.type==='image'))return;d.rows.forEach(r=>{const v=r[c.j];if(v&&!findImg(v)&&!/^(https?:|data:image\/)/i.test(v.trim()))miss.add(v);});});
+    return{rows:d.rows.length,columns:P.cols.map(c=>({column:c.h,layers:c.ls.length,type:c.vis?'顯示':c.ls[0].type})),unknown:P.unknown,fileColumn:P.fileCol>=0?d.head[P.fileCol]:null,missingImages:[...miss]};}
+  async function preview(a){const d=parseCSV(a.csv!=null?a.csv:LAST),P=plan(d.head);if(!P.cols.length)throw new Error('沒有一欄的名稱跟圖層名稱一樣（第一列要寫圖層名稱）');const i=Math.max(1,Math.min(d.rows.length,Math.round(+a.row||1)));const notes=new Set();await applyRow(P,d.rows[i-1],notes);S._lbl='套用資料第 '+i+' 列';dirty();commit();buildProps&&buildProps();return{row:i,notes:[...notes]};}
+  async function run(a,onP){a=a||{};const d=parseCSV(a.csv!=null?a.csv:LAST),P=plan(d.head);if(!P.cols.length)throw new Error('沒有一欄的名稱跟圖層名稱一樣（第一列要寫圖層名稱）');const idx=rowsOf(a.rows,d.rows.length);if(!idx.length)throw new Error('沒有要做的列');if(idx.length>500)throw new Error('一次最多 500 列');
+    const fmt=a.format==='png'?'image/png':a.format==='webp'?'image/webp':'image/jpeg',ext={'image/png':'png','image/webp':'webp','image/jpeg':'jpg'}[fmt],q=Math.max(.3,Math.min(1,(+a.quality||90)/100)),sc=Math.max(.1,Math.min(4,+a.scale||1)),W=Math.round(S.doc.w*sc),H=Math.round(S.doc.h*sc);
+    const files=[],used=new Set(),notes=new Set(),s0=snapL();try{for(let k=0;k<idx.length;k++){const r=d.rows[idx[k]];undo(s0);await applyRow(P,r,notes);
+        const cv=mk(W,H),g=cv.getContext('2d');if(fmt==='image/jpeg'){g.fillStyle='#fff';g.fillRect(0,0,W,H);}renderDoc(cv,sc,true);let c2=cv;if(fmt==='image/jpeg'){c2=mk(W,H);const x=c2.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(cv,0,0);}
+        const blob=await new Promise(res=>c2.toBlob(res,fmt,q));if(!blob)throw new Error('圖片太大做不出來');
+        let base=(P.fileCol>=0?r[P.fileCol]:'')||((a.name||'raby')+'-'+String(idx[k]+1).padStart(String(d.rows.length).length,'0'));base=base.replace(/\.(jpe?g|png|webp)$/i,'').replace(/[\\/:*?"<>|\r\n]+/g,'_').slice(0,80)||'圖';let nm=base,n2=2;while(used.has(nm.toLowerCase()))nm=base+'-'+n2++;used.add(nm.toLowerCase());
+        files.push({name:nm+'.'+ext,blob});onP&&onP(k+1,idx.length);if(k%3===2)await new Promise(res=>setTimeout(res,0));}}
+    finally{undo(s0);dirty();}
+    if(!a.noDownload){if(files.length>1&&a.zip!==false&&window.rabyZip)download(await rabyZip(files),(a.name||'資料組')+'-'+files.length+'張.zip');else for(const f of files){download(f.blob,f.name);await new Promise(r=>setTimeout(r,350));}}
+    return{count:files.length,files:a.noDownload?files:files.map(f=>f.name),notes:[...notes],unknown:P.unknown};}
+  window.psData={parseCSV,check,preview,run,images:IMGS,setCSV:t=>{LAST=t;}};
+  reg('data.check','檢查資料（CSV）：哪些欄位對到哪些圖層、缺哪些圖片','csv（文字，第一列＝圖層名稱）',a=>check(a));
+  reg('data.preview','把資料的某一列套到目前文件看看（可以復原）','csv, row（第幾列資料，從 1 開始）',a=>preview(a));
+  reg('data.export','資料組批次匯出：每一列做一張圖','csv, rows（"1-3, 5"，不給＝全部）, format（jpg／png／webp）, quality, scale（倍數）, name, zip, noDownload, images（圖片網址請直接寫在格子裡）',a=>run(a));
+  reg('data.images','（給指令用）加入資料組要用的圖片','urls（網址陣列）',async a=>{for(const u of (a.urls||[])){const b=await (await fetch(u)).blob();IMGS.set(keyOf(decodeURIComponent(u.split('?')[0])),b);}return{images:IMGS.size};});
+  /* 介面 */
+  function ui(){if(!S.layers.length)return toast('先做好一張版面（要換的文字、圖片圖層取好名字）');$('#dExp')&&$('#dExp').open&&$('#dExp').close();const d=document.createElement('dialog');d.className='dsDlg';
+    d.innerHTML=`<h3>資料組：一列做一張圖</h3><p class="mut" style="margin:0 0 8px;font-size:12px;line-height:1.6">第一列寫<b>圖層名稱</b>，下面每一列＝一張圖。文字圖層換字、圖片圖層換成同名的圖、形狀圖層填 #色碼；「名稱（顯示）」欄填 顯示／隱藏；「檔名」欄＝輸出檔名。可以從 Excel／Google 試算表直接複製貼上。</p>
+      <textarea id="dsCsv" rows="7" style="width:100%;font:12px monospace" placeholder="檔名,標題,價錢,商品圖&#10;A款,春季新品,NT$ 590,a.jpg"></textarea>
+      <div class="row" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"><button id="dsFile">選 CSV 檔…</button><button id="dsImg">選圖片…</button><button id="dsTpl">從目前圖層做範例</button><span id="dsImgN" class="mut" style="font-size:12px;align-self:center"></span></div>
+      <div id="dsRep" style="font-size:12px;line-height:1.6;max-height:130px;overflow:auto;margin:4px 0"></div>
+      <div class="row" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span>看第</span><input id="dsRow" type="number" min="1" value="1" style="width:56px"><span>列</span><button id="dsPrev">套到畫面看看</button>
+        <span style="margin-left:auto">格式</span><select id="dsFmt"><option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select><select id="dsSc"><option value="1">原尺寸</option><option value="2">2 倍</option><option value="0.5">一半</option></select></div>
+      <div id="dsProg" class="mut" style="font-size:12px;min-height:18px;margin-top:6px"></div>
+      <div class="foot"><button data-x>關閉</button><button class="pri" id="dsGo">全部匯出（ZIP）</button></div>`;
+    document.body.append(d);d.showModal();const ta=d.querySelector('#dsCsv');ta.value=LAST;const rep=d.querySelector('#dsRep');
+    const upd=()=>{LAST=ta.value;d.querySelector('#dsImgN').textContent=IMGS.size?'已選 '+IMGS.size+' 張圖':'';if(!ta.value.trim()){rep.textContent='';return;}try{const c=check({});rep.innerHTML='';const add=(t,col)=>{const p=document.createElement('div');p.textContent=t;if(col)p.style.color=col;rep.append(p);};
+        add(c.rows+' 列資料'+(c.fileColumn?'，檔名用「'+c.fileColumn+'」欄':''));c.columns.forEach(x=>add('✓ 「'+x.column+'」→ '+x.layers+' 個'+({text:'文字',image:'圖片',shape:'形狀',顯示:'顯示控制'}[x.type]||'')+'圖層','#22a06b'));
+        c.unknown.forEach(x=>add('✗ 「'+x+'」沒有同名的圖層（會跳過）','#d97706'));if(c.missingImages.length)add('缺圖片：'+c.missingImages.slice(0,6).join('、')+(c.missingImages.length>6?' 等 '+c.missingImages.length+' 張':''),'#dc2626');d.querySelector('#dsRow').max=c.rows;}catch(e){rep.textContent=e.message;rep.style.color='#d97706';}};
+    ta.oninput=upd;upd();
+    const pick=(acc,multi,cb)=>{const f=document.createElement('input');f.type='file';f.accept=acc;f.multiple=multi;f.onchange=()=>cb([...f.files]);f.click();};
+    d.querySelector('#dsFile').onclick=()=>pick('.csv,.tsv,.txt',false,async fs=>{if(!fs[0])return;let buf=await fs[0].arrayBuffer(),t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))try{t=new TextDecoder('big5').decode(buf);}catch(e){}ta.value=t;upd();});
+    d.querySelector('#dsImg').onclick=()=>pick('image/*',true,fs=>{fs.forEach(f=>IMGS.set(keyOf(f.name),f));upd();});
+    d.querySelector('#dsTpl').onclick=()=>{const ls=S.layers.filter(l=>l.type==='text'||l.type==='image').slice().reverse().slice(0,8);const q=v=>/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;ta.value=['檔名',...ls.map(l=>l.name)].map(q).join(',')+'\n'+['第1張',...ls.map(l=>l.type==='text'?String(l.text||'').replace(/\n/g,'\\n'):'圖片檔名.jpg')].map(q).join(',')+'\n';upd();toast('已依目前圖層做好標題列，照格式往下加資料（圖層名稱可以在圖層面板點兩下改）');};
+    d.querySelector('#dsPrev').onclick=async()=>{try{const r=await preview({row:d.querySelector('#dsRow').value});toast('已套用第 '+r.row+' 列（不滿意按復原）'+(r.notes.length?'。'+r.notes[0]:''));}catch(e){toast(e.message);}};
+    d.querySelector('[data-x]').onclick=()=>{d.close();d.remove();};
+    d.querySelector('#dsGo').onclick=async()=>{const pg=d.querySelector('#dsProg');try{const r=await run({format:d.querySelector('#dsFmt').value,scale:+d.querySelector('#dsSc').value},(i,n)=>{pg.textContent='做第 '+i+'／'+n+' 張…';});pg.textContent='完成：'+r.count+' 張'+(r.notes.length?'。'+r.notes.slice(0,2).join('；'):'');toast('已匯出 '+r.count+' 張');}catch(e){pg.textContent=e.message;}};}
+  window.psDataUI=ui;const ref=$('#eMulti');if(ref){const b=document.createElement('button');b.id='eData';b.textContent='資料組（一列一張）…';b.title='用 CSV／Excel 資料批次換字換圖，一列做一張（例如 50 個商品的價格卡）';b.onclick=ui;ref.after(b);}
+})();
