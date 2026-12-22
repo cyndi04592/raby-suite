@@ -1387,3 +1387,71 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     x.save();x.strokeStyle='#ffd166';x.lineWidth=3;x.setLineDash([10,7]);x.beginPath();for(let i=0;i<256;i++){const px=i/255*W,py=W-l[i]/255*W;i?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();
     const q={...DEF,...p.s.pcv};x.setLineDash([4,6]);x.strokeStyle='#ffffff40';x.lineWidth=2;[q.s1,q.s2,q.s3].forEach(s=>{const px=s/255*W;x.beginPath();x.moveTo(px,0);x.lineTo(px,W);x.stroke();});x.restore();return r;};
 })();
+/* v189 印樣（像相片軟體列印模組的「聯絡表／索引印樣」，做法自己寫）：把照片照各自的調整排成一頁一頁的格子，匯出多頁 PDF（給客戶挑片、印出來對稿）或每頁一張 JPG。
+   每格用 GX 畫成格子大小（不是縮圖放大），下面可加檔名、星等、旗標。PDF 是自己寫的（每頁一張 JPG，DCTDecode），紙張大小照毫米。 */
+(function(){
+  const PAPER={a4:[210,297],a3:[297,420],letter:[215.9,279.4]};
+  const KEY='raby_lr_sheet';const D={paper:'a4',orient:'p',cols:4,rows:5,margin:10,gap:4,dpi:200,name:true,stars:true,title:'',bg:'#ffffff',fmt:'pdf',which:'auto'};
+  const cfg=()=>{try{return Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return Object.assign({},D);}};
+  const save=o=>{try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}};
+  const rt=p=>p.rt||{f:0,st:0};
+  function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));
+    if(w==='sel')return sel;if(w==='all')return vis;return sel.length>1?sel:vis;}
+  async function cellImg(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+    const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
+  async function pages(list,o,onP){const [pw0,ph0]=PAPER[o.paper]||PAPER.a4,land=o.orient==='l',pw=land?ph0:pw0,ph=land?pw0:ph0,k=o.dpi/25.4;
+    const W=Math.round(pw*k),H=Math.round(ph*k),m=o.margin*k,g=o.gap*k,cols=Math.max(1,Math.min(12,o.cols|0)),rows=Math.max(1,Math.min(15,o.rows|0)),per=cols*rows;
+    const th=o.title?Math.round(7*k):0,cw=(W-2*m-(cols-1)*g)/cols,ch=(H-2*m-th-(rows-1)*g)/rows,lab=(o.name||o.stars)?Math.max(10,Math.min(cw*.09,3.4*k)):0,fs=lab*.78;
+    const out=[];const n=Math.ceil(list.length/per);
+    for(let pi=0;pi<n;pi++){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle=o.bg;x.fillRect(0,0,W,H);
+      const dark=/^#(?:[0-3])/i.test(o.bg),tx=dark?'#e8e8e8':'#222',mt=dark?'#aaa':'#777';
+      if(th){x.fillStyle=tx;x.font=`600 ${Math.round(4.2*k)}px system-ui,sans-serif`;x.textBaseline='middle';x.fillText(o.title,m,m+th*.42);x.fillStyle=mt;x.font=`${Math.round(2.6*k)}px system-ui,sans-serif`;x.textAlign='right';x.fillText(`${pi+1} / ${n}`,W-m,m+th*.42);x.textAlign='left';}
+      for(let i=0;i<per;i++){const p=list[pi*per+i];if(!p)break;const cx=m+(i%cols)*(cw+g),cy=m+th+Math.floor(i/cols)*(ch+g),bw=cw,bh=ch-lab;
+        if(onP)onP(pi*per+i,list.length);const im=await cellImg(p,Math.ceil(Math.max(bw,bh)));const s=Math.min(bw/im.width,bh/im.height),dw=im.width*s,dh=im.height*s;
+        x.drawImage(im,cx+(bw-dw)/2,cy+(bh-dh)/2,dw,dh);
+        if(lab){x.textBaseline='middle';x.font=`${Math.round(fs)}px system-ui,sans-serif`;const yy=cy+(bh+dh)/2+lab*.55;const r=rt(p);let st='';
+          if(o.stars){st=(r.st?'★'.repeat(r.st):'')+(r.f===1?' ⚑':r.f===-1?' ✕':'');}
+          const sw=st?x.measureText(st).width+fs*.4:0;if(o.name){x.fillStyle=tx;let nm=p.name||'';while(nm.length>3&&x.measureText(nm).width>bw-sw)nm=nm.slice(0,-2)+'…';x.fillText(nm,cx,yy);}
+          if(st){x.fillStyle=r.f===-1?'#d33':'#e0a400';x.textAlign='right';x.fillText(st,cx+bw,yy);x.textAlign='left';}}}
+      out.push({c,mmW:pw,mmH:ph});await new Promise(r=>setTimeout(r,0));}
+    return out;}
+  async function pdfOf(pgs){const enc=new TextEncoder(),parts=[enc.encode('%PDF-1.4\n%\u00e2\u00e3\n')],xref=[];let off=parts[0].length;const objs=[];
+    const kids=pgs.map((_,i)=>`${3+i*3} 0 R`).join(' ');objs.push(enc.encode('<< /Type /Catalog /Pages 2 0 R >>'),enc.encode(`<< /Type /Pages /Kids [${kids}] /Count ${pgs.length} >>`));
+    for(let i=0;i<pgs.length;i++){const P=pgs[i],w=P.mmW/25.4*72,h=P.mmH/25.4*72,f=n=>(+n.toFixed(2)).toString();
+      const jb=new Uint8Array(await (await new Promise(r=>P.c.toBlob(r,'image/jpeg',.9))).arrayBuffer()),cs=enc.encode(`q ${f(w)} 0 0 ${f(h)} 0 0 cm /I0 Do Q`),n=3+i*3;
+      objs.push(enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(w)} ${f(h)}] /Resources << /XObject << /I0 ${n+2} 0 R >> >> /Contents ${n+1} 0 R >>`),
+        [enc.encode(`<< /Length ${cs.length} >>\nstream\n`),cs,enc.encode('\nendstream')],
+        [enc.encode(`<< /Type /XObject /Subtype /Image /Width ${P.c.width} /Height ${P.c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jb.length} >>\nstream\n`),jb,enc.encode('\nendstream')]);}
+    objs.forEach((o,i)=>{xref.push(off);const hd=enc.encode(`${i+1} 0 obj\n`),tl=enc.encode('\nendobj\n'),b=Array.isArray(o)?o:[o];parts.push(hd,...b,tl);off+=hd.length+b.reduce((a,x)=>a+x.length,0)+tl.length;});
+    parts.push(enc.encode(`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root 1 0 R /Info << /Producer (raby studio) >> >>\nstartxref\n${off}\n%%EOF\n`));
+    return new Blob(parts,{type:'application/pdf'});}
+  async function make(a){const o=Object.assign(cfg(),a||{});const list=listOf(o.which,a&&a.ids);if(!list.length)throw new Error('沒有照片可以排（篩選條件下是空的）');
+    const pgs=await pages(list,o,a&&a.onProgress);const base=(o.title||'印樣').replace(/[\\/:*?"<>|]/g,'_');let blob,name;
+    if(o.fmt==='jpg'){if(pgs.length===1){blob=await new Promise(r=>pgs[0].c.toBlob(r,'image/jpeg',.92));name=base+'.jpg';}
+      else{const fs=[];for(let i=0;i<pgs.length;i++)fs.push({name:`${base}-${i+1}.jpg`,blob:await new Promise(r=>pgs[i].c.toBlob(r,'image/jpeg',.92))});blob=await rabyZip(fs);name=base+'.zip';}}
+    else{blob=await pdfOf(pgs);name=base+'.pdf';}
+    if(!(a&&a.noDownload))download(blob,name);return{pages:pgs.length,photos:list.length,bytes:blob.size,name,blob:a&&a.noDownload?blob:undefined};}
+  function ui(){const o=cfg();const dl=document.createElement('dialog');dl.className='shDlg';dl.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px;min-width:330px';
+    const sel=(k,opts)=>`<select data-k="${k}">${opts.map(([v,t])=>`<option value="${v}"${String(o[k])===String(v)?' selected':''}>${t}</option>`).join('')}</select>`;
+    const num=(k,mn,mx)=>`<input type="number" data-k="${k}" min="${mn}" max="${mx}" value="${o[k]}" style="width:60px">`;
+    const vis=window.lrVisible?lrVisible():L.photos,ns=vis.filter(p=>L.sel.has(p.id)).length;
+    dl.innerHTML=`<h3 style="margin:0 0 10px">印樣（多張照片排在一頁）</h3><div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center">
+      <span>照片</span>${sel('which',[['auto',ns>1?`選取的 ${ns} 張`:`目前看得到的 ${vis.length} 張`],['all',`目前看得到的 ${vis.length} 張`],['sel',`選取的 ${ns} 張`]])}
+      <span>紙張</span><span>${sel('paper',[['a4','A4'],['a3','A3'],['letter','Letter']])} ${sel('orient',[['p','直式'],['l','橫式']])}</span>
+      <span>每頁</span><span>${num('cols',1,12)} 欄 × ${num('rows',1,15)} 列</span>
+      <span>留白</span><span>邊 ${num('margin',0,40)} 間距 ${num('gap',0,20)} 公釐</span>
+      <span>標題</span><input data-k="title" value="${(o.title||'').replace(/"/g,'&quot;')}" placeholder="例如：客戶名 婚紗選片">
+      <span>每張下面</span><span><label><input type="checkbox" data-k="name"${o.name?' checked':''}> 檔名</label> <label><input type="checkbox" data-k="stars"${o.stars?' checked':''}> 星等、旗標</label></span>
+      <span>底色</span>${sel('bg',[['#ffffff','白'],['#f2f2f2','淺灰'],['#1a1a1a','黑']])}
+      <span>格式</span><span>${sel('fmt',[['pdf','PDF（多頁）'],['jpg','JPG（每頁一張）']])} ${sel('dpi',[['150','150dpi'],['200','200dpi'],['300','300dpi']])}</span></div>
+      <p class="shInfo" style="opacity:.75;font-size:12px;margin:10px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">匯出</button></div>`;
+    document.body.append(dl);const rd=()=>{const r=Object.assign({},o);dl.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;r[k]=e.type==='checkbox'?e.checked:e.type==='number'||k==='dpi'?+e.value:e.value;});return r;};
+    const info=()=>{const r=rd(),n=listOf(r.which).length,per=Math.max(1,r.cols*r.rows);dl.querySelector('.shInfo').textContent=`${n} 張照片，每頁 ${per} 張，共 ${Math.ceil(n/per)} 頁。每張照自己的調整畫出來。`;};
+    dl.addEventListener('input',info);dl.addEventListener('change',info);info();dl.querySelector('[data-x]').onclick=()=>{dl.close();dl.remove();};
+    dl.querySelector('[data-ok]').onclick=async()=>{const r=rd();save(r);const b=dl.querySelector('[data-ok]');b.disabled=true;
+      try{const res=await make(Object.assign({},r,{onProgress:(i,n)=>{b.textContent=`排版中 ${i+1}/${n}`;}}));toast(`印樣完成：${res.photos} 張排成 ${res.pages} 頁`);}catch(e){toast(e.message);}dl.close();dl.remove();};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  const ref=document.getElementById('bSurvey')||document.getElementById('bHdr');if(ref){const b=el('button','','印樣');b.id='bSheet';b.title='把多張照片排成一頁（給客戶挑片、印出來對稿），匯出 PDF 或 JPG';b.onclick=()=>{if(!L.photos.length)return toast('請先加入照片');ui();};ref.after(b);}
+  reg('export.contactSheet','把照片排成印樣（多張一頁）匯出 PDF／JPG','ids、which（auto／all／sel）、paper（a4／a3／letter）、orient（p／l）、cols、rows、margin、gap（公釐）、title、name、stars、bg、fmt（pdf／jpg）、dpi、noDownload',a=>make(a||{}));
+  window.lrSheet={make,pdfOf};
+})();
