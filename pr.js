@@ -366,7 +366,7 @@ function setPQ(v){PQ=['auto','1','0.5','0.25'].includes(String(v))?String(v):'au
 function drawFull(){fullDraw.on=true;draw.ok=false;sync();draw();fullDraw.on=false;}
 function draw(){const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
   /* 影片還在找畫面（跳時間、剛開始播）時先留著上一張，不要畫成黑的，播放才不會一閃一閃 */
-  if(!exporting&&draw.ok&&act.some(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||Math.abs(r.el.currentTime-(c.in+(P.t-c.start)*c.speed))>.45;}))return;
+  if(!exporting&&draw.ok&&act.some(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||Math.abs(r.el.currentTime-(c.rev?c.in+(c.start+c.dur-P.t)*c.speed:c.in+(P.t-c.start)*c.speed))>.45;}))return;
   draw.ok=true;RK=renderK();const cw=Math.max(2,Math.round(P.w*RK)),ch=Math.max(2,Math.round(P.h*RK));if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch;}
   ctx.setTransform(RK,0,0,RK,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,P.w,P.h);
   const gl=ghostPairs(),gA=new Set(gl.map(g=>g[0].id));for(const tr of vTracksUp().filter(t=>!t.hide).map(t=>t.id)){act.filter(c=>c.track===tr&&!c.nest).forEach(c=>{const g=gl.find(q=>q[1]===c);if(g)drawPair(g[0],c);else if(!gA.has(c.id))drawVisual(c);});}
@@ -2210,4 +2210,36 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
       const r2=el('div','');r2.append(ck('反轉','inv'),i?ck('挖掉這塊','sub'):'');card.append(r2);const b2=el('div','btns');b2.append(uiBtn('置中',()=>{S2('x',50);S2('y',50);commit();buildProps();}),uiBtn('刪除',()=>{setM(c,c.msk.filter((_,j)=>j!==i));commit();buildProps();}));card.append(b2);body.append(card);});
     if(c.msk&&c.msk.length){const t=el('div','');t.style.cssText='font-size:11px;color:var(--mut,#999)';t.textContent='遮罩照畫面位置算，不會跟著片段移動；遮罩不能做關鍵影格。';body.append(t);}
     upd.forEach(f=>{try{f();}catch(e){}});const P2=$('#props'),secs=[...P2.querySelectorAll('.psec')],at=secs.find(s=>s.dataset.sec==='畫面');if(at)at.after(box);else P2.append(box);};
+})();
+/* v192 倒轉播放（像剪輯軟體的「速度／持續時間 → 倒轉」）：片段 `c.rev`＝這段倒著播（畫面＋聲音）。
+   畫面：時間對應改成 in＋(結尾−t)×速度；預覽播放時影片元件不能倒著播，改成每格跳到要的位置（會比較不順），停著、匯出一格一格都準。
+   聲音：預覽時倒轉的片段沒有聲音；匯出時用倒過來的 AudioBuffer 混進去（mixAudio 包一層：倒轉片段先拿掉，另外混好再加總）。 */
+(function(){
+  const revWant=c=>c.in+Math.max(0,(c.start+c.dur-P.t))*c.speed-.001;
+  const _dr=drive;drive=function(e,c,active,want){
+    if(!c||!c.rev){if(e._revM){e.muted=false;e._revM=false;}return _dr.apply(this,arguments);}
+    if(!e.muted){e.muted=true;e._revM=true;}if(!e.paused)e.pause();
+    if(e.tagName==='AUDIO')return;
+    if(active){const w=Math.max(0,revWant(c));if(!e.seeking&&Math.abs(e.currentTime-w)>(P.playing?.04:.015))seekTo(e,w);}
+    else if(P.playing&&c.start>P.t&&c.start-P.t<1.2&&!e.seeking){const w=c.in+c.dur*c.speed-.05;if(Math.abs(e.currentTime-w)>.05)seekTo(e,w);}};
+  /* 匯出聲音：倒轉片段另外混 */
+  const RB=new Map();function revBuf(b){let r=RB.get(b);if(r)return r;const oc=new OfflineAudioContext(b.numberOfChannels,b.length,b.sampleRate);r=oc.createBuffer(b.numberOfChannels,b.length,b.sampleRate);
+    for(let ch=0;ch<b.numberOfChannels;ch++){const s=b.getChannelData(ch),d=r.getChannelData(ch),n=s.length;for(let i=0;i<n;i++)d[i]=s[n-1-i];}RB.set(b,r);return r;}
+  const _mx=mixAudio;mixAudio=async function(T){const rv=P.clips.filter(c=>c.rev&&c.kind!=='text'&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>.01&&mediaOf(c)&&mediaOf(c).kind!=='image');
+    if(!rv.length)return _mx.apply(this,arguments);rv.forEach(c=>{c._rm=c.mute;c.mute=true;});let base;try{base=await _mx.apply(this,arguments);}finally{rv.forEach(c=>{c.mute=c._rm;delete c._rm;});}
+    const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);let any=false;
+    for(const c of rv){const m=mediaOf(c);let b=null;try{b=await decodeAudioOf(m);}catch(e){}if(!b)continue;any=true;const rb=revBuf(b),off=Math.max(0,b.duration-(c.in+c.dur*c.speed)),s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c);
+      const src=oc.createBufferSource(),g=oc.createGain();src.buffer=rb;src.playbackRate.value=c.speed;g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);
+      if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+(c.fadeIn||0),e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}src.connect(g);g.connect(oc.destination);src.start(s,off,c.dur*c.speed);}
+    if(!any)return base;const add=await oc.startRendering();if(!base)return add;
+    for(let ch=0;ch<Math.min(base.numberOfChannels,add.numberOfChannels);ch++){const d=base.getChannelData(ch),a=add.getChannelData(ch),n=Math.min(d.length,a.length);for(let i=0;i<n;i++)d[i]+=a[i];}return base;};
+  function setRev(c,on){if(!c||!hasSrc(c))throw new Error('只有影片、聲音片段可以倒轉');if(c.kind==='nest')throw new Error('巢狀不能倒轉，請打開巢狀把裡面的片段倒轉');const m=mediaOf(c);if(m&&m.kind==='image')throw new Error('圖片不用倒轉');
+    if(c.ramp)throw new Error('有變速曲線的片段不能倒轉（先取消變速曲線）');c.rev=on==null?!c.rev:!!on;if(!c.rev)delete c.rev;return!!c.rev;}
+  window.prReverse=setRev;
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='nest'||c.nest)return;const m=mediaOf(c);if(!m||m.kind==='image')return;
+    const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
+    const ck=uiCheck(()=>c.rev,v=>{try{setRev(c,v);toast(v?'這段會倒著播（預覽播放時沒有聲音、畫面比較不順，匯出正常）':'恢復正著播');}catch(e){toast(e.message);c.rev=false;}},'倒著播放');ck.title='整段倒過來播（畫面和聲音），像倒帶';sec.append(uiRow('倒轉',ck));};
+  const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);let b=d.querySelector('.revTag');
+      if(c&&c.rev){if(!b){b=el('span','revTag','◀◀');b.title='倒著播放';b.style.cssText='position:absolute;right:4px;top:2px;font-size:10px;padding:0 4px;border-radius:6px;background:#0008;color:#ffd166;pointer-events:none;z-index:3';d.append(b);}}else if(b)b.remove();});return r;};
+  reg('clip.reverse','片段倒著播放（畫面＋聲音）','clip, on（true／false，不給＝切換）',a=>{const c=cmdClip(a);return setRev(c,a.on);});
 })();
