@@ -464,3 +464,67 @@ function cbEval(c,p){const[x1,y1,x2,y2]=c,bx=t=>3*(1-t)*(1-t)*t*x1+3*(1-t)*t*t*x
   reg('layer.rotate3d','3D 翻轉圖層（上下翻 rx、左右翻 ry，度）；可配合 key.set 的 prop rx／ry 做動畫','layer, rx, ry',a=>{const l=cmdLayer(a);if(a.rx!=null)setProp(l,'rx',+a.rx);if(a.ry!=null)setProp(l,'ry',+a.ry);return{rx:l.rx,ry:l.ry};});
   const K0=CMDS['key.set'];if(K0)K0.params=K0.params.replace('rot、op','rot、op、rx、ry（3D 翻轉）');
 })();
+
+/* v133 鏡頭（2.5D）：學專業動態軟體「攝影機＋圖層前後距離」的做法，但不是真的 3D。
+   每個圖層多一個「前後距離」z（0＝跟畫面同一層，正的＝比較遠、看起來比較小、鏡頭移動時動得比較少；負的＝比較近）。
+   鏡頭是一個不畫出來的圖層（type 'camera'）：它的左右／上下位置＝鏡頭對準哪裡，大小＝推近拉遠，旋轉＝鏡頭轉動，都能按碼表做關鍵影格。
+   有鏡頭時：畫面上的位置＝(圖層位置−鏡頭位置)×遠近比例×推近，所以平移鏡頭會有前後景移動速度不同的視差；
+   景深：鏡頭的 ap（光圈 0-100）和 fz（對焦距離），離對焦距離越遠越模糊。畫的順序照前後距離（遠的先畫）。 */
+(function(){
+  PROPS.push(['z','前後距離',-90,400]);
+  const P0=100;
+  const camOf=t=>{for(let i=C.layers.length-1;i>=0;i--){const k=C.layers[i];if(k.type==='camera'&&t>=k.in&&t<k.out)return k;}return null;};
+  const _s=state;
+  state=function(l,t){const s=_s(l,t);if(l.type==='camera')return s;const cam=camOf(t);if(!cam)return s;
+    const c=_s(cam,t),z=val(l,'z',t)||0;if(z<=-P0*.95){s.op=0;return s;}
+    const f=P0/(P0+z),zm=c.sc||1e-6,W=C.w,H=C.h,a=-(c.rot||0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+    const dx=(s.x-c.x)/100*W*f*zm,dy=(s.y-c.y)/100*H*f*zm;
+    s.x=50+(dx*ca-dy*sa)/W*100;s.y=50+(dx*sa+dy*ca)/H*100;s.sc*=f*zm;s.rot-=c.rot||0;
+    const ap=+cam.ap||0;if(ap>0){const b=ap/100*Math.abs(z-(+cam.fz||0))*.12*W/1000;if(b>.3)s.blur=Math.max(s.blur||0,b);}
+    return s;};
+  window.aeCamState=state;
+  const _dl=drawLayer;drawLayer=function(l){if(l.type==='camera'){l._bb=null;return;}return _dl.apply(this,arguments);};
+  /* 有鏡頭時照前後距離排畫的順序（遠的先畫），只有大家距離不一樣時才排 */
+  const _d=draw;draw=function(){const cam=camOf(C.t);if(!cam)return _d.apply(this,arguments);
+    const zs=C.layers.map(l=>l.type==='camera'?0:val(l,'z',C.t)||0);if(zs.every(v=>v===zs[0]))return _d.apply(this,arguments);
+    const keep=C.layers;const ord=keep.map((l,i)=>[l,zs[i],i]).sort((p,q)=>q[1]-p[1]||p[2]-q[2]).map(x=>x[0]);
+    C.layers=ord;try{return _d.apply(this,arguments);}finally{C.layers=keep;}};
+  /* 指令 */
+  function addCam(a){a=a||{};let cam=C.layers.find(k=>k.type==='camera');
+    if(!cam){cam=newLayer('camera',{name:'鏡頭',anIn:'none',anOut:'none',inDur:0,outDur:0,in:0,out:C.dur,x:50,y:50,scale:100,rot:0,op:100,ap:0,fz:0});C.layers.push(cam);}
+    if(a.aperture!=null)cam.ap=clamp(+a.aperture,0,100);if(a.focus!=null)cam.fz=clamp(+a.focus,-90,400);C.sel=cam.id;return cam;}
+  const MOVES={push:['慢慢推近',{scale:[100,128]}],pull:['慢慢拉遠',{scale:[128,100]}],panR:['往右移',{x:[40,60]}],panL:['往左移',{x:[60,40]}],rise:['往上升',{y:[58,42]}],fall:['往下降',{y:[42,58]}],
+    orbit:['斜斜繞過去',{x:[42,58],rot:[-3,3],scale:[108,116]}],dolly:['推近＋往右（電影感）',{x:[45,55],scale:[100,122]}]};
+  function camMove(name,o){const cam=addCam();const m=MOVES[name];if(!m)throw new Error('沒有這個鏡頭運動，可用：'+Object.keys(MOVES).join('、'));
+    const t0=o&&o.start!=null?+o.start:cam.in,t1=o&&o.end!=null?+o.end:Math.min(cam.out,C.dur)-1/C.fps;
+    for(const k of ['x','y','scale','rot'])delete cam.kf[k];
+    for(const [k,[a,b]] of Object.entries(m[1]))cam.kf[k]=[{t:R(t0),v:a,e:'inout'},{t:R(t1),v:b,e:'inout'}];
+    for(const k of ['x','y','scale','rot'])if(!cam.kf[k]){cam[k]=k==='scale'?100:k==='rot'?0:50;}
+    return m[0];}
+  function autoDepth(){const ls=C.layers.filter(l=>l.type!=='camera');if(ls.length<2)throw new Error('至少要 2 個圖層才排得出前後');
+    const cam=addCam(),c=state(cam,C.t);
+    /* 推遠的圖層同時放大、位置往外推，讓「現在這一格」看起來跟原本一樣（跟專業軟體的「縮放補償」一樣），之後鏡頭一動才有視差 */
+    ls.forEach((l,i)=>{const z0=val(l,'z',C.t)||0,z=Math.round(200*(1-i/(ls.length-1))/10)*10;delete l.kf.z;l.z=z;const r=(P0+z)/(P0+z0);
+      if(!(l.kf.scale&&l.kf.scale.length))l.scale=Math.round(l.scale*r*10)/10;if(!(l.kf.x&&l.kf.x.length))l.x=R(c.x+(l.x-c.x)*r);if(!(l.kf.y&&l.kf.y.length))l.y=R(c.y+(l.y-c.y)*r);});
+    return ls.map(l=>[l.name,l.z]);}
+  reg('camera.add','加一個鏡頭（2.5D）：之後每個圖層的「前後距離」會有遠近和視差，鏡頭可以推近、平移','aperture（景深模糊 0-100）, focus（對焦距離，跟圖層的前後距離同單位）',a=>{addCam(a);});
+  reg('camera.move','幫鏡頭做現成的運動（從鏡頭開始到結束）','preset（'+Object.entries(MOVES).map(([k,v])=>k+' '+v[0]).join('、')+'）, start, end（秒）',a=>{camMove(a.preset||'push',a);});
+  reg('camera.autoDepth','自動排前後距離：最下面的圖層最遠（200），最上面的最近（0），再加鏡頭；會同時放大推遠的圖層，讓現在這一格看起來不變','無',()=>autoDepth());
+  /* 介面：上方「＋鏡頭」、鏡頭圖層的屬性面板 */
+  const ref=document.getElementById('bPart');if(ref){const b=el('button','','＋鏡頭');b.id='bCam';b.title='加一個鏡頭：圖層有前後遠近，鏡頭推近、平移時前景背景動得不一樣（視差）';b.onclick=()=>{act('camera.add',{});toast('已加鏡頭。選每個圖層調「前後距離」（遠的看起來小、動得慢），或在鏡頭屬性按「自動排前後」');};ref.after(b);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l)return;const P=$('#props');
+    if(l.type==='camera'){const box=el('div');box.append(el('h4','','鏡頭'));
+      box.append(el('p','hint','左右／上下位置＝鏡頭對準哪裡，大小＝推近（大於 100）或拉遠，旋轉＝鏡頭轉。每個圖層的「前後距離」決定遠近：0 跟畫面同一層，越大越遠。不是真的 3D：沒有透視變形、圖層不會互相穿插。'));
+      const mv=el('select');mv.append(new Option('選一個鏡頭運動…',''));Object.entries(MOVES).forEach(([k,v])=>mv.append(new Option(v[0],k)));mv.onchange=()=>{if(!mv.value)return;try{const n=camMove(mv.value);commit();toast('鏡頭：'+n+'（整段）');}catch(e){toast(e.message);}};
+      box.append(row('鏡頭運動',mv));
+      const ad=el('button','','自動排前後');ad.title='最下面的圖層最遠、最上面的最近，鏡頭一動就有視差';ad.onclick=()=>{try{autoDepth();commit();toast('已排好前後距離：背景最遠、最上面的圖層最近');}catch(e){toast(e.message);}};box.append(row('',ad));
+      box.append(row('景深模糊',uiRange(()=>l.ap||0,v=>{l.ap=v;},0,100)));box.append(row('對焦距離',uiRange(()=>l.fz||0,v=>{l.fz=v;},-90,400,5)));
+      box.append(el('p','hint','景深：跟「對焦距離」一樣遠的圖層最清楚，越遠越近都越模糊。'));
+      P.prepend(box);
+      /* 鏡頭用不到的段落拿掉（動態模糊、抖動、遮罩、父子、現成動畫、逐字…），只留位置／大小／旋轉的碼表 */
+      const kill=/動態模糊|^鏡頭$|抖動|遮罩|跟著別的圖層|現成動畫|逐字|外框線|重複|顏色|文字|翻轉|循環/;let on=false;
+      [...P.children].forEach(n=>{if(n===box)return;const h=n.tagName==='H4'?n:n.querySelector&&n.querySelector(':scope>h4');if(h)on=kill.test(h.textContent.trim());if(on)n.remove();});
+      [...P.querySelectorAll('.srow')].forEach(r=>{const t=(r.querySelector('label')||{}).textContent||'';if(/不透明|前後距離|上下翻轉|左右翻轉/.test(t))r.remove();});
+      upd.forEach(f=>f());return;}
+    if(C.layers.some(k=>k.type==='camera')){const h=[...P.querySelectorAll('.srow label')].find(x=>x.textContent==='前後距離');if(h)h.title='0＝跟畫面同一層，越大越遠（看起來越小、鏡頭移動時動得越少），負的＝比較近';}};
+})();
