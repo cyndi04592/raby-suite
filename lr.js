@@ -120,7 +120,7 @@ function commit(){hist=hist.slice(0,hi+1);hist.push({cur:L.cur,ids:L.photos.map(
 function restore(i){const h=hist[i];if(!h)return;hi=i;h.ids.forEach((id,k)=>{const p=L.photos.find(x=>x.id===id);if(p)p.s=cps(h.s[k]);});if(L.photos.some(p=>p.id===h.cur))L.cur=h.cur;render();syncUI();buildStrip();}
 const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi+1);};
 function render(){const p=cur();$('#welcome').style.display=(!L.photos.length&&!L.noWelcome)?'grid':'none';$('#view').style.display=p?'':'none';if(!p||!G)return;
-  const s=p.s,key=[p.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
+  const s=p.s,key=[p.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):'',s.lb&&s.lb.amt>0?JSON.stringify(s.lb):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
   G.draw(s,L.before);$('#badge').style.display=L.before?'':'none';clearTimeout(render.t);render.t=setTimeout(histogram,120);}
 function histogram(){if(!G||!cur())return;const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/60000)*4);for(let i=0;i<b.length;i+=step)h[Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722)]++;
   const c=$('#hist'),x=c.getContext('2d'),mx=Math.max(...h.slice(2,254))||1;x.clearRect(0,0,c.width,c.height);x.fillStyle='#9a9ca6';for(let i=0;i<256;i++){const v=Math.min(1,h[i]/mx)*c.height;x.fillRect(i*c.width/256,c.height-v,c.width/256+.5,v);}}
@@ -201,9 +201,9 @@ reg('develop.curve','曲線：調整從暗到亮每一段的亮度（也能分�
 function pickAt(fx,fy,raw){if(!G)throw new Error('這個瀏覽器不支援調色');const cv=$('#view'),x=clamp(Math.round(fx*(cv.width-1)),0,cv.width-1),y=clamp(Math.round(fy*(cv.height-1)),0,cv.height-1);const p=cur();
   if(raw){const s=p.s,tmp={...cps(D),exp:s.exp,con:s.con,hi:s.hi,sh:s.sh,wh:s.wh,bl:s.bl,temp:s.temp,tint:s.tint,fade:s.fade};G.draw(tmp,false);const c=G.pixel(x,y);G.draw(s,L.before);return c;}
   return G.pixel(x,y);}
-reg('develop.preset','套用風格（大師風格或基本風格）','name（'+PRESETS.map(p=>p[0]).join('、')+'）, strength（強度 0 到 100，預設 100）',a=>{const pr=PRESETS.find(p=>p[0]===a.name);if(!pr)throw new Error('沒有這個風格');const p=need(),s=p.s,g={asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy,base:s.base,mk:s.mk,sp:s.sp,lut:s.lut,nr:s.nr||0,cnr:s.cnr||0,smask:s.smask||0,ldist:s.ldist||0,lca:s.lca||0,pv:s.pv||0,ph:s.ph||0};p.s=presetState(pr,g,clamp(a.strength==null?100:+a.strength,0,150)/100);});
+reg('develop.preset','套用風格（大師風格或基本風格）','name（'+PRESETS.map(p=>p[0]).join('、')+'）, strength（強度 0 到 100，預設 100）',a=>{const pr=PRESETS.find(p=>p[0]===a.name);if(!pr)throw new Error('沒有這個風格');const p=need(),s=p.s,g={asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy,base:s.base,mk:s.mk,sp:s.sp,lut:s.lut,nr:s.nr||0,cnr:s.cnr||0,smask:s.smask||0,ldist:s.ldist||0,lca:s.lca||0,pv:s.pv||0,ph:s.ph||0,lb:s.lb||null};p.s=presetState(pr,g,clamp(a.strength==null?100:+a.strength,0,150)/100);});
 reg('develop.calibrate','原色校正（進階）：把照片裡的紅、綠、藍三個原色整體轉色相或改濃度，日系藍綠調常用（綠往藍推、藍往綠推）','redHue, redSat, greenHue, greenSat, blueHue, blueSat（都是 -100 到 100）',a=>{const s=need().s,c={...(s.cal||{})};const m={redHue:'rh',redSat:'rs',greenHue:'gh',greenSat:'gs',blueHue:'bh',blueSat:'bs'};for(const k in m)if(a[k]!=null)c[m[k]]=clamp(Math.round(+a[k]),-100,100);s.cal=Object.values(c).some(v=>v)?c:null;});
-function autoEnhance(p){if(!G)throw new Error('這個瀏覽器不支援調色');const keep=p.s;p.s=Object.assign(cps(D),{ldist:keep.ldist||0,lca:keep.lca||0,pv:keep.pv||0,ph:keep.ph||0,asp:keep.asp,rot:keep.rot,flip:keep.flip,str:keep.str,zoom:keep.zoom,cx:keep.cx,cy:keep.cy});geoKey='';render();G.draw(p.s,false);p.s.mk=keep.mk||null;p.s.sp=keep.sp||null;if(keep.lut)p.s.lut=keep.lut;p.s.nr=keep.nr||0;p.s.cnr=keep.cnr||0;p.s.smask=keep.smask||0;p.s.sharp=keep.sharp||0;
+function autoEnhance(p){if(!G)throw new Error('這個瀏覽器不支援調色');const keep=p.s;p.s=Object.assign(cps(D),{ldist:keep.ldist||0,lca:keep.lca||0,pv:keep.pv||0,ph:keep.ph||0,asp:keep.asp,rot:keep.rot,flip:keep.flip,str:keep.str,zoom:keep.zoom,cx:keep.cx,cy:keep.cy});geoKey='';render();G.draw(p.s,false);p.s.mk=keep.mk||null;p.s.sp=keep.sp||null;p.s.lb=keep.lb||null;if(keep.lut)p.s.lut=keep.lut;p.s.nr=keep.nr||0;p.s.cnr=keep.cnr||0;p.s.smask=keep.smask||0;p.s.sharp=keep.sharp||0;
   const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/80000)*4);let n=0,sr=0,sg=0,sb=0;for(let i=0;i<b.length;i+=step){const l=Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722);h[l]++;n++;if(l>40&&l<215){sr+=b[i];sg+=b[i+1];sb+=b[i+2];}}
   const pct=q=>{let a=0;for(let i=0;i<256;i++){a+=h[i];if(a>=n*q)return i/255;}return 1;},lo=pct(.02),mid=pct(.5),hi=pct(.98),s=p.s,r=v=>Math.round(v);
   s.exp=r(clamp(Math.log2(.46/Math.max(.04,mid))*55,-90,110));s.wh=r(clamp((.95-hi)*130,-25,45));s.bl=r(clamp((.04-lo)*160,-45,25));s.con=r(clamp((.82-(hi-lo))*70,0,30));s.sh=mid<.36?r(clamp((.36-mid)*150,0,35)):0;s.hi=hi>.97?-15:0;s.vib=8;s.clar=8;
@@ -296,7 +296,7 @@ async function drawThumbs(){const p=cur(),job=++thumbJob;const cvs=[...document.
   if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,{...cps(D),asp:p.s.asp,rot:p.s.rot,flip:p.s.flip,str:p.s.str,zoom:p.s.zoom,cx:p.s.cx,cy:p.s.cy},200);GX.upload(src);
   const glc=GX.canvas;for(const c of cvs){if(job!==thumbJob)return;const pr=PRESETS.find(x=>x[0]===c.parentNode.dataset.n);GX.draw(presetState(pr,{base:cur()&&cur().s.base},1),false);const x=c.getContext('2d'),r=Math.max(c.width/src.width,c.height/src.height),w=src.width*r,h=src.height*r;x.drawImage(glc,(c.width-w)/2,(c.height-h)/2,w,h);await new Promise(r=>setTimeout(r));}}
 function syncPreStr(){const box=$('#preStr');if(!box)return;const p=cur(),pre=p&&p.s.pre;document.querySelectorAll('#preGrid .pt').forEach(b=>b.classList.toggle('on',!!(pre&&pre.name===b.dataset.n)));
-  if(!pre||!PRESETS.some(x=>x[0]===pre.name)){box.textContent='';delete ctl._pstr;return;}if(!ctl._pstr||!box.firstChild){box.textContent='';const sl=slider('強度',0,150,()=>(cur().s.pre||{k:100}).k,v=>{const q=cur(),pr=PRESETS.find(x=>x[0]===q.s.pre.name);const s=q.s;q.s=presetState(pr,{asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy,base:s.base,mk:s.mk,sp:s.sp,lut:s.lut,nr:s.nr||0,cnr:s.cnr||0,smask:s.smask||0,ldist:s.ldist||0,lca:s.lca||0,pv:s.pv||0,ph:s.ph||0},v/100);});sl.r.title='風格套多重：100 是原本的樣子，往左淡一點，往右更重';ctl._pstr=sl;box.append(el('div','preName'),sl.r);}
+  if(!pre||!PRESETS.some(x=>x[0]===pre.name)){box.textContent='';delete ctl._pstr;return;}if(!ctl._pstr||!box.firstChild){box.textContent='';const sl=slider('強度',0,150,()=>(cur().s.pre||{k:100}).k,v=>{const q=cur(),pr=PRESETS.find(x=>x[0]===q.s.pre.name);const s=q.s;q.s=presetState(pr,{asp:s.asp,rot:s.rot,flip:s.flip,str:s.str,zoom:s.zoom,cx:s.cx,cy:s.cy,base:s.base,mk:s.mk,sp:s.sp,lut:s.lut,nr:s.nr||0,cnr:s.cnr||0,smask:s.smask||0,ldist:s.ldist||0,lca:s.lca||0,pv:s.pv||0,ph:s.ph||0,lb:s.lb||null},v/100);});sl.r.title='風格套多重：100 是原本的樣子，往左淡一點，往右更重';ctl._pstr=sl;box.append(el('div','preName'),sl.r);}
   box.querySelector('.preName').textContent='目前風格：'+pre.name+'（之後手動調的滑桿，拉強度時會重算）';}
 let cvCh='rgb';
 function curveUI(){const w=el('div','curve');const top=el('div','cvTop');const tabs=el('div','cvTabs');[['rgb','全部','#ddd'],['r','紅','#ff6b6b'],['g','綠','#5fd068'],['b','藍','#5b9bff']].forEach(([k,t,c])=>{const b=el('button','',t);b.dataset.ch=k;b.style.setProperty('--c',c);b.onclick=()=>{cvCh=k;drawCurve();};tabs.append(b);});
@@ -565,7 +565,7 @@ window.__lr.auto=auto;
   const GROUPS=[['wb','白平衡（色溫、色調）',['temp','tint'],true],['tone','亮度（曝光、對比、亮部、陰影、白色、黑色、曲線）',['exp','con','hi','sh','wh','bl','cv'],true],
     ['color','顏色（飽和度、顏色混合、自選顏色、分區上色、黑白、原色校正）',['vib','sat','hs','hl','hh','pc','cg','cal','bw'],true],['fx','效果（清晰度、暈影、顆粒、褪色）',['clar','vig','grain','fade'],true],
     ['detail','細節（銳利化、減少雜訊）',['sharp','smask','nr','cnr'],true],['pre','風格（大師風格、一鍵變好看）',['pre','base'],true],['mk','局部調整（漸層、放射、筆刷遮罩）',['mk'],true],
-    ['crop','裁切、角度和透視',['asp','rot','flip','str','zoom','cx','cy','pv','ph'],false],['sp','去除雜物（每張位置不同，通常不要同步）',['sp'],false]];
+    ['crop','裁切、角度和透視',['asp','rot','flip','str','zoom','cx','cy','pv','ph'],false],['sp','去除雜物（每張位置不同，通常不要同步）',['sp'],false],['lb','鏡頭模糊',['lb'],false]];
   const known=new Set(GROUPS.flatMap(g=>g[2]));
   function syncTo(src,targets,groups){const gs=new Set(groups),keys=GROUPS.filter(g=>gs.has(g[0])).flatMap(g=>g[2]);const c=cps(src.s);
     if(gs.has('color'))Object.keys(c).forEach(k=>{if(!known.has(k))keys.push(k);});/* 之後新加的調色欄位跟著「顏色」走 */
@@ -1097,4 +1097,47 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     add.after(row);
     const hint=[...box.querySelectorAll('p.hint')].find(q=>/沒有自動選主體/.test(q.textContent));if(hint)hint.textContent='按「＋ 漸層」或「＋ 放射」再在照片上拖一下，或按「＋ 主體」「＋ 天空」自動找範圍，然後用下面的滑桿調那一塊。';};
   const start=()=>{const box=document.getElementById('mkBox');if(!box)return setTimeout(start,300);new MutationObserver(addRow).observe(box,{childList:true});addRow();};start();
+})();
+
+/* v138 鏡頭模糊（學 Lightroom「鏡頭模糊」的做法，但沒有 AI 深度圖）：用「選取主體」（shared/subject.js）或位置（中間圓形、水平帶狀）決定哪裡清楚，
+   其他地方做大光圈的模糊。背景先把主體挖掉再模糊（畫布模糊會自動用透明度加權＝只平均背景自己的顏色，主體顏色不會暈出去），再補滿透明度，主體疊回上面。
+   亮點（光斑）先放大再模糊，看起來像散景圓點。s.lb={amt 0-100,mode subject/center/band,bokeh 0-100,inv}；在 geom()（裁切後、調色前）做，所以畫面、匯出、縮圖都一樣。 */
+(function(){
+  const MC=new Map();
+  function focusMask(c,lb,key){const W=c.width,H=c.height,m=document.createElement('canvas');m.width=W;m.height=H;const x=m.getContext('2d');
+    if(lb.mode==='center'){const g=x.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.45);g.addColorStop(0,'#000');g.addColorStop(.35,'#000');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,H);return m;}
+    if(lb.mode==='band'){const g=x.createLinearGradient(0,0,0,H);const c0=(lb.pos==null?.55:lb.pos),w=.12;g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(Math.max(0,c0-w*2.2),'rgba(0,0,0,0)');g.addColorStop(Math.max(0,c0-w),'#000');g.addColorStop(Math.min(1,c0+w),'#000');g.addColorStop(Math.min(1,c0+w*2.2),'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,H);return m;}
+    /* 主體：小圖算一次（快取），再放大羽化 */
+    key+='|'+W+'x'+H;let sm=MC.get(key);if(!sm){const k=Math.min(1,900/Math.max(W,H)),sc=document.createElement('canvas');sc.width=Math.round(W*k);sc.height=Math.round(H*k);sc.getContext('2d').drawImage(c,0,0,sc.width,sc.height);
+      sm=rabySubject.mask(sc).cv;MC.set(key,sm);if(MC.size>6)MC.delete(MC.keys().next().value);}
+    x.imageSmoothingQuality='high';x.filter=`blur(${Math.max(1,Math.max(W,H)/900)}px)`;x.drawImage(sm,0,0,W,H);x.filter='none';return m;}
+  function lensBlur(c,lb,key){const W=c.width,H=c.height,L=Math.max(W,H),r=Math.max(.5,lb.amt/100*L*.022);let m;try{m=focusMask(c,lb,key);}catch(e){window.__lbErr=e.message;return c;}
+    if(lb.inv){const t=document.createElement('canvas');t.width=W;t.height=H;const tx=t.getContext('2d');tx.fillRect(0,0,W,H);tx.globalCompositeOperation='destination-out';tx.drawImage(m,0,0);m=t;}
+    /* 背景（挖掉清楚的地方） */const bg=document.createElement('canvas');bg.width=W;bg.height=H;const bx=bg.getContext('2d');bx.drawImage(c,0,0);bx.globalCompositeOperation='destination-out';bx.drawImage(m,0,0);bx.globalCompositeOperation='source-over';
+    const bl=document.createElement('canvas');bl.width=W;bl.height=H;const lx=bl.getContext('2d');lx.filter=`blur(${r}px)`;lx.drawImage(bg,0,0);
+    /* 光斑：亮的點放大後再模糊，用「變亮」疊上去 */
+    if((lb.bokeh||0)>0){const k=.25,sw=Math.max(8,Math.round(W*k)),sh=Math.max(8,Math.round(H*k)),hl=document.createElement('canvas');hl.width=sw;hl.height=sh;const hx=hl.getContext('2d');hx.drawImage(bg,0,0,sw,sh);
+      const id=hx.getImageData(0,0,sw,sh),d=id.data;for(let i=0;i<d.length;i+=4){const v=(d[i]*.3+d[i+1]*.59+d[i+2]*.11),t=Math.max(0,(v-200)/55);d[i+3]=Math.round(d[i+3]*Math.min(1,t*1.5));}hx.putImageData(id,0,0);
+      lx.filter=`blur(${r*.55}px)`;lx.globalCompositeOperation='lighter';lx.globalAlpha=Math.min(1,lb.bokeh/100*1.2);lx.drawImage(hl,0,0,W,H);lx.globalAlpha=1;lx.globalCompositeOperation='source-over';}
+    lx.filter='none';
+    /* 補滿透明度（主體裡面的洞，顏色用模糊時周圍背景加權來的） */
+    const id=lx.getImageData(0,0,W,H),d=id.data;for(let i=3;i<d.length;i+=4)if(d[i]>0)d[i]=255;lx.putImageData(id,0,0);
+    const out=document.createElement('canvas');out.width=W;out.height=H;const ox=out.getContext('2d');ox.drawImage(c,0,0);ox.drawImage(bl,0,0);
+    const fg=document.createElement('canvas');fg.width=W;fg.height=H;const fx=fg.getContext('2d');fx.drawImage(c,0,0);fx.globalCompositeOperation='destination-in';fx.drawImage(m,0,0);ox.drawImage(fg,0,0);return out;}
+  const _g=geom;geom=function(ph,s,maxSide){const c=_g.apply(this,arguments);const lb=s&&s.lb;if(!lb||!(lb.amt>0))return c;
+    const key=[ph.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,lb.mode==='subject'||!lb.mode?'s':lb.mode].join();return lensBlur(c,lb,key);};
+  reg('develop.lensBlur','鏡頭模糊：讓背景像大光圈一樣散景（不是 AI 深度：用選取主體或位置決定哪裡清楚）','amount（0-100，0＝關）, focus（subject 主體清楚／center 中間清楚／band 水平一帶清楚）, bokeh（光斑 0-100）, position（band 的位置 0-1）, invert（true＝反過來）',a=>{const p=need();const o={...(p.s.lb||{amt:0,mode:'subject',bokeh:30})};
+    if(a.amount!=null)o.amt=clamp(+a.amount,0,100);if(a.focus)o.mode=/cen|中/.test(a.focus)?'center':/band|帶|水平/.test(a.focus)?'band':'subject';if(a.bokeh!=null)o.bokeh=clamp(+a.bokeh,0,100);if(a.position!=null)o.pos=clamp(+a.position,0,1);if(a.invert!=null)o.inv=!!a.invert;
+    p.s.lb=o.amt>0?o:null;return o;});
+  /* 面板：「鏡頭校正」後面 */
+  const P=$('#panel');const hs=[...P.querySelectorAll('h4')],h=hs.find(x=>x.textContent==='鏡頭校正');const box=document.createElement('div');box.className='lbBox';box.append(el('h4','','鏡頭模糊'));
+  const lbOf=()=>{const p=cur();return p&&p.s.lb||{amt:0,mode:'subject',bokeh:30};};
+  const upd=(k,v)=>{const p=cur();if(!p)return;const o={...lbOf(),[k]:v};p.s.lb=o.amt>0?o:null;};
+  const sa=slider('模糊量',0,100,()=>lbOf().amt||0,v=>{const p=cur();if(p&&!p.s.lb&&v>0&&!lbOf().mode)upd('mode','subject');upd('amt',v);});ctl._lbA=sa;box.append(sa.r);
+  const sb=slider('光斑',0,100,()=>lbOf().bokeh||0,v=>upd('bokeh',v));ctl._lbB=sb;box.append(sb.r);
+  const row=el('div','srow');const sel=el('select');[['subject','主體清楚（自動找主體）'],['center','中間清楚'],['band','水平一帶清楚（縮時模型感）']].forEach(([v,t])=>sel.append(new Option(t,v)));
+  sel.onchange=()=>{upd('mode',sel.value);commit();render();};row.append(el('label','','清楚的地方'),sel);box.append(row);
+  ctl._lbM={sync(){sel.value=lbOf().mode||'subject';sel.disabled=!cur();}};
+  box.append(el('p','hint','不是 AI 深度圖：「主體清楚」用照顏色找的主體，背景複雜時邊緣可能不準；拉高模糊量時頭髮、細邊會比較硬。'));
+  if(h){let n=h.nextElementSibling;while(n&&n.tagName!=='H4')n=n.nextElementSibling;if(n)P.insertBefore(box,n);else P.append(box);}else P.append(box);
 })();
