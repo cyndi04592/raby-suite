@@ -1789,3 +1789,80 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   document.addEventListener('keydown',e=>{if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&(e.key==='R'||e.key==='r')&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')){if(!cur())return;e.preventDefault();e.stopImmediatePropagation();setRef(L.refId===L.cur?null:L.cur);toast(L.refId!=null?'已設成參考照片':'關掉參考照片');}},true);
   window.lrRef={meanLab,matchRef,setRef,upd};
 })();
+/* v249 網頁相簿（像相片軟體的「網頁模組」，做法自己寫）：把照片照各自的調整輸出成一個資料夾（ZIP）：index.html＋images／thumbs，
+   解壓縮後點 index.html 就能看（不用網路、不用任何套件），也可以整個資料夾放到自己的網站。網頁有格子縮圖、點開大圖、左右鍵或滑動換張、
+   可選「讓客戶挑片」：每張有愛心，客戶挑完按「複製我挑的檔名」貼給你（挑的結果只存在客戶自己的瀏覽器）。可加文字浮水印（畫在大圖上）。 */
+(function(){
+  const KEY='raby_lr_web';const D={title:'',sub:'',long:2048,thumb:480,q:86,theme:'dark',cap:'name',stars:false,pick:true,wm:'',which:'auto'};
+  const cfg=()=>{try{return Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return Object.assign({},D);}};
+  const save=o=>{try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}};
+  const H=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));
+    if(w==='sel')return sel;if(w==='all')return vis;return sel.length>1?sel:vis;}
+  async function render(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+    const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
+  function scaleTo(c,long){const k=Math.min(1,long/Math.max(c.width,c.height));if(k>=1)return c;const o=document.createElement('canvas');o.width=Math.max(1,Math.round(c.width*k));o.height=Math.max(1,Math.round(c.height*k));const x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,o.width,o.height);return o;}
+  function mark(c,t){if(!t)return c;const x=c.getContext('2d'),fs=Math.max(12,Math.round(Math.min(c.width,c.height)*.03));x.font=`600 ${fs}px system-ui,sans-serif`;x.textAlign='right';x.textBaseline='bottom';x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=fs*.3;x.fillStyle='rgba(255,255,255,.75)';x.fillText(t,c.width-fs*.8,c.height-fs*.7);return c;}
+  const blobOf=(c,q)=>new Promise(r=>c.toBlob(r,'image/jpeg',q/100));
+  function page(o,items){const dark=o.theme!=='light',bg=dark?'#121212':'#fafafa',fg=dark?'#eee':'#222',mut=dark?'#999':'#777',card=dark?'#1d1d1d':'#fff';
+    const data=JSON.stringify(items).replace(/</g,'\\u003c');
+    return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${H(o.title||'相簿')}</title><style>
+*{box-sizing:border-box}body{margin:0;background:${bg};color:${fg};font:15px/1.5 system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif}
+header{padding:40px 24px 18px;text-align:center}h1{margin:0;font-size:28px;font-weight:600;letter-spacing:.04em}header p{margin:6px 0 0;color:${mut}}
+.bar{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;color:${mut};font-size:13px;margin-bottom:8px}.bar button{background:${card};color:${fg};border:1px solid ${mut}55;border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;padding:10px 18px 60px;max-width:1600px;margin:0 auto}
+figure{margin:0;background:${card};border-radius:10px;overflow:hidden;position:relative;cursor:zoom-in}figure img{display:block;width:100%;aspect-ratio:var(--ar);object-fit:cover;background:${mut}22}
+figcaption{padding:6px 10px;font-size:12px;color:${mut};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.st{color:#e0a400}
+.hb{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:50%;border:0;background:#0006;color:#fff;font-size:18px;cursor:pointer;line-height:34px}.hb.on{background:#e8455e}
+#lb{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;z-index:9;touch-action:pan-y}#lb.on{display:flex}#lb img{max-width:94vw;max-height:86vh;object-fit:contain;box-shadow:0 10px 40px #000}
+#lb .nv{position:absolute;top:50%;transform:translateY(-50%);background:#fff2;color:#fff;border:0;width:48px;height:64px;font-size:28px;cursor:pointer;border-radius:10px}#lb .pv{left:14px}#lb .nx{right:14px}
+#lb .x{position:absolute;top:12px;right:16px;background:none;border:0;color:#fff;font-size:30px;cursor:pointer}#lb .cp{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#ccc;font-size:13px}#lb .hb{top:auto;bottom:10px;right:18px}
+footer{text-align:center;color:${mut};font-size:12px;padding:0 0 30px}</style></head><body>
+<header><h1>${H(o.title||'相簿')}</h1>${o.sub?`<p>${H(o.sub)}</p>`:''}</header>
+${o.pick?`<div class="bar"><span>點每張右上角的 ♥ 挑照片，已挑 <b id="pc">0</b> 張</span><button id="cpy">複製我挑的檔名</button><button id="onlyp">只看挑的</button></div>`:''}
+<main id="g"></main><div id="lb"><button class="x" aria-label="關閉">×</button><button class="nv pv" aria-label="上一張">‹</button><img alt=""><button class="nv nx" aria-label="下一張">›</button>${o.pick?'<button class="hb" aria-label="挑這張">♥</button>':''}<div class="cp"></div></div>
+<footer>${items.length} 張照片</footer>
+<script>(function(){var P=${data},PICK=${o.pick?'true':'false'},K='raby-gallery-'+location.pathname+'|'+${JSON.stringify(String(o.title||''))},S={},only=false,cur=0;try{S=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
+var g=document.getElementById('g'),lb=document.getElementById('lb'),li=lb.querySelector('img'),cp=lb.querySelector('.cp');function sv(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}var n=Object.keys(S).length,e=document.getElementById('pc');if(e)e.textContent=n}
+function vis(){return P.filter(function(p){return!only||S[p.n]})}function build(){g.textContent='';vis().forEach(function(p){var f=document.createElement('figure'),i=document.createElement('img');i.loading='lazy';i.src=p.t;i.alt=p.c||p.n;f.style.setProperty('--ar',p.w+'/'+p.h);f.appendChild(i);
+if(p.c||p.s){var c=document.createElement('figcaption');c.textContent=p.c||'';if(p.s){var s=document.createElement('span');s.className='st';s.textContent=(p.c?'  ':'')+'\\u2605'.repeat(p.s);c.appendChild(s)}f.appendChild(c)}
+if(PICK){var b=document.createElement('button');b.className='hb'+(S[p.n]?' on':'');b.textContent='\\u2665';b.onclick=function(e){e.stopPropagation();tog(p);b.classList.toggle('on',!!S[p.n])};f.appendChild(b)}f.onclick=function(){open(vis().indexOf(p))};g.appendChild(f)})}
+function tog(p){if(S[p.n])delete S[p.n];else S[p.n]=1;sv()}function show(){var L=vis(),p=L[cur];if(!p)return;li.src=p.i;cp.textContent=(cur+1)+' / '+L.length+(p.c?'  \\u00b7  '+p.c:'');var h=lb.querySelector('.hb');if(h)h.classList.toggle('on',!!S[p.n])}
+function open(i){cur=i;lb.classList.add('on');show()}function close(){lb.classList.remove('on');build()}function go(d){var n=vis().length;cur=(cur+d+n)%n;show()}
+lb.querySelector('.x').onclick=close;lb.querySelector('.pv').onclick=function(){go(-1)};lb.querySelector('.nx').onclick=function(){go(1)};lb.onclick=function(e){if(e.target===lb)close()};
+var hb=lb.querySelector('.hb');if(hb)hb.onclick=function(){tog(vis()[cur]);show()};document.addEventListener('keydown',function(e){if(!lb.classList.contains('on'))return;if(e.key==='ArrowLeft')go(-1);else if(e.key==='ArrowRight')go(1);else if(e.key==='Escape')close()});
+var sx=null;lb.addEventListener('touchstart',function(e){sx=e.touches[0].clientX},{passive:true});lb.addEventListener('touchend',function(e){if(sx==null)return;var d=e.changedTouches[0].clientX-sx;if(Math.abs(d)>50)go(d<0?1:-1);sx=null});
+var cy=document.getElementById('cpy');if(cy)cy.onclick=function(){var t=P.filter(function(p){return S[p.n]}).map(function(p){return p.n}).join('\\n');if(!t){alert('還沒有挑照片');return}(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){cy.textContent='已複製 '+t.split('\\n').length+' 個檔名'},function(){prompt('複製下面的檔名：',t.replace(/\\n/g,', '))})};
+var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;op.textContent=only?'看全部':'只看挑的';build()};sv();build()})();</script></body></html>`;}
+  async function make(a){const o=Object.assign(cfg(),a||{});o.long=Math.max(640,Math.min(4096,+o.long||2048));o.thumb=Math.max(160,Math.min(1024,+o.thumb||480));o.q=Math.max(50,Math.min(98,+o.q||86));
+    const list=listOf(o.which,a&&a.ids);if(!list.length)throw new Error('沒有照片可以放（篩選條件下是空的）');if(list.length>500)throw new Error('一次最多 500 張');
+    const files=[],items=[],used=new Set();
+    for(let i=0;i<list.length;i++){const p=list[i];if(a&&a.onProgress)a.onProgress(i,list.length);let base=String(p.name||('photo'+(i+1))).replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|#%]/g,'_')||('photo'+(i+1));let nm=base,k=2;while(used.has(nm.toLowerCase()))nm=base+'-'+k++;used.add(nm.toLowerCase());
+      const full=await render(p,o.long),big=mark(scaleTo(full,o.long),o.wm),th=scaleTo(big,o.thumb);
+      files.push({name:'images/'+nm+'.jpg',blob:await blobOf(big,o.q)},{name:'thumbs/'+nm+'.jpg',blob:await blobOf(th,Math.min(o.q,82))});
+      const r=p.rt||{};items.push({n:p.name||nm,i:'images/'+encodeURIComponent(nm)+'.jpg',t:'thumbs/'+encodeURIComponent(nm)+'.jpg',w:big.width,h:big.height,c:o.cap==='name'?(p.name||nm):'',s:o.stars?(r.st||0):0});await new Promise(r=>setTimeout(r,0));}
+    files.unshift({name:'index.html',blob:new Blob([page(o,items)],{type:'text/html'})});const blob=await rabyZip(files);const name=(o.title||'網頁相簿').replace(/[\\/:*?"<>|]/g,'_')+'.zip';
+    if(!(a&&a.noDownload))download(blob,name);return{photos:list.length,bytes:blob.size,name,files:files.map(f=>f.name),blob:a&&a.noDownload?blob:undefined,html:a&&a.noDownload?page(o,items):undefined};}
+  function ui(){const o=cfg();const dl=document.createElement('dialog');dl.className='wgDlg';dl.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px;min-width:340px';
+    const sel=(k,opts)=>`<select data-k="${k}">${opts.map(([v,t])=>`<option value="${v}"${String(o[k])===String(v)?' selected':''}>${t}</option>`).join('')}</select>`;
+    const vis=window.lrVisible?lrVisible():L.photos,ns=vis.filter(p=>L.sel.has(p.id)).length;
+    dl.innerHTML=`<h3 style="margin:0 0 10px">網頁相簿（給客戶看、挑片）</h3><div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center">
+      <span>照片</span>${sel('which',[['auto',ns>1?`選取的 ${ns} 張`:`目前看得到的 ${vis.length} 張`],['all',`目前看得到的 ${vis.length} 張`],['sel',`選取的 ${ns} 張`]])}
+      <span>標題</span><input data-k="title" value="${H(o.title)}" placeholder="例如：王小姐 婚紗初選">
+      <span>副標</span><input data-k="sub" value="${H(o.sub)}" placeholder="例如：2026.12 台北">
+      <span>大圖</span><span>${sel('long',[['1600','長邊 1600'],['2048','長邊 2048'],['3000','長邊 3000']])} ${sel('q',[['80','品質 80'],['86','品質 86'],['92','品質 92']])}</span>
+      <span>外觀</span>${sel('theme',[['dark','深色'],['light','淺色']])}
+      <span>每張下面</span><span>${sel('cap',[['name','檔名'],['none','不顯示']])} <label><input type="checkbox" data-k="stars"${o.stars?' checked':''}> 星等</label></span>
+      <span>挑片</span><label><input type="checkbox" data-k="pick"${o.pick?' checked':''}> 讓客戶按愛心挑照片、複製檔名給你</label>
+      <span>浮水印</span><input data-k="wm" value="${H(o.wm)}" placeholder="空白＝不加，例如：© 芮比攝影"></div>
+      <p class="wgInfo" style="opacity:.75;font-size:12px;margin:10px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">做成 ZIP</button></div>`;
+    document.body.append(dl);const rd=()=>{const r=Object.assign({},o);dl.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;r[k]=e.type==='checkbox'?e.checked:/^(long|q)$/.test(k)?+e.value:e.value;});return r;};
+    const info=()=>{const r=rd(),n=listOf(r.which).length;dl.querySelector('.wgInfo').textContent=`${n} 張照片。解壓縮後點 index.html 就能看（不用網路），也可以整個資料夾放到自己的網站。挑片結果只存在客戶自己的瀏覽器，要請客戶按「複製我挑的檔名」傳給你。`;};
+    dl.addEventListener('input',info);dl.addEventListener('change',info);info();dl.querySelector('[data-x]').onclick=()=>{dl.close();dl.remove();};
+    dl.querySelector('[data-ok]').onclick=async()=>{const r=rd();save(r);const b=dl.querySelector('[data-ok]');b.disabled=true;
+      try{const res=await make(Object.assign({},r,{onProgress:(i,n)=>{b.textContent=`輸出中 ${i+1}/${n}`;}}));toast(`網頁相簿完成：${res.photos} 張（${(res.bytes/1048576).toFixed(1)} MB）`);}catch(e){toast(e.message);}dl.close();dl.remove();};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  const ref=document.getElementById('bSheet')||document.getElementById('bSurvey');if(ref){const b=el('button','','網頁相簿');b.id='bWebGal';b.title='把照片做成可以直接點開看的網頁相簿（ZIP），客戶可以按愛心挑片';b.onclick=()=>{if(!L.photos.length)return toast('請先加入照片');ui();};ref.after(b);}
+  reg('export.webGallery','把照片做成網頁相簿（index.html＋大圖＋縮圖的 ZIP），可讓客戶挑片','ids、which（auto／all／sel）、title、sub、long（大圖長邊）、thumb、q（品質）、theme（dark／light）、cap（name／none）、stars、pick、wm（浮水印文字）、noDownload',a=>make(a||{}));
+  window.lrWebGallery={make,page};
+})();
