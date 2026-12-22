@@ -1428,3 +1428,64 @@ var aePcReset;
   const ref=document.getElementById('bNull')||document.getElementById('bCam');if(ref){const b=el('button','','＋數字');b.id='bCounter';b.title='加一個會跳動的數字（金額、百分比、人數）';b.onclick=async()=>{const v=await rabyChoose('數字跳動',Object.entries(PRE).map(([k,p])=>[k,p[0],'']));if(!v)return;try{CMDS['layer.addCounter'].run({preset:v});C.t=0;}catch(e){toast(e.message);}};ref.after(b);}
   window.aeCounter={valueAt,fmt,PRE,set};
 })();
+/* v253 生成圖層（像動態設計軟體的「分形雜訊」「四色漸層」「放射光」這類自己產生畫面的效果，做法自己寫）：
+   `l.gen={k:'noise'|'grad4'|'stripes'|'rays',c1,c2,c3,c4,sc 大小 %,sp 速度 %,ct 對比,br 亮度,oc 細節層數,ang 角度,n 光芒數,soft,p 預設名}` 的圖片圖層（跟 v193 調整圖層一樣 l.img 是畫面大小的畫布）。
+   每格照時間在小畫布逐點算（雜訊在長邊 280、四色 360、條紋／光芒在長邊 720），再放大到畫面大小，所以位置縮放、透明度、遮罩、混合模式、效果、父子都照一般圖層。
+   全部用固定亂數算，預覽和匯出每次一樣。存檔時圖不存，打開自動重算。 */
+(function(){
+  const mkImg=()=>{const c=document.createElement('canvas');Object.defineProperty(c,'naturalWidth',{get(){return c.width;}});Object.defineProperty(c,'naturalHeight',{get(){return c.height;}});return c;};
+  const KINDS=[['noise','雲霧／煙（雜訊紋理）'],['grad4','流動四色漸層'],['stripes','移動條紋'],['rays','放射光芒']];
+  const PRE={smoke:['煙霧（深色）',{k:'noise',c1:'#0b0d12',c2:'#c9ced8',sc:100,sp:40,ct:110,br:-10,oc:5}],clouds:['藍天白雲',{k:'noise',c1:'#3d7bd8',c2:'#ffffff',sc:140,sp:25,ct:120,br:0,oc:5}],lava:['熔岩火焰',{k:'noise',c1:'#1a0400',c2:'#ff8a1e',sc:70,sp:80,ct:150,br:0,oc:4}],
+    mist:['柔和薄霧',{k:'noise',c1:'#f4efe8',c2:'#d8cfc4',sc:180,sp:20,ct:80,br:0,oc:3}],aurora:['極光漸層',{k:'grad4',c1:'#0f2b5b',c2:'#17c3a5',c3:'#7a3cff',c4:'#0b1026',sp:60}],pastel:['粉嫩漸層',{k:'grad4',c1:'#ffd6e0',c2:'#c9e4ff',c3:'#fff1c1',c4:'#e3d5ff',sp:50}],
+    sunset:['夕陽漸層',{k:'grad4',c1:'#ff7a59',c2:'#ffc15e',c3:'#c2407a',c4:'#2b1a4a',sp:40}],stripes:['斜條紋（移動）',{k:'stripes',c1:'#111111',c2:'#ffd400',sc:100,sp:60,ang:45,soft:5}],
+    sun:['放射光芒（旋轉）',{k:'rays',c1:'#ff9f1c',c2:'#ffe066',sc:100,sp:30,n:16,soft:40}],comic:['漫畫集中線',{k:'rays',c1:'#ffffff',c2:'#111111',sc:100,sp:0,n:48,soft:5}]};
+  const DEF={k:'noise',c1:'#0b0d12',c2:'#c9ced8',c3:'#7a3cff',c4:'#17c3a5',sc:100,sp:50,ct:100,br:0,oc:4,ang:45,n:16,soft:20};
+  const hx=h=>{h=String(h||'#000').replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const n=parseInt(h,16)||0;return[n>>16&255,n>>8&255,n&255];};
+  const hash=(i,j,k)=>{let h=Math.imul(i,374761393)^Math.imul(j,668265263)^Math.imul(k,2147483647);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;};
+  const sm=t=>t*t*(3-2*t);
+  function noise3(x,y,z){const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),fx=sm(x-i),fy=sm(y-j),fz=sm(z-k);const L=(a,b,t)=>a+(b-a)*t;
+    const c=(dz)=>L(L(hash(i,j,k+dz),hash(i+1,j,k+dz),fx),L(hash(i,j+1,k+dz),hash(i+1,j+1,k+dz),fx),fy);return L(c(0),c(1),fz);}
+  const LO=document.createElement('canvas');
+  function render(g,t,W,H,out){g={...DEF,...g};const fine=g.k==='stripes'||g.k==='rays',lm=fine?720:g.k==='noise'?280:360,s=Math.min(1,lm/Math.max(W,H)),w=Math.max(8,Math.round(W*s)),h=Math.max(8,Math.round(H*s));
+    if(LO.width!==w||LO.height!==h){LO.width=w;LO.height=h;}const lx=LO.getContext('2d'),im=lx.createImageData(w,h),d=im.data,A=hx(g.c1),B=hx(g.c2),Cc=hx(g.c3),D=hx(g.c4),sp=(+g.sp||0)/100,sc=Math.max(.05,(+g.sc||100)/100),asp=W/H;
+    const put=(o,r,gg,b)=>{d[o]=r;d[o+1]=gg;d[o+2]=b;d[o+3]=255;};
+    if(g.k==='noise'){const oc=Math.max(1,Math.min(6,Math.round(g.oc||4))),ct=(+g.ct||100)/100,br=(+g.br||0)/100,z=t*sp*.6,dr=t*sp*.15,f0=3/sc;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){let u=x/w*asp*f0+dr,v=y/h*f0,a=.5,f=1,sum=0,nm=0;for(let o=0;o<oc;o++){sum+=a*noise3(u*f,v*f,z*f+o*17.3);nm+=a;a*=.5;f*=2.03;}
+        let q=(sum/nm-.5)*2*ct+.5+br;q=q<0?0:q>1?1:q;put((y*w+x)*4,A[0]+(B[0]-A[0])*q,A[1]+(B[1]-A[1])*q,A[2]+(B[2]-A[2])*q);}}
+    else if(g.k==='grad4'){const cols=[A,B,Cc,D],P=[0,1,2,3].map(i=>{const ph=i*1.7+.4,fr=.7+i*.23;return[.5+.38*Math.sin(t*sp*fr+ph)*(i%2?1:-1),.5+.38*Math.cos(t*sp*fr*.8+ph*1.3)];});
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const u=x/w,v=y/h;let r=0,gg=0,b=0,ws=0;for(let i=0;i<4;i++){const dx=(u-P[i][0])*asp,dy=v-P[i][1],wt=1/Math.pow(dx*dx+dy*dy+.002,1.15);r+=cols[i][0]*wt;gg+=cols[i][1]*wt;b+=cols[i][2]*wt;ws+=wt;}put((y*w+x)*4,r/ws,gg/ws,b/ws);}}
+    else if(g.k==='stripes'){const an=(+g.ang||0)*Math.PI/180,ca=Math.cos(an),sa=Math.sin(an),per=Math.max(2,.08*sc*Math.max(w,h)),so=Math.max(.002,(+g.soft||0)/200),ph=t*sp;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){let f=((x*ca+y*sa)/per+ph)%1;if(f<0)f+=1;const e=Math.min(f,1-f)*2,q=sm(Math.max(0,Math.min(1,(e-.5)/so*.5+.5)));put((y*w+x)*4,A[0]+(B[0]-A[0])*q,A[1]+(B[1]-A[1])*q,A[2]+(B[2]-A[2])*q);}}
+    else{const n=Math.max(2,Math.min(120,Math.round(g.n||16))),so=Math.max(.01,(+g.soft||0)/100),rot=t*sp*.5,cx=w/2,cy=h/2,R=Math.hypot(w,h)/2*sc;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=Math.atan2(y-cy,x-cx)+rot,c=.5+.5*Math.cos(a*n),q0=sm(Math.max(0,Math.min(1,(c-.5)/so+.5))),rr=Math.hypot(x-cx,y-cy)/R,fade=1-sm(Math.max(0,Math.min(1,rr))),q=q0*(.35+.65*fade);put((y*w+x)*4,A[0]+(B[0]-A[0])*q,A[1]+(B[1]-A[1])*q,A[2]+(B[2]-A[2])*q);}}
+    lx.putImageData(im,0,0);const ox=out.getContext('2d');ox.setTransform(1,0,0,1,0,0);ox.globalAlpha=1;ox.globalCompositeOperation='copy';ox.filter='none';ox.imageSmoothingEnabled=true;ox.imageSmoothingQuality='high';ox.drawImage(LO,0,0,W,H);ox.globalCompositeOperation='source-over';}
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(l&&l.gen&&t0>=l.in&&t0<l.out){const W=cv.width,H=cv.height;if(!l.img||!l.img.getContext)l.img=mkImg();const c=l.img;if(c.width!==W||c.height!==H){c.width=W;c.height=H;l._gk=null;}
+      const tl=t0-l.in,k=JSON.stringify(l.gen)+'|'+W+'x'+H+'|'+Math.round(tl*(C.fps||30)*2);if(l._gk!==k){render(l.gen,tl,W,H,c);l._gk=k;}}return _dl.apply(this,arguments);};
+  const clampN=(v,lo,hi)=>Math.max(lo,Math.min(hi,+v));
+  function norm(g,o){g={...g};if(o.preset){const p=PRE[o.preset];if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));g={...DEF,...p[1],p:o.preset};}
+    if(o.kind!=null){if(!KINDS.some(x=>x[0]===o.kind))throw new Error('kind 要是 '+KINDS.map(x=>x[0]).join('、'));g.k=o.kind;g.p='custom';}
+    const m={color1:'c1',color2:'c2',color3:'c3',color4:'c4'};for(const a in m)if(o[a]!=null){g[m[a]]=String(o[a]);g.p='custom';}
+    const nm={scale:['sc',5,400],speed:['sp',0,400],contrast:['ct',10,300],brightness:['br',-100,100],detail:['oc',1,6],angle:['ang',-180,180],rays:['n',2,120],softness:['soft',0,100]};
+    for(const a in nm)if(o[a]!=null){g[nm[a][0]]=clampN(o[a],nm[a][1],nm[a][2]);g.p='custom';}return g;}
+  function add(o){o=o||{};const g=norm({...DEF,...(o.preset?{}:PRE.smoke[1]),p:o.preset?undefined:'smoke'},{...o,preset:o.preset||(o.kind?null:'smoke')});
+    const l=newLayer('image',{name:'生成：'+((PRE[g.p]||[])[0]||KINDS.find(k=>k[0]===g.k)[1]),img:mkImg(),w:100,x:50,y:50,anIn:'none',anOut:'none',inDur:0,outDur:0,in:0,out:C.dur,gen:g});
+    l.img.width=cv.width;l.img.height=cv.height;C.layers.splice(o.top?C.layers.length:0,0,l);C.sel=l.id;return l;}
+  const find=a=>{const l=a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');if(!l.gen)throw new Error('這不是生成圖層');return l;};
+  window.aeGen={add,render,PRE,KINDS};
+  reg('layer.addGenerator','加一個生成圖層（煙霧雲、流動四色漸層、移動條紋、放射光芒），預設放在最下面當背景','preset（'+Object.keys(PRE).join('／')+'）或 kind（noise／grad4／stripes／rays）、color1-4、scale、speed、contrast、brightness、detail（1-6）、angle、rays、softness、top（true＝放最上面）',a=>add(a||{}).id);
+  reg('layer.generator','改生成圖層','layer, preset, kind, color1-4, scale, speed, contrast, brightness, detail, angle, rays, softness',a=>{const l=find(a);l.gen=norm(l.gen,a||{});l._gk=null;return l.gen;});
+  const ref=document.getElementById('bAdjL')||document.getElementById('bCam');if(ref){const b=el('button','','＋生成');b.id='bGen';b.title='加一個會動的背景：煙霧、雲、流動漸層、條紋、放射光芒（自己算出來的，不用素材）';
+    b.onclick=async()=>{const v=await rabyChoose('要加哪一種會動的背景？',Object.entries(PRE).map(([k,p])=>[k,p[0]]));if(!v)return;act('layer.addGenerator',{preset:v});toast('已加在最下面當背景，右邊可以換顏色、大小、速度');};ref.after(b);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||!l.gen)return;const P=$('#props'),g={...DEF,...l.gen};const box=el('div');box.className='genBox';box.append(el('h4','','生成圖層（會動的背景）'));
+    const rw=(t,c)=>{const d=el('div','row');d.style.cssText='display:flex;gap:8px;align-items:center;margin:4px 0';const s=el('span');s.textContent=t;s.style.minWidth='64px';d.append(s,c);return d;};
+    const go=(o,c)=>{try{runCmd('layer.generator',{layer:l.id,...o});draw();if(c){commit();buildProps();}}catch(e){toast(e.message);}};
+    const ps=el('select');ps.id='genPre';ps.append(new Option('現成…',''));Object.entries(PRE).forEach(([k,p])=>ps.append(new Option(p[0],k)));ps.value=PRE[g.p]?g.p:'';ps.onchange=()=>{if(ps.value)go({preset:ps.value},1);};box.append(rw('樣式',ps));
+    const ks=el('select');ks.id='genKind';KINDS.forEach(([k,t])=>ks.append(new Option(t,k)));ks.value=g.k;ks.onchange=()=>go({kind:ks.value},1);box.append(rw('種類',ks));
+    const cn=g.k==='grad4'?4:2;for(let i=1;i<=cn;i++){const c=el('input');c.type='color';c.value=g['c'+i];c.oninput=()=>go({['color'+i]:c.value});c.onchange=()=>{commit();};box.append(rw(cn===2?(i===1?'暗的顏色':'亮的顏色'):'顏色 '+i,c));}
+    const rg=(t,arg,k,lo,hi)=>{const i=el('input');i.type='range';i.min=lo;i.max=hi;i.value=g[k];i.style.flex='1';i.dataset.k=k;i.oninput=()=>go({[arg]:+i.value});i.onchange=()=>{commit();i.blur();};box.append(rw(t,i));};
+    if(g.k!=='grad4')rg('大小','scale','sc',5,400);rg('速度','speed','sp',0,400);
+    if(g.k==='noise'){rg('對比','contrast','ct',10,300);rg('亮度','brightness','br',-100,100);rg('細節','detail','oc',1,6);}
+    if(g.k==='stripes'){rg('角度','angle','ang',-180,180);rg('邊緣柔和','softness','soft',0,100);}
+    if(g.k==='rays'){rg('光芒數','rays','n',2,120);rg('邊緣柔和','softness','soft',0,100);}
+    box.append(el('p','hint','是程式算出來的畫面，預覽和匯出每次一樣。想當背景就放最下面；想疊在照片上可以把混合模式改成「濾色」或「覆蓋」（在「效果」段落）。'));P.prepend(box);};
+})();
