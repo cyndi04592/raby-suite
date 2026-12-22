@@ -987,3 +987,29 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     toast('合成中…（'+ids.length+' 張）');try{const r=await mergeHDR(ids,{onProgress:m=>toast('合併 HDR：'+m)});const moved=r.shifts.some(s=>s[0]||s[1]);toast('已合成一張新照片加在最後（'+r.w+'×'+r.h+'）'+(moved?'，已自動對齊手持晃動':'')+'。會動的東西（人、樹葉）可能有疊影');}catch(e){toast(e.message);}};
   const ref=[...document.querySelectorAll('button')].find(b=>b.textContent==='建立複本');if(ref){const b=el('button','','合併 HDR');b.id='bHdr';b.title='選 2 張以上不同曝光的同一個場景，合成一張亮暗都有細節的照片';b.onclick=ui;ref.after(b);}
 })();
+/* v124 拍攝資訊＋彩色直方圖（像專業修圖軟體右上角）：讀 JPG 裡的 EXIF（相機、鏡頭、焦距、光圈、快門、ISO、曝光補償、拍攝時間），
+   顯示在直方圖下面；直方圖改成紅綠藍三色疊在一起（重疊處變白／混色）。EXIF 只讀不改，匯出的照片不會帶 EXIF（瀏覽器存 JPG 本來就不帶）。 */
+(function(){
+  async function readExif(file){try{const buf=new Uint8Array(await file.slice(0,262144).arrayBuffer());if(buf[0]!==0xFF||buf[1]!==0xD8)return null;let p=2;
+      while(p+4<buf.length){if(buf[p]!==0xFF)return null;const mk=buf[p+1],len=buf[p+2]<<8|buf[p+3];if(mk===0xE1&&String.fromCharCode(...buf.subarray(p+4,p+8))==='Exif')return parseTiff(buf,p+10);if(mk===0xDA)return null;p+=2+len;}}catch(e){}return null;}
+  function parseTiff(b,o){const le=b[o]===0x49,u16=i=>le?b[i]|b[i+1]<<8:b[i]<<8|b[i+1],u32=i=>(le?(b[i]|b[i+1]<<8|b[i+2]<<16|b[i+3]<<24):(b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3]))>>>0,s32=i=>u32(i)|0,out={};
+    const SZ={1:1,2:1,3:2,4:4,5:8,7:1,9:4,10:8};
+    const ifd=(at,depth)=>{if(depth>3||at<=0||o+at+2>b.length)return;const n=u16(o+at);for(let k=0;k<n;k++){const e=o+at+2+k*12;if(e+12>b.length)return;const tag=u16(e),type=u16(e+2),cnt=u32(e+4),sz=(SZ[type]||1)*cnt,vp=sz>4?o+u32(e+8):e+8;if(vp+sz>b.length)continue;
+        const val=type===2?new TextDecoder().decode(b.subarray(vp,vp+cnt)).replace(/\0.*$/s,'').trim():type===3?u16(vp):type===4?u32(vp):type===5?(u32(vp+4)?u32(vp)/u32(vp+4):0):type===10?(s32(vp+4)?s32(vp)/s32(vp+4):0):null;
+        if(tag===0x8769)ifd(u32(e+8),depth+1);else out[tag]=val;}};
+    ifd(u32(o+4),0);const r={};if(out[0x10F])r.make=out[0x10F];if(out[0x110])r.model=out[0x110];if(out[0xA434])r.lens=out[0xA434];if(out[0x920A])r.fl=out[0x920A];if(out[0xA405])r.fl35=out[0xA405];
+    if(out[0x829D])r.f=out[0x829D];if(out[0x829A])r.t=out[0x829A];if(out[0x8827])r.iso=out[0x8827];if(out[0x9204]!=null)r.ev=out[0x9204];if(out[0x9003])r.date=out[0x9003];return Object.keys(r).length?r:null;}
+  const shut=t=>t>=1?t.toFixed(t>=10?0:1).replace(/\.0$/,'')+' 秒':'1/'+Math.round(1/t);
+  function line(e){if(!e)return'';const cam=[e.make&&!(e.model||'').toLowerCase().startsWith((e.make||'').toLowerCase().split(' ')[0])?e.make:'',e.model].filter(Boolean).join(' ');
+    const a=[e.fl?Math.round(e.fl)+'mm':'',e.f?'f/'+(+e.f).toFixed(1).replace(/\.0$/,''):'',e.t?shut(e.t):'',e.iso?'ISO '+e.iso:'',e.ev?(e.ev>0?'+':'')+(+e.ev).toFixed(1)+' EV':''].filter(Boolean);return[cam,a.join('　'),e.lens||'',e.date?e.date.replace(/^(\d+):(\d+):(\d+)/,'$1/$2/$3'):''].filter(Boolean);}
+  const box=el('div','exifBox');box.style.cssText='font-size:11px;line-height:1.5;color:var(--mut,#9a9ca6);padding:4px 10px 6px;border-bottom:1px solid var(--line);min-height:16px';const hc=$('#hist');if(hc)hc.after(box);
+  function show(){const p=cur();box.textContent='';if(!p)return;const L2=line(p.exif);if(!L2.length){box.textContent=p.exif===undefined?'':'沒有拍攝資訊（不是相機直出的 JPG，或資訊被拿掉了）';return;}
+    L2.forEach((t,i)=>{const d=el('div','',t);if(i===0)d.style.cssText='color:var(--tx,#ddd);font-weight:600';box.append(d);});}
+  async function ensure(p){if(!p||p.exif!==undefined||!p.file)return;p.exif=null;const e=await readExif(p.file);p.exif=e;if(p===cur())show();}
+  window.lrExif={readExif,line};
+  const _h=histogram;histogram=function(){if(!G||!cur())return;const b=G.pixels(),H=[new Uint32Array(256),new Uint32Array(256),new Uint32Array(256)],step=Math.max(4,Math.floor(b.length/4/60000)*4);
+    for(let i=0;i<b.length;i+=step){H[0][b[i]]++;H[1][b[i+1]]++;H[2][b[i+2]]++;}const c=$('#hist'),x=c.getContext('2d'),W=c.width,Hh=c.height;let mx=1;for(const h of H)for(let i=2;i<254;i++)mx=Math.max(mx,h[i]);
+    x.clearRect(0,0,W,Hh);x.globalCompositeOperation='lighter';[['#c83c3c',0],['#3cb446',1],['#3c64dc',2]].forEach(([col,k])=>{x.fillStyle=col;x.beginPath();x.moveTo(0,Hh);for(let i=0;i<256;i++)x.lineTo(i*W/255,Hh-Math.min(1,H[k][i]/mx)*(Hh-2));x.lineTo(W,Hh);x.fill();});x.globalCompositeOperation='source-over';
+    const p=cur();if(p&&p.exif===undefined)ensure(p);else show();};
+  reg('photo.info','看照片的拍攝資訊（相機、鏡頭、光圈、快門、ISO…）','id（不給＝目前這張）',async a=>{const p=a.id!=null?L.photos.find(x=>x.id===+a.id):cur();if(!p)throw new Error('沒有這張照片');if(p.exif===undefined)await ensure(p);return p.exif||null;});
+})();
