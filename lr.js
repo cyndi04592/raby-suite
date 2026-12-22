@@ -1712,3 +1712,37 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   reg('collection.list','列出相簿','',()=>Object.keys(CO).map(n=>({name:n,count:CO[n].length,here:L.photos.filter(p=>CO[n].includes(idOf(p))).map(p=>p.id)})));
   window.lrColl={doSort,addTo,showColl};
 })();
+/* v237 直方圖拖曳＋曲線在照片上拖曳（像 Lightroom：直方圖分五區，左右拖＝改黑色／陰影／曝光度／亮部／白色；曲線旁的 ◎ 按下後在照片上點住上下拖＝改那個亮度的曲線）。
+   直方圖：滑過時那一區變亮、左上寫名字（histogram 包一層畫），拖曳 dx（畫布寬的比例）×200（曝光度 ×300）加到原本的值，放開 commit 一次。
+   曲線：pickAt(x,y,true)＝曲線之前的顏色，取亮度當輸入 x；曲線上 x 附近 6 以內有點就移它，沒有就照目前曲線的值加一個點，往上拖變亮（每像素 0.6）。曲線圖上畫一條黃色直線標出這個亮度。 */
+(function(){
+  const ZONES=[['bl','黑色',0,.12],['sh','陰影',.12,.38],['exp','曝光度',.38,.66],['hi','亮部',.66,.88],['wh','白色',.88,1]];
+  const zoneAt=f=>ZONES.find(z=>f>=z[2]&&f<=z[3])||ZONES[2];let hov=null,drag=null;
+  const _h=histogram;histogram=function(){_h.apply(this,arguments);const z=drag?drag.z:hov;if(!z||!cur())return;const c=$('#hist'),x=c.getContext('2d');x.fillStyle='rgba(255,255,255,.10)';x.fillRect(z[2]*c.width,0,(z[3]-z[2])*c.width,c.height);
+    const v=Math.round(cur().s[z[0]]||0);x.font='600 11px system-ui,sans-serif';x.fillStyle='#fff';x.fillText(z[1]+' '+(z[0]==='exp'?(v>0?'+':'')+(v/100).toFixed(2):(v>0?'+':'')+v),6,13);};
+  const H=$('#hist');H.style.cursor='ew-resize';H.title='左右拖曳：左邊＝黑色、陰影，中間＝曝光度，右邊＝亮部、白色';
+  const frac=e=>{const r=H.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));};
+  H.addEventListener('pointermove',e=>{if(drag){const p=cur();if(!p)return;const r=H.getBoundingClientRect(),dx=(e.clientX-drag.x0)/r.width,k=drag.z[0],lim=NUM[k]||[-100,100];p.s[k]=Math.round(Math.max(lim[0],Math.min(lim[1],drag.v0+dx*(k==='exp'?300:200))));render();if(typeof syncUI==='function')syncUI();histogram();return;}
+    const z=zoneAt(frac(e));if(z!==hov){hov=z;histogram();}});
+  H.addEventListener('pointerleave',()=>{if(!drag){hov=null;histogram();}});
+  H.addEventListener('pointerdown',e=>{const p=cur();if(!p)return;e.preventDefault();const z=zoneAt(frac(e));drag={z,x0:e.clientX,v0:+p.s[z[0]]||0};H.setPointerCapture(e.pointerId);});
+  const up=()=>{if(!drag)return;const p=cur(),ch=p&&(+p.s[drag.z[0]]||0)!==drag.v0;drag=null;if(ch)commit();histogram();};H.addEventListener('pointerup',up);H.addEventListener('pointercancel',up);
+  function histAdjust(zone,delta){const p=cur();if(!p)throw new Error('請先加入照片');const z=ZONES.find(q=>q[0]===zone||q[1]===zone);if(!z)throw new Error('區域要是 bl／sh／exp／hi／wh');const lim=NUM[z[0]]||[-100,100];p.s[z[0]]=Math.round(Math.max(lim[0],Math.min(lim[1],(+p.s[z[0]]||0)+(+delta||0))));return{[z[0]]:p.s[z[0]]};}
+  reg('develop.histogram','在直方圖上調（黑色／陰影／曝光度／亮部／白色）','zone（bl／sh／exp／hi／wh 或中文）, delta（加多少，曝光度 100＝1 格）',a=>histAdjust(a.zone,a.delta));
+  /* 曲線 */
+  let mark=null;const lum=c=>Math.round(c[0]*.2126+c[1]*.7152+c[2]*.0722);
+  function curvePoint(fx,fy,delta,ch){const p=cur();if(!p)throw new Error('請先加入照片');ch=ch||cvCh||'rgb';const x0=Math.max(1,Math.min(254,lum(pickAt(fx,fy,true))));const c=cpCv(p.s.cv)||{};const a=(c[ch]||[[0,0],[255,255]]).map(q=>[...q]);const lut=curveLut(a);
+    let i=a.findIndex(q=>Math.abs(q[0]-x0)<=6);if(i<0){a.push([x0,Math.round(lut[x0])]);a.sort((p,q)=>p[0]-q[0]);i=a.findIndex(q=>q[0]===x0);}
+    const lo=i>0?a[i-1][1]:0,hi=i<a.length-1?a[i+1][1]:255;a[i][1]=Math.round(Math.max(0,Math.min(255,a[i][1]+(+delta||0))));void lo;void hi;c[ch]=a;p.s.cv=c;mark=a[i][0];return{x:a[i][0],y:a[i][1],channel:ch};}
+  const _dc=drawCurve;drawCurve=function(){_dc.apply(this,arguments);const cv=$('#cvCanvas');if(!cv||mark==null)return;const x=cv.getContext('2d'),W=cv.width;x.strokeStyle='#ffd23f';x.lineWidth=2;x.setLineDash([6,5]);x.beginPath();x.moveTo(mark/255*W,0);x.lineTo(mark/255*W,W);x.stroke();x.setLineDash([]);};
+  let cvd=null;
+  $('#view').addEventListener('pointerdown',e=>{if(L.pick!=='cv'||!cur())return;e.preventDefault();e.stopImmediatePropagation();const [fx,fy]=viewXY(e);const ch=cvCh||'rgb';const p=cur();cvd={fx,fy,y0:e.clientY,ch,base:cpCv(p.s.cv),last:0};try{curvePoint(fx,fy,0,ch);render();drawCurve();}catch(er){toast(er.message);cvd=null;return;}$('#view').setPointerCapture(e.pointerId);},true);
+  $('#view').addEventListener('pointermove',e=>{if(!cvd)return;e.stopImmediatePropagation();const p=cur();const d=Math.round((cvd.y0-e.clientY)*.6);p.s.cv=cpCv(cvd.base);curvePoint(cvd.fx,cvd.fy,d,cvd.ch);render();drawCurve();},true);
+  const cup=e=>{if(!cvd)return;e.stopImmediatePropagation();cvd=null;commit();toast('曲線已調整（按 Esc 或再按一次 ◎ 結束）');};$('#view').addEventListener('pointerup',cup,true);$('#view').addEventListener('pointercancel',cup,true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&L.pick==='cv'){stopPick();mark=null;drawCurve();btnSync();}},true);
+  function btnSync(){document.querySelectorAll('.cvTat').forEach(b=>b.classList.toggle('on',L.pick==='cv'));}
+  const addTat=top=>{if(!top||top.querySelector('.cvTat'))return;const b=el('button','cvTat','◎');b.title='在照片上點住上下拖：直接改那個亮度的曲線（往上＝變亮）';b.onclick=()=>{startPick('cv');btnSync();if(L.pick==='cv')toast('在照片上點住你想改的地方，上下拖');else{mark=null;drawCurve();}};top.append(b);};const _cu=curveUI;curveUI=function(){const w=_cu.apply(this,arguments);try{addTat(w.querySelector('.cvTop'));}catch(e){}return w;};document.querySelectorAll('.cvTop').forEach(addTat);
+  const _sp=stopPick;stopPick=function(){_sp.apply(this,arguments);btnSync();};
+  reg('develop.curvePoint','在照片上的某一點改曲線（像曲線的「在照片上拖曳」）','x, y（照片上的位置 0-1）, delta（往上＝變亮，0-255 的單位）, channel（rgb／r／g／b）',a=>curvePoint(+a.x,+a.y,a.delta,a.channel));
+  window.lrHistDrag={histAdjust,curvePoint,ZONES};
+})();
