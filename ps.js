@@ -4899,3 +4899,48 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   reg('image.contentFillPanel','打開內容感知填色視窗','',()=>{open();return{nocommit:true,result:!!D};});
   window.psContentFill={open,run,defaultAllow,holeOf,get state(){return D&&D.st;}};
 })();
+/* v375 拷貝／貼上圖層樣式＋選取範圍：邊框、選取相似、依顏色擴大（像選取選單的「修改＞邊框」「連續」「相似」）。
+   圖層樣式＝陰影 sh、描邊 ol、其他效果 fx、混合範圍 bif、混合模式 blend、不透明度 opacity（跟 Photoshop 拷貝圖層樣式一樣含混合選項）。
+   選取相似／依顏色擴大：合成畫面，把選到的顏色記在 64 階的顏色格子裡，照「魔術棒容差」往外擴，再挑整張（相似）或只挑跟選取連在一起的（擴大）。 */
+(function(){
+  if(typeof reg!=='function')return;let CLIP=null;
+  const KEYS=['sh','ol','fx','bif','blend','opacity'];
+  const jc=v=>v==null?v:JSON.parse(JSON.stringify(v));
+  const hasStyle=l=>!!(l&&((l.sh&&l.sh.on)||(l.ol&&l.ol.on)||(l.fx&&Object.values(l.fx).some(o=>o&&o.on))||l.bif||(l.blend&&l.blend!=='source-over'&&l.blend!=='normal')||(l.opacity!=null&&l.opacity<1)));
+  function lay(id){const l=id==null?S.layers.find(x=>x.id===S.sel):S.layers.find(x=>x.id===id||x.name===id);if(!l)throw new Error('找不到圖層');return l;}
+  function copy(id){const l=lay(id);if(l.type==='adjust'||l.type==='group')throw new Error('調整圖層、群組沒有圖層樣式可以拷貝');CLIP={};for(const k of KEYS)CLIP[k]=jc(l[k]);CLIP.from=l.name;return{from:l.name,has:hasStyle(l)};}
+  function targets(ids){const a=(ids&&ids.length?ids.map(i=>lay(i)):selLayers()).filter(l=>l&&l.type!=='adjust'&&l.type!=='group');if(!a.length)throw new Error('請先選要貼上的圖層（調整圖層、群組不行）');return a;}
+  function paste(ids){if(!CLIP)throw new Error('還沒有拷貝圖層樣式（先在有樣式的圖層按「拷貝樣式」）');const a=targets(ids);for(const l of a){for(const k of KEYS){if(CLIP[k]===undefined)continue;if(CLIP[k]==null)delete l[k];else l[k]=jc(CLIP[k]);}if(!l.sh)l.sh={on:false,color:'#000000',alpha:.5,blur:16,x:0,y:8};if(!l.ol)l.ol={on:false,color:'#ffffff',w:8};if(!l.fx)l.fx={};}
+    S._lbl='貼上圖層樣式';dirty();return{n:a.length,from:CLIP.from};}
+  function clear(ids){const a=targets(ids);for(const l of a){l.sh={...l.sh,on:false};l.ol={...l.ol,on:false};l.fx={};delete l.bif;l.blend='source-over';l.opacity=1;}S._lbl='清除圖層樣式';dirty();return{n:a.length};}
+  /* 選取 */
+  function selA8(){if(!S.selA)throw new Error('請先選一塊');const cv=selToCv(),d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data,n=cv.width*cv.height,m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=d[i*4+3];return m;}
+  function maskCv(m,W,H){const cv=mk(W,H),c=cv.getContext('2d'),id=c.createImageData(W,H),d=id.data;for(let i=0;i<m.length;i++){d[i*4]=d[i*4+1]=d[i*4+2]=255;d[i*4+3]=m[i];}c.putImageData(id,0,0);return cv;}
+  function border(w){if(!S.selA)throw new Error('請先選一塊');w=clamp(Math.round(+w||10),1,200);const src=selToCv(),W=src.width,H=src.height,c=mk(W,H).getContext('2d');c.filter='blur('+(w/2)+'px)';c.drawImage(src,0,0);c.filter='none';
+    const d=c.getImageData(0,0,W,H).data,m=new Uint8Array(W*H);for(let i=0;i<m.length;i++){const a=d[i*4+3];m[i]=a>=6&&a<=249?255:0;}
+    const o=mk(W,H),oc=o.getContext('2d');oc.filter='blur(1px)';oc.drawImage(maskCv(m,W,H),0,0);oc.filter='none';return setMaskSel(o,'已改成邊框 '+w+' 像素（只選邊上那一圈）');}
+  function colorGrid(img,m,tol){const Q=4,N=64,g=new Uint8Array(N*N*N),d=img;let any=0;for(let i=0;i<m.length;i++)if(m[i]>127&&d[i*4+3]>0){g[(d[i*4]>>2)*N*N+(d[i*4+1]>>2)*N+(d[i*4+2]>>2)]=1;any=1;}if(!any)throw new Error('選取範圍裡沒有看得到的顏色');
+    const r=Math.ceil(tol/Q);if(r>0){const t=new Uint8Array(g.length);const pass=(src,dst,stride,step)=>{for(let a=0;a<N;a++)for(let b=0;b<N;b++){const base=a*stride[0]+b*stride[1];/* 一維最大值擴張：往前往後 r 格 */for(let k=0;k<N;k++){let v=0;for(let j=Math.max(0,k-r);j<=Math.min(N-1,k+r);j++)if(src[base+j*step]){v=1;break;}dst[base+k*step]=v;}}};
+      pass(g,t,[N*N,N],1);pass(t,g,[N*N,1],N);pass(g,t,[N,1],N*N);g.set(t);}return g;}
+  function similar(o){o=o||{};const W=S.doc.w,H=S.doc.h;if(W*H>60e6)throw new Error('這張圖太大了，請先縮小再試');const tol=num(o.tol,0,255,S.tol),m=selA8(),cv=mk(W,H);renderDoc(cv,1,false);const d=cv.getContext('2d').getImageData(0,0,W,H).data,g=colorGrid(d,m,tol),N=64;
+    const inG=i=>d[i*4+3]>0&&g[(d[i*4]>>2)*N*N+(d[i*4+1]>>2)*N+(d[i*4+2]>>2)];const out=new Uint8Array(W*H);
+    if(o.contiguous){const q=new Int32Array(W*H);let h=0,t=0;for(let i=0;i<W*H;i++)if(m[i]>127){out[i]=255;q[t++]=i;}
+      while(h<t){const i=q[h++],x=i%W,y=(i-x)/W;for(const j of[x>0?i-1:-1,x<W-1?i+1:-1,y>0?i-W:-1,y<H-1?i+W:-1])if(j>=0&&!out[j]&&inG(j)){out[j]=255;q[t++]=j;}}}
+    else for(let i=0;i<W*H;i++)out[i]=m[i]>127||inG(i)?255:m[i];
+    let n=0;for(let i=0;i<out.length;i++)if(out[i]>127)n++;setMaskSel(maskCv(out,W,H),(o.contiguous?'已依顏色擴大':'已選取整張圖裡相似的顏色')+'（容差 '+tol+'）');return{coverage:+(n/(W*H)*100).toFixed(2),tol};}
+  reg('layer.copyStyle','拷貝圖層樣式（陰影、描邊、光暈、斜角、疊加、混合模式、不透明度、混合範圍）','layer（可省略＝目前圖層）',a=>({nocommit:true,result:copy(a&&a.layer)}));
+  reg('layer.pasteStyle','把拷貝的圖層樣式貼到選取的圖層（可以一次選很多個）','layers（id 陣列，可省略＝選取的圖層）',a=>paste(a&&a.layers));
+  reg('layer.clearStyle','清除圖層樣式（效果全部關掉，混合模式變一般、不透明度 100%）','layers（可省略＝選取的圖層）',a=>clear(a&&a.layers));
+  reg('select.border','選取範圍改成邊框：只選邊上那一圈','width（像素，1-200）',a=>{border(a&&a.width);});
+  reg('select.similar','選取相似：整張圖裡跟選取範圍裡顏色相近的地方都選起來（不管有沒有相連）','tol（容差 0-255，可省略＝魔術棒容差）',a=>similar({tol:a&&a.tol}));
+  reg('select.growColor','依顏色擴大：往外選到相連、顏色相近的地方','tol（容差 0-255）',a=>similar({tol:a&&a.tol,contiguous:true}));
+  /* 介面 */
+  const _st=selTools;selTools=function(P){_st.apply(this,arguments);if(!S.selA)return;const b=el('div','btns');const go=f=>()=>{try{f();commit();}catch(e){toast(e.message);}};
+    b.append(uiBtn('邊框',go(()=>border(S.modPx||5)),'只選邊上那一圈（寬度＝上面的像素）'),uiBtn('依顏色擴大',go(()=>similar({contiguous:true})),'往外選到相連、顏色相近的地方（容差＝魔術棒容差）'),uiBtn('選取相似',go(()=>similar({})),'整張圖裡跟選到的顏色相近的地方都選起來'));P.append(b);};
+  const _fx=fxSection;fxSection=function(P,l){const b=el('div','btns');b.className='btns styClip';
+    b.append(uiBtn('拷貝樣式',()=>{try{const r=copy(l.id);toast(r.has?'已拷貝「'+l.name+'」的圖層樣式':'這一層沒有樣式，貼上會把別層的樣式清掉');buildProps();}catch(e){toast(e.message);}},'拷貝陰影、描邊、光暈等效果和混合模式、不透明度'),
+      uiBtn('貼上樣式',()=>{try{const r=paste();commit();buildProps();toast('已把「'+r.from+'」的樣式貼到 '+r.n+' 個圖層');}catch(e){toast(e.message);}},CLIP?'貼上「'+CLIP.from+'」的樣式（可以先選很多個圖層）':'先在有樣式的圖層按「拷貝樣式」'),
+      uiBtn('清除樣式',()=>{try{const r=clear();commit();buildProps();toast('已清除 '+r.n+' 個圖層的樣式');}catch(e){toast(e.message);}},'效果全部關掉，混合模式變一般、不透明度 100%'));
+    const res=_fx.apply(this,arguments);const h=[...P.querySelectorAll('h4')].reverse().find(x=>/圖層樣式/.test(x.textContent));if(h)h.after(b);else P.append(b);return res;};
+  window.psStyleSel={copy,paste,clear,border,similar,get clip(){return CLIP;}};
+})();
