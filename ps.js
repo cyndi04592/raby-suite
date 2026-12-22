@@ -2737,3 +2737,31 @@ var drawPatch=null;
   reg('image.patch','修補（像修補工具）：用另一個地方的紋理蓋掉選取範圍，明暗顏色自動跟周圍接上','dx, dy（來源在選取範圍的右邊／下面幾個畫布像素，可以是負的）, layer',a=>patchApply(cmdLayer(a),+a.dx||0,+a.dy||0));
   const _st=selTools;selTools=function(Pn){const v=_st.apply(this,arguments);const b=Pn.querySelector('.btns');if(b&&S.selA){const x=uiBtn('修補…',start,'像修補工具：把圈圈拖到乾淨的地方，用那裡的紋理修掉痘痘、電線、皺褶');const ref=[...b.children].find(c=>/內容感知移動/.test(c.textContent));if(ref)b.insertBefore(x,ref);else b.append(x);}return v;};
 })();
+
+/* v150 顏色查詢（LUT）調整圖層（像 Photoshop 的「顏色查詢」，做法自己寫）：用 .cube 3D LUT 色彩檔調整下面所有圖層，可調強度、可限制範圍、可關。
+   LUT 存在這台電腦的瀏覽器（shared/lut.js，跟 LR、PR 共用同一個庫），文件裡只記 id 和名字（p.id、p.name），換電腦要重新載入同一個檔（介面會提醒）。
+   運算先用 WebGL（rabyLut.apply），失敗（太大、沒 WebGL）改用 CPU 三線性內插。 */
+ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100]]};
+(function(){
+  function cpuLut(d,v,amt){const n=v.n,R=v.rgb,s=(n-1)/255,i0=new Int32Array(256),f=new Float32Array(256);for(let c=0;c<256;c++){const x=c*s,a=Math.min(n-2,Math.floor(x));i0[c]=a;f[c]=x-a;}
+    for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const r=d[i],g=d[i+1],b=d[i+2],ri=i0[r],gi=i0[g],bi=i0[b],fr=f[r],fg=f[g],fb=f[b];
+      for(let ch=0;ch<3;ch++){const at=(x,y,z)=>R[((x+y*n+z*n*n)*3)+ch];
+        const c00=at(ri,gi,bi)*(1-fr)+at(ri+1,gi,bi)*fr,c10=at(ri,gi+1,bi)*(1-fr)+at(ri+1,gi+1,bi)*fr,c01=at(ri,gi,bi+1)*(1-fr)+at(ri+1,gi,bi+1)*fr,c11=at(ri,gi+1,bi+1)*(1-fr)+at(ri+1,gi+1,bi+1)*fr;
+        const v2=(c00*(1-fg)+c10*fg)*(1-fb)+(c01*(1-fg)+c11*fg)*fb,o=d[i+ch];d[i+ch]=o+(v2-o)*amt;}}}
+  const lutOf=p=>{if(!window.rabyLut)return null;let v=p.id&&rabyLut.get(p.id);if(!v&&p.name){const m=rabyLut.list().find(x=>x.name===p.name);if(m)v=rabyLut.get(m.id);}return v||null;};
+  const _ac=adjustCanvas;adjustCanvas=function(snap,adj){if(!adj||adj.k!=='lut')return _ac.apply(this,arguments);const W=snap.width,H=snap.height,o=mk(W,H),x=o.getContext('2d'),p=adj.p||{},v=lutOf(p),amt=clamp((p.amt??100)/100,0,1);
+    if(!v||!amt){x.drawImage(snap,0,0);return o;}
+    let r=null;try{if(W*H<=64e6)r=rabyLut.apply(snap,W,H,v.id,amt);}catch(e){r=null;}
+    if(r){x.drawImage(r,0,0,W,H);/* WebGL 輸出沒有預乘，透明處顏色可能不對：用原本的透明度再遮一次 */x.globalCompositeOperation='destination-in';x.drawImage(snap,0,0);x.globalCompositeOperation='source-over';return o;}
+    x.drawImage(snap,0,0);const im=x.getImageData(0,0,W,H);cpuLut(im.data,v,amt);x.putImageData(im,0,0);return o;};
+  window.__psLutCpu=cpuLut;
+  async function loadFile(f){const t=await f.text();const r=rabyLut.add(f.name,t);if(!r.saved)toast('LUT 太大，這次可以用，但沒辦法存在這台電腦');return r;}
+  function pick(cb){const i=document.createElement('input');i.type='file';i.accept='.cube';i.onchange=async()=>{const f=i.files[0];if(!f)return;try{const r=await loadFile(f);cb(r);}catch(e){toast(e.message);}};i.click();}
+  const _as=adjSection;adjSection=function(P,l){_as.apply(this,arguments);if(!l.adj||l.adj.k!=='lut')return;const p=l.adj.p||{},list=window.rabyLut?rabyLut.list():[],v=lutOf(p);
+    const s=el('select');s.append(new Option(list.length?'（選一個 LUT）':'（還沒有 LUT，按右邊載入）',''));list.forEach(x=>s.append(new Option(x.name+'（'+x.n+'³）',x.id)));s.value=v?v.id:'';
+    s.onchange=()=>{const x=list.find(y=>y.id===s.value);l.adj.p={...l.adj.p,id:s.value||undefined,name:x?x.name:undefined};s.blur();commit();buildProps();};
+    const b=uiBtn('載入 .cube…',()=>pick(r=>{l.adj.p={...l.adj.p,id:r.id,name:r.name};commit();buildProps();toast('已套用「'+r.name+'」（存在這台電腦的瀏覽器，LR、PR 也能用）');}),'讀電腦裡的 .cube 色彩檔（3D LUT）');
+    const row=uiRow('LUT',s,b);const h=[...P.querySelectorAll('h4')].pop();if(h&&h.nextSibling&&h.nextSibling.nextSibling)P.insertBefore(row,h.nextSibling.nextSibling);else P.append(row);
+    if(p.name&&!v){const t=el('p','','這個文件用了「'+p.name+'」，但這台電腦還沒有這個 LUT，請按「載入 .cube…」選同一個檔。');t.style.cssText='color:#ffb84d;font-size:12px;margin:2px 0 6px';row.after(t);}};
+  reg('lut.load','載入 LUT 色彩檔（.cube 3D LUT）到這台電腦，LR、PR、PS 共用','url（.cube 網址）, name',async a=>{if(!a.url)throw new Error('要給 url');const t=await (await fetch(a.url)).text();const r=rabyLut.add(a.name||a.url.split('/').pop(),t);return r;});
+})();
