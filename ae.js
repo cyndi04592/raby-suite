@@ -528,3 +528,93 @@ function cbEval(c,p){const[x1,y1,x2,y2]=c,bx=t=>3*(1-t)*(1-t)*t*x1+3*(1-t)*t*t*x
       upd.forEach(f=>f());return;}
     if(C.layers.some(k=>k.type==='camera')){const h=[...P.querySelectorAll('.srow label')].find(x=>x.textContent==='前後距離');if(h)h.title='0＝跟畫面同一層，越大越遠（看起來越小、鏡頭移動時動得越少），負的＝比較近';}};
 })();
+
+/* v143 圖層遮罩（像專業動畫軟體的 Mask，做法自己寫）：直接在圖層上畫矩形、橢圓或鋼筆形狀，只露出裡面（或挖掉）。
+   l.masks=[{k:'rect'|'ellipse'|'path',pts（圖層自己的座標：以圖層中心為原點、單位＝畫面寬，沒縮放沒旋轉前），feather 羽化（畫面寬千分比）,exp 擴張（同單位，負＝縮）,inv,mode add/sub,op（0-100）,rv:{k,t0,d}}]（每次換新陣列）。
+   遮罩跟著圖層的位置、大小、旋轉、關鍵影格、父子圖層一起動（用 state() 的結果換算）。揭露動畫 rv：wipeL／wipeR／wipeD／wipeU 擦出來、iris 從中間打開、irisClose 收起來（t0＝圖層開始後幾秒、d＝秒）。
+   做法：drawLayer 最外層包一層，有遮罩時先存畫面、清空、照常畫這層、取出來乘上遮罩，再疊回去（跟軌道遮罩一樣），所以動態模糊、3D 翻轉、重複排列都照常。 */
+var MASK_RV=[['','不用'],['wipeL','從左擦出來'],['wipeR','從右擦出來'],['wipeD','從上往下擦出來'],['wipeU','從下往上擦出來'],['iris','從中間打開'],['irisClose','往中間收起來']];
+(function(){
+  const keep=document.createElement('canvas'),A=document.createElement('canvas'),M=document.createElement('canvas'),T=document.createElement('canvas');
+  const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  function xform(l,t0,ri){const t=t0-ri*(l.rdl||0),s=state(l,t);if(ri){s.x+=ri*l.rdx;s.y+=ri*l.rdy;s.rot+=ri*l.rrot;s.sc*=Math.pow(l.rsc/100,ri);}const W=C.w,H=C.h,r=s.rot*Math.PI/180,k=s.sc*W;
+    return{a:Math.cos(r)*k,b:Math.sin(r)*k,c:-Math.sin(r)*k,d:Math.cos(r)*k,e:s.x/100*W,f:s.y/100*H,k,t};}
+  const apply=(m,x,y)=>[m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f];
+  const inv=(m,X,Y)=>{const det=m.a*m.d-m.b*m.c,x=X-m.e,y=Y-m.f;return[(m.d*x-m.c*y)/det,(-m.b*x+m.a*y)/det];};
+  window.aeMaskX=xform;window.aeMaskInv=inv;
+  function boxOf(mk){const xs=mk.pts.map(p=>p[0]),ys=mk.pts.map(p=>p[1]);return{x0:Math.min(...xs),y0:Math.min(...ys),x1:Math.max(...xs),y1:Math.max(...ys)};}
+  function shapePath(mk,sc){const p=new Path2D(),b=boxOf(mk),cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,S=(x,y)=>[cx+(x-cx)*sc,cy+(y-cy)*sc];
+    if(mk.k==='ellipse'){p.ellipse(cx,cy,Math.max(1e-6,(b.x1-b.x0)/2*sc),Math.max(1e-6,(b.y1-b.y0)/2*sc),0,0,Math.PI*2);}
+    else if(mk.k==='rect'){const [a,bq]=S(b.x0,b.y0),[c,d]=S(b.x1,b.y1);p.rect(a,bq,c-a,d-bq);}
+    else{mk.pts.forEach((q,i)=>{const [x,y]=S(q[0],q[1]);i?p.lineTo(x,y):p.moveTo(x,y);});p.closePath();}return p;}
+  function revealK(l,mk,t){const rv=mk.rv;if(!rv||!rv.k)return 1;const p=clamp((t-l.in-(rv.t0||0))/Math.max(.01,rv.d||1),0,1);return ez('inout',p);}
+  function buildMask(l,m){fit(M);const x=M.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.filter='none';x.clearRect(0,0,M.width,M.height);
+    const W=C.w;let first=true;
+    for(const mk of l.masks){if(!mk.pts||mk.pts.length<2)continue;fit(T);const y=T.getContext('2d');y.setTransform(1,0,0,1,0,0);y.filter='none';y.globalCompositeOperation='source-over';y.clearRect(0,0,T.width,T.height);
+      const r=revealK(l,mk,m.t),rk=mk.rv&&mk.rv.k,scl=rk==='iris'?r:rk==='irisClose'?1-r:1,fe=Math.max(0,(mk.feather||0)/1000*W*Math.abs(m.k/W)),ex=(mk.exp||0)/1000;
+      y.filter=fe>.3?`blur(${fe/2}px)`:'none';y.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);y.fillStyle='#fff';y.strokeStyle='#fff';y.lineJoin='round';
+      if(scl>0){const p=shapePath(mk,scl);if(rk&&rk.startsWith('wipe')){const b=boxOf(mk),pad=Math.abs(ex)+fe/Math.abs(m.k)*2+1e-3;y.save();y.beginPath();
+          if(rk==='wipeL')y.rect(b.x0-pad,b.y0-pad,(b.x1-b.x0+2*pad)*r,b.y1-b.y0+2*pad);else if(rk==='wipeR'){const w=(b.x1-b.x0+2*pad)*r;y.rect(b.x1+pad-w,b.y0-pad,w,b.y1-b.y0+2*pad);}
+          else if(rk==='wipeD')y.rect(b.x0-pad,b.y0-pad,b.x1-b.x0+2*pad,(b.y1-b.y0+2*pad)*r);else{const h=(b.y1-b.y0+2*pad)*r;y.rect(b.x0-pad,b.y1+pad-h,b.x1-b.x0+2*pad,h);}y.clip();}
+        y.fill(p);if(ex>0){y.lineWidth=ex*2;y.stroke(p);}else if(ex<0){y.globalCompositeOperation='destination-out';y.lineWidth=-ex*2;y.stroke(p);y.globalCompositeOperation='source-over';}
+        if(rk&&rk.startsWith('wipe'))y.restore();}
+      y.setTransform(1,0,0,1,0,0);y.filter='none';
+      if(mk.inv){y.globalCompositeOperation='xor';y.fillRect(0,0,T.width,T.height);y.globalCompositeOperation='source-over';}
+      x.globalAlpha=clamp((mk.op??100)/100,0,1);
+      if(mk.mode==='sub'){if(first){x.globalAlpha=1;x.fillStyle='#fff';x.fillRect(0,0,M.width,M.height);x.globalAlpha=clamp((mk.op??100)/100,0,1);}x.globalCompositeOperation='destination-out';}else x.globalCompositeOperation='source-over';
+      x.drawImage(T,0,0);x.globalCompositeOperation='source-over';x.globalAlpha=1;first=false;}
+    return M;}
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.masks||!l.masks.length||l.type==='camera')return _dl.apply(this,arguments);ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.out||t<l.in)return;
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();
+    const r=_dl.apply(this,arguments);const bb=l._bb;
+    fit(A);const ax=A.getContext('2d');ax.setTransform(1,0,0,1,0,0);ax.globalCompositeOperation='copy';ax.drawImage(cv,0,0);ax.globalCompositeOperation='destination-in';ax.drawImage(buildMask(l,xform(l,t0,ri)),0,0);ax.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='copy';ctx.drawImage(keep,0,0);ctx.globalCompositeOperation='source-over';ctx.drawImage(A,0,0);ctx.restore();l._bb=bb;return r;};
+  /* 選取的圖層：畫遮罩外框（黃色），播放和匯出時不畫 */
+  const _d=draw;draw=function(){const r=_d.apply(this,arguments);const l=sel();if(l&&l.masks&&l.masks.length&&!C.playing&&!exporting&&C.t>=l.in&&C.t<l.out){const m=xform(l,C.t,0);ctx.save();ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);ctx.lineWidth=Math.max(1.5,C.w/500)/m.k;ctx.strokeStyle='#ffd400';ctx.setLineDash([10/m.k,6/m.k]);l.masks.forEach(mk=>{if(mk.pts&&mk.pts.length>1)ctx.stroke(shapePath(mk,1));});ctx.restore();}
+    if(drawing&&drawing.pts.length){ctx.save();ctx.strokeStyle='#ffd400';ctx.lineWidth=Math.max(2,C.w/400);ctx.beginPath();const P=drawing.pts;if(drawing.k==='path'){P.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));if(drawing.hover)ctx.lineTo(drawing.hover[0],drawing.hover[1]);}else if(P.length>1){const [a,b]=P[0],[c,d]=P[1];if(drawing.k==='ellipse')ctx.ellipse((a+c)/2,(b+d)/2,Math.abs(c-a)/2,Math.abs(d-b)/2,0,0,Math.PI*2);else ctx.rect(a,b,c-a,d-b);}ctx.stroke();ctx.restore();}
+    return r;};
+  /* 新增遮罩：畫面像素座標 → 圖層座標 */
+  function addMask(l,k,ptsComp,o={}){if(l.type==='camera')throw new Error('鏡頭不能加遮罩');if(C.t<l.in||C.t>=l.out)throw new Error('播放頭要在這個圖層出現的時間內');const m=xform(l,C.t,0);
+    const pts=ptsComp.map(([X,Y])=>inv(m,X,Y).map(v=>+v.toFixed(5)));const mk={k,pts,feather:o.feather??0,exp:o.expand??0,inv:!!o.invert,mode:o.mode==='sub'?'sub':'add',op:o.opacity??100};
+    if(o.reveal)mk.rv={k:o.reveal,t0:o.revealStart??0,d:o.revealDur??1};l.masks=[...(l.masks||[]),mk];return l.masks.length-1;}
+  reg('layer.mask','圖層遮罩：在圖層上畫矩形／橢圓／鋼筆形狀，只露出裡面（可羽化、反轉、做擦出來的動畫）',
+    'layer, action（add 新增、set 修改、delete 刪除、clear 全刪）, shape（rect、ellipse、path）, box（{x,y,w,h} 畫面 %，rect／ellipse 用）, points（[[x%,y%]…]，path 用）, index（set／delete 第幾個，從 0 開始）, feather（羽化 0-200，畫面寬千分比）, expand（擴張 -200～200）, invert, mode（add／sub）, opacity, reveal（'+MASK_RV.map(x=>x[0]).filter(Boolean).join('、')+'）, revealStart（圖層開始後幾秒）, revealDur（秒）',
+    a=>{const l=cmdLayer(a),act=a.action||'add',W=C.w,H=C.h;
+      if(act==='clear'){l.masks=undefined;delete l.masks;commit();return 0;}
+      if(act==='delete'){const i=+a.index||0;if(!l.masks||!l.masks[i])throw new Error('沒有第 '+i+' 個遮罩');l.masks=l.masks.filter((_,j)=>j!==i);if(!l.masks.length)delete l.masks;commit();return(l.masks||[]).length;}
+      if(act==='set'){const i=+a.index||0;if(!l.masks||!l.masks[i])throw new Error('沒有第 '+i+' 個遮罩');const mk={...l.masks[i]};if(a.feather!=null)mk.feather=clamp(+a.feather,0,200);if(a.expand!=null)mk.exp=clamp(+a.expand,-200,200);if(a.invert!=null)mk.inv=!!a.invert;if(a.mode)mk.mode=a.mode==='sub'?'sub':'add';if(a.opacity!=null)mk.op=clamp(+a.opacity,0,100);
+        if(a.reveal!=null){mk.rv=a.reveal?{k:a.reveal,t0:+(a.revealStart??(mk.rv&&mk.rv.t0)??0),d:+(a.revealDur??(mk.rv&&mk.rv.d)??1)}:undefined;if(!a.reveal)delete mk.rv;}else if(mk.rv&&(a.revealStart!=null||a.revealDur!=null))mk.rv={...mk.rv,t0:+(a.revealStart??mk.rv.t0),d:+(a.revealDur??mk.rv.d)};
+        l.masks=l.masks.map((x,j)=>j===i?mk:x);commit();return mk;}
+      const k=a.shape==='ellipse'?'ellipse':a.shape==='path'?'path':'rect';let pts;
+      if(k==='path'){if(!a.points||a.points.length<3)throw new Error('鋼筆遮罩至少要 3 個點');pts=a.points.map(p=>[p[0]/100*W,p[1]/100*H]);}
+      else{const b=a.box||{x:25,y:25,w:50,h:50};pts=[[b.x/100*W,b.y/100*H],[(b.x+b.w)/100*W,(b.y+b.h)/100*H]];}
+      if(a.reveal&&!MASK_RV.some(x=>x[0]===a.reveal))throw new Error('沒有這種揭露動畫');
+      const i=addMask(l,k,pts,{feather:a.feather!=null?clamp(+a.feather,0,200):0,expand:a.expand!=null?clamp(+a.expand,-200,200):0,invert:a.invert,mode:a.mode,opacity:a.opacity!=null?clamp(+a.opacity,0,100):100,reveal:a.reveal,revealStart:a.revealStart!=null?+a.revealStart:0,revealDur:a.revealDur!=null?+a.revealDur:1});commit();return i;});
+  /* 在畫面上畫：先按按鈕（矩形／橢圓：拖一下；鋼筆：點點，點第一點或按 Enter 完成，Esc 取消） */
+  let drawing=null;const ptOf=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*C.w,(e.clientY-r.top)/r.height*C.h];};
+  function arm(k){const l=sel();if(!l)return toast('先選一個圖層');if(C.t<l.in||C.t>=l.out)return toast('把播放頭移到這個圖層出現的時間');drawing={k,pts:[],l};cv.style.cursor='crosshair';toast(k==='path'?'在畫面上一點一點點出形狀，點回第一點或按 Enter 完成，Esc 取消':'在畫面上拖一個'+(k==='rect'?'矩形':'橢圓')+'（只露出裡面）');}
+  function finish(){const d=drawing;drawing=null;cv.style.cursor='';if(!d)return;try{if(d.k==='path'){if(d.pts.length<3)throw new Error('至少要 3 個點');}else if(d.pts.length<2||Math.hypot(d.pts[1][0]-d.pts[0][0],d.pts[1][1]-d.pts[0][1])<4)throw new Error('拖大一點');
+      addMask(d.l,d.k,d.pts);commit();buildProps&&buildProps();toast('已加遮罩：只露出黃色框裡面。右邊可以羽化、反轉、做擦出來的動畫');}catch(e){toast(e.message);}draw();}
+  cv.addEventListener('pointerdown',e=>{if(!drawing||e.button)return;e.preventDefault();e.stopImmediatePropagation();const p=ptOf(e);
+    if(drawing.k==='path'){const P=drawing.pts;if(P.length>2&&Math.hypot(p[0]-P[0][0],p[1]-P[0][1])<C.w/80){finish();return;}P.push(p);draw();return;}
+    drawing.pts=[p,p];cv.setPointerCapture(e.pointerId);const mv=ev=>{drawing.pts[1]=ptOf(ev);if(ev.shiftKey){const [a,b]=drawing.pts[0];let [c,d]=drawing.pts[1];const s=Math.max(Math.abs(c-a),Math.abs(d-b));drawing.pts[1]=[a+Math.sign(c-a||1)*s,b+Math.sign(d-b||1)*s];}draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);finish();};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  cv.addEventListener('pointermove',e=>{if(drawing&&drawing.k==='path'){drawing.hover=ptOf(e);draw();}});
+  addEventListener('keydown',e=>{if(!drawing)return;if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();finish();}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();drawing=null;cv.style.cursor='';draw();toast('已取消');}},true);
+  /* 屬性面板 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='camera')return;const P=$('#props');const box=el('div');box.className='maskBox';const h=el('h4');h.textContent='遮罩（畫在這層上）';box.append(h);
+    const bt=el('div');bt.style.cssText='display:flex;gap:4px;flex-wrap:wrap;margin:4px 0';[['rect','＋ 矩形'],['ellipse','＋ 橢圓'],['path','＋ 鋼筆']].forEach(([k,t])=>{const b=el('button');b.textContent=t;b.onclick=()=>arm(k);bt.append(b);});box.append(bt);
+    (l.masks||[]).forEach((mk,i)=>{const set=o=>{try{runCmd('layer.mask',{layer:l.id,action:'set',index:i,...o});}catch(e){toast(e.message);}};const card=el('div');card.style.cssText='border:1px solid var(--line,#444);border-radius:var(--r2,8px);padding:6px;margin:4px 0';
+      const top=el('div');top.style.cssText='display:flex;gap:6px;align-items:center';const nm=el('b');nm.textContent='遮罩 '+(i+1)+'（'+({rect:'矩形',ellipse:'橢圓',path:'鋼筆'})[mk.k]+'）';nm.style.flex='1';const md=el('select');[['add','露出裡面'],['sub','挖掉裡面']].forEach(([v,t])=>md.append(new Option(t,v)));md.value=mk.mode||'add';md.onchange=()=>{set({mode:md.value});md.blur();buildProps();};
+      const iv=el('label');iv.style.cssText='display:flex;gap:3px;align-items:center;font-size:12px';const ic=el('input');ic.type='checkbox';ic.checked=!!mk.inv;ic.onchange=()=>{set({invert:ic.checked});buildProps();};iv.append(ic,document.createTextNode('反轉'));
+      const del=el('button');del.textContent='✕';del.title='刪除這個遮罩';del.onclick=()=>{runCmd('layer.mask',{layer:l.id,action:'delete',index:i});buildProps();};top.append(nm,md,iv,del);card.append(top);
+      const sl=(lab,key,min,max,v)=>{const r=el('input');r.type='range';r.min=min;r.max=max;r.value=v;const o=el('span');o.textContent=v;o.style.width='34px';r.oninput=()=>{o.textContent=r.value;const ls=l.masks.map(x=>x);ls[i]={...ls[i],[key]:+r.value};l.masks=ls;draw();};r.onchange=()=>{commit();r.blur();};const w=el('span');w.style.cssText='display:flex;gap:6px;align-items:center;flex:1';r.style.flex='1';w.append(r,o);return row(lab,w);};
+      card.append(sl('羽化','feather',0,200,mk.feather||0),sl('擴張','exp',-100,100,mk.exp||0),sl('不透明','op',0,100,mk.op??100));
+      const rv=el('select');MASK_RV.forEach(([v,t])=>rv.append(new Option(t,v)));rv.value=(mk.rv&&mk.rv.k)||'';rv.onchange=()=>{set({reveal:rv.value,revealStart:mk.rv?mk.rv.t0:Math.max(0,C.t-l.in),revealDur:mk.rv?mk.rv.d:1});rv.blur();buildProps();};card.append(row('擦出動畫',rv));
+      if(mk.rv&&mk.rv.k){const n1=el('input');n1.type='number';n1.step=.1;n1.min=0;n1.value=mk.rv.t0;n1.style.width='60px';n1.onchange=()=>{set({revealStart:+n1.value});n1.blur();};const n2=el('input');n2.type='number';n2.step=.1;n2.min=.1;n2.value=mk.rv.d;n2.style.width='60px';n2.onchange=()=>{set({revealDur:+n2.value});n2.blur();};
+        const w=el('span');w.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px';w.append('開始',n1,'秒，長',n2,'秒');card.append(row('',w));}
+      box.append(card);});
+    if(!(l.masks||[]).length){const tip=el('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';tip.textContent='在畫面上畫一個形狀，這層就只露出形狀裡面（例如字從框裡滑出來、照片變圓形）。遮罩會跟著圖層移動、縮放。';box.append(tip);}
+    const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
