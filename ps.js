@@ -5130,3 +5130,46 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   reg('brush.tips','列出自己定義的筆刷','',()=>({nocommit:true,result:LIST.map(t=>({id:t.id,name:t.name}))}));
   reg('brush.deleteTip','刪掉一個自己定義的筆刷','name 或 id',a=>({nocommit:true,result:remove(a.name||a.id)}));
 })();
+
+/* v399 選取焦點區域（像「選取 > 焦點區域」）：清楚（有對焦）的地方細節多、亮度變化大，模糊的背景變化小。
+   縮小圖（長邊 900）上算每點的拉普拉斯平方，附近平均（約長邊 1.2%）當清楚程度，log 後用 Otsu 切，range 往清楚／模糊那邊移，
+   留大塊、補被包住的洞（臉頰、衣服這種平的地方雖然沒紋理也算進來），放大後用 rabySubject.refine 貼齊照片的邊。不是 AI。 */
+(function(){
+  function boxBlur(src,w,h,r){const tmp=new Float32Array(w*h),out=new Float32Array(w*h),n=2*r+1;
+    for(let y=0;y<h;y++){let s=0;const o=y*w;for(let x=-r;x<=r;x++)s+=src[o+Math.min(w-1,Math.max(0,x))];for(let x=0;x<w;x++){tmp[o+x]=s/n;s+=src[o+Math.min(w-1,x+r+1)]-src[o+Math.max(0,x-r)];}}
+    for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=tmp[Math.min(h-1,Math.max(0,y))*w+x];for(let y=0;y<h;y++){out[y*w+x]=s/n;s+=tmp[Math.min(h-1,y+r+1)*w+x]-tmp[Math.max(0,y-r)*w+x];}}return out;}
+  function focusMask(full,o){o=o||{};const range=o.range!=null?+o.range:50,noise=o.noise!=null?+o.noise:20;
+    const W=full.width,H=full.height,k=Math.min(1,900/Math.max(W,H)),w=Math.max(16,Math.round(W*k)),h=Math.max(16,Math.round(H*k)),N=w*h;
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.imageSmoothingQuality='high';if(noise>0)x.filter=`blur(${(noise/100*1.6).toFixed(2)}px)`;x.drawImage(full,0,0,w,h);x.filter='none';
+    const D=x.getImageData(0,0,w,h).data,g=new Float32Array(N);let opaque=0;for(let i=0;i<N;i++){g[i]=.299*D[i*4]+.587*D[i*4+1]+.114*D[i*4+2];if(D[i*4+3]>128)opaque++;}
+    if(opaque<N*.05)throw new Error('畫面幾乎是空的');
+    const L=new Float32Array(N);for(let yy=1;yy<h-1;yy++)for(let xx=1;xx<w-1;xx++){const i=yy*w+xx,v=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w];L[i]=v*v;}
+    const r=Math.max(2,Math.round(Math.max(w,h)*.012)),E=boxBlur(L,w,h,r),lg=new Float32Array(N);let mn=1e9,mx=-1e9;for(let i=0;i<N;i++){lg[i]=Math.log(E[i]+1);if(lg[i]<mn)mn=lg[i];if(lg[i]>mx)mx=lg[i];}
+    if(mx-mn<.8)throw new Error('整張清楚程度都差不多，分不出焦點區域（全部都清楚或全部都糊）');
+    /* Otsu */const B=128,hist=new Float64Array(B);for(let i=0;i<N;i++)hist[Math.min(B-1,((lg[i]-mn)/(mx-mn)*B)|0)]++;let sum=0;for(let i=0;i<B;i++)sum+=i*hist[i];let sb=0,wb=0,best=0,bi=B/2;
+    for(let i=0;i<B;i++){wb+=hist[i];if(!wb)continue;const wf=N-wb;if(!wf)break;sb+=i*hist[i];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)*(mb-mf);if(v>best){best=v;bi=i;}}
+    let thr=mn+(bi+.5)/B*(mx-mn);const span=(mx-mn)*.22;thr-=(range-50)/50*span;
+    const lab=new Uint8Array(N);let fg=0;for(let i=0;i<N;i++)if(lg[i]>thr&&D[i*4+3]>128){lab[i]=1;fg++;}
+    if(fg<N*.003)throw new Error('找不到清楚的地方，把「範圍」調大一點');
+    /* 連通：留大塊、補包住的洞 */
+    const comp=val=>{const id=new Int32Array(N).fill(-1),sz=[],tc=[],st=[];for(let i=0;i<N;i++){if(lab[i]!==val||id[i]>=0)continue;const cc=sz.length;let n=0,t=false;id[i]=cc;st.push(i);
+      while(st.length){const p=st.pop();n++;const px=p%w,py=(p-px)/w;if(px===0||py===0||px===w-1||py===h-1)t=true;if(px>0&&lab[p-1]===val&&id[p-1]<0){id[p-1]=cc;st.push(p-1);}if(px<w-1&&lab[p+1]===val&&id[p+1]<0){id[p+1]=cc;st.push(p+1);}if(py>0&&lab[p-w]===val&&id[p-w]<0){id[p-w]=cc;st.push(p-w);}if(py<h-1&&lab[p+w]===val&&id[p+w]<0){id[p+w]=cc;st.push(p+w);}}sz.push(n);tc.push(t);}return{id,sz,tc};};
+    const A=comp(1),big=Math.max(...A.sz);for(let i=0;i<N;i++)if(lab[i]&&A.sz[A.id[i]]<big*.04)lab[i]=0;
+    if(o.fill!==false){const Bc=comp(0);for(let i=0;i<N;i++)if(!lab[i]&&!Bc.tc[Bc.id[i]])lab[i]=1;}
+    let share=0;const m=document.createElement('canvas');m.width=w;m.height=h;const mc=m.getContext('2d'),mi=mc.createImageData(w,h);for(let i=0;i<N;i++){if(lab[i]){mi.data[i*4+3]=255;share++;}}mc.putImageData(mi,0,0);
+    const out=document.createElement('canvas');out.width=W;out.height=H;const oc=out.getContext('2d');oc.imageSmoothingQuality='high';oc.filter=`blur(${Math.max(.8,1/k)}px)`;oc.drawImage(m,0,0,W,H);oc.filter='none';
+    const od=oc.getImageData(0,0,W,H);for(let i=3;i<od.data.length;i+=4){const v=(od.data[i]-96)*255/64;od.data[i]=v<0?0:v>255?255:v;}oc.putImageData(od,0,0);
+    if(o.refine!==false)try{rabySubject.refine(full,out,k);}catch(e){}
+    return{cv:out,share:share/N};}
+  function select(o){o=o||{};const full=mk(S.doc.w,S.doc.h);renderDoc(full,1);const r=focusMask(full,o);let cv=r.cv;
+    if(o.invert){const c=mk(S.doc.w,S.doc.h),x=c.getContext('2d');x.fillRect(0,0,c.width,c.height);x.globalCompositeOperation='destination-out';x.drawImage(cv,0,0);cv=c;}
+    if(o.add&&S.selA){const c=selToCv();c.getContext('2d').drawImage(cv,0,0);cv=c;}
+    setMaskSel(cv,(o.invert?'已選取模糊的背景':'已選取清楚的焦點區域')+`（約 ${Math.round((o.invert?1-r.share:r.share)*100)}%，照清楚程度判斷，不是 AI）`);return{share:+(o.invert?1-r.share:r.share).toFixed(3)};}
+  reg('select.focusArea','選取焦點區域：自動選出照片裡對焦清楚的地方（淺景深人像、商品），或反過來選模糊的背景','range（0-100，越大選越多，預設 50）, noise（0-100，雜訊多的照片調大，預設 20）, invert（true＝選模糊的背景）, add（加到目前選取）, fill（false＝不補平的洞）',a=>select(a));
+  function ui(){const d=document.createElement('div');d.className='faPanPS';d.style.cssText='position:fixed;right:330px;top:90px;z-index:60;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:12px;padding:12px;width:250px;box-shadow:0 8px 30px #0008;font-size:13px';
+    d.innerHTML='<b>焦點區域</b><div style="opacity:.7;margin:4px 0 8px">選出照片裡對焦清楚的地方（照清楚程度判斷，不是 AI）</div><label>範圍 <input type=range class=faR min=0 max=100 value=50 style="width:100%"></label><label>雜訊多 <input type=range class=faN min=0 max=100 value=20 style="width:100%"></label><label><input type=checkbox class=faI> 反過來（選模糊的背景）</label><div style="display:flex;gap:6px;margin-top:10px"><button class=faC>取消</button><button class=faOk style="flex:1">好</button></div>';
+    document.body.append(d);let prev=S.selA?selToCv():null,t=0;const run=()=>{clearTimeout(t);t=setTimeout(()=>{try{select({range:+d.querySelector('.faR').value,noise:+d.querySelector('.faN').value,invert:d.querySelector('.faI').checked});}catch(e){toast(e.message);}},120);};
+    d.querySelectorAll('input').forEach(i=>i.oninput=run);d.querySelector('.faOk').onclick=()=>{d.remove();commit();};d.querySelector('.faC').onclick=()=>{d.remove();if(prev)setMaskSel(prev,'回到原本的選取');else{try{CMDS['select.none'].run({});}catch(e){}}};run();}
+  window.psFocusArea={mask:focusMask,select,ui};
+  const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('焦點區域…',ui,'選出對焦清楚的地方（淺景深人像、商品照），可以反過來選模糊背景');const f=[...b.children].find(e=>e.textContent==='選取天空');if(f)f.after(x);else b.append(x);};
+})();
