@@ -3222,3 +3222,75 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('export.excel','轉成 Excel（.xlsx，表格照位置排成格子）','pages（可省略＝全部）, oneSheet（true＝全部放一張）, noDownload',async a=>({nocommit:true,result:await pdfToExcel(a||{})}));
   window.pdfToExcel=pdfToExcel;
 })();
+
+/* v214 PDF 轉 PowerPoint（像 Acrobat 匯出成 PowerPoint）：一頁一張投影片。
+   每頁先把「要轉成文字方塊的字」以外的東西（照片、色塊、線條、直排或斜的字）畫成一張背景圖，墊在最下面；
+   橫排的字變成可以改的文字方塊：同一段（字級、顏色、粗細一樣、左邊對齊、行距固定、旁邊沒有同一行的別的字）併成一個方塊，原本的換行保留成換行（不會自己重新換行，位置才準），
+   行距用固定點數，字型照原本的有無襯線／粗斜體挑常見字型。投影片大小＝第一頁的大小，其他頁大小不同時等比例縮放置中。pptx 自己寫（母片、版面配置、佈景主題都是最小的）。 */
+(function(){
+  const EMU=12700,esc=s=>xmlEsc(s);
+  async function pageSlide(pg,SC){const r=await renderPage(pg,SC,{}),W=r.W/SC,H=r.H/SC,TL=textLines(r.runs),notes=new Set();const ocrOnly=!TL.some(l=>!l.inv)&&TL.some(l=>l.inv);
+    const els=[],skip=new Set();
+    for(const l of TL){if(l.vert||Math.abs(l.sin)>.05){notes.add('直排或斜的字放在背景圖裡（看得到但不能改）');continue;}if(l.inv&&!ocrOnly)continue;
+      const a=mapp(r.base,l.x,l.y),b=mapp(r.base,l.x+l.len*l.cos,l.y+l.len*l.sin),F=l.F||{};
+      els.push({x:Math.min(a[0],b[0])/SC,base:a[1]/SC,w:Math.abs(b[0]-a[0])/SC,size:l.size,text:l.text,bold:!!F.bold||/bold|black|heavy|semibold/i.test(l.fname||''),italic:!!F.italic||/italic|oblique/i.test(l.fname||''),serif:!!F.serif,color:l.color,inv:l.inv,fn:l.fname||''});
+      if(!l.inv)l.runs.forEach(x=>{if(x.top)skip.add(x.id);});}
+    r.canvas.width=1;
+    const g=await renderPage(pg,SC,{skip,collect:false}),gc=g.canvas;
+    if(ocrOnly){notes.add('掃描頁：辨識出來的字放成文字方塊，背景圖上原本的字塗成紙的顏色');const gx=gc.getContext('2d'),sd=gx.getImageData(0,0,gc.width,gc.height).data,ch=[[],[],[]];for(let i=0;i<sd.length;i+=4*97){ch[0].push(sd[i]);ch[1].push(sd[i+1]);ch[2].push(sd[i+2]);}
+      const bg=ch.map(a=>a.sort((x,y)=>x-y)[Math.floor(a.length*.9)]);gx.fillStyle=`rgb(${bg})`;for(const e of els){gx.fillRect((e.x-e.size*.2)*SC,(e.base-e.size*1.05)*SC,(e.w+e.size*.4)*SC,e.size*1.45*SC);}}
+    /* 背景是不是整張白的（就不放圖） */
+    let blank=true;{const t=document.createElement('canvas');t.width=64;t.height=Math.max(1,Math.round(64*gc.height/gc.width));const tx=t.getContext('2d');tx.drawImage(gc,0,0,t.width,t.height);const d=tx.getImageData(0,0,t.width,t.height).data;for(let i=0;i<d.length;i+=4)if(d[i]<248||d[i+1]<248||d[i+2]<248){blank=false;break;}}
+    let img=null;if(!blank){const bl=await new Promise(res=>gc.toBlob(res,'image/jpeg',.9));img=new Uint8Array(await bl.arrayBuffer());}gc.width=1;
+    /* 併段落 */
+    els.sort((a,b)=>a.base-b.base||a.x-b.x);const sameRow=e=>els.some(o=>o!==e&&Math.abs(o.base-e.base)<e.size*.35);
+    const paras=[];for(const e of els){const lp=paras[paras.length-1],alone=!sameRow(e);
+      if(lp&&alone&&lp.alone&&Math.abs(lp.size-e.size)<e.size*.12&&lp.bold===e.bold&&lp.italic===e.italic&&lp.color===e.color&&lp.fn===e.fn&&Math.abs(lp.x-e.x)<e.size*1.2&&e.base-lp.lastBase>e.size*.8&&e.base-lp.lastBase<e.size*2.2&&(lp.lines.length<2||Math.abs((e.base-lp.lastBase)-lp.pitch)<e.size*.2)){
+        lp.pitch=e.base-lp.lastBase;lp.lastBase=e.base;lp.lines.push(e.text);lp.w=Math.max(lp.x+lp.w,e.x+e.w)-Math.min(lp.x,e.x);lp.x=Math.min(lp.x,e.x);continue;}
+      paras.push({...e,alone,lines:[e.text],lastBase:e.base,pitch:0});}
+    return{W,H,img,paras,notes,textN:els.length};}
+  function slideXml(s,SW,SH,rid){const k=Math.min(SW/s.W,SH/s.H),ox=(SW-s.W*k)/2,oy=(SH-s.H*k)/2,E=v=>Math.round(v*EMU);let id=2,sp='';
+    if(s.img)sp+=`<p:pic><p:nvPicPr><p:cNvPr id="${id++}" name="背景"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${E(ox)}" y="${E(oy)}"/><a:ext cx="${E(s.W*k)}" cy="${E(s.H*k)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+    for(const p of s.paras){const sz=p.size*k,L=(p.lines.length>1?p.pitch:p.size*1.2)*k,top=oy+p.base*k-L*.8-sz*.02,h=L*p.lines.length+sz*.1,w=p.w*k*1.04+sz*.5;
+      const col=(String(p.color).match(/\d+/g)||[0,0,0]).slice(0,3).map(v=>(+v).toString(16).padStart(2,'0')).join('').toUpperCase(),fa=p.serif?'Times New Roman':'Arial',fe=p.serif?'新細明體':'微軟正黑體';
+      const rPr=`<a:rPr lang="zh-TW" altLang="en-US" sz="${Math.max(100,Math.round(sz*100))}" b="${p.bold?1:0}" i="${p.italic?1:0}" dirty="0"><a:solidFill><a:srgbClr val="${col}"/></a:solidFill><a:latin typeface="${fa}"/><a:ea typeface="${fe}"/><a:cs typeface="${fa}"/></a:rPr>`;
+      const runs=p.lines.map((t,i)=>(i?`<a:br>${rPr}</a:br>`:'')+`<a:r>${rPr}<a:t>${esc(t)}</a:t></a:r>`).join('');
+      sp+=`<p:sp><p:nvSpPr><p:cNvPr id="${id++}" name="文字 ${id-2}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${E(ox+p.x*k-sz*.05)}" y="${E(top)}"/><a:ext cx="${E(w)}" cy="${E(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`+
+        `<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr><a:lnSpc><a:spcPts val="${Math.max(100,Math.round(L*100))}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft></a:pPr>${runs}<a:endParaRPr lang="zh-TW" sz="${Math.max(100,Math.round(sz*100))}"/></a:p></p:txBody></p:sp>`;}
+    return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${sp}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;}
+  const NS='xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+  const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships/',CT='application/vnd.openxmlformats-officedocument.presentationml.';
+  const theme=()=>{const fill='<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>',ln=w=>`<a:ln w="${w}"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>`;
+    return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Raby"><a:themeElements><a:clrScheme name="Raby"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F2937"/></a:dk2><a:lt2><a:srgbClr val="F3F4F6"/></a:lt2><a:accent1><a:srgbClr val="3B82F6"/></a:accent1><a:accent2><a:srgbClr val="F97316"/></a:accent2><a:accent3><a:srgbClr val="10B981"/></a:accent3><a:accent4><a:srgbClr val="EAB308"/></a:accent4><a:accent5><a:srgbClr val="8B5CF6"/></a:accent5><a:accent6><a:srgbClr val="EF4444"/></a:accent6><a:hlink><a:srgbClr val="2563EB"/></a:hlink><a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink></a:clrScheme>`+
+      `<a:fontScheme name="Raby"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface="微軟正黑體"/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Arial"/><a:ea typeface="微軟正黑體"/><a:cs typeface=""/></a:minorFont></a:fontScheme>`+
+      `<a:fmtScheme name="Raby"><a:fillStyleLst>${fill}${fill}${fill}</a:fillStyleLst><a:lnStyleLst>${ln(6350)}${ln(12700)}${ln(19050)}</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst>${fill}${fill}${fill}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`;};
+  const emptyTree='<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>';
+  async function pdfToPpt(o){o=o||{};const idx=pagesOf(o.pages||'all'),nm=($('#outName').value.trim()||'raby-pdf');if(!idx.length)throw new Error('沒有頁面');const prog=o.onProgress||(()=>{});
+    const blob=await buildPDF(idx.map(i=>A.items[i]),A),doc=await PDFDoc.load(await blob.arrayBuffer(),'out'),S=[],notes=new Set();let textN=0;
+    for(let k=0;k<doc.pages.length;k++){prog(k,doc.pages.length);const s=await pageSlide(doc.pages[k],2);s.notes.forEach(n=>notes.add(n));textN+=s.textN;S.push(s);}prog(doc.pages.length,doc.pages.length);
+    if(!textN)notes.add('讀不到文字（可能是掃描檔，請先文字辨識），轉出來只有圖片');
+    /* 投影片大小＝第一頁；PowerPoint 上限約 142 公分 */
+    let SW=S[0].W,SH=S[0].H;const mx=4032;if(Math.max(SW,SH)>mx){const f=mx/Math.max(SW,SH);SW*=f;SH*=f;}if(S.some(s=>Math.abs(s.W/s.H-SW/SH)>.01))notes.add('有些頁面的大小跟第一頁不同，已等比例縮放放在投影片中間');
+    const E=s=>new TextEncoder().encode(s),files=[],x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    files.push({name:'[Content_Types].xml',data:E(x+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/ppt/presentation.xml" ContentType="${CT}presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${CT}slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${CT}slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>${S.map((_,i)=>`<Override PartName="/ppt/slides/slide${i+1}.xml" ContentType="${CT}slide+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`)});
+    files.push({name:'_rels/.rels',data:E(x+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`)});
+    const now=new Date().toISOString().replace(/\.\d+Z$/,'Z');
+    files.push({name:'docProps/core.xml',data:E(x+`<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(nm)}</dc:title><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>`)});
+    files.push({name:'ppt/presentation.xml',data:E(x+`<p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${S.map((_,i)=>`<p:sldId id="${256+i}" r:id="rId${i+3}"/>`).join('')}</p:sldIdLst><p:sldSz cx="${Math.round(SW*EMU)}" cy="${Math.round(SH*EMU)}"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="zh-TW"/></a:defPPr></p:defaultTextStyle></p:presentation>`)});
+    files.push({name:'ppt/_rels/presentation.xml.rels',data:E(x+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideMaster" Target="slideMasters/slideMaster1.xml"/><Relationship Id="rId2" Type="${REL}theme" Target="theme/theme1.xml"/>${S.map((_,i)=>`<Relationship Id="rId${i+3}" Type="${REL}slide" Target="slides/slide${i+1}.xml"/>`).join('')}</Relationships>`)});
+    files.push({name:'ppt/slideMasters/slideMaster1.xml',data:E(x+`<p:sldMaster ${NS}>${emptyTree}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="4400"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>`)});
+    files.push({name:'ppt/slideMasters/_rels/slideMaster1.xml.rels',data:E(x+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="${REL}theme" Target="../theme/theme1.xml"/></Relationships>`)});
+    files.push({name:'ppt/slideLayouts/slideLayout1.xml',data:E(x+`<p:sldLayout ${NS} type="blank" preserve="1">${emptyTree.replace('<p:cSld>','<p:cSld name="空白">')}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`)});
+    files.push({name:'ppt/slideLayouts/_rels/slideLayout1.xml.rels',data:E(x+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>`)});
+    files.push({name:'ppt/theme/theme1.xml',data:E(theme())});
+    S.forEach((s,i)=>{files.push({name:`ppt/slides/slide${i+1}.xml`,data:E(slideXml(s,SW,SH,'rId2'))});
+      files.push({name:`ppt/slides/_rels/slide${i+1}.xml.rels`,data:E(x+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}slideLayout" Target="../slideLayouts/slideLayout1.xml"/>${s.img?`<Relationship Id="rId2" Type="${REL}image" Target="../media/image${i+1}.jpeg"/>`:''}</Relationships>`)});
+      if(s.img)files.push({name:`ppt/media/image${i+1}.jpeg`,data:s.img});});
+    const out=new Blob([zipStore(files)],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});if(!o.noDownload)download(out,nm+'-'+stamp()+'.pptx');window.__pdfPptx=out;
+    return{slides:S.length,textBoxes:S.reduce((n,s)=>n+s.paras.length,0),size:out.size,notes:[...notes]};}
+  async function go(){if(!A.items.length)return toast('還沒有加入任何檔案');const b=$('#bPpt'),t0=b.textContent;b.disabled=true;
+    try{const r=await pdfToPpt({pages:A.sel.size?'selected':'all',onProgress:(k,n)=>{b.textContent=`轉換中 ${k+1}/${n}`;}});toast(`已轉成 PowerPoint（${r.slides} 張投影片、${r.textBoxes} 個文字方塊）。`+(r.notes.length?'注意：'+r.notes.join('；'):'照片、色塊、線條在背景圖裡，字可以直接改。'));}catch(e){toast('轉換失敗：'+e.message);}finally{b.disabled=false;b.textContent=t0;}}
+  const w=$('#bExcel')||$('#bWord');if(w&&!$('#bPpt')){const b=document.createElement('button');b.id='bPpt';b.textContent='轉成 PowerPoint';b.title='一頁一張投影片：字變成可以改的文字方塊，圖形放在背景。有勾選頁面就只轉勾選的';b.onclick=go;w.after(b);}
+  reg('export.ppt','轉成 PowerPoint（.pptx，一頁一張投影片，字可以改）','pages（可省略＝全部）, noDownload',async a=>({nocommit:true,result:await pdfToPpt(a||{})}));
+  window.pdfToPpt=pdfToPpt;
+})();
