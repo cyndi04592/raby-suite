@@ -2448,3 +2448,64 @@ window.lrRedEye=(function(){
     run({key:k}).then(r=>toast('已自動'+AUTO[k]+'：'+r[k])).catch(er=>toast(er.message));},true);
   const tip=()=>{Object.keys(AUTO).forEach(k=>{if(ctl[k]){const i=ctl[k].r.querySelector('input');if(i&&!i.title)i.title='點兩下＝歸零，Shift＋點兩下＝只自動這一個';}});};tip();setTimeout(tip,500);
 })();
+/* v332 構圖線＋疊上版面圖（像修圖軟體的裁切疊加和「放大鏡疊加：版面配置圖」，做法自己寫）：
+   `#goOv`（fixed 的 SVG，pointer-events:none）在裁切模式時蓋在裁切框上（框原本的三分線藏起來），平常（勾「平常也顯示」）蓋在 #view 上。
+   種類 GT：三分線、格線、黃金比例（0.382／0.618）、黃金螺旋、對角線（四角 45°）、三角形、中心十字。Shift+O 換方向（螺旋、三角形）。
+   黃金螺旋在 φ×1 的長方形上算（每次切掉一個正方形畫四分之一圓），再拉到框的大小、照方向翻轉、直的照片轉置。
+   版面圖：`#goImg` 一張 PNG（例如雜誌封面、IG 版型）照比例放進照片範圍，可調透明，只在這台電腦這次使用（不存檔）。設定存 localStorage `raby_lr_guides`。只是看的，匯出不會有。 */
+(function(){
+  const GT=[['none','不要'],['thirds','三分線'],['grid','格線'],['golden','黃金比例'],['spiral','黃金螺旋'],['diag','對角線'],['tri','三角形'],['center','中心十字']];
+  let G={t:'thirds',o:0,always:false,c:'#ffffff',lo:.5};try{Object.assign(G,JSON.parse(localStorage.getItem('raby_lr_guides')||'{}'));}catch(e){}
+  const save=()=>{try{localStorage.setItem('raby_lr_guides',JSON.stringify(G));}catch(e){}};
+  const NS='http://www.w3.org/2000/svg',sv=document.createElementNS(NS,'svg');sv.id='goOv';sv.style.cssText='position:fixed;pointer-events:none;z-index:31;display:none;overflow:visible';document.body.append(sv);
+  const img=document.createElement('img');img.id='goImg';img.style.cssText='position:fixed;pointer-events:none;z-index:6;display:none;object-fit:contain';document.body.append(img);let layoutUrl='';
+  const PHI=(1+Math.sqrt(5))/2;
+  function spiralPts(){/* φ×1 的長方形，回傳 0-1 座標 */const pts=[];let x=0,y=0,w=PHI,h=1;const arc=(cx,cy,r,a0)=>{for(let k=0;k<=12;k++){const a=(a0+k/12*90)*Math.PI/180;pts.push([(cx+Math.cos(a)*r)/PHI,cy+Math.sin(a)*r]);}};
+    for(let i=0;i<10;i++){const d=i%4;if(d===0){const s=h;arc(x+s,y+s,s,180);x+=s;w-=s;}else if(d===1){const s=w;arc(x,y+s,s,270);y+=s;h-=s;}else if(d===2){const s=h;arc(x+w-s,y,s,0);w-=s;}else{const s=w;arc(x+w,y+h-s,s,90);h-=s;}}return pts;}
+  function lines(W,H){const L=[],add=(a,b,c,d)=>L.push([a,b,c,d]),o=G.o|0,fx=o&1,fy=o&2;
+    const F=(x,y)=>[fx?W-x:x,fy?H-y:y];
+    if(G.t==='thirds'){for(const k of [1/3,2/3]){add(W*k,0,W*k,H);add(0,H*k,W,H*k);}}
+    else if(G.t==='grid'){const n=Math.max(4,Math.round(Math.max(W,H)/60));const st=Math.max(W,H)/n;for(let x=st;x<W-1;x+=st)add(x,0,x,H);for(let y=st;y<H-1;y+=st)add(0,y,W,y);}
+    else if(G.t==='golden'){for(const k of [1/PHI/PHI,1/PHI]){add(W*k,0,W*k,H);add(0,H*k,W,H*k);}}
+    else if(G.t==='center'){add(W/2,0,W/2,H);add(0,H/2,W,H/2);}
+    else if(G.t==='diag'){const m=Math.min(W,H);for(const [x0,y0,sx,sy] of [[0,0,1,1],[W,0,-1,1],[0,H,1,-1],[W,H,-1,-1]])add(x0,y0,x0+sx*m,y0+sy*m);}
+    else if(G.t==='tri'){const [ax,ay]=F(0,0),[bx,by]=F(W,H);add(ax,ay,bx,by);const dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;for(const [px,py] of [F(W,0),F(0,H)]){const t=((px-ax)*dx+(py-ay)*dy)/l2;add(px,py,ax+dx*t,ay+dy*t);}}
+    return L;}
+  function rectNow(){if(L.cropMode){const ov=$('#cropOv'),bx=ov&&ov.firstElementChild;if(bx&&ov.style.display!=='none')return bx.getBoundingClientRect();}const v=$('#view');if(!v)return null;const r=v.getBoundingClientRect();return r.width?r:null;}
+  function place(){const p=cur(),on=p&&G.t!=='none'&&(L.cropMode||G.always);const ov=$('#cropOv'),bx=ov&&ov.firstElementChild;
+    if(bx){if(bx.dataset.bg0==null)bx.dataset.bg0=bx.style.backgroundImage;bx.style.backgroundImage=L.cropMode&&G.t!=='thirds'?'none':bx.dataset.bg0;}
+    const r=on&&rectNow();sv.textContent='';if(!r){sv.style.display='none';}else{Object.assign(sv.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});sv.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);
+      if(!(L.cropMode&&G.t==='thirds')){const W=r.width,H=r.height,c=G.c,mk=(d)=>{for(const [col,w] of [['rgba(0,0,0,.45)',2.2],[c,1]]){const e=document.createElementNS(NS,'path');e.setAttribute('d',d);e.setAttribute('fill','none');e.setAttribute('stroke',col);e.setAttribute('stroke-width',w);if(col===c)e.setAttribute('stroke-opacity','.85');sv.append(e);}};
+        if(G.t==='spiral'){const port=H>W,fx=G.o&1,fy=G.o&2;const d=spiralPts().map(([u,v],i)=>{let a=u,b=v;if(port){a=v;b=u;}if(fx)a=1-a;if(fy)b=1-b;return(i?'L':'M')+(a*W).toFixed(1)+' '+(b*H).toFixed(1);}).join('');mk(d);
+          /* 螺旋外框的正方形分割線 */let x=0,y=0,w=PHI,h=1,seg=[];for(let i=0;i<6;i++){const k=i%4;if(k===0){seg.push([x+h,y,x+h,y+h]);x+=h;w-=h;}else if(k===1){seg.push([x,y+w,x+w,y+w]);y+=w;h-=w;}else if(k===2){seg.push([x+w-h,y,x+w-h,y+h]);w-=h;}else{seg.push([x,y+h-w,x+w,y+h-w]);h-=w;}}
+          mk(seg.map(([a,b,c2,d2])=>{const T=(u,v)=>{let A=u/PHI,B=v;if(port){[A,B]=[B,A];}if(fx)A=1-A;if(fy)B=1-B;return(A*W).toFixed(1)+' '+(B*H).toFixed(1);};return'M'+T(a,b)+'L'+T(c2,d2);}).join(''));}
+        else mk(lines(W,H).map(([a,b,c2,d2])=>`M${a.toFixed(1)} ${b.toFixed(1)}L${c2.toFixed(1)} ${d2.toFixed(1)}`).join(''));}}
+    const v=$('#view'),vr=v&&v.getBoundingClientRect();if(layoutUrl&&p&&vr&&vr.width&&!L.cropMode){Object.assign(img.style,{display:'block',left:vr.left+'px',top:vr.top+'px',width:vr.width+'px',height:vr.height+'px',opacity:G.lo});}else img.style.display='none';}
+  let pend=0;const _r=render;render=function(){const x=_r.apply(this,arguments);if(!pend)pend=requestAnimationFrame(()=>{pend=0;place();});return x;};addEventListener('resize',place);addEventListener('scroll',place,true);
+  const _lc=window.lrCrop;if(_lc)window.lrCrop=function(){const r=_lc.apply(this,arguments);place();return r;};
+  function set(a){if(a.type!=null){if(!GT.some(x=>x[0]===a.type))throw new Error('type 只能是 '+GT.map(x=>x[0]).join('、'));G.t=a.type;}
+    if(a.orient!=null)G.o=((+a.orient|0)%4+4)%4;if(a.rotate)G.o=(G.o+1)%4;if(a.always!=null)G.always=!!a.always;if(a.color)G.c=/^#[0-9a-f]{6}$/i.test(a.color)?a.color:G.c;if(a.opacity!=null)G.lo=clamp(+a.opacity,.05,1);save();place();return{...G,layout:!!layoutUrl};}
+  async function setLayout(a){if(a.off){layoutUrl='';img.removeAttribute('src');place();return{layout:false};}let u=a.url||'';if(a.file)u=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(a.file);});
+    if(!u)throw new Error('要給 url 或 file');await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(new Error('讀不到這張版面圖'));img.src=u;});layoutUrl=u;if(a.opacity!=null)G.lo=clamp(+a.opacity,.05,1);save();place();return{layout:true,w:img.naturalWidth,h:img.naturalHeight};}
+  reg('view.overlay','構圖線（三分線、黃金比例、黃金螺旋、對角線、三角形）','type（'+GT.map(x=>x[0]).join('、')+'）, orient（0-3 方向）, rotate（true＝換下一個方向）, always（平常也顯示，不只裁切時）, color',a=>({nocommit:true,result:set(a||{})}));
+  reg('view.layoutImage','疊上版面圖（雜誌封面、IG 版型的透明 PNG，看照片放不放得下）','url 或 file, opacity（0.05-1）, off',async a=>({nocommit:true,result:await setLayout(a||{})}));
+  window.lrGuides={set,setLayout,get:()=>({...G,layout:!!layoutUrl}),spiralPts};
+  /* 快捷鍵：裁切時 O 換種類、Shift+O 換方向；Ctrl+Alt+O 版面圖開關 */
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;const k=(e.key||'').toLowerCase();
+    if(k==='o'&&L.cropMode&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey)set({rotate:true});else{const i=GT.findIndex(x=>x[0]===G.t);set({type:GT[(i+1)%GT.length][0]});}toast('構圖線：'+GT.find(x=>x[0]===G.t)[1]+(e.shiftKey?'（換方向）':''));}
+    else if(k==='o'&&(e.ctrlKey||e.metaKey)&&e.altKey){e.preventDefault();e.stopImmediatePropagation();if(layoutUrl){img.style.display=img.style.display==='none'?'block':'none';}else pick();}},true);
+  function pick(){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>{const f=i.files[0];if(f)setLayout({file:f}).then(()=>toast('已疊上版面圖（Ctrl+Alt+O 開關）')).catch(e=>toast(e.message));};i.click();}
+  /* 面板 */
+  function panel(){let pn=document.querySelector('.goPan');if(pn){pn.remove();return;}pn=el('div','goPan');pn.style.cssText='position:fixed;top:56px;right:300px;z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;padding:10px 12px;width:250px;box-shadow:var(--sh2,0 8px 24px #0008);font-size:13px';
+    const h=el('div','','構圖線、版面圖');h.style.cssText='font-weight:700;margin-bottom:6px';const s=el('select');s.id='goType';GT.forEach(([v,t])=>s.append(new Option(t,v)));s.value=G.t;s.onchange=()=>{set({type:s.value});s.blur();};
+    const rot=el('button','','換方向');rot.id='goRot';rot.onclick=()=>set({rotate:true});
+    const al=el('label');al.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0';const ck=el('input');ck.type='checkbox';ck.id='goAlways';ck.checked=G.always;ck.onchange=()=>set({always:ck.checked});al.append(ck,document.createTextNode('平常也顯示（不只裁切時）'));
+    const r1=el('div');r1.style.cssText='display:flex;gap:6px;align-items:center';r1.append(s,rot);
+    const lb=el('button','',layoutUrl?'換版面圖…':'疊上版面圖（PNG）…');lb.id='goLay';lb.onclick=pick;const off=el('button','','拿掉');off.onclick=()=>{setLayout({off:true});pn.remove();};
+    const op=el('input');op.type='range';op.min=5;op.max=100;op.value=Math.round(G.lo*100);op.id='goOp';op.oninput=()=>set({opacity:op.value/100});
+    const r2=el('div');r2.style.cssText='display:flex;gap:6px;align-items:center;margin-top:6px';r2.append(lb);if(layoutUrl)r2.append(off);
+    const r3=el('div');r3.style.cssText='display:flex;gap:6px;align-items:center;margin-top:4px';r3.append(document.createTextNode('版面圖透明'),op);
+    const tip=el('div','hint','裁切時按 O 換種類、Shift+O 換方向；Ctrl+Alt+O 版面圖開關。只是看的，匯出不會有。');tip.style.cssText='font-size:11px;color:var(--mut);margin-top:6px';
+    const x=el('button','','關閉');x.style.marginTop='6px';x.onclick=()=>pn.remove();pn.append(h,r1,al,r2,r3,tip,x);document.body.append(pn);}
+  const tryBtn=()=>{const cb=$('#bCropOn');if(!cb||$('#bGuideOv'))return;const b=el('button','','構圖線…');b.id='bGuideOv';b.title='三分線、黃金螺旋、對角線，和疊上版面圖';b.onclick=panel;cb.after(b);};tryBtn();setTimeout(tryBtn,0);setTimeout(tryBtn,500);
+})();
