@@ -2982,3 +2982,64 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs();if(l.length!==1||l[0].type!=='image')return;const P=$('#props');const h=[...P.querySelectorAll('h4')].find(x=>/影像描圖/.test(x.textContent));
     const b=el('div','btns');b.append(uiBtn('裁切影像…',()=>ui(),'拖框把圖片真的裁小（檔案也變小），可以順便降解析度'));const box=el('div');box.append(el('h4','','裁切影像'),b);if(h)P.insertBefore(box,h);else P.append(box);};
 })();
+/* v272 文字放進形狀（像「區域文字」放進圓形、任意形狀）：文字 o.ish＝形狀物件 id、o.isi＝內距（畫布像素）。
+   每一行的可用範圍：形狀（flat() 取多邊形）在這一行的上緣、中間、下緣三條水平線各自求交點，取三條都在裡面的最寬一段，左右再扣內距；太窄（不到 1 個字）就跳過那一行往下。
+   換行規則跟段落文字一樣（中文逐字、英文整字、標點不放行首），放不下的字不顯示（o._ovf＝沒顯示的字數，面板會講）。
+   tLinesP／tSpanList 包一層：每行 tspan 用絕對 x、第一行絕對 y，所以形狀移動、改大小後文字自己重排（tParaKey 加上形狀的外框）。轉外框也照這個排法（一行一行轉再合併）。 */
+var aiInShape=(function(){
+  const LH=o=>o.size*(o.lh||1.25);
+  function polyOf(o){const sh=o.ish!=null?byId(o.ish):null;if(!sh||!S.objs.includes(sh))return null;let p=null;try{p=flat(sh);}catch(e){}return p&&p.length>2?{sh,p}:null;}
+  function xs(p,y){const r=[];for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a.y>y)!==(b.y>y))r.push(a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y));}r.sort((a,b)=>a-b);const out=[];for(let i=0;i+1<r.length;i+=2)out.push([r[i],r[i+1]]);return out;}
+  function band(p,y0,y1){let cur=xs(p,y0);for(const y of[(y0+y1)/2,y1]){const nx=xs(p,y),res=[];for(const a of cur)for(const b of nx){const l=Math.max(a[0],b[0]),r=Math.min(a[1],b[1]);if(r>l)res.push([l,r]);}cur=res;}
+    let best=null;for(const s of cur)if(!best||s[1]-s[0]>best[1]-best[0])best=s;return best;}
+  function bbox(p){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of p){x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}return{x0,y0,x1,y1};}
+  /* 排版：回傳 [{s,first,last,para,x0,w,y（基準線）}] */
+  function layout(o){const G=polyOf(o);if(!G)return null;const p=G.p,B=bbox(p),ins=Math.max(0,+o.isi||0),lh=LH(o),asc=o.size*.92,des=o.size*.28;
+    tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>tMeasure.measureText(s).width+sp*s.length;
+    let base=B.y0+ins+asc;const slots=()=>{while(base+des<=B.y1-ins+.01){const b=band(p,base-asc,base+des);if(b&&b[1]-b[0]-ins*2>=o.size*1.05){const r={x0:b[0]+ins,w:b[1]-b[0]-ins*2,y:base};base+=lh;return r;}base+=Math.max(2,lh*.25);}return null;};
+    const out=[],raw=String(o.text||'').split('\n');let shown=0,total=0;raw.forEach(s=>total+=s.length);let done=false;
+    for(let pi=0;pi<raw.length&&!done;pi++){const para=raw[pi];let slot=slots();if(!slot){done=true;break;}
+      if(!para){out.push({s:'',first:true,last:true,para:pi,...slot});continue;}const toks=para.match(/[A-Za-z0-9\u00C0-\u024F'’\-]+\s*|\s+|./gu)||[];let line='',first=true;
+      const push=last=>{out.push({s:line.replace(/\s+$/,''),first,last,para:pi,...slot});shown+=line.length;first=false;line='';if(!last){slot=slots();if(!slot)done=true;}};
+      for(const t of toks){if(done)break;const tryL=line+t;if(!line||wd(tryL.replace(/\s+$/,''))<=slot.w){line=tryL;continue;}
+        if(NOHEAD.includes(t[0])){line=tryL;continue;}
+        if(wd(t)>slot.w&&t.length>1){for(const ch of t){if(done)break;if(line&&wd((line+ch).replace(/\s+$/,''))>slot.w)push(false);if(!done)line+=ch;}continue;}
+        push(false);if(!done)line=t.replace(/^\s+/,'');}
+      if(!done&&line!=='')push(true);else if(!done&&out.length&&out[out.length-1].para===pi)out[out.length-1].last=true;}
+    o._ovf=Math.max(0,total-shown);return out;}
+  const _lp=tLinesP;tLinesP=function(o){if(o&&o.ish!=null&&!o.vt){const L=layout(o);if(L)return L;}return _lp.apply(this,arguments);};
+  const _sl=tSpanList;tSpanList=function(o){if(!o||o.ish==null||o.vt)return _sl.apply(this,arguments);const L=layout(o);if(!L)return _sl.apply(this,arguments);const R2=v=>Math.round(v*100)/100,an=o.anchor||'start',sp=(o.ls||0)/1000*o.size;
+    if(!L.length)return[{s:'',a:{x:0,y:-99999}}];let py=null;return L.map(q=>{const x=an==='middle'?q.x0+q.w/2:an==='end'?q.x0+q.w:q.x0;const a={x:R2(x)};if(py==null)a.y=R2(q.y);else a.dy=R2(q.y-py);py=q.y;
+      if(o.jus&&an==='start'&&!q.last&&q.s.length>1){const nat=tMeasure.measureText(q.s).width+sp*q.s.length;if(nat>q.w*.6&&nat<q.w){a.textLength=R2(q.w-sp);a.lengthAdjust='spacing';}}return{s:q.s,a};});};
+  const _pk=tParaKey;tParaKey=function(o){const k=_pk.apply(this,arguments);if(o.ish==null)return k;const G=polyOf(o);if(!G)return k+'|nosh';const B=bbox(G.p);return k+'|ish'+[B.x0,B.y0,B.x1,B.y1,G.p.length,o.isi||0,o.font,o.weight,o.italic,o.ls].map(v=>typeof v==='number'?Math.round(v*10):v).join(',');};
+  /* 形狀被移動、改大小時：文字也要重畫（render 只更新被改的物件） */
+  const _r=render;render=function(only){if(Array.isArray(only)&&only.length){const ids=new Set(only.map(o=>o&&o.id!=null?o.id:o));const add=S.objs.filter(t=>t.type==='text'&&t.ish!=null&&ids.has(t.ish)&&!ids.has(t.id));if(add.length)only=only.concat(add);}return _r.call(this,only);};
+  /* 轉外框：一行一行轉再合併（段落文字框也一起修好，以前只照換行符號） */
+  const _ot=outlineText;outlineText=function(o){if(!o||o.type!=='text'||o.vt||tpOf(o)||!(o.ish!=null||o.bw>0))return _ot.apply(this,arguments);
+    const sp=tSpanList(o);let y=o.y;const parts=[];sp.forEach(q=>{if(q.a.y!=null)y=q.a.y;else y+=q.a.dy||0;if(q.s&&q.s.trim())parts.push({s:q.s,x:q.a.x,y});});if(!parts.length)throw new Error('這段文字沒有可以轉的筆畫');
+    const idx=S.objs.indexOf(o),subs=[];for(const pt of parts){const t={...clone(o),id:uid++,text:pt.s,x:pt.x,y:pt.y,bw:0,ish:null,pi:0,pl:0,pr:0,rot:0};delete t.ish;S.objs.push(t);try{const n=_ot(t);subs.push(...n.subs);S.objs.splice(S.objs.indexOf(n),1);}catch(e){const i=S.objs.indexOf(t);if(i>=0)S.objs.splice(i,1);}}
+    if(!subs.length)throw new Error('這段文字沒有可以轉的筆畫');const n={...clone(o),type:'path',subs,name:'外框 '+String(o.text).slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot','ish','isi','bw','pi','pl','pr','ps','jus','_ovf'].forEach(k=>delete n[k]);n.rot=0;
+    S.objs[idx]=n;S.sel=[n.id];return n;};
+  function closedShape(o){if(!o||o.type==='text'||o.type==='image'||o.isMask)return false;try{const p=flat(o);return!!(p&&p.length>2);}catch(e){return false;}}
+  function put(a){a=a||{};let t=a.text!=null?byId(+a.text):null,sh=a.shape!=null?byId(+a.shape):null;const L=selObjs();if(!t)t=L.find(o=>o.type==='text');if(!sh)sh=L.find(o=>o!==t&&closedShape(o));
+    if(!sh||!closedShape(sh))throw new Error('要選一個封閉的形狀（矩形、橢圓、多邊形或單一路徑；複合路徑不行）');
+    if(!t){t=newObj('text',{x:0,y:0,text:a.content||'在這裡打字，字會自動排在形狀裡面，放不下的字會先藏起來。',font:FONTS[0][1],size:a.size||Math.max(12,Math.round(Math.min(boxOf(sh).w,boxOf(sh).h)/12)),weight:'400',anchor:'start'});t.stroke.on=false;t.fill={...t.fill,c:'#222222'};S.objs.push(t);}
+    if(t.type!=='text')throw new Error('要選一段文字');if(t.vt)throw new Error('直排文字不能放進形狀');if(tpOf(t))throw new Error('沿路徑的文字請先脫離路徑');
+    t.ish=sh.id;t.isi=a.inset!=null?Math.max(0,+a.inset):(t.isi??Math.round(t.size*.5));t.rot=0;delete t.bw;const B=bbox(flat(sh));t.x=B.x0;t.y=B.y0+t.size;
+    const ti=S.objs.indexOf(t),si=S.objs.indexOf(sh);if(ti<si){S.objs.splice(ti,1);S.objs.splice(S.objs.indexOf(sh)+1,0,t);}/* 字放在形狀上面 */
+    S.sel=[t.id];S._lbl='文字放進形狀';layout(t);return{text:t.id,shape:sh.id,hidden:t._ovf||0};}
+  function release(a){const t=a&&a.text!=null?byId(+a.text):selObjs().find(o=>o.type==='text'&&o.ish!=null);if(!t||t.ish==null)throw new Error('先選放在形狀裡的文字');const L=layout(t)||[];
+    if(L.length){t.x=L[0].x0;t.y=L[0].y;t.bw=Math.round(Math.max(...L.map(q=>q.w)));}delete t.ish;delete t.isi;delete t._ovf;t.anchor='start';S._lbl='文字離開形狀';return{text:t.id};}
+  reg('text.inShape','文字放進形狀（區域文字）：照形狀自動換行','text（文字 id，不給＝選取的文字；沒有文字會新增一段）、shape（形狀 id，不給＝選取的封閉形狀）、inset（內距，畫布像素）、content、size',a=>put(a));
+  reg('text.releaseShape','文字離開形狀，變回一般段落文字','text',a=>release(a));
+  reg('text.inShapeInfo','放在形狀裡的文字：幾行、有幾個字放不下','text',a=>{const t=a&&a.text!=null?byId(+a.text):selObjs().find(o=>o.type==='text');if(!t||t.ish==null)throw new Error('這段文字沒有放在形狀裡');const L=layout(t)||[];return{nocommit:true,result:{lines:L.length,hidden:t._ovf||0,widths:L.map(q=>Math.round(q.w)),xs:L.map(q=>Math.round(q.x0)),ys:L.map(q=>Math.round(q.y))}};});
+  (function(){const m=MENUS.find(m=>m[0]==='文字');if(m)m[1].push(null,['文字放進形狀（選一段文字＋一個形狀，只選形狀＝新增）','',()=>{try{put({});commit();}catch(e){toast(e.message);}}],['文字離開形狀','',()=>{try{release({});commit();}catch(e){toast(e.message);}}]);})();
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const P=$('#props');const L=selObjs();if(!P||L.length!==1||L[0].type!=='text'||P.querySelector('.ishBox'))return;const t=L[0];
+    const box=document.createElement('div');box.className='ishBox';box.style.cssText='margin:6px 0;padding:6px 0;border-top:1px solid var(--line,#333)';const h=document.createElement('div');h.textContent='放進形狀';h.style.cssText='font-weight:600;font-size:12px;margin-bottom:4px';box.append(h);
+    if(t.ish==null){const tip=document.createElement('div');tip.style.cssText='font-size:11px;opacity:.7';tip.textContent='按住 Shift 再點一個形狀一起選，選單「文字」→「文字放進形狀」，字就會照形狀排。';box.append(tip);}
+    else{layout(t);const inp=document.createElement('input');inp.type='number';inp.min=0;inp.max=500;inp.value=t.isi||0;inp.id='ishInset';inp.style.width='64px';inp.onchange=()=>{t.isi=Math.max(0,+inp.value||0);commit();inp.blur();};
+      box.append(uiRow('內距',inp));if(t._ovf){const w=document.createElement('div');w.style.cssText='color:#ff6b6b;font-size:12px;margin:4px 0';w.textContent=`還有 ${t._ovf} 個字放不下（沒顯示）：字小一點或形狀大一點。`;box.append(w);}
+      const b=uiBtn('文字離開形狀',()=>{try{release({});commit();}catch(e){toast(e.message);}});b.id='ishRel';box.append(uiRow('',b));}
+    const pb=P.querySelector('.paraBox');if(pb)pb.after(box);else P.append(box);}catch(e){}};
+  return{layout,put,release};
+})();
