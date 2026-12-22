@@ -1234,3 +1234,24 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const _sync=syncUI;syncUI=function(){const r=_sync.apply(this,arguments);draw();return r;};
   load();
 })();
+/* v164 配合曝光：把選取的照片調到跟目前這張一樣亮（只改曝光） */
+(function(){
+  async function meanL(p,s){if(window.brushPreload)await brushPreload(s);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)throw new Error('這台電腦的瀏覽器不能做調色預覽');
+    const src=geom(p,s,160);GX.upload(src);GX.draw(s,false);const c=document.createElement('canvas');c.width=src.width;c.height=src.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(GX.canvas,0,0,c.width,c.height);
+    const d=x.getImageData(0,0,c.width,c.height).data;let t=0,n=0;for(let i=0;i<d.length;i+=4){t+=.2126*d[i]+.7152*d[i+1]+.0722*d[i+2];n++;}return t/n;}
+  async function matchExposure(ids,refId){const ref=L.photos.find(p=>p.id===(refId!=null?+refId:L.cur));if(!ref)throw new Error('先選一張當標準的照片');
+    const list=(ids&&ids.length?ids.map(Number):[...(L.sel||[])]).map(id=>L.photos.find(p=>p.id===id)).filter(p=>p&&p!==ref);
+    if(!list.length)throw new Error('先在底片條按住 Ctrl 多選幾張，再按一次（目前這張是標準）');
+    const goal=await meanL(ref,ref.s),out=[];
+    for(const p of list){const s=cps(p.s),from=s.exp||0;let lo=-300,hi=300;
+      for(let k=0;k<11;k++){s.exp=(lo+hi)/2;const m=await meanL(p,s);if(m<goal)lo=s.exp;else hi=s.exp;}
+      const v=Math.round((lo+hi)/2);s.exp=v;const got=await meanL(p,s);p.s.exp=v;
+      out.push({id:p.id,name:p.name,from,to:v,diff:+(got-goal).toFixed(1),limit:Math.abs(v)>=298});}
+    commit();buildStrip();syncUI();render();return {ref:ref.name,goal:+goal.toFixed(1),photos:out};}
+  window.lrMatchExposure=matchExposure;
+  reg('develop.matchExposure','配合曝光：把選取的照片調到跟目前這張一樣亮（只改曝光，其他調整不動）','ids（照片 id 陣列；不給＝底片條多選的），ref（當標準的照片 id；不給＝目前這張）',a=>matchExposure(a.ids,a.ref));
+  async function ui(){try{toast('計算中…');const r=await matchExposure();const lim=r.photos.filter(p=>p.limit).length;
+      toast(`已把 ${r.photos.length} 張調到跟「${r.ref}」一樣亮`+(lim?`（${lim} 張差太多，曝光已到上限）`:''));}catch(e){toast(e.message);}}
+  const s=document.getElementById('bSync');if(s){const b=el('button','','配合曝光');b.id='bMatchExp';b.title='多選幾張後按：以目前這張為標準，把其他張的曝光調成一樣亮（Ctrl+Alt+Shift+M）';b.onclick=ui;s.after(b);}
+  addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.altKey&&e.shiftKey&&e.key.toLowerCase()==='m'&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName)){e.preventDefault();ui();}});
+})();
