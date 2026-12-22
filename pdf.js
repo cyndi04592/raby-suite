@@ -1107,7 +1107,7 @@ async function addFiles(files,o){let pages=0;const bad=[];const n0=A.items.lengt
       if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const buf=await f.arrayBuffer(),pk=f.name+'/'+f.size;let doc=null,pw=PWS.get(pk),tries=0;
         for(;;){try{doc=await PDFDoc.load(buf,f.name,pw);break;}catch(e){if(!e.needPw||tries>=3)throw e;pw=await askPw(f.name,tries>0);if(pw==null)throw new Error('沒有輸入密碼，所以沒有加入');tries++;}}
         if(pw)PWS.set(pk,pw);if(doc.wasEncrypted)setTimeout(()=>toast(f.name+' 原本有密碼保護，已解開加入；匯出的新檔不會再有密碼'),3400);doc.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'pdf',page:pg,name:f.name,idx:i},rot:0,fi,pi:i});pages++;});
-        {const F=formOf(doc),n=F?F.fields.filter(x=>x.kind!=='push').length:0;if(n)setTimeout(()=>toast(`${f.name} 有 ${n} 個可以填的欄位：點兩下頁面，選「填表單」就能直接填`+(F.xfa?'（這是動態表單，只能填固定版的欄位）':'')),1800);}}
+        {const F=formOf(doc),n=F?F.fields.filter(x=>x.kind!=='push').length:0;if(n)setTimeout(()=>toast(`${f.name} 有 ${n} 個可以填的欄位：打開頁面按 F（填表單）就能直接填`+(F.xfa?'（這是動態表單，只能填固定版的欄位）':'')),1800);}}
       else if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name)){A.items.push({id:uid++,src:await toJpeg(f),rot:0,fi,pi:0});pages++;}
       else if(/\.docx$/i.test(f.name)){const r=await docxPages(f,A.assets),c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,2,2);const th=c.toDataURL();
         r.pages.forEach((pg,i)=>{A.items.push({id:uid++,src:{type:'img',blank:true,w:pg.w,h:pg.h,name:f.name,thumb:th},rot:0,fi,pi:i,marks:pg.marks});pages++;});
@@ -1668,7 +1668,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
     if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(mod&&k==='a'){e.preventDefault();A.items.forEach(i=>A.sel.add(i.id));refresh();}
     else if((e.key==='Delete'||e.key==='Backspace')&&A.sel.size){e.preventDefault();act('pages.delete',{pages:'selected'});}});
   window.RABY_BTNKEYS=[['#bAdd','Ctrl+Shift+I','ctrl+shift+i'],['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+S','ctrl+s'],['#bExport','Ctrl+Shift+S','ctrl+shift+s'],['#bSplit','Shift+S','shift+s'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bKeep','K','k'],['#bDel','Ctrl+Shift+D','ctrl+shift+d'],['#bRotAll','Ctrl+Shift+＋','ctrl+shift+='],['#bRotAll','Ctrl+Shift+＋','ctrl+shift++'],['#aiCmdGo','/']];
-  window.RABY_KEYS=[['Ctrl+O／Ctrl+Shift+I','開啟／插入 PDF 或圖片'],['Ctrl+S／Ctrl+Shift+S','存成 PDF（匯出）'],['Ctrl+Shift+＋','頁面順時針轉 90 度（有選取就轉選取的，沒選就全部）'],['Ctrl+Shift+D／Delete','刪掉選取的頁面'],['Ctrl+A','全選頁面'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Shift+S','拆成單頁（我們自己定的）'],['K','只保留選取的頁（我們自己定的）'],['/','跳到「叫 AI 整理」輸入框（我們獨有）'],['兩下點頁面','打開那一頁：改字、簽名、蓋章'],['E／T／W／V','編輯頁面時：改字／加文字／白色遮蓋／選取'],['Delete','編輯頁面時：刪掉選取的簽名、印章、文字'],['PageUp／PageDown','編輯頁面時：上一頁／下一頁'],['不能一樣的','Ctrl+Shift+－ 逆時針轉、Ctrl+Shift+R 被瀏覽器佔用']];
+  window.RABY_KEYS=[['Ctrl+O／Ctrl+Shift+I','開啟／插入 PDF 或圖片'],['Ctrl+S／Ctrl+Shift+S','存成 PDF（匯出）'],['Ctrl+Shift+＋','頁面順時針轉 90 度（有選取就轉選取的，沒選就全部）'],['Ctrl+Shift+D／Delete','刪掉選取的頁面'],['Ctrl+A','全選頁面'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['Shift+S','拆分（我們自己定的）'],['K','只保留選取的頁（我們自己定的）'],['/','跳到「叫 AI 整理」輸入框（我們獨有）'],['兩下點頁面','打開那一頁：改字、簽名、蓋章'],['E／T／W／V','編輯頁面時：改字／加文字／白色遮蓋／選取'],['Delete','編輯頁面時：刪掉選取的簽名、印章、文字'],['PageUp／PageDown','編輯頁面時：上一頁／下一頁'],['不能一樣的','Ctrl+Shift+－ 逆時針轉、Ctrl+Shift+R 被瀏覽器佔用']];
   syncForm();commit();
 })();
 window.RABY_IMPORT=f=>addFiles([f]);
@@ -2730,7 +2730,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       if(getComputedStyle(t).position==='static')t.style.position='relative';t.append(g);});};
   async function addUI(){if(!A.items.length)return toast('還沒有加入任何檔案');let ix=pagesArg('selected');if(!ix.length)return toast('先勾選要加書籤的那一頁');if(ix.length>1)toast('勾了好幾頁，書籤加在第一頁（第 '+(ix[0]+1)+' 頁）');
     const v=await rabyAsk('書籤名字（之後在閱讀器的書籤欄點它就會跳到這一頁）',A.items[ix[0]].bm||('第 '+(ix[0]+1)+' 頁'));if(v==null||!String(v).trim())return;await runCmd('bookmark.add',{page:ix[0]+1,title:String(v).trim()});commit();toast('已加書籤，匯出後在閱讀器左邊的書籤欄看得到');}
-  async function viewUI(){const l=flat(((window.pdfOlOverride&&window.pdfOlOverride(A.items))||tree(A.items,A)),0,[]);if(!l.length)return toast('目前沒有書籤：勾選一頁按「加書籤」');const v=await rabyChoose('匯出時的書籤（點一個跳到那一頁）',l.slice(0,60).map((b,i)=>[String(i),'\u3000'.repeat(b.level)+(b.mine?'🔖 ':'')+b.title,'第 '+b.page+' 頁'+(b.mine?'（自己加的）':'')]));
+  async function viewUI(){const l=flat(((window.pdfOlOverride&&window.pdfOlOverride(A.items))||tree(A.items,A)),0,[]);if(!l.length)return toast('目前沒有書籤：點選一頁，用選單「頁面 → 書籤 → 在選到的頁加書籤」');const v=await rabyChoose('匯出時的書籤（點一個跳到那一頁）',l.slice(0,60).map((b,i)=>[String(i),'\u3000'.repeat(b.level)+(b.mine?'🔖 ':'')+b.title,'第 '+b.page+' 頁'+(b.mine?'（自己加的）':'')]));
     if(v==null)return;const b=l[+v];const t=document.querySelectorAll('#grid .tile')[b.page-1];if(t){t.scrollIntoView({block:'center'});t.animate([{outline:'3px solid #2fa36b'},{outline:'3px solid transparent'}],{duration:1200});}}
   const bmRow=document.getElementById('bmOn');if(bmRow){const row=bmRow.closest('.row');const r2=el('div','row');r2.innerHTML='<label class="chk" title="原本 PDF 裡的書籤（目錄）照新的頁序留下來，刪掉的頁不留"><input type="checkbox" id="olKeep" checked> 保留原本 PDF 的書籤</label>';row.after(r2);
     const c=r2.querySelector('input');c.checked=A.keepOl!==false;c.onchange=()=>{A.keepOl=c.checked;};const b=el('button',null,'看書籤…');b.id='bBmView';b.title='列出匯出時會有的書籤';b.onclick=viewUI;const ad=el('button',null,'＋ 在勾選的頁加書籤');ad.id='bBmAdd';ad.title='在勾選的頁加一個書籤（匯出後閱讀器的書籤欄點了會跳過去）';ad.onclick=addUI;const r3=el('div','row');r3.append(ad,b);r2.after(r3);}
@@ -3375,7 +3375,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   const _af=addFiles;addFiles=async function(files,o){const before=new Set(A.items.map(i=>i.id));const r=await _af.apply(this,arguments);let n=0;
     for(const it of A.items){if(before.has(it.id)||it.lab||!it.src||it.src.type!=='pdf'||!it.src.page)continue;const m=srcLabels(it.src.page.doc);if(!m.size)continue;
       const L=m.get(it.pi);if(L){it.lab={...L};n++;}else if(it.pi===0){it.lab={s:'D',p:'',st:1};}}
-    if(n){setTimeout(()=>toast('原本的 PDF 有頁碼標籤（例如 i、ii），已照原本設好；右邊「頁碼標籤…」可以改'),2600);refresh();}return r;};
+    if(n){setTimeout(()=>toast('原本的 PDF 有頁碼標籤（例如 i、ii），已照原本設好；選單「頁面 → 書籤 → 頁碼標籤」可以改'),2600);refresh();}return r;};
   // 縮圖標籤
   const _rf=refresh;refresh=function(){_rf.apply(this,arguments);const L=labels();document.querySelectorAll('#grid .tile').forEach(t=>{const old=t.querySelector('.plTag');if(old)old.remove();if(!L)return;const i=+t.dataset.i,it=A.items[i];if(!it)return;if(getComputedStyle(t).position==='static')t.style.position='relative';
       const g=el('div','plTag',L[i]||'');g.title=it.lab?'這頁開始新的頁碼標籤（點一下改）':'頁碼標籤';g.style.cssText='position:absolute;left:4px;bottom:4px;z-index:3;font-size:11px;padding:1px 6px;border-radius:8px;max-width:70%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;'+(it.lab?'background:#6b4fd8;color:#fff':'background:rgba(0,0,0,.55);color:#ddd');
@@ -4079,7 +4079,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     const f=el('div','');f.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:10px';const m=el('button','','數位身分…');m.onclick=()=>{d.close();d.remove();manageUI();};const x=el('button','pri','關閉');x.onclick=()=>{d.close();d.remove();};f.append(m,x);d.append(f);document.body.append(d);d.showModal();}
   const host=$('#bar2');if(host){const b=el('button','','簽章');b.id='bSigs';b.title='看打開的 PDF 裡的數位簽章：誰簽的、簽完有沒有被改';b.onclick=panel;const after=$('#bLayers')||$('#bComments');if(after)after.after(b);else host.append(b);}
   /* 加入有簽章的檔案時提醒 */
-  const _af=addFiles;addFiles=async function(){const r=await _af.apply(this,arguments);setTimeout(async()=>{const n=(await verifyAll()).length;if(n)toast('這份 PDF 有 '+n+' 個數位簽章，按上方「簽章」看驗證結果。改過重新匯出的新檔不會保留原本的簽章');},3800);return r;};
+  const _af=addFiles;addFiles=async function(){const r=await _af.apply(this,arguments);setTimeout(async()=>{const n=(await verifyAll()).length;if(n)toast('這份 PDF 有 '+n+' 個數位簽章，用選單「簽署 → 看檔案裡的簽章」看結果。改過重新匯出的新檔不會保留原本的簽章');},3800);return r;};
   reg('sign.createId','建立數位身分（自己做的憑證，存在這台電腦）','name, org（公司）, email',async a=>{const id=await createId(a||{});return{nocommit:true,result:{id:id.id,name:id.name}};});
   reg('sign.ids','列出這台電腦的數位身分','無',()=>({nocommit:true,result:ids().map(x=>{const c=certInfo(ub64(x.cert));return{id:x.id,name:x.name,org:x.org,email:x.email,validTo:c.to.toISOString().slice(0,10)};})}));
   reg('sign.deleteId','刪除數位身分','id 或 name',a=>{const id=findId(a&&(a.id||a.name));if(!id)throw new Error('找不到這個數位身分');saveIds(ids().filter(x=>x.id!==id.id));return{nocommit:true,result:true};});
@@ -5248,4 +5248,105 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   reg('doc.spaceAudit','檢查檔案空間使用：照片、字型、頁面內容、附件…各佔多少，最大的頁和圖片，給壓縮建議（只看不改）','show（true＝打開視窗）',a=>{const r=audit(a||{});if(a&&a.show)show(r);return{nocommit:true,result:r};});
   const s=document.getElementById('cmp');if(s){const b=document.createElement('button');b.id='bSpace';b.textContent='看哪裡佔空間';b.title='照片、字型、附件…各佔多少，哪幾頁最大，壓縮要選哪個';b.style.marginLeft='6px';
     b.onclick=()=>{try{show(audit());}catch(e){toast(e.message);}};s.after(b);}
+})();
+
+/* v424 精簡介面（跟 PS v419–v421、AI v422、PR v423 同一套，共用做法在 shared/compact.js；對照桌面版 PDF 軟體的分法）：
+   - 上方選單 pdfMenus()：檔案、編輯、頁面、留言、表單、簽署、保護、印刷、檢視、AI。功能只有一份：id() 按原本有 id 的按鈕（搬進看不見的 #menuBox，事件不變），tool() 切到頁面編輯的工具，cmd() 跑指令。
+   - 左邊 #edTools > #tools：19 個工具疊成 11 格圖示；在「全部頁面」時按工具＝打開選到的那一頁再切過去。
+   - 上面一列：全部頁面＝頁面動作的圖示；編輯頁面＝頁次、目前這個工具才用得到的選項、縮放。
+   - 右邊：成品預覽＋可收合的段落（檔案、安全、固定內容、印刷…）。
+   新功能：動作放進 pdfMenus()，設定放進對的段落；新工具加進 GROUPS 和 INFO；不要再往上方加文字按鈕。 */
+function pdfMenus(C,before,X){
+  const err=e=>toast((e&&e.message)||String(e)),byI=i=>document.getElementById(i),n=A.items;
+  const no=(ok,why)=>ok?{}:{on:false,why},NP=()=>no(A.items.length,'先加入 PDF'),NS=()=>no(E.on||A.sel.size,'先點選頁面'),pages=all=>E.on?[E.i+1]:A.sel.size?'selected':all?'all':[];
+  const id=(n,i,key,o)=>Object.assign({n,k:key,on:!!byI(i),f:()=>byI(i).click()},o||{});
+  const cmd=(n,q,a,s,o)=>Object.assign({n,k:s,f:()=>{try{const r=raby.run(q,typeof a==='function'?a():a||{});if(r&&r.catch)r.catch(err);}catch(e){err(e);}}},o||{});
+  const tool=(n,t,s,o)=>Object.assign({n,k:s,ck:E.on&&E.mode===t,f:()=>X.tool(t)},NP(),o||{});
+  const red=(n,i)=>Object.assign({n,f:()=>{X.tool('redact');byI(i).focus&&byI(i).tagName==='INPUT'?byI(i).focus():byI(i).click();}},NP());
+  const sec=(n,t,o)=>Object.assign({n,f:()=>X.show(t)},o||{}),chk=(n,i)=>({n,ck:byI(i).checked,f:()=>{byI(i).click();toast(n+'：'+(byI(i).checked?'匯出時會做':'不做了'));}});
+  const defs={
+    檔案:()=>[id('加入檔案…','bAdd','Ctrl+O'),id('插入到指定位置…','bInsFile','',NP()),'-',id('匯出 PDF','bExport','Ctrl+S',NP()),Object.assign({n:'轉成',sub:[id('Word','bWord'),id('Excel','bExcel'),id('PowerPoint','bPpt'),id('圖片…','bImg'),id('文字、網頁…','bText'),'-',cmd('只取出裡面的圖片','images.extract')]},NP()),id('拆分…','bSplit','Shift+S',NP()),'-',id('批次處理…','bBatch'),id('比對兩個檔案…','bCmp'),'-',id('標題、作者…','bMeta'),id('附件…','bAtt'),id('別人打開時的樣子…','bView'),id('哪裡佔空間…','bSpace','',NP()),'-',id('全部清空','bClear','',NP())],
+    編輯:()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',id('搜尋／取代…','bFind','Ctrl+F',NP()),'-',tool('改原本的字','edit','E'),tool('改原本的圖片','imgx','I'),tool('加文字','text','T'),tool('放圖片…','addimg'),tool('白色遮蓋','box','W'),Object.assign({n:'連結',sub:[tool('拖框加連結','lnk'),id('這一頁的網址變成連結','edLnkAuto','',{f:()=>{X.tool('lnk');byI('edLnkAuto').click();}})]},NP()),'-',{n:'全選頁面',k:'Ctrl+A',...NP(),f:()=>{if(E.on)closeEditor();A.items.forEach(i=>A.sel.add(i.id));refresh();}},{n:'取消選取',...no(A.sel.size,'沒有選到頁面'),f:()=>{A.sel.clear();refresh();}}],
+    頁面:()=>[cmd('向右轉 90°','pages.rotate',()=>({pages:pages(1),deg:90}),'Ctrl+Shift+＋',NP()),cmd('向左轉 90°','pages.rotate',()=>({pages:pages(1),deg:270}),'',NP()),cmd('轉 180°','pages.rotate',()=>({pages:pages(1),deg:180}),'',NP()),'-',cmd('複製頁面','pages.duplicate',()=>({pages:pages()}),'',NS()),cmd('刪除頁面','pages.delete',()=>({pages:pages()}),'Delete',NS()),cmd('只保留選到的','pages.keep',()=>({pages:pages()}),'K',NS()),id('順序反過來','bRev','',NP()),'-',id('插入空白頁','bBlank','',NP()),id('裁切頁面…','bCrop','',NP()),id('頁面大小…','bResize','',NP()),'-',sec('頁碼','頁碼'),sec('頁首頁尾、流水號','頁首頁尾'),sec('浮水印','浮水印'),sec('背景、信紙','背景'),'-',{n:'書籤',sub:[id('在選到的頁加書籤','bBmAdd','',no(A.sel.size,'先點選頁面')),id('編輯書籤…','bBmEdit','',NP()),id('看書籤…','bBmView','',NP()),'-',id('做目錄頁…','bToc','',NP()),id('頁碼標籤（i、ii、1）…','bLabel','',NP())]},Object.assign({n:'掃描檔',sub:[id('拉正、去陰影…','bScan'),id('正反面排序、找空白頁…','bTidy'),id('文字辨識…','bOcr')]},NP())],
+    留言:()=>[tool('螢光筆、底線','hl','H'),tool('便利貼','note','N'),tool('文字框…','ftx'),tool('圖形…','shp'),tool('畫筆…','pen'),tool('審閱章…','rst'),tool('測量…','msr'),'-',id('留言清單…','bComments','',NP()),'-',chk('留言印在頁面上（不能再改）','flatAnnOut')],
+    表單:()=>[tool('填表單','form','F'),tool('填寫符號（打勾、日期）…','fsym'),'-',tool('做表單欄位…','fld'),cmd('自動找欄位','form.autoDetect',{},'',NP()),'-',id('表單資料、合併列印…','bFormData','',NP()),'-',chk('填完固定（不能再改欄位）','formFlat')],
+    簽署:()=>[tool('簽名…','sig'),tool('蓋章…','stamp'),tool('填寫符號（打勾、日期）…','fsym'),'-',chk('加上數位簽章','digiOut'),id('數位身分…','bDigiId'),id('看檔案裡的簽章…','bSigs','',NP())],
+    保護:()=>[sec('打開密碼…','安全'),sec('限制列印、修改、複製…','安全'),'-',tool('塗黑','redact','R'),red('找字塗黑…','edRedQ'),red('找個資…','edRedPII'),red('塗黑設定、整頁塗黑…','edRedProps'),'-',chk('移除隱藏資訊','cleanOn'),Object.assign(chk('原本的留言也拿掉','cleanCm'),no(byI('cleanOn').checked,'先勾「移除隱藏資訊」'))],
+    印刷:()=>[id('印前檢查…','bPreflight','',NP()),id('輸出預覽（分色）…','bInk','',NP()),'-',id('多頁合一、小冊子…','bImpose','',NP()),id('印刷標記、出血…','bMarks','',NP()),'-',chk('轉成 CMYK 四色','cmykOut'),chk('加粗太細的線','hairOut'),chk('長期保存格式（PDF/A）','pdfaOut'),'-',id('無障礙檢查、朗讀…','bA11y','',NP())],
+    檢視:()=>[{n:'全部頁面',ck:!E.on,f:()=>{if(E.on)closeEditor();}},id('單頁編輯','bEdit','',Object.assign({ck:E.on,f:()=>{if(!E.on)byI('bEdit').click();}},NP())),id('上一頁','edPrev','PageUp',no(E.on&&E.i>0,E.on?'已經是第一頁':'先打開一頁')),id('下一頁','edNext','PageDown',no(E.on&&E.i<A.items.length-1,E.on?'已經是最後一頁':'先打開一頁')),'-',id('放大','edZi','Ctrl+滾輪',no(E.on,'先打開一頁')),id('縮小','edZo','',no(E.on,'先打開一頁')),id('符合寬度','edFit','',no(E.on,'先打開一頁')),'-',id('圖層…','bLayers','',NP()),id('留言清單…','bComments','',NP()),id('書籤…','bBmEdit','',NP()),'-',{n:'右邊的預覽和設定',k:'Tab',ck:!document.body.classList.contains('noPanels'),f:()=>X.panels()},{n:'成品預覽',ck:!document.body.classList.contains('noPrev'),f:()=>X.prev()},{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());if(window.rabyTopFit)rabyTopFit();if(E.on)drawEditor();}},'-',{n:'快捷鍵',k:'?',f:()=>rabyShowKeys()}],
+    AI:()=>[{n:'打字叫 AI 整理',k:'/',ck:$('#top').classList.contains('aiOn'),f:X.ai},id('文字辨識…','bOcr','',NP()),id('AI 設定…','bAI')]};
+  return C.bar(['檔案','編輯','頁面','留言','表單','簽署','保護','印刷','檢視','AI'].map(n=>[n,defs[n]]),{before});
+}
+(function(){const C=window.rabyCompact;if(!C)return;
+  Object.assign(C.icons,{pSel:'M6 3.5l9 7-4.2.6 2.4 4.4-1.9 1-2.3-4.5L6 15z',pEdit:'M3.5 15l3.700-10h.8L10 10.500M4.900 11.500h4M11 15.800l.500-2.300 4.300-4.300 1.800 1.800-4.300 4.300z',pImg:'M3.500 4.500h13v5M3.500 4.500v10.500h6M3.500 12.500l3.500-3.500 3 3M12.800 7.300h.01M11.500 16l.500-2.200 3.600-3.600 1.700 1.700-3.600 3.600z',pText:'M3.500 6V4.500h9V6M8 4.500v10M6.300 14.500h3.400M14.500 10.500v6M11.500 13.500h6',pAddI:'M12 15H3.500V4.500h13V10M3.500 12.500L7 9l3.500 3.500M12.800 7.500h.01M15 11.500v5.500M12.300 14.300h5.500',pHl:'<path d="M7 11.500l6.500-7 3 2.800-6.700 7H7z"/><path d="M7 11.500L5.500 14.300H8"/><path d="M3.500 17h13" stroke-width="2.400"/>',pNote:'M3.500 4.500h13v9h-7L6 16.800v-3.300H3.500zM6.500 7.700h7M6.500 10.300h4.500',pFtx:'M3.500 4.500h13v11h-13zM7 8V7h6v1M10 7v6M8.800 13h2.400',pRst:'M4 5h12a1 1 0 011 1v8a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1zM6.500 10l2.300 2.300 4.700-4.700',pPen:'M3.500 14.500c2-4.500 3.500-6.500 4.500-6 1.200.6-1.500 4.500-.3 5 1.300.5 2.300-3 3.600-2.600 1 .3-.2 2.300.9 2.700.9.300 1.700-1 4.300-1.600',pShp:'M3.500 9.500h7v7h-7zM12.500 3.500a4 4 0 110 8',pBox:'<path fill="currentColor" fill-opacity=".9" stroke="none" d="M5 7h10v6H5z"/><path stroke-dasharray="2 2" d="M3 5h14v10H3z"/>',pRed:'<path d="M3.500 5h13M3.500 15h8"/><path fill="currentColor" d="M3.500 8.200h13v3.600h-13z"/>',pForm:'M3.500 4.500h13v3.500h-13zM3.500 11.500h4v4h-4zM4.700 13.500l.9.900 1.300-1.800M10 13.500h6.500',pFsy:'M3 10l2.300 2.500L9.500 7M12 7.500l5 5M17 7.500l-5 5',pFld:'M3.500 12.500v-7h13V9M3.500 12.500H9M6.500 7.700v2.600M14 11v6M11 14h6',pSig:'M3 13.500c2.500-1 6-8 4.500-9.500S4.500 9 6 12s3.500-3 4.500-2.500-.5 2.500.7 2.700 1.500-1.200 2.300-1 .8 1 3.500.3M3 16.500h14',pStm:'M8 3.500h4c1 2-.5 3.500-.5 5.500h4.500v3.500H4V9h4.500C8.500 7 7 5.500 8 3.500zM4.500 15.500h11',pLnk:'M8.500 11.500a3 3 0 010-4.200l2.300-2.300a3 3 0 014.200 4.200l-1.300 1.300M11.500 8.500a3 3 0 010 4.200L9.200 15A3 3 0 015 10.800l1.300-1.300',pMsr:'M2.800 13.200L13.200 2.800l4 4L6.800 17.200zM6 10l1.500 1.500M8.500 7.500L11 10M11 5l1.500 1.500',
+    rotR:'M15.800 10.500A5.800 5.800 0 1113.500 5.900M13.800 2.800v3.500h-3.500',keep:'M5 3.500h7l3 3v10H5zM7.500 11l1.900 1.900 3.300-3.700',ins:'M4.500 3.500h6.500l3 3V10M4.500 3.500v13H10M14 12v5M11.500 14.500h5',crop:'M6 2.500V14h11.500M2.500 6H14v11.500',psize:'M4 3.500h12v13H4zM7 13.500l6-7M10.300 6.500H13v2.700M9.700 13.500H7v-2.700',onep:'M5.500 3h9v14h-9zM8 7h4M8 10h4M8 13h2.500',grid:'M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM11 11h5v5h-5z',cmts:'M3.500 4.500h13v9h-7L6 16.800v-3.300H3.500z',minus:'M4.500 10h11',prevP:'M12 5l-5 5 5 5',nextP:'M8 5l5 5-5 5',fitW:'M3.500 4v12M16.500 4v12M6 10h8M8 8l-2 2 2 2M12 8l2 2-2 2'});
+  const X0=document.getElementById.bind(document),G=(t,c,x)=>{const b=el(t,c||'',x);if(t==='button')b.type='button';return b;},top=$('#top'),bar2=$('#bar2'),edBar=$('#edBar'),opts=$('#opts');
+  const box=G('div');box.id='menuBox';document.body.append(box);
+  /* ---- 左邊工具 ---- */
+  const INFO={move:['選取','pSel'],edit:['改字','pEdit'],imgx:['改圖片','pImg'],text:['加文字','pText'],addimg:['放圖片','pAddI'],hl:['螢光筆','pHl'],note:['便利貼','pNote'],ftx:['文字框','pFtx'],rst:['審閱章','pRst'],pen:['畫筆','pPen'],shp:['圖形','pShp'],box:['白色遮蓋','pBox'],redact:['塗黑','pRed'],form:['填表單','pForm'],fsym:['填寫符號','pFsy'],fld:['做表單欄位','pFld'],sig:['簽名','pSig'],stamp:['蓋章','pStm'],lnk:['連結','pLnk'],msr:['測量','pMsr']};
+  const GROUPS=[['move'],['edit','imgx'],['text','addimg'],['hl'],['note','ftx','rst'],['pen','shp'],['box','redact'],['form','fsym','fld'],['sig','stamp'],['lnk'],['msr']];
+  const wrap=$('#edTools'),T=G('div'),auto=[...wrap.querySelectorAll('button')].find(b=>!b.dataset.mode);T.id='tools';wrap.classList.remove('seg');if(auto)auto.id='edLnkAuto';
+  const ACT={sig:$('#edSig'),stamp:$('#edStamp'),addimg:X0('edAddImg')};Object.entries(ACT).forEach(([k,b])=>{if(b){b.dataset.t=k;b.className='';T.append(b);}});
+  [...wrap.querySelectorAll('[data-mode]')].forEach(b=>{b.dataset.t=b.dataset.mode;T.append(b);});wrap.append(T);$('#app').insertBefore(wrap,$('#main'));
+  const by=t=>[...T.children].find(b=>b.dataset.t===t);
+  [...T.children].forEach(b=>{const[n,ic]=INFO[b.dataset.t]||[b.textContent.trim(),'dots'],k=/（([A-Z])）$/.exec(b.title||''),d=(b.title||'').replace(/（[A-Z]）$/,'');b.title=n+(k?'（'+k[1]+'）':'')+(d?'：'+d:'');b.setAttribute('aria-label',n);b.innerHTML=C.svg(ic,19);b.append(G('span','',n));if(k)b.append(G('span','kb',k[1]));});
+  let pend=null;const tl=C.tools({box:T,current:()=>pend||E.mode,set:t=>X.tool(t),groups:GROUPS});
+  /* 在「全部頁面」按工具：先打開選到的那一頁（沒選＝第一頁） */
+  T.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(!A.items.length){e.stopImmediatePropagation();e.preventDefault();toast('先加入 PDF、圖片或 Office 檔');return;}if(!E.on)$('#bEdit').click();if(ACT[b.dataset.t]){pend=b.dataset.t;tl.sync();pend=null;}},true);
+  const X={
+    tool:t=>{const b=by(t);if(b)b.click();},
+    ai:()=>{const on=top.classList.toggle('aiOn');if(on)$('#aiCmd').focus();if(window.rabyTopFit)rabyTopFit();},
+    panels:v=>{document.body.classList.toggle('noPanels',v);dispatchEvent(new Event('resize'));},
+    prev:v=>{const on=document.body.classList.toggle('noPrev',v);try{localStorage.setItem('raby_pdf_noprev',on?'1':'0');}catch(e){}},
+    show:t=>{if(document.body.classList.contains('noPanels'))X.panels(false);const h=C.open(opts,t);if(h){h.scrollIntoView({block:'start'});const i=h.classList.contains('open')&&[...opts.children].slice([...opts.children].indexOf(h)+1).map(r=>r.querySelector('input:not([type=checkbox]):not([type=range]):not([type=color]):not([type=file]),select')).find(Boolean);if(i&&i.offsetParent)i.focus();}}};
+  if(localStorage.getItem('raby_pdf_noprev')==='1')document.body.classList.add('noPrev');
+  /* ---- 上方：選單｜復原重做、加入、匯出 ---- */
+  const mb=pdfMenus(C,$('#bAdd'),X);C.icon($('#bUndo'),'undo');C.icon($('#bRedo'),'redo');const g=G('span','grow');g.style.alignSelf='stretch';mb.buttons[mb.buttons.length-1].after(g);
+  g.after($('#aiCmd'),$('#aiCmdGo'),$('#bUndo'),$('#bRedo'),$('#bAdd'),$('#bExport'));$('#bAdd').classList.remove('pri');$('#bExport').classList.add('pri');
+  const nm=(i,t)=>{const b=X0(i);if(b)b.childNodes[0].textContent=t;return b;};$('#bAdd').title='加入 PDF、圖片、Word／Excel／PowerPoint（Ctrl+O）';nm('bAdd','加入檔案');nm('bExport','匯出');['bAdd','bExport','bUndo','bRedo'].forEach(i=>X0(i).dataset.keep='1');$('#aiCmd').placeholder='例如：刪掉第 2 頁，全部加上頁碼';nm('aiCmdGo','執行');
+  top.querySelectorAll('.sep').forEach(s=>s.remove());
+  const MB=['bSplit','bImg','bOcr','bWord','bExcel','bPpt','bText','bCmp','bHist','bAI','bLayers','bSigs','bRev','bInsFile','bBlank','bTidy','bScan','bClear','bMeta','bView','bAtt','bPreflight','bA11y','bFormData','bInk','bImpose','bMarks','bBatch','bSpace','bToc','bBmView','bLabel','bDigiId'];
+  const stow=()=>MB.forEach(i=>{const e=X0(i);if(e&&e.parentNode!==box)box.append(e);});
+  const metaRow=X0('bMeta')&&X0('bMeta').closest('.row');stow();if(metaRow&&!metaRow.querySelector('button,input'))metaRow.remove();
+  let tk=0;new MutationObserver(()=>{if(!tk&&MB.some(i=>{const e=X0(i);return e&&e.parentNode===top;}))tk=setTimeout(()=>{tk=0;stow();},0);}).observe(top,{childList:true});
+  /* ---- 全部頁面：頁面動作一列圖示 ---- */
+  {const cnt=$('#count'),R=$('#range'),lab=R.closest('label');R.placeholder='選頁 1-3,5';R.title='打頁碼選頁面：1-3,5（Enter）';[...lab.childNodes].forEach(n=>{if(n.nodeType===3)n.remove();});
+    const pick=()=>{const v=R.value.trim();if(!v)return;try{const ix=pagesOf(v);A.sel.clear();ix.forEach(i=>A.sel.add(A.items[i].id));R.value='';refresh();}catch(e){toast(e.message);}};R.addEventListener('change',pick);R.addEventListener('keydown',e=>{if(e.key==='Enter')R.blur();});
+    const need=f=>()=>{if(R.value.trim())pick();if(!A.sel.size)return toast(A.items.length?'先點選頁面（Ctrl 點可以選很多頁）':'先加入 PDF');f();};
+    const IC=(i,t,ic,tip)=>{const b=X0(i);if(!b)return b;b.classList.remove('pri');b.title=tip;b.textContent=t;C.icon(b,ic);b.title=tip;return b;};
+    IC('bKeep','只保留','keep','只保留（K）：留下選到的頁，其他刪掉').onclick=need(()=>act('pages.keep',{pages:'selected'}));IC('bDel','刪除','trash','刪除頁面（Delete）').onclick=need(()=>act('pages.delete',{pages:'selected'}));
+    const ins=G('button','','插入頁面');ins.title='插入頁面';C.icon(ins,'ins');const p=C.mkPop();C.opener(ins,p);[['插入檔案…','bInsFile'],['插入空白頁','bBlank']].forEach(([n,i])=>{const b=G('button','',n);b.onclick=()=>X0(i).click();p.append(b);});
+    const sp=()=>G('span','sep'),gr=G('span','grow');bar2.querySelectorAll('.sep,.grow').forEach(s=>s.remove());
+    bar2.append(...[IC('bRotAll','旋轉','rotR','旋轉（Ctrl+Shift+＋）：沒選頁面就全部轉'),X0('bDel'),X0('bKeep'),sp(),ins,IC('bCrop','裁切頁面','crop','裁切頁面：可以自動裁白邊'),IC('bResize','頁面大小','psize','頁面大小：統一成 A4 等紙張'),sp(),lab,cnt,gr,IC('bFind','搜尋','search','搜尋／取代（Ctrl+F）'),IC('bComments','留言清單','cmts','留言清單'),IC('bEdit','單頁編輯','onep','打開這一頁：改字、簽名、留言（在頁面上點兩下也可以）')].filter(Boolean));
+    const upd=()=>{const n=A.items.length;cnt.textContent=n?`${n} 頁`+(A.sel.size?`，選了 ${A.sel.size} 頁`:''):'';document.body.classList.toggle('noDoc',!n);$('#grid').classList.toggle('oneF',(A.files||[]).length<2);};
+    const _r=refresh;refresh=function(){const r=_r.apply(this,arguments);upd();return r;};$('#grid').addEventListener('click',()=>setTimeout(upd,0));upd();X.upd=upd;}
+  /* ---- 編輯頁面：頁次、這個工具的選項、縮放 ---- */
+  {const row=$('#edHintRow'),hint=$('#edHint'),back=$('#edBack'),opt=G('span');opt.id='edOpt';back.textContent='全部頁面';back.prepend(document.createRange().createContextualFragment(C.svg('grid',16)));
+    [['edRedGo','塗黑'],['edRedPII','找個資'],['edRedProps','設定']].forEach(([i,t])=>{const b=X0(i);if(b){b.title=b.title||'把找到的字全部塗黑';b.textContent=t;}});$('#edRedQ').placeholder='找字塗黑';
+    opt.append(hint,$('#edHlOpts'),$('#edRedFind'),X0('edLnkAuto'),$('#edBusy'));edBar.querySelectorAll('.sep').forEach(s=>s.remove());const zt=(b,ic,t)=>{b.title=t;b.textContent=t.split('（')[0];C.icon(b,ic);return b;};
+    edBar.append(back,zt($('#edPrev'),'prevP','上一頁（PageUp）'),$('#edPno'),zt($('#edNext'),'nextP','下一頁（PageDown）'),opt,zt($('#edZo'),'minus','縮小（Ctrl+滾輪）'),$('#edZoom'),zt($('#edZi'),'add','放大（Ctrl+滾輪）'),zt($('#edFit'),'fitW','符合寬度'));C.hint(hint);
+    const _s=setMode;setMode=function(m){const r=_s.apply(this,arguments);edBar.dataset.mode=E.mode;tl.sync();return r;};edBar.dataset.mode=E.mode;
+    const vis=()=>{document.body.classList.toggle('edOn',!$('#editor').hidden);row.hidden=$('#edNote').hidden;};new MutationObserver(vis).observe($('#editor'),{attributes:true,attributeFilter:['hidden']});new MutationObserver(vis).observe($('#edNote'),{attributes:true,attributeFilter:['hidden']});vis();}
+  /* ---- 右邊：段落 ---- */
+  {const H=t=>[...opts.querySelectorAll('h4')].find(h=>h.textContent.trim().startsWith(t)),R=i=>{const e=X0(i);return e&&(e.closest('#opts>*')||e.closest('.row'));},add=(t,before,ids)=>{const h=el('h4','',t);before.before(h);let a=h;ids.map(R).filter((x,i,l)=>x&&l.indexOf(x)===i).forEach(r=>{a.after(r);a=r;});return h;};
+    H('匯出').textContent='檔案';const wm=H('浮水印');X0('pwHint').className='pwH';
+    add('安全（密碼、隱藏資訊、簽章）',wm,['pwOpen','pwHint','pwLock','permOn','cleanOn','cleanCm','digiOut']);add('固定內容（表單、留言）',wm,['formFlat','flatAnnOut']);add('印刷和保存格式',wm,['cmykOut','hairOut','pdfaOut']);
+    const im=H('圖片變成頁面');im.textContent='放進圖片時的頁面大小';
+    $('#pwOpen').placeholder='打開檔案要輸入的密碼';$('#wmText').placeholder='每一頁都會有';
+    [['pwLock','只能看和列印'],['permOn','自己設定權限…'],['formFlat','表單固定，不能再填'],['flatAnnOut','留言印在頁面上'],['cleanOn','移除隱藏資訊'],['cleanCm','原本的留言也拿掉'],['cmykOut','轉成 CMYK 四色'],['hairOut','加粗太細的線'],['pdfaOut','長期保存（PDF/A）'],['digiOut','加上數位簽章']].forEach(([i,t])=>{const c=X0(i);if(!c)return;const l=c.closest('label'),x=[...l.childNodes].filter(n=>n.nodeType===3&&n.textContent.trim());if(!x.length)return;const old=x.map(n=>n.textContent.trim()).join('');if(!l.title)l.title=t+'：'+old;x[0].textContent=' '+t;x.slice(1).forEach(n=>n.remove());});
+    $('#cmp').querySelectorAll('option').forEach(o=>{const[a,b]=o.textContent.split('（');o.textContent=a;if(b)o.title=b.replace('）','');});$('#cmp').title='一般：照片縮小，列印還是清楚。最小：適合用 Email 寄，照片會比較糊';
+    C.sections(opts,{key:'raby_pdf_secs',kind:()=>'pdf',main:()=>['檔案'],more:['背景','放進圖片','固定內容']});}
+  /* ---- 一開始的畫面：拖進來，或直接選要做的事 ---- */
+  {const w=$('#welcome .wbox'),pk=$('#wOpen');let want=null;w.textContent='';const dz=G('div','dz');dz.innerHTML=C.svg('ins',40);dz.append(G('b','','把檔案拖進來'),G('span','','PDF、圖片、Word、Excel、PowerPoint'));pk.textContent='選擇檔案';dz.append(pk);
+    const row=G('div','wq');[['合併','ins',null],['改字','pEdit',()=>X.tool('edit')],['簽名','pSig',()=>X.tool('sig')],['填表單','pForm',()=>X.tool('form')],['轉成 Word','type',()=>X0('bWord').click()],['壓縮','psize',()=>{$('#cmp').value='normal';$('#cmp').dispatchEvent(new Event('change'));X.show('檔案');toast('壓縮已設成「一般」，按匯出就好');}],['加密碼','lock',()=>X.show('安全')]].forEach(([n,ic,f])=>{const b=G('button');b.innerHTML=C.svg(ic,22);b.append(G('span','',n));b.onclick=()=>{want=f;$('#fIn').click();};row.append(b);});
+    pk.addEventListener('click',()=>want=null);w.append(dz,row,G('p','wn','檔案只在你的電腦裡處理，不會上傳'));$('#fIn').addEventListener('cancel',()=>want=null);
+    const _r=refresh;refresh=function(){const r=_r.apply(this,arguments);if(want&&A.items.length){const f=want;want=null;setTimeout(f,60);}return r;};}
+  /* ---- 快捷鍵：/ 打字叫 AI、Tab 藏右邊、選頁面時也能用工具快捷鍵 ---- */
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&(ae.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!/^(range|checkbox|color)$/.test(ae.type))||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    if(e.key==='Tab'){e.preventDefault();e.stopImmediatePropagation();X.panels();}else if(e.key==='/'){e.preventDefault();e.stopImmediatePropagation();if(!top.classList.contains('aiOn'))X.ai();else $('#aiCmd').focus();}},true);
+  /* 在搜尋、留言清單裡打字時 Esc＝關掉那個小面板 */
+  addEventListener('keydown',e=>{const a=document.activeElement,p=e.key==='Escape'&&a&&a.closest&&a.closest('.fdPan2,.cmPan');if(!p||document.querySelector('dialog[open]'))return;e.preventDefault();e.stopImmediatePropagation();a.blur();(p.classList.contains('fdPan2')?p.querySelector('.fdX'):$('#bComments')).click();},true);
+  $('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();top.classList.remove('aiOn');$('#aiCmd').blur();}});
+  (window.RABY_KEYS||[]).splice(-1,0,['Tab','藏起／打開右邊的預覽和設定']);{const k=(window.RABY_KEYS||[]).find(x=>/叫 AI/.test(x[1]));if(k)k[1]='打字叫 AI 整理';}
+  document.body.classList.add('cmpUI');if(window.rabyTopFit)rabyTopFit();window.pdfCompact=X;
 })();
