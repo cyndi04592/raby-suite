@@ -3412,3 +3412,54 @@ var aiThread=(function(){
   window.aiStrokeAlign={set,ok};
   reg('stroke.align','外框對齊（線在裡面／中間／外面）','align, objects',a=>set(a&&a.objects,(a&&a.align)||'center'));
 })();
+/* v319 穿插（上下交錯，像 Illustrator 的「交織」做法自己寫）：兩個物件重疊的地方點一下，把下面那個在「這一塊」換到上面（像鏈條、環環相扣的 Logo）。
+   做法：在點的附近用高解析把每個物件「畫到的地方」（填色＋線）畫成遮罩，取上下兩個重疊、而且連到點的那一塊，稍微外擴，描成路徑當剪裁遮色片，
+   把下面那個複製一份剪在這一塊裡、放在上面那個的正上方（群組，名字「穿插 N」，成員 o.wv＝原本下面那個的 id）。再點同一個地方＝拿掉（恢復）。
+   不是即時連動：之後移動原本的物件，穿插那一塊不會跟著（要拿掉重做）。 */
+(function(){
+  const able=o=>o&&['rect','ellipse','path'].includes(o.type)&&V(o)&&!o.isMask&&!o.clipBy&&!o.lp&&!o.x3of;
+  function paintMask(ob,x,X0,Y0,k,w,h){x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,w,h);x.setTransform(k,0,0,k,-X0*k,-Y0*k);
+    const p0=ob.type==='path'?ob:toPath(clone(ob));let d;try{d=pathD(p0);}catch(e){return null;}if(!d)return null;x.save();
+    if(ob.rot&&ob.type!=='path'){const b=boxOf(ob);x.translate(b.cx,b.cy);x.rotate(ob.rot*Math.PI/180);x.translate(-b.cx,-b.cy);}
+    const P=new Path2D(d);x.fillStyle=x.strokeStyle='#000';if(ob.fill&&ob.fill.t!=='none'&&!(ob.fill.t==='solid'&&ob.fill.c==='none'))x.fill(P,ob.rule==='nonzero'?'nonzero':'evenodd');
+    if(ob.stroke&&ob.stroke.on&&+ob.stroke.w>0){x.lineWidth=+ob.stroke.w*(ob.stroke.al?2:1);x.lineJoin=ob.stroke.join||'miter';x.lineCap=ob.stroke.cap||'butt';x.stroke(P);}x.restore();
+    const im=x.getImageData(0,0,w,h).data,m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=im[i*4+3]>110?1:0;return m;}
+  const inB=(o,p,e)=>{const b=aabb([o]);e=e||0;return p.x>=b.x-e&&p.y>=b.y-e&&p.x<=b.x+b.w+e&&p.y<=b.y+b.h+e;};
+  function findWeave(px,py){const p={x:px,y:py};for(const o of [...S.objs].reverse()){if(!o.wv||!o.clipBy)continue;const m=S.objs.find(q=>q.id===o.clipBy);if(!m||!inB(m,p))continue;
+      let d;try{d=pathD(m);}catch(e){continue;}const c=document.createElement('canvas').getContext('2d');if(c.isPointInPath(new Path2D(d),px,py))return{copy:o,mask:m};}return null;}
+  function weave(px,py,o={}){o=o||{};const hit=findWeave(px,py);if(hit&&o.toggle!==false){S.objs=S.objs.filter(q=>q!==hit.copy&&q!==hit.mask);S.sel=[];return{removed:true};}
+    const p={x:px,y:py},cand=S.objs.filter(q=>able(q)&&inB(q,p,(q.stroke&&q.stroke.on?q.stroke.w:0)+2));if(cand.length<2)throw new Error('這裡沒有兩個重疊的物件（要點在兩個形狀或線交叉的地方）');
+    const bb=aabb(cand.slice(-6)),pad=8,X0=bb.x-pad-20,Y0=bb.y-pad-20,BW=bb.w+2*pad+40,BH=bb.h+2*pad+40;
+    let k=Math.min(6,Math.max(1,1600/Math.max(BW,BH)));if(BW*BH*k*k>9e6)k=Math.sqrt(9e6/(BW*BH));const w=Math.ceil(BW*k),h=Math.ceil(BH*k);
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});
+    const sx=Math.floor((px-X0)*k),sy=Math.floor((py-Y0)*k);const covers=[];
+    for(const ob of [...cand].reverse()){const m=paintMask(ob,x,X0,Y0,k,w,h);if(!m)continue;let on=0;for(let dy=-2;dy<=2&&!on;dy++)for(let dx=-2;dx<=2;dx++){const X=sx+dx,Y=sy+dy;if(X>=0&&Y>=0&&X<w&&Y<h&&m[Y*w+X]){on=1;break;}}if(on)covers.push({ob,m});if(covers.length===2)break;}
+    if(covers.length<2)throw new Error('這裡只碰到一個物件：請點在兩個物件重疊的地方');
+    const[top,bot]=covers,and=new Uint8Array(w*h);for(let i=0;i<w*h;i++)and[i]=top.m[i]&bot.m[i];
+    // 從點的地方（附近找一個重疊點）往外長，只留連到點的那一塊
+    let s0=-1;for(let r=0;r<=4&&s0<0;r++)for(let dy=-r;dy<=r&&s0<0;dy++)for(let dx=-r;dx<=r;dx++){const X=sx+dx,Y=sy+dy;if(X>=0&&Y>=0&&X<w&&Y<h&&and[Y*w+X]){s0=Y*w+X;break;}}
+    if(s0<0)throw new Error('這裡沒有兩個物件真的重疊的地方');
+    const reg=new Uint8Array(w*h),st=new Int32Array(w*h);let sp=0;st[sp++]=s0;reg[s0]=1;while(sp){const q=st[--sp],X=q%w;for(const n of[X>0?q-1:-1,X<w-1?q+1:-1,q-w,q+w])if(n>=0&&n<w*h&&!reg[n]&&and[n]){reg[n]=1;st[sp++]=n;}}
+    // 外擴（蓋住反鋸齒的接縫），但不超過下面那個物件畫到的地方以外太多
+    const grow=Math.max(2,Math.round(1.2*k));let fr=[];for(let q=0;q<w*h;q++)if(reg[q])fr.push(q);
+    for(let s=0;s<grow;s++){const nx=[];for(const q of fr){const X=q%w;for(const n of[X>0?q-1:-1,X<w-1?q+1:-1,q-w,q+w])if(n>=0&&n<w*h&&!reg[n]){reg[n]=1;nx.push(n);}}fr=nx;}
+    const loops=traceMask(reg,w,h,4);if(!loops.length)throw new Error('重疊的地方太小了');
+    const mask=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.5,.15*k),50)})).filter(s=>s.nodes.length>2)});
+    mapSubs(mask,mask,(a,b)=>[X0+a/k,Y0+b/k]);mask.fill={t:'solid',c:'#000000',c2:'#ffffff',a:0};mask.stroke={...mask.stroke,on:false};
+    const cp=clone(bot.ob);cp.id=uid++;cp.name=(bot.ob.name||'物件')+'（穿插）';cp.wv=bot.ob.id;delete cp.g;delete cp.ts;delete cp.ish;
+    const g=uid++,n=S.objs.filter(q=>q.wv).length+1;mask.isMask=true;mask.name='穿插 '+n;cp.clipBy=mask.id;cp.g=g;mask.g=g;cp.L=mask.L=top.ob.L;
+    const at=S.objs.indexOf(top.ob)+1;S.objs.splice(at,0,cp,mask);if(typeof fixClips==='function'){}S.sel=[cp.id];return{added:true,over:bot.ob.id,under:top.ob.id,mask:mask.id,copy:cp.id};}
+  window.aiWeave={weave,find:findWeave};
+  reg('object.weave','穿插（上下交錯）：在兩個物件重疊的地方，把下面那個換到上面（再點一次同一個地方＝恢復）','x, y（畫布座標，點在重疊的地方）, toggle（預設 true：已經穿插過就拿掉）',a=>{a=a||{};if(a.x==null||a.y==null)throw new Error('要給 x, y');const r=weave(+a.x,+a.y,a);S._lbl=r.removed?'取消穿插':'穿插';return r;});
+  reg('object.weaveClear','拿掉所有穿插','',()=>{const n=S.objs.filter(o=>o.wv).length;const ids=new Set(S.objs.filter(o=>o.wv).map(o=>o.clipBy));S.objs=S.objs.filter(o=>!o.wv&&!ids.has(o.id));S._lbl='拿掉穿插';return{removed:n};});
+  // 模式：選單打開後在畫面上點（Esc 結束）
+  let on=false,bar=null;function mode(v){on=v;if(v){if(!bar){bar=el('div','wvBar');bar.style.cssText='position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:45;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r2,10px);padding:6px 10px;font-size:12px;display:flex;gap:10px;align-items:center;box-shadow:var(--sh2,0 4px 14px #0006)';
+        bar.innerHTML='<span>穿插：點兩個物件重疊的地方，下面那個就會換到上面；再點一次＝恢復</span><button>完成（Esc）</button>';bar.querySelector('button').onclick=()=>mode(false);document.body.append(bar);}bar.style.display='flex';svg.style.cursor='crosshair';}
+    else{if(bar)bar.style.display='none';svg.style.cursor='';}}
+  svg.addEventListener('pointerdown',e=>{if(!on||e.button||spaceDown)return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);
+    try{const r=weave(p.x,p.y);S._lbl=r.removed?'取消穿插':'穿插';commit();toast(r.removed?'已恢復原本的上下':'已穿插：這一塊換成下面那個在上面');}catch(er){toast(er.message);}},true);
+  addEventListener('keydown',e=>{if(on&&e.key==='Escape'){mode(false);e.stopImmediatePropagation();}},true);
+  const _st=setTool;setTool=function(){if(on)mode(false);return _st.apply(this,arguments);};
+  window.aiWeave.mode=mode;
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(null,['穿插（點重疊的地方換上下，像鏈條）…','',()=>mode(true)],['拿掉所有穿插','',()=>{const r=CMDS['object.weaveClear'].run({});commit();toast('拿掉 '+r.removed+' 個穿插');}]);
+})();
