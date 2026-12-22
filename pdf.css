@@ -7,7 +7,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.
 .brand b{color:var(--acc)}
 #aiCmd{flex:1;min-width:120px;margin:0 8px;padding:6px 10px}
 #main{display:flex;flex-direction:column;min-height:0;min-width:0}
-#bar2{display:flex;align-items:center;gap:6px;padding:6px 12px;background:var(--panel2);border-bottom:1px solid var(--line);white-space:nowrap}
+#bar2{display:flex;align-items:center;gap:6px;padding:6px 12px;background:var(--panel2);border-bottom:1px solid var(--line);white-space:nowrap;flex-wrap:wrap;row-gap:4px}
 #bar2 label{color:var(--mut);display:flex;align-items:center;gap:6px}
 #range{width:120px}
 #gridWrap{position:relative;flex:1;overflow:auto;background:#131417}
