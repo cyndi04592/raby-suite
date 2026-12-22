@@ -2373,3 +2373,98 @@ function spacingSnap(cb,boxes,th,okX,okY){let dx=0,dy=0;const marks=[];
 function drawDist(c,g){const A={x:g.a[0]*S.zoom+S.panX,y:g.a[1]*S.zoom+S.panY},B={x:g.b[0]*S.zoom+S.panX,y:g.b[1]*S.zoom+S.panY},col=g.eq?'#ff4d8d':'#31a8ff';c.save();c.strokeStyle=col;c.lineWidth=1;c.beginPath();c.moveTo(A.x,A.y);c.lineTo(B.x,B.y);
   const v=Math.abs(A.x-B.x)<1,e=4;if(v){c.moveTo(A.x-e,A.y);c.lineTo(A.x+e,A.y);c.moveTo(B.x-e,B.y);c.lineTo(B.x+e,B.y);}else{c.moveTo(A.x,A.y-e);c.lineTo(A.x,A.y+e);c.moveTo(B.x,B.y-e);c.lineTo(B.x,B.y+e);}c.stroke();
   const t=String(g.t),mx=(A.x+B.x)/2,my=(A.y+B.y)/2;c.font='600 11px sans-serif';const w=c.measureText(t).width+8;c.fillStyle=col;c.beginPath();c.roundRect(mx-w/2,my-8,w,16,4);c.fill();c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(t,mx,my);c.restore();}
+/* v107：動作（像 Photoshop 的動作面板）：按「錄製」後照平常操作，每次 commit 比對前後（`recSnap()`／`recDiff()`）把做得到的改變變成指令（adjust.auto、adjustLayer.add/set、adjust.set、filter.add/set、layer.set 透明度、layer.blend、select.subject/all/none/invert、canvas.rotate/flip、image.scale、canvas.resize、layers.flatten、image.cleanBackground）；
+   畫筆、移動、文字、手拉選取範圍這種跟位置有關的不錄，面板會講幾步沒錄到。同一層連續改同一種設定會併成一步。動作存在 localStorage `raby-ps-actions`。播放＝依序 runCmd，最後 commit 一次（一步就能復原）。
+   批次：選很多張照片，每張開成新文件 → 跑動作 → 可縮長邊 → 匯出 JPG/PNG/WebP（可打包 ZIP），做完回到原本的文件和復原記錄。 */
+reg('image.scale','整張圖片（含所有圖層）照比例縮放','percent（百分比）, long（長邊像素，跟 percent 二選一）',a=>{const L=Math.max(S.doc.w,S.doc.h),k=a.long?(+a.long)/L:(+a.percent||100)/100;if(!(k>0.01&&k<20))throw new Error('比例不對');scaleDoc(k);});
+reg('layers.flatten','合併所有看得到的圖層（平面化）','',()=>{const vs=S.layers.filter(l=>l.visible!==false);if(!vs.length)throw new Error('沒有圖層');const n=flattenLayers(S.layers.filter(l=>!l.parent));n.name='合併圖層';S.layers=[n];S.sel=n.id;});
+var REC={on:false,steps:[],skipped:0,startIds:[],created:[],prev:null,explicit:null,lastBg:null,busy:false};
+const ACT_KEY='raby-ps-actions';
+const ACT_DEMO=[{name:'網拍主圖：自動調整＋清楚',steps:[{cmd:'adjust.auto',args:{}},{cmd:'filter.add',args:{kind:'sharp',noSel:true}}]},{name:'經典黑白',steps:[{cmd:'adjustLayer.add',args:{kind:'bw'}},{cmd:'adjustLayer.add',args:{kind:'bc',params:{ct:25}}}]}];
+function actList(){try{const v=JSON.parse(localStorage.getItem(ACT_KEY)||'null');return Array.isArray(v)?v:ACT_DEMO.map(x=>JSON.parse(JSON.stringify(x)));}catch(e){return[];}}
+function actSave(v){localStorage.setItem(ACT_KEY,JSON.stringify(v));}
+function recSnap(){const L=new Map();S.layers.forEach(l=>L.set(l.id,{type:l.type,adj:l.adj?JSON.stringify(l.adj):'',f:l.f?{...l.f}:null,sf:(l.sf||[]).map(f=>({k:f.k,p:JSON.stringify(f.p),on:f.on})),op:l.opacity,blend:l.blend||'source-over',name:l.name,
+  sig:[Math.round(l.x),Math.round(l.y),Math.round(l.w),Math.round(l.h),l.rot||0,cvId(l.bmp),cvId(l.mask),l.text||'',l.visible!==false].join(',')}));return{w:S.doc.w,h:S.doc.h,L,ids:S.layers.map(l=>l.id),selA:S.selA?{inv:!!S.selA.inv}:null};}
+function recPush(cmd,args,lid,kind){const last=REC.steps[REC.steps.length-1];
+  if(last&&lid!=null&&last.lid===lid&&kind&&last.kind===kind){if(cmd==='adjustLayer.set'&&last.cmd==='adjustLayer.add'){last.args.params={...(last.args.params||{}),...args.params};}else Object.assign(last.args,args);return;}
+  REC.steps.push({cmd,args,lid,kind});}
+function recDiff(a,b){let got=0;const P=(c,x,lid,kind)=>{recPush(c,x,lid,kind);got++;};
+  if(b.ids.length===1&&a.ids.length>1&&!a.L.has(b.ids[0])&&b.L.get(b.ids[0]).name==='合併圖層'){P('layers.flatten',{});return got;}
+  if(a.w!==b.w||a.h!==b.h){const same=b.ids.find(id=>a.L.has(id));const k=b.w/a.w;let scaled=false;if(same){const s0=a.L.get(same).sig.split(','),s1=b.L.get(same).sig.split(',');scaled=Math.abs(+s1[2]/Math.max(1,+s0[2])-k)<.02;}
+    if(scaled)P('image.scale',{percent:Math.round(k*1000)/10});else P('canvas.resize',{w:b.w,h:b.h});}
+  for(const id of b.ids){const y=b.L.get(id),x=a.L.get(id);
+    if(!x){if(y.type==='adjust'){const ad=JSON.parse(y.adj);P('adjustLayer.add',{kind:ad.k,params:ad.p},id,'adj');REC.steps[REC.steps.length-1].add=1;REC.created.push(id);}else if(!got)REC.skipped++,got=-99;continue;}
+    if(x.adj!==y.adj&&y.type==='adjust'){P('adjustLayer.set',{params:JSON.parse(y.adj).p},id,'adj');}
+    if(y.f&&x.f){const d={};for(const k in y.f)if(y.f[k]!==x.f[k])d[k]=y.f[k];if(Object.keys(d).length)P('adjust.set',d,id,'f');}
+    if(y.sf.length>x.sf.length){const f=y.sf[y.sf.length-1];P('filter.add',{kind:f.k,noSel:true,...JSON.parse(f.p)},id,'sf'+(y.sf.length-1));}
+    else if(y.sf.length===x.sf.length)y.sf.forEach((f,i)=>{if(f.p!==x.sf[i].p||f.on!==x.sf[i].on)P('filter.set',{index:i,on:f.on!==false,...JSON.parse(f.p)},id,'sf'+i);});
+    else P('filter.set',{index:y.sf.length,remove:true},id);
+    if(x.op!==y.op)P('layer.set',{opacity:y.op},id,'op');
+    if(x.blend!==y.blend)P('layer.blend',{mode:y.blend},id,'blend');}
+  if(!!a.selA!==!!b.selA&&!b.selA)P('select.none',{});else if(a.selA&&b.selA&&a.selA.inv!==b.selA.inv)P('select.invert',{});
+  if(got===0){const ch=b.ids.some(id=>{const x=a.L.get(id);return!x||x.sig!==b.L.get(id).sig;})||a.ids.length!==b.ids.length||(!a.selA&&b.selA);if(ch)REC.skipped++;}
+  return got;}
+(function(){
+  const _c=commit;commit=function(){const lbl=S._lbl;_c.apply(this,arguments);if(!REC.on||REC.busy)return;const b=recSnap();
+    if(REC.explicit){REC.explicit.forEach(s=>recPush(s.cmd,s.args,s.lid));REC.explicit=null;}
+    else if(lbl==='棚拍背景變乾淨'&&REC.lastBg){recPush('image.cleanBackground',{...REC.lastBg},S.sel);}
+    else if(REC.prev)recDiff(REC.prev,b);REC.prev=b;actUI.refresh&&actUI.refresh();};
+  const ex=(c,a,lid)=>{if(REC.on&&!REC.busy)(REC.explicit=REC.explicit||[]).push({cmd:c,args:a,lid});};
+  const w=(name,f)=>{const o=window[name];if(typeof o!=='function')return;window[name]=f(o);};
+  const _af=autoFix;autoFix=function(l){ex('adjust.auto',{},l&&l.id);return _af.apply(this,arguments);};
+  const _ct=canvasTurn;canvasTurn=function(deg,flip){if(flip)ex('canvas.flip',{dir:flip});else ex('canvas.rotate',{deg});return _ct.apply(this,arguments);};
+  const _ss=selectSubject;selectSubject=function(o){ex('select.subject',{add:!!(o&&o.add)});return _ss.apply(this,arguments);};
+  const _sa=selAll;selAll=function(){ex('select.all',{});return _sa.apply(this,arguments);};
+  const _bg=bgCleanApply;bgCleanApply=function(l,o){if(o){const{src,res,...r}=o;REC.lastBg=r;}return _bg.apply(this,arguments);};
+})();
+/* 錄的時候記 layer id；存檔時換成「錄製開始時第幾層」或「錄製中新加的第幾個調整圖層」，播放時對到新文件的圖層 */
+function recOut(s){const o={cmd:s.cmd,args:s.args};if(s.add)o.add=1;if(s.lid!=null&&s.cmd!=='adjustLayer.add'){const i=REC.startIds.indexOf(s.lid),j=REC.created.indexOf(s.lid);if(i>=0)o.ref={s:i};else if(j>=0)o.ref={c:j};}return o;}
+function stepText(s){const c=CMDS[s.cmd];let t=c?c.label.replace(/（.*$/,''):s.cmd;const a=s.args||{};
+  if(s.cmd==='adjustLayer.add'&&ADJ[a.kind])t='加調整圖層：'+ADJ[a.kind].n;else if(s.cmd==='filter.add'&&FILTERS[a.kind])t='加濾鏡：'+(FILTERS[a.kind].n||a.kind);else if(s.cmd==='layer.set'&&a.opacity!=null)t='不透明度 '+Math.round(a.opacity*100)+'%';
+  else if(s.cmd==='image.scale')t='圖片縮放 '+(a.long?'長邊 '+a.long+' 像素':a.percent+'%');else if(s.cmd==='canvas.rotate')t='畫布旋轉 '+a.deg+'°';else if(s.cmd==='layer.blend')t='混合模式：'+((BLENDS.find(b=>b[0]===a.mode)||[])[1]||a.mode);return t;}
+async function actPlay(steps){REC.busy=true;let ok=0;const fail=[];const st=S.layers.map(l=>l.id),cr=[];try{for(const s of steps){try{const a=JSON.parse(JSON.stringify(s.args||{}));if(s.ref){const id=s.ref.s!=null?st[Math.min(s.ref.s,st.length-1)]:cr[s.ref.c];if(id!=null&&S.layers.some(l=>l.id===id)){a.layer=id;if(s.cmd==='filter.add')S.sel=id;}}
+    const r=runCmd(s.cmd,a);if(r&&r.then)await r;if(s.add&&S.sel!=null)cr.push(S.sel);ok++;}catch(e){fail.push(stepText(s)+'：'+e.message);}}}finally{REC.busy=false;}return{ok,fail};}
+async function actRunNamed(name){const a=actList().find(x=>x.name===name);if(!a)throw new Error('找不到動作：'+name);if(!S.layers.length)throw new Error('畫布上還沒有東西');const r=await actPlay(a.steps);S._lbl='動作：'+a.name;S.noWelcome=true;commit();buildProps();return r;}
+async function actBatch(name,files,o){o=o||{};const a=actList().find(x=>x.name===name);if(!a)throw new Error('找不到動作：'+name);if(!files||!files.length)throw new Error('沒有選照片');
+  const save={doc:{...S.doc},sel:S.sel,selA:S.selA,layers:S.layers.slice(),hist:hist.slice(),hi},recOn=REC.on;REC.on=false;const out=[],fails=[],fmt=o.format||'jpg',mime={jpg:'image/jpeg',png:'image/png',webp:'image/webp'}[fmt]||'image/jpeg';
+  try{for(let i=0;i<files.length;i++){const f=files[i];if(o.onProgress)o.onProgress(i,files.length,f.name);
+      S.layers=[];S.selA=null;S.sel=null;S.doc={...S.doc,user:false};let im;try{im=await decodeFile(f);}catch(e){fails.push(f.name+'：讀不到');continue;}addImage(im,f.name.replace(/\.[^.]+$/,''));
+      const r=await actPlay(a.steps);r.fail.forEach(x=>fails.push(f.name+'：'+x));if(o.long>0){const L=Math.max(S.doc.w,S.doc.h);if(L!==+o.long)scaleDoc(+o.long/L);}
+      const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d');if(fmt==='jpg'){c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);}renderDoc(cv,1,false);
+      const blob=await new Promise(res=>cv.toBlob(res,mime,(o.quality||90)/100));out.push({name:f.name.replace(/\.[^.]+$/,'')+(o.suffix==null?'':o.suffix)+'.'+fmt,blob});await new Promise(r=>setTimeout(r,0));}}
+  finally{S.doc=save.doc;S.layers=save.layers;S.sel=save.sel;S.selA=save.selA;hist=save.hist;hi=save.hi;REC.on=recOn;if(hist[hi])restore(hi);else{dirty();buildLayers();buildProps();}if(window.rabyHist)rabyHist.refresh();scheduleSave();}
+  return{out,fails};}
+reg('action.record','開始／停止錄製動作','on（true＝開始、false＝停止）, name（停止時存成這個名字）',a=>{if(a.on){REC.on=true;REC.steps=[];REC.skipped=0;REC.startIds=S.layers.map(l=>l.id);REC.created=[];REC.prev=recSnap();REC.explicit=null;}else{REC.on=false;if(a.name&&REC.steps.length){const v=actList().filter(x=>x.name!==a.name);v.push({name:String(a.name),steps:REC.steps.map(recOut)});actSave(v);}}actUI.refresh&&actUI.refresh();return{steps:REC.steps.length,skipped:REC.skipped};});
+reg('action.play','播放動作（對目前的文件）','name',a=>actRunNamed(a.name).then(r=>{if(r.fail.length)toast('有 '+r.fail.length+' 步沒做成：'+r.fail[0]);return r;}));
+reg('action.list','列出存好的動作','',()=>actList().map(x=>({name:x.name,steps:x.steps.map(stepText)})));
+reg('action.delete','刪除動作','name',a=>{actSave(actList().filter(x=>x.name!==a.name));actUI.refresh&&actUI.refresh();});
+reg('action.batch','批次：很多張照片跑同一個動作再匯出','name, urls（圖片網址陣列）, long（長邊像素，0＝不縮）, format（jpg/png/webp）, quality, zip（預設 true）, noDownload',async a=>{const files=[];for(const u of a.urls||[]){const b=await (await fetch(u)).blob();files.push(new File([b],u.split('/').pop()||'image.png',{type:b.type}));}
+  const r=await actBatch(a.name,files,a);if(!a.noDownload)await actDownload(r.out,a.zip!==false,a.name);return{count:r.out.length,fails:r.fails,sizes:r.out.map(x=>x.blob.size)};});
+async function actDownload(out,zip,name){if(!out.length)return;if(zip&&out.length>1&&window.rabyZip)download(await rabyZip(out),(name||'批次')+'-'+out.length+'張.zip');else for(const x of out){download(x.blob,x.name);await new Promise(r=>setTimeout(r,250));}}
+var actUI=(function(){let box=null,cur=null;
+  function ensure(){if(box)return;box=el('div','actPan');box.style.cssText='position:fixed;right:330px;top:64px;width:290px;max-height:70vh;display:none;flex-direction:column;gap:8px;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 10px 30px #0008);padding:12px;z-index:60;font-size:13px;color:var(--tx,#eee)';
+    document.body.append(box);}
+  function refresh(){if(!box||box.style.display==='none')return;const L=actList();if(!cur||!L.some(x=>x.name===cur))cur=L[0]&&L[0].name;box.textContent='';
+    const h=el('div','');h.style.cssText='display:flex;align-items:center;gap:6px';const t=el('b','','動作');t.style.flex='1';const x=el('button','','✕');x.onclick=()=>toggle(false);h.append(t,x);box.append(h);
+    const tip=el('div','',REC.on?'● 錄製中：照平常操作，做完按「停止並存檔」':'把常做的步驟錄起來，下次一鍵做完，也能一次處理很多張照片');tip.style.cssText='color:'+(REC.on?'#ff6b6b':'var(--mut,#aaa)')+';font-size:12px;line-height:1.5';box.append(tip);
+    if(REC.on){const ls=el('div','');ls.style.cssText='overflow:auto;max-height:40vh;display:flex;flex-direction:column;gap:3px';REC.steps.forEach((s,i)=>{const r=el('div','',(i+1)+'. '+stepText(s));ls.append(r);});if(!REC.steps.length)ls.append(el('div','','（還沒有步驟）'));box.append(ls);
+      if(REC.skipped){const n=el('div','','有 '+REC.skipped+' 個操作沒辦法錄（畫筆、移動、文字、手拉的選取範圍這類跟位置有關的）');n.style.cssText='color:#f0b94b;font-size:12px';box.append(n);}
+      const b1=el('button','','停止並存檔');b1.onclick=async()=>{if(!REC.steps.length){REC.on=false;refresh();return toast('沒有錄到任何步驟');}const n=await rabyAsk('動作名稱','我的動作 '+(actList().length+1));if(n==null)return;runCmd('action.record',{on:false,name:n});cur=n;toast('已存成動作「'+n+'」（'+REC.steps.length+' 步）');refresh();};
+      const b2=el('button','','取消錄製');b2.onclick=()=>{REC.on=false;REC.steps=[];refresh();};const row=el('div','');row.style.cssText='display:flex;gap:6px';row.append(b1,b2);box.append(row);return;}
+    const ls=el('div','');ls.style.cssText='overflow:auto;max-height:22vh;display:flex;flex-direction:column;gap:3px';L.forEach(a=>{const r=el('div','',a.name+'（'+a.steps.length+' 步）');r.style.cssText='padding:5px 8px;border-radius:8px;cursor:pointer;background:'+(a.name===cur?'var(--acc,#31a8ff)':'var(--panel2,#2a2a2a)')+';color:'+(a.name===cur?'#fff':'inherit');r.onclick=()=>{cur=a.name;refresh();};r.ondblclick=()=>play();ls.append(r);});if(!L.length)ls.append(el('div','','（還沒有動作，按「錄製」開始）'));box.append(ls);
+    const A=L.find(a=>a.name===cur);if(A){const st=el('div','');st.style.cssText='overflow:auto;max-height:22vh;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line,#444);padding-top:6px';A.steps.forEach((s,i)=>{const r=el('div','');r.style.cssText='display:flex;gap:4px;align-items:center';const tx=el('span','',(i+1)+'. '+stepText(s));tx.style.flex='1';const d=el('button','','✕');d.title='刪掉這一步';d.style.cssText='padding:0 6px';d.onclick=()=>{A.steps.splice(i,1);actSave(L);refresh();};r.append(tx,d);st.append(r);});box.append(st);}
+    const row=el('div','');row.style.cssText='display:flex;gap:6px;flex-wrap:wrap';const mkb=(t,f,ti)=>{const b=el('button','',t);b.onclick=f;if(ti)b.title=ti;row.append(b);return b;};
+    mkb('● 錄製',()=>{runCmd('action.record',{on:true});refresh();},'開始錄，之後照平常操作');mkb('▶ 播放',play,'對目前的圖跑一次（Ctrl+Z 一步復原）');mkb('批次…',batchUI,'選很多張照片，每張跑這個動作再匯出');
+    mkb('改名',async()=>{if(!A)return;const n=await rabyAsk('新名稱',A.name);if(!n||n===A.name)return;if(L.some(x=>x.name===n))return toast('已經有這個名字');A.name=n;cur=n;actSave(L);refresh();});
+    mkb('刪除',async()=>{if(!A)return;if(!await rabyConfirm('刪除動作「'+A.name+'」？'))return;actSave(L.filter(x=>x!==A));cur=null;refresh();});box.append(row);}
+  async function play(){if(!cur)return;try{const r=await actRunNamed(cur);toast(r.fail.length?'做了 '+r.ok+' 步，'+r.fail.length+' 步沒做成：'+r.fail[0]:'已跑完「'+cur+'」（'+r.ok+' 步），不滿意按 Ctrl+Z');}catch(e){toast(e.message);}}
+  function batchUI(){if(!cur)return toast('先選一個動作');const d=el('dialog','');d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:16px;padding:16px;min-width:340px';
+    const P=JSON.parse(localStorage.getItem('raby_ps_batch')||'{}');d.innerHTML=`<b>批次：每張照片跑「${cur.replace(/</g,'&lt;')}」</b><div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;margin:12px 0;align-items:center"><span>照片</span><input type="file" multiple accept="image/*" id="abF"><span>長邊縮成</span><select id="abL"><option value="0">不縮（原尺寸）</option><option>1080</option><option>1600</option><option>2048</option><option>3000</option></select><span>格式</span><select id="abT"><option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select><span>品質</span><input type="number" id="abQ" min="50" max="100" value="${P.q||90}"><span>檔名後面加</span><input id="abS" value="${P.s==null?'-修':P.s}"><span></span><label><input type="checkbox" id="abZ" ${P.z===false?'':'checked'}> 打包成一個 ZIP</label></div><div id="abP" style="color:var(--mut,#aaa);font-size:12px;min-height:16px"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button id="abC">取消</button><button id="abG" class="pri">開始</button></div>`;
+    document.body.append(d);d.querySelector('#abL').value=String(P.l||0);d.querySelector('#abT').value=P.t||'jpg';d.showModal();d.querySelector('#abC').onclick=()=>{d.close();d.remove();};
+    d.querySelector('#abG').onclick=async()=>{const fs=[...d.querySelector('#abF').files];if(!fs.length)return toast('先選照片');const o={long:+d.querySelector('#abL').value,format:d.querySelector('#abT').value,quality:+d.querySelector('#abQ').value,suffix:d.querySelector('#abS').value,zip:d.querySelector('#abZ').checked};
+      localStorage.setItem('raby_ps_batch',JSON.stringify({l:o.long,t:o.format,q:o.quality,s:o.suffix,z:o.zip}));const g=d.querySelector('#abG');g.disabled=true;
+      try{const r=await actBatch(cur,fs,{...o,onProgress:(i,n,nm)=>{d.querySelector('#abP').textContent='處理中 '+(i+1)+'/'+n+'：'+nm;}});await actDownload(r.out,o.zip,cur);d.close();d.remove();toast('批次完成 '+r.out.length+' 張'+(r.fails.length?'，'+r.fails.length+' 個問題：'+r.fails[0]:''));}catch(e){toast(e.message);g.disabled=false;}};}
+  function toggle(on){ensure();if(on==null)on=box.style.display==='none';box.style.display=on?'flex':'none';const b=document.getElementById('bAct');if(b)b.classList.toggle('on',on);if(on)refresh();}
+  const b=document.createElement('button');b.id='bAct';b.textContent='動作';b.title='動作：錄下常做的步驟、一鍵重播、批次處理很多張（Alt+F9）';b.onclick=()=>toggle();const ref=document.getElementById('bRedo');if(ref)ref.after(b);
+  addEventListener('keydown',e=>{if(e.key==='F9'&&e.altKey){e.preventDefault();toggle();}});
+  return{refresh,toggle};})();
