@@ -2979,3 +2979,38 @@ window.lrRedEye=(function(){
   reg('photo.cullPanel','打開智慧挑片視窗','',()=>({nocommit:true,result:(ui(),true)}));
   const ref=document.getElementById('bSurvey');if(ref){const b=el('button','','智慧挑片');b.id='bCull';b.title='幫你初篩：連拍分組挑最清楚的、標出模糊和過曝的';b.onclick=ui;ref.after(b);}
 })();
+
+/* v397 放大照片（像「增強：超級解析度」的做法，但不是 AI）：Lanczos-3 插值放大 1.5-4 倍＋細的銳利化（差異 2 以下不動，不放大雜訊），
+   結果存成新照片加在底片條最後（原照片不動），調整照抄過去（座標都是 0-1，所以裁切、遮罩、去除雜物位置照樣對）。 */
+(function(){
+  const sinc=x=>{if(x===0)return 1;const a=Math.PI*x;return Math.sin(a)/a;},lz=x=>(x<=-3||x>=3)?0:sinc(x)*sinc(x/3);
+  function taps(n,m){const k=n/m,W=[];for(let o=0;o<m;o++){const c=(o+.5)*k-.5,i0=Math.floor(c)-2,w=[];let s=0;for(let j=0;j<6;j++){const v=lz(c-(i0+j));w.push(v);s+=v;}W.push({i0,w:w.map(v=>v/s)});}return W;}
+  const tick=()=>new Promise(r=>setTimeout(r));
+  async function resize(src,W,H,W2,H2,prog){const tx=taps(W,W2),ty=taps(H,H2),mid=new Uint8ClampedArray(W2*H*4),out=new Uint8ClampedArray(W2*H2*4);
+    for(let y=0;y<H;y++){const ro=y*W*4,mo=y*W2*4;for(let x=0;x<W2;x++){const t=tx[x];let r=0,g=0,b=0,a=0;for(let j=0;j<6;j++){let i=t.i0+j;if(i<0)i=0;else if(i>=W)i=W-1;const p=ro+i*4,w=t.w[j];r+=src[p]*w;g+=src[p+1]*w;b+=src[p+2]*w;a+=src[p+3]*w;}const q=mo+x*4;mid[q]=r;mid[q+1]=g;mid[q+2]=b;mid[q+3]=a;}
+      if(y%300===299){prog&&prog(Math.round(y/H*45));await tick();}}
+    for(let y=0;y<H2;y++){const t=ty[y],qo=y*W2*4,rows=t.w.map((w,j)=>{let i=t.i0+j;if(i<0)i=0;else if(i>=H)i=H-1;return i*W2*4;});
+      for(let x=0;x<W2*4;x++){let v=0;for(let j=0;j<6;j++)v+=mid[rows[j]+x]*t.w[j];out[qo+x]=v;}
+      if(y%300===299){prog&&prog(45+Math.round(y/H2*45));await tick();}}
+    return out;}
+  function sharpenData(d,W,H,amt,rad){if(!amt)return;const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.putImageData(new ImageData(d,W,H),0,0);
+    const b=document.createElement('canvas');b.width=W;b.height=H;const y=b.getContext('2d',{willReadFrequently:true});y.filter='blur('+rad.toFixed(2)+'px)';y.drawImage(c,0,0);const bd=y.getImageData(0,0,W,H).data,k=amt/100*1.6;
+    for(let i=0;i<d.length;i+=4){for(let ch=0;ch<3;ch++){const df=d[i+ch]-bd[i+ch];if(df>2||df<-2)d[i+ch]=d[i+ch]+df*k;}}}
+  async function enlarge(ids,o){o=o||{};let s=+(o.scale||2);if(!(s>=1.1&&s<=4))throw new Error('放大倍數要在 1.1 到 4 倍之間');const sh=o.sharpen==null?30:+o.sharpen,max=+(o.max||60e6);
+    const list=(ids&&ids.length?ids:[L.cur]).map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);if(!list.length)throw new Error('先選要放大的照片');
+    const done=[];for(const p of list){let bm;try{bm=await createImageBitmap(p.file,{imageOrientation:'from-image'});}catch(e){bm=p.bm;}if(!bm)throw new Error('讀不到照片「'+p.name+'」');
+      const W=bm.width,H=bm.height;let k=s;if(W*H*k*k>max)k=Math.sqrt(max/(W*H));const W2=Math.round(W*k),H2=Math.round(H*k);if(k<1.05)throw new Error('「'+p.name+'」已經很大了（'+W+'×'+H+'），再放大會超過 '+Math.round(max/1e6)+'00 萬像素');
+      const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bm,0,0);const src=x.getImageData(0,0,W,H).data;
+      const prog=v=>{if(!o.quiet)toast('放大「'+p.name+'」 '+v+'%');};
+      const out=await resize(src,W,H,W2,H2,prog);sharpenData(out,W2,H2,sh,Math.max(.6,k*.45));
+      const oc=document.createElement('canvas');oc.width=W2;oc.height=H2;oc.getContext('2d').putImageData(new ImageData(out,W2,H2),0,0);
+      const blob=await new Promise(r=>oc.toBlob(r,'image/jpeg',.95)),base=(p.name||'照片').replace(/\.(jpe?g|png|webp|tiff?|heic|avif|gif|bmp)$/i,''),file=new File([blob],base+'_放大'+(Math.round(k*10)/10)+'x.jpg',{type:'image/jpeg'});
+      const before=L.photos.length;await addFiles([file]);const np=L.photos[before];if(np){np.s=JSON.parse(JSON.stringify(p.s));np.s.pre=p.s.pre?JSON.parse(JSON.stringify(p.s.pre)):p.s.pre;done.push({id:np.id,from:p.id,w:W2,h:H2,scale:Math.round(k*100)/100,capped:k<s});}}
+    if(done.length){L.cur=done[done.length-1].id;if(typeof render==='function')render();if(typeof buildStrip==='function')buildStrip();if(typeof syncUI==='function')syncUI();if(typeof commit==='function')commit();if(window.rabyHist){try{const H=RABY_HIST.list();if(H[H.length-1])H[H.length-1].label='放大照片';rabyHist.refresh();}catch(e){}}}
+    return done;}
+  reg('photo.enlarge','放大照片：Lanczos 插值＋細銳利化，存成新照片（不是 AI 超級解析度）','ids（不給＝目前這張）, scale（1.1-4，預設 2）, sharpen（0-100，預設 30）, max（最多幾像素，預設 6000 萬）',a=>enlarge(a.ids||(L.sel&&L.sel.size>1?[...L.sel]:null),a));
+  async function ui(){if(!L.photos.length)return toast('請先加照片');const r=await rabyChoose('放大照片（存成新的一張，原照片不動）',[['2','2 倍（印大張、裁很多時）'],['1.5','1.5 倍'],['3','3 倍'],['4','4 倍（只適合小照片）']],{check:['放大後稍微銳利一點',true]});if(!r||!r.value)return;
+    try{const d=await enlarge(L.sel&&L.sel.size>1?[...L.sel]:null,{scale:+r.value,sharpen:r.checked?30:0});toast('完成：'+d.map(q=>q.w+'×'+q.h+(q.capped?'（太大，只放到 '+q.scale+' 倍）':'')).join('、')+'。是插值放大，不會長出原本沒有的細節');}catch(e){toast(e.message);}}
+  const ref=document.getElementById('bFocus')||document.getElementById('bPano')||document.getElementById('bHdr');if(ref){const b=el('button','','放大照片');b.id='bEnlarge';b.title='把照片放大 1.5-4 倍存成新的一張（印大尺寸、裁切太多時用；是插值放大，不是 AI 生成細節）';b.onclick=ui;ref.after(b);}
+  window.lrEnlarge={enlarge};
+})();
