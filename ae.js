@@ -2963,3 +2963,91 @@ var aePcReset;
     b3.onclick=()=>{try{const r=bake(l);C._lbl='表達式轉成關鍵影格';commit();buildProps();toast('已轉成關鍵影格：'+Object.entries(r.keys).map(([k,n])=>k+' '+n+' 格').join('、'));}catch(e){toast(e.message);}};
     w.append(row('小幫手',b1,b2),row('',b3));box.append(w);};
 })();
+
+/* v401 光芒（體積光，像動畫軟體的 Shine、Film Impact 的光線效果，做法自己寫）：l.ray={len 光線長度 %,int 強度 %,thr 只取亮處（0＝整層都發光）,col 光的顏色（''＝照原本顏色）,sx,sy 光源位置（圖層外框的 %，50,50＝中間）,an none/sweep 光源掃過/pulse 一閃一閃/burst 衝出去,p}（換新物件）。
+   drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層→把這層縮小（預覽 1/3、匯出 1/2）取亮的地方、上色→從光源往外放大疊很多份（lighter，越外面越淡）＝放射光線→原本畫面墊回→光線用 lighter 疊上去。
+   用圖層開始後的秒數算動畫，匯出每次一樣。選了圖層、停著時畫面上有十字（光源），可以拖。 */
+(function(){
+  const keep=document.createElement('canvas'),A=document.createElement('canvas'),Rc=document.createElement('canvas'),T=document.createElement('canvas');
+  const fitTo=(c,w,h)=>{if(c.width!==w||c.height!==h){c.width=w;c.height=h;}};
+  const PRE={shine:['白色光芒',{len:45,int:120,thr:55,col:'#ffffff',sx:50,sy:50,an:'none'}],
+    gold:['金色光芒',{len:55,int:140,thr:45,col:'#ffc861',sx:50,sy:50,an:'none'}],
+    sun:['陽光從上面照下來',{len:70,int:110,thr:40,col:'#fff1cc',sx:50,sy:-30,an:'none'}],
+    neon:['霓虹（照原本顏色）',{len:35,int:170,thr:25,col:'',sx:50,sy:50,an:'none'}],
+    sweep:['光源掃過',{len:50,int:130,thr:45,col:'#ffffff',sx:50,sy:50,an:'sweep'}],
+    pulse:['一閃一閃',{len:45,int:140,thr:45,col:'#ffffff',sx:50,sy:50,an:'pulse'}],
+    burst:['光線衝出去（進場）',{len:90,int:180,thr:20,col:'#ffffff',sx:50,sy:50,an:'burst'}]};
+  const AN={none:'不動',sweep:'光源從左掃到右',pulse:'一閃一閃',burst:'衝出去再變小'};
+  const sm=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  const hex=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');return m?[parseInt(m[1].slice(0,2),16),parseInt(m[1].slice(2,4),16),parseInt(m[1].slice(4),16)]:null;};
+  /* 這個時間的光源位置、長度、強度 */
+  function params(l,t){const G=l.ray,s=Math.max(0,t-l.in),D=Math.max(.01,l.out-l.in);let sx=G.sx??50,sy=G.sy??50,len=(G.len??45)/100,int=(G.int??120)/100;
+    if(G.an==='sweep')sx=-20+140*sm(s/D);
+    else if(G.an==='pulse')int*=.5+.5*(.5+.5*Math.sin(s*Math.PI*2*1.2-Math.PI/2));
+    else if(G.an==='burst'){const k=sm(Math.min(1,s/.8));len*=.15+.85*k;int*=1+1.2*(1-Math.abs(2*k-1));}
+    return{sx,sy,len,int};}
+  function srcPt(l,P){const b=l._bb;return[b.x+(P.sx/100-.5)*b.w,b.y+(P.sy/100-.5)*b.h];}
+  function rays(l,t){const b=l._bb;if(!b||!(b.w>0))return;const G=l.ray,P=params(l,t);if(P.int<=0.001||P.len<=0)return;
+    const W=cv.width,H=cv.height,q=exporting?.5:.25,w=Math.max(2,Math.round(W*q)),h=Math.max(2,Math.round(H*q));
+    fitTo(A,w,h);const a=A.getContext('2d',{willReadFrequently:true});a.setTransform(1,0,0,1,0,0);a.globalAlpha=1;a.globalCompositeOperation='copy';a.drawImage(cv,0,0,w,h);a.globalCompositeOperation='source-over';
+    const thr=(G.thr??50)/100,col=hex(G.col);
+    if(thr>0||col){const im=a.getImageData(0,0,w,h),d=im.data;for(let i=0;i<d.length;i+=4){const al=d[i+3];if(!al)continue;
+      const L=(.299*d[i]+.587*d[i+1]+.114*d[i+2])/255,k=thr>0?sm((L-thr+.12)/.24):1;if(k<=0){d[i+3]=0;continue;}d[i+3]=al*k;if(col){d[i]=col[0];d[i+1]=col[1];d[i+2]=col[2];}}a.putImageData(im,0,0);}
+    const sp=srcPt(l,P),px=sp[0]*q,py=sp[1]*q,n=exporting?10:8,M=1+P.len*3,N=w*h;
+    /* 用浮點數自己疊（canvas 一份一份淡淡疊會因為 8 位元四捨五入出現一圈一圈的灰框）：三次放大疊加，第一次照距離變淡，後面兩次把每份之間的空隙補平 */
+    const d0=a.getImageData(0,0,w,h).data;let src=new Float32Array(N*4);for(let i=0;i<N*4;i+=4){const al=d0[i+3]/255;src[i]=d0[i]*al;src[i+1]=d0[i+1]*al;src[i+2]=d0[i+2]*al;src[i+3]=al;}
+    const bbOf=S=>{let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y++){const r0=y*w*4;for(let x=0;x<w;x++)if(S[r0+x*4+3]>.0005){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;y1=y;}}return x1<0?null:[x0,y0,x1+1,y1+1];};
+    const pass=(S,g,decay,gain)=>{const D=new Float32Array(N*4);let tw=0;const B=bbOf(S);if(!B)return D;const ws=[];for(let i=0;i<n;i++){const f=i/(n-1),wt=decay?Math.pow(1-f,2.2):1;ws.push(wt);tw+=wt;}
+      for(let k=0;k<n;k++){const wk=ws[k]/tw*gain;if(wk<=1e-5)continue;const sc=Math.pow(g,k/(n-1)),is=1/sc,ya=Math.max(0,Math.floor(py+(B[1]-1-py)*sc)),yb=Math.min(h,Math.ceil(py+(B[3]+1-py)*sc)),xa=Math.max(0,Math.floor(px+(B[0]-1-px)*sc)),xb=Math.min(w,Math.ceil(px+(B[2]+1-px)*sc));
+        for(let y=ya;y<yb;y++){const sy=py+(y+.5-py)*is-.5;if(sy<0||sy>h-1)continue;const y0=sy|0,fy=sy-y0,y1=Math.min(h-1,y0+1);
+          const x0s=px+(.5-px)*is-.5;for(let x=xa;x<xb;x++){const sx=x0s+x*is;if(sx<0||sx>w-1)continue;const x0=sx|0,fx=sx-x0,x1=Math.min(w-1,x0+1);
+            const i00=(y0*w+x0)*4,i01=(y0*w+x1)*4,i10=(y1*w+x0)*4,i11=(y1*w+x1)*4,w00=(1-fx)*(1-fy)*wk,w01=fx*(1-fy)*wk,w10=(1-fx)*fy*wk,w11=fx*fy*wk,o=(y*w+x)*4;
+            D[o]+=S[i00]*w00+S[i01]*w01+S[i10]*w10+S[i11]*w11;D[o+1]+=S[i00+1]*w00+S[i01+1]*w01+S[i10+1]*w10+S[i11+1]*w11;D[o+2]+=S[i00+2]*w00+S[i01+2]*w01+S[i10+2]*w10+S[i11+2]*w11;D[o+3]+=S[i00+3]*w00+S[i01+3]*w01+S[i10+3]*w10+S[i11+3]*w11;}}}
+      return D;};
+    const g2=Math.pow(M,1/(n-1)),g3=Math.pow(g2,1/(n-1));
+    src=pass(src,M,true,Math.min(n,P.int*2.2));src=pass(src,g2,false,1);src=pass(src,g3,false,1);
+    fitTo(Rc,w,h);const r=Rc.getContext('2d');const out=r.createImageData(w,h),od=out.data;
+    for(let i=0;i<N*4;i+=4){let R0=src[i],G0=src[i+1],B0=src[i+2];const mx=Math.max(R0,G0,B0);if(mx<.3)continue;if(mx>255){const ex=(mx-255)*.6;R0+=ex;G0+=ex;B0+=ex;}od[i]=R0;od[i+1]=G0;od[i+2]=B0;od[i+3]=255;}/* 不透明的加亮值（疊上去時用 lighter，黑＝不加），太亮的地方往白色溢出 */
+    r.putImageData(out,0,0);}
+  const on=l=>l&&l.ray&&l.type!=='camera'&&l.type!=='audio'&&!l.nul;
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fitTo(keep,cv.width,cv.height);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;let ok=false;
+    try{rays(l,t0);ok=true;}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);
+    if(ok&&bb&&bb.w>0){ctx.globalCompositeOperation='lighter';ctx.imageSmoothingQuality='high';ctx.drawImage(Rc,0,0,cv.width,cv.height);}ctx.restore();l._bb=bb;return r;};
+  /* 光源十字（只在編輯時）*/
+  const _dr=draw;draw=function(){const r=_dr.apply(this,arguments);try{const l=sel();if(on(l)&&l._bb&&!C.playing&&!exporting&&C.t>=l.in&&C.t<l.out){const p=srcPt(l,params(l,C.t)),s=Math.max(10,cv.width/90);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.lineWidth=Math.max(2,cv.width/600);ctx.strokeStyle='#000a';ctx.beginPath();ctx.arc(p[0],p[1],s*.6,0,Math.PI*2);ctx.moveTo(p[0]-s,p[1]);ctx.lineTo(p[0]+s,p[1]);ctx.moveTo(p[0],p[1]-s);ctx.lineTo(p[0],p[1]+s);ctx.stroke();
+    ctx.lineWidth/=2;ctx.strokeStyle='#ffd400';ctx.stroke();ctx.restore();}}catch(e){}return r;};
+  const ptOf=e=>{const rc=cv.getBoundingClientRect();return[(e.clientX-rc.left)/rc.width*cv.width,(e.clientY-rc.top)/rc.height*cv.height];};
+  cv.addEventListener('pointerdown',e=>{if(e.button||C.playing)return;const l=sel();if(!on(l)||!l._bb||C.t<l.in||C.t>=l.out||l.ray.an==='sweep')return;const p=ptOf(e),s=srcPt(l,params(l,C.t)),rc=cv.getBoundingClientRect(),tol=12*cv.width/rc.width;
+    if(Math.hypot(p[0]-s[0],p[1]-s[1])>tol)return;e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);let moved=false;const b=l._bb;
+    const mv=ev=>{const q=ptOf(ev);l.ray={...l.ray,sx:Math.round(((q[0]-b.x)/b.w+.5)*1000)/10,sy:Math.round(((q[1]-b.y)/b.h+.5)*1000)/10};delete l.ray.p;moved=true;draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved){C._lbl='光芒';commit();buildProps();}};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  const num=(v,lo,hi,k)=>{const n=+v;if(!isFinite(n))throw new Error(k+' 要是數字');return Math.max(lo,Math.min(hi,n));};
+  function setRay(l,a){if(!l||l.type==='camera'||l.type==='audio'||l.nul)throw new Error('這種圖層不能加光芒');a=a||{};if(a.off||a.preset==='none'){delete l.ray;return{off:true};}
+    let g={...(l.ray||PRE.shine[1])};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));g={...p[1],p:a.preset};}
+    const M={length:['len',0,200],intensity:['int',0,400],threshold:['thr',0,95],x:['sx',-200,300],y:['sy',-200,300]};let custom=false;
+    for(const k in M)if(a[k]!=null){g[M[k][0]]=num(a[k],M[k][1],M[k][2],k);custom=true;}
+    if(a.color!=null){if(a.color===''||a.color==='original'||a.color==='原本'){g.col='';}else{const c=String(a.color).startsWith('#')?a.color:'#'+a.color;if(!hex(c))throw new Error('color 要是 #色碼 或 original');g.col=c.toLowerCase();}custom=true;}
+    if(a.anim!=null){if(!AN[a.anim])throw new Error('anim 要是 '+Object.keys(AN).join('、'));g.an=a.anim;custom=true;}
+    if(custom&&!a.preset)delete g.p;l.ray=g;return{...g};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.rays','光芒（體積光）：從光源往外放射的光線，可以只讓亮的地方發光、換光的顏色、光源掃過或一閃一閃','layer, preset（'+Object.keys(PRE).join('／')+'／none）, length（光線長度 %）, intensity（強度 %）, threshold（只取亮處 0-95，0＝整層都發光）, color（#色碼 或 original＝照原本顏色）, x, y（光源位置，圖層外框的 %，50,50＝中間）, anim（'+Object.keys(AN).join('／')+'）, off',
+    a=>{a=a||{};const l=pick(a);if(!l)throw new Error('找不到圖層');const r=setRay(l,a);C._lbl='光芒';draw();return r;});
+  window.aeRays={PRE,AN,setRay,params};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','rayBox');box.append(el('h4','','光芒（從光源放射的光線）'));const run=a=>{try{setRay(l,a);C._lbl='光芒';commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeRay';s.append(new Option('不加','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.ray&&!l.ray.p)s.append(new Option('自訂','custom'));
+    s.value=l.ray?(l.ray.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.ray){const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.ray||{})[k]??0,v=>{if(l.ray){l.ray={...l.ray,[k]:v};delete l.ray.p;C._lbl='光芒';draw();}},mn,mx,st)));
+      R('光線長度','len',0,150,1);R('強度','int',0,300,1);R('只取亮處','thr',0,90,1);R('光源左右 %','sx',-100,200,1);R('光源上下 %','sy',-100,200,1);
+      const c=el('input');c.type='color';c.id='aeRayCol';c.value=l.ray.col||'#ffffff';c.oninput=()=>{l.ray={...l.ray,col:c.value};delete l.ray.p;draw();};c.onchange=()=>{C._lbl='光芒';commit();buildProps();};
+      const o=el('input');o.type='checkbox';o.id='aeRayOrig';o.checked=!l.ray.col;o.onchange=()=>run({color:o.checked?'original':(c.value||'#ffffff')});
+      const ol=el('label');ol.style.cssText='display:flex;gap:4px;align-items:center;font-size:12px';ol.append(o,document.createTextNode('照原本顏色'));box.append(row('光的顏色',c,ol));
+      const an=el('select');an.id='aeRayAn';Object.entries(AN).forEach(([k,v])=>an.append(new Option(v,k)));an.value=l.ray.an||'none';an.onchange=()=>{run({anim:an.value});an.blur();};box.append(row('動畫',an));
+      box.append(el('div','hint','畫面上的黃色十字＝光源，可以拖。光線是加亮疊上去的（只會變亮），數值不能做關鍵影格；要動起來用「動畫」。'));}
+    const at=P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
