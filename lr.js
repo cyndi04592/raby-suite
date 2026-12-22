@@ -1866,3 +1866,59 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   reg('export.webGallery','把照片做成網頁相簿（index.html＋大圖＋縮圖的 ZIP），可讓客戶挑片','ids、which（auto／all／sel）、title、sub、long（大圖長邊）、thumb、q（品質）、theme（dark／light）、cap（name／none）、stars、pick、wm（浮水印文字）、noDownload',a=>make(a||{}));
   window.lrWebGallery={make,page};
 })();
+/* v255 匯出大小和格式（像照片管理軟體的匯出：長邊／短邊／百萬像素／寬×高／印刷尺寸＋解析度、TIFF、WebP、不放大）：
+   設定 localStorage `raby_lr_size`＝{mode:'preset'|'long'|'short'|'mp'|'wh'|'print',long,short,mp,w,h,cw,ch（公分）,ppi,enlarge}。
+   做法：mode 不是 preset 時 renderBlob 先用原尺寸算（#expSide 暫時當作原尺寸），在 lrPost（輸出銳利化、浮水印）之前把畫布縮到要的大小（一次縮一半以內，畫質好），所以銳利化照最後大小算。
+   格式：JPG（JFIF 寫入解析度 ppi，印刷店看得到）、PNG（pHYs 寫解析度）、WebP、TIFF（自己寫：8 位元 RGB 不壓縮，帶解析度）。 */
+(function(){
+  const KEY='raby_lr_size';const DEF={mode:'preset',long:3000,short:1080,mp:12,w:1920,h:1080,cw:15,ch:10,ppi:300,enlarge:false};
+  let Z={...DEF};try{Z={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')};}catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(Z));}catch(e){}};
+  function scaleOf(W,H){const mx=Math.max(W,H),mn=Math.min(W,H);let s=1;
+    if(Z.mode==='long')s=Z.long/mx;else if(Z.mode==='short')s=Z.short/mn;else if(Z.mode==='mp')s=Math.sqrt(Z.mp*1e6/(W*H));else if(Z.mode==='wh')s=Math.min(Z.w/W,Z.h/H);
+    else if(Z.mode==='print'){let a=Z.cw/2.54*Z.ppi,b=Z.ch/2.54*Z.ppi;if((W>=H)!==(a>=b))[a,b]=[b,a];s=Math.min(a/W,b/H);}
+    if(!Z.enlarge)s=Math.min(1,s);return s;}
+  function resizeTo(c,w,h){let cur=c,cw=c.width,ch=c.height;while(cw/2>=w&&ch/2>=h){const t=document.createElement('canvas');t.width=Math.round(cw/2);t.height=Math.round(ch/2);const x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,t.width,t.height);cur=t;cw=t.width;ch=t.height;}
+    const t=document.createElement('canvas');t.width=w;t.height=h;const x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,w,h);c.width=w;c.height=h;c.getContext('2d').drawImage(t,0,0);}
+  let lastOut=null;
+  const _post=window.lrPost;window.lrPost=async function(c,p){if(Z.mode!=='preset'){const s=scaleOf(c.width,c.height);if(Math.abs(s-1)>1e-3){resizeTo(c,Math.max(1,Math.round(c.width*s)),Math.max(1,Math.round(c.height*s)));}}lastOut=c;return _post?_post.apply(this,arguments):undefined;};
+  function tiff(c,ppi){const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,n=w*h*3,ent=11,ifd=8,dataOff=ifd+2+ent*12+4,bpsOff=dataOff,resOff=bpsOff+6,img=resOff+16,buf=new ArrayBuffer(img+n),v=new DataView(buf),u=new Uint8Array(buf);
+    v.setUint16(0,0x4949);v.setUint16(2,42,true);v.setUint32(4,ifd,true);v.setUint16(ifd,ent,true);let o=ifd+2;const E=(tag,type,cnt,val)=>{v.setUint16(o,tag,true);v.setUint16(o+2,type,true);v.setUint32(o+4,cnt,true);if(type===3&&cnt===1)v.setUint16(o+8,val,true);else v.setUint32(o+8,val,true);o+=12;};
+    E(256,4,1,w);E(257,4,1,h);E(258,3,3,bpsOff);E(259,3,1,1);E(262,3,1,2);E(273,4,1,img);E(277,3,1,3);E(278,4,1,h);E(279,4,1,n);E(282,5,1,resOff);E(283,5,1,resOff+8);
+    /* ResolutionUnit 沒寫＝預設英吋 */v.setUint32(o,0,true);
+    [8,8,8].forEach((b,i)=>v.setUint16(bpsOff+i*2,b,true));v.setUint32(resOff,Math.round(ppi),true);v.setUint32(resOff+4,1,true);v.setUint32(resOff+8,Math.round(ppi),true);v.setUint32(resOff+12,1,true);
+    for(let i=0,j=img;i<w*h;i++){u[j++]=d[i*4];u[j++]=d[i*4+1];u[j++]=d[i*4+2];}return new Blob([buf],{type:'image/tiff'});}
+  async function jpgDpi(b,ppi){const u=new Uint8Array(await b.arrayBuffer());if(u[2]===0xFF&&u[3]===0xE0&&u[6]===0x4A&&u[7]===0x46){u[13]=1;u[14]=ppi>>8&255;u[15]=ppi&255;u[16]=ppi>>8&255;u[17]=ppi&255;}return new Blob([u],{type:'image/jpeg'});}
+  const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return b=>{let c=0xFFFFFFFF;for(const x of b)c=t[(c^x)&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;};})();
+  async function pngDpi(b,ppi){const u=new Uint8Array(await b.arrayBuffer()),ppm=Math.round(ppi/0.0254),ch=new Uint8Array(21),v=new DataView(ch.buffer);v.setUint32(0,9);ch.set([0x70,0x48,0x59,0x73],4);v.setUint32(8,ppm);v.setUint32(12,ppm);ch[16]=1;v.setUint32(17,CRC(ch.subarray(4,17)));
+    const at=8+25;/* IHDR 後面 */return new Blob([u.subarray(0,at),ch,u.subarray(at)],{type:'image/png'});}
+  const ppiNow=()=>Z.mode==='print'?Z.ppi:(Z.ppi||300);
+  const _rb=renderBlob;renderBlob=async function(p){const fs=$('#expFmt'),fmt=fs?fs.value:'image/jpeg',side=$('#expSide');let restore=null;
+    if(fmt==='image/tiff'&&fs){fs.value='image/png';restore=()=>{fs.value='image/tiff';};}
+    lastOut=null;let r;try{r=await _rb.apply(this,arguments);}finally{if(restore)restore();}
+    if(!r||!r.blob)return r;const base=r.name.replace(/\.[a-z]+$/i,'');
+    if(fmt==='image/tiff'&&lastOut){r.blob=tiff(lastOut,ppiNow());r.name=base+'.tif';}
+    else if(fmt==='image/webp'){r.name=base+'.webp';}
+    else if(r.blob.type==='image/jpeg'){try{r.blob=await jpgDpi(r.blob,ppiNow());}catch(e){}}
+    else if(r.blob.type==='image/png'){try{r.blob=await pngDpi(r.blob,ppiNow());}catch(e){}}
+    return r;};
+  // 介面：格式加 WebP／TIFF，大小加「自訂…」
+  const fs=$('#expFmt'),sd=$('#expSide');if(fs){fs.append(new Option('WebP','image/webp'),new Option('TIFF（印刷、無損）','image/tiff'));}
+  let box=null;function ui(){if(!sd)return;if(![...sd.options].some(o=>o.value==='custom'))sd.append(new Option('自訂…','custom'));if(!box){box=el('div','expSz');box.id='expSz';box.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin:4px 0';sd.closest('.srow').after(box);}
+    sd.value=Z.mode==='preset'?(sd.value==='custom'?'99999':sd.value):'custom';box.style.display=Z.mode==='preset'?'none':'flex';box.innerHTML='';
+    const m=document.createElement('select');m.id='expMode';[['long','長邊'],['short','短邊'],['mp','總像素（百萬）'],['wh','放進寬×高'],['print','印刷尺寸（公分）']].forEach(([v,t])=>m.append(new Option(t,v)));m.value=Z.mode==='preset'?'long':Z.mode;m.onchange=()=>{Z.mode=m.value;save();ui();};box.append(m);
+    const num=(k,w,st)=>{const i=document.createElement('input');i.type='number';i.step=st||1;i.value=Z[k];i.dataset.k=k;i.style.width=(w||64)+'px';i.onchange=()=>{const v=+i.value;if(v>0){Z[k]=v;save();}i.blur();hint();};return i;};
+    const sp=t=>{const s=document.createElement('span');s.textContent=t;return s;};
+    if(Z.mode==='long')box.append(num('long'),sp('像素'));else if(Z.mode==='short')box.append(num('short'),sp('像素'));else if(Z.mode==='mp')box.append(num('mp',56,.5),sp('百萬像素'));
+    else if(Z.mode==='wh')box.append(num('w'),sp('×'),num('h'),sp('像素'));else if(Z.mode==='print')box.append(num('cw',52,.1),sp('×'),num('ch',52,.1),sp('公分'));
+    box.append(sp('解析度'),num('ppi',52),sp('ppi'));const ck=document.createElement('label');const ci=document.createElement('input');ci.type='checkbox';ci.checked=!!Z.enlarge;ci.id='expEnl';ci.onchange=()=>{Z.enlarge=ci.checked;save();hint();};ck.append(ci,' 小照片也放大');box.append(ck);
+    const h=document.createElement('div');h.className='hint';h.id='expSzHint';h.style.cssText='width:100%;opacity:.7';box.append(h);hint();}
+  function hint(){const h=document.getElementById('expSzHint');if(!h)return;const p=typeof cur==='function'?cur():null;if(!p||!p.bm){h.textContent='';return;}const W=p.ow||p.bm.width,H=p.oh||p.bm.height,s=scaleOf(W,H),w=Math.round(W*s),hh=Math.round(H*s);
+    h.textContent=`這張（未裁切）約 ${w}×${hh} 像素`+(Z.ppi?`，印出約 ${(w/Z.ppi*2.54).toFixed(1)}×${(hh/Z.ppi*2.54).toFixed(1)} 公分（${Z.ppi} ppi）`:'')+(s>=1&&!Z.enlarge&&Z.mode!=='preset'?'，原圖比較小不會放大':'');}
+  if(sd){sd.addEventListener('change',()=>{if(sd.value==='custom'){if(Z.mode==='preset')Z.mode='long';}else Z.mode='preset';save();ui();});ui();}
+  reg('export.size','匯出大小：長邊、短邊、總像素、放進寬×高、印刷尺寸（公分＋ppi），解析度寫進檔案','mode（preset／long／short／mp／wh／print）, long, short, mp, w, h, cw, ch（公分）, ppi, enlarge',a=>{a=a||{};
+    if(a.mode!=null){if(!['preset','long','short','mp','wh','print'].includes(a.mode))throw new Error('mode 要是 preset、long、short、mp、wh、print');Z.mode=a.mode;}
+    ['long','short','mp','w','h','cw','ch','ppi'].forEach(k=>{if(a[k]!=null){const v=+a[k];if(!(v>0))throw new Error(k+' 要大於 0');Z[k]=v;}});if(a.enlarge!=null)Z.enlarge=!!a.enlarge;save();ui();return{...Z};});
+  reg('export.format','匯出格式：jpg／png／webp／tiff','format',a=>{const m={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',tiff:'image/tiff',tif:'image/tiff'}[String((a||{}).format||'').toLowerCase()];if(!m)throw new Error('format 要是 jpg、png、webp、tiff');if(fs)fs.value=m;return m;});
+  window.lrExportSize={scaleOf,tiff,get:()=>({...Z})};
+})();
