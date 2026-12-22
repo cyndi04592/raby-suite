@@ -626,7 +626,7 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
   const a=out.indexOf('['),b=out.lastIndexOf(']');if(a<0||b<=a)throw new Error('AI 沒有給出可以執行的動作');let list;try{list=JSON.parse(out.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}
   const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('AI 判斷這件事目前做不到');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
 (function(){const go=()=>{const t=$('#aiCmd').value.trim();if(!t)return toast('先打你想怎麼改');aiRun($('#aiCmdGo'),async()=>{await aiCommand(t);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});})();
-window.raby={run:(id,args)=>{try{runCmd(id,args);S.noWelcome=true;commit();}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:docSummary};
+window.raby={run:(id,args)=>{try{const r=runCmd(id,args);S.noWelcome=true;commit();return r;}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:docSummary};
 window.RABY_EXPORT=()=>new Promise(res=>{if(!S.objs.length){toast('畫板上還沒有東西');return res(null);}const bd=curBoard(),u=URL.createObjectURL(new Blob([toSVG(bd)],{type:'image/svg+xml'})),im=new Image();im.onload=()=>{const k=Math.min(2,4096/Math.max(bd.w,bd.h)),c=document.createElement('canvas');c.width=Math.round(bd.w*k);c.height=Math.round(bd.h*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>res(b?{blob:b,name:'raby-ai.png'}:null),'image/png');};im.onerror=()=>{URL.revokeObjectURL(u);res(null);};im.src=u;});
 window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
 
@@ -1981,4 +1981,50 @@ function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=
   reg('objects.keyObject','設定主要物件（對齊、間距以它為準）','object（物件 id，要在目前選取裡；不給或 null＝取消）',a=>{if(a.object==null){S.keyObj=null;render();return null;}const o=byId(a.object);if(!o||!S.sel.includes(o.id))throw new Error('主要物件要在目前選取的物件裡');S.keyObj=unitOf(o);render();buildProps();return S.keyObj;});
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');if(!P)return;const r=[...P.querySelectorAll('.row,.uiRow,div')].find(d=>d.firstChild&&d.firstChild.textContent==='互相對齊');if(!r)return;
     const t=el('div','',S.keyObj?'對齊主要物件（藍色粗框，它不會動）。再點一下它取消。':'提示：選好後再點其中一個＝設成主要物件，其他會對齊它。');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';r.after(t);};
+})();
+
+/* v134 文件色票（全域色）：學向量軟體「全域色票」的做法：品牌色存成這份文件的色票，改色票的顏色＝文件裡所有用到「這個顏色」的地方一起換
+   （填色、漸層色標、線條、文字、外觀、陰影都算，走 colorRefs）。不另外記哪個物件連到哪個色票，所以剛好同色的東西也會一起換（介面有講）。
+   S.doc.gsw=[{id,name,c}]（每次換新陣列）。 */
+(function(){
+  const n6=h=>{h=String(h||'').trim().toLowerCase();if(/^#?[0-9a-f]{3}$/.test(h)){h=h.replace('#','');h='#'+h[0]+h[0]+h[1]+h[1]+h[2]+h[2];}if(/^[0-9a-f]{6}$/.test(h))h='#'+h;return /^#[0-9a-f]{6}$/.test(h)?h:null;};
+  const list=()=>S.doc.gsw||[];
+  const find=a=>{const v=a.id!=null?a.id:a.name;const s=list().find(x=>x.id===+v||x.name===v);if(!s)throw new Error('沒有這個色票：'+v+'（有：'+list().map(x=>x.name).join('、')+'）');return s;};
+  const colorOf=v=>{const h=n6(v)||(window.rabyColor&&rabyColor.parse&&n6(rabyColor.parse(v)));if(!h)throw new Error('看不懂的顏色：'+v);return h;};
+  const selFill=()=>{for(const o of selObjs()){const f=o.fill;const c=typeof f==='string'?f:f&&f.t!=='none'?f.c:o.type==='text'?o.color:null;if(n6(c))return n6(c);}return null;};
+  function add(a){const c=a.color?colorOf(a.color):selFill();if(!c)throw new Error('先選一個有填色的物件，或給 color');
+    const L=list();const ex=L.find(x=>x.c===c);if(ex&&!a.name)return ex;const id=Math.max(0,...L.map(x=>x.id))+1;const s={id,name:a.name||'色票 '+id,c};S.doc.gsw=[...L.filter(x=>x.name!==s.name),s];S._lbl='加文件色票';return s;}
+  function set(a){const s=find(a);const L=list().map(x=>({...x}));const t=L.find(x=>x.id===s.id);let n=0;
+    if(a.color!=null){const to=colorOf(a.color);if(to!==s.c){colorRefs(S.objs).forEach(r=>{if(r.hex===s.c){r.set(to);n++;}});
+      /* 畫板底色也算 */for(const b of [S.doc,...(S.doc.boards||[])])if(n6(b.bg)===s.c){b.bg=to;n++;}t.c=to;}}
+    if(a.rename)t.name=String(a.rename);S.doc.gsw=L;S._lbl='改文件色票「'+t.name+'」';return{name:t.name,color:t.c,changed:n};}
+  function apply(a){const s=find(a),objs=selObjs().filter(o=>o.type!=='image');if(!objs.length)throw new Error('先選要上色的物件');const stroke=/stroke|線/.test(a.target||'');
+    for(const o of objs){if(stroke){const st=o.stroke;if(st&&typeof st==='object')o.stroke={...st,c:s.c,on:true,t:'solid',w:st.w||2};else o.stroke=s.c;}
+      else{if(o.type==='text'&&typeof o.color==='string')o.color=s.c;const f=o.fill;if(f&&typeof f==='object')o.fill={...f,t:'solid',c:s.c};else o.fill=s.c;}}
+    S._lbl=(stroke?'線條':'填色')+'用色票「'+s.name+'」';return objs.length;}
+  function collect(){const m=new Map();colorRefs(S.objs).forEach(r=>m.set(r.hex,(m.get(r.hex)||0)+1));const L=list().slice();let k=0;
+    for(const [hex] of [...m].sort((x,y)=>y[1]-x[1])){if(L.length>=24)break;if(L.some(x=>x.c===hex))continue;const id=Math.max(0,...L.map(x=>x.id))+1;L.push({id,name:'色票 '+id,c:hex});k++;}
+    S.doc.gsw=L;S._lbl='收集文件色票';return k;}
+  reg('swatch.add','把顏色存成這份文件的色票（全域色：之後改色票，用到這個顏色的地方一起換）','name, color（不給＝選取物件的填色）',a=>add(a));
+  reg('swatch.set','改文件色票的顏色或名字；改顏色時，整份文件用到舊顏色的地方全部換成新顏色','name 或 id, color（新顏色）, rename',a=>set(a));
+  reg('swatch.apply','把選取的物件填上（或線條換成）文件色票的顏色','name 或 id, target（fill 填色／stroke 線條）',a=>apply(a));
+  reg('swatch.delete','刪掉文件色票（用到的物件顏色不變）','name 或 id, all（true＝全部）',a=>{if(a.all){S.doc.gsw=[];return;}const s=find(a);S.doc.gsw=list().filter(x=>x.id!==s.id);S._lbl='刪文件色票';});
+  reg('swatch.collect','把文件裡用到的顏色（依用量，最多 24 個）都存成文件色票','無',()=>collect());
+  reg('swatch.list','列出文件色票','無',()=>list().map(x=>({id:x.id,name:x.name,color:x.c})));
+  const run=(id,a)=>{try{const r=runCmd(id,a);commit();buildProps();return r;}catch(e){toast(e.message);}};
+  function section(P){const box=el('div','gswBox');box.append(el('h4','','文件色票（全域色）'));const row=el('div','gswRow');
+    list().forEach(s=>{const b=el('button','gsw');b.style.background=s.c;b.title=s.name+' '+s.c+'\n點＝填色　Shift 點＝線條　點兩下＝改顏色（整份文件一起換）　右鍵＝改名／刪除';
+      b.onclick=e=>{if(!selObjs().length)return toast('先選要上色的物件；點兩下可以改這個色票的顏色');run('swatch.apply',{id:s.id,target:e.shiftKey?'stroke':'fill'});};
+      b.ondblclick=e=>{e.preventDefault();const i=document.createElement('input');i.type='color';i.value=s.c;i.style.cssText='position:fixed;left:'+e.clientX+'px;top:'+e.clientY+'px;width:1px;height:1px;opacity:0';document.body.append(i);
+        i.onchange=()=>{const r=run('swatch.set',{id:s.id,color:i.value});i.remove();if(r)toast('「'+r.name+'」改成 '+r.color+'，換了 '+r.changed+' 處');};i.click();setTimeout(()=>{if(document.body.contains(i))i.remove();},300000);};
+      b.oncontextmenu=async e=>{e.preventDefault();const v=await rabyChoose('色票「'+s.name+'」',[['rename','改名字'],['del','刪除（物件顏色不變）']]);const ch=v&&v.value!==undefined?v.value:v;
+        if(ch==='rename'){const nm=await rabyAsk('色票名字',s.name);if(nm)run('swatch.set',{id:s.id,rename:nm});}else if(ch==='del')run('swatch.delete',{id:s.id});};
+      row.append(b);});
+    const plus=el('button','gswAdd','＋');plus.title='把選取物件的填色存成色票';plus.onclick=async()=>{const c=selFill();if(!c)return toast('先選一個有填色的物件');const nm=await rabyAsk('色票名字（例如：品牌主色）','品牌色 '+(list().length+1));if(nm)run('swatch.add',{name:nm,color:c});};row.append(plus);
+    box.append(row);const tools=el('div','gswTools');const cb=el('button','','收集文件用到的顏色');cb.onclick=()=>{const k=run('swatch.collect');if(k!=null)toast(k?'加了 '+k+' 個色票':'用到的顏色都已經在色票裡');};tools.append(cb);box.append(tools);
+    box.append(el('p','hint',list().length?'點兩下色票改顏色＝整份文件用到這個顏色的地方一起換（剛好同色的也會換）。':'把品牌色存成色票，之後客戶改色只要改色票，整份文件一起換。'));
+    const hs=[...P.children],fi=hs.findIndex(n=>n.tagName==='H4'&&/^填色/.test(n.textContent.trim()));let at=null;
+    if(fi>=0)at=hs.slice(fi+1).find(n=>n.tagName==='H4');if(at)P.insertBefore(box,at);else P.append(box);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{section($('#props'));}catch(e){}};
+  const st=document.createElement('style');st.textContent='.gswRow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.gsw{width:26px;height:26px;border-radius:7px;border:1px solid #fff3;padding:0;cursor:pointer}.gswAdd{width:26px;height:26px;padding:0;border-radius:7px}.gswTools{margin:4px 0}';document.head.append(st);
 })();
