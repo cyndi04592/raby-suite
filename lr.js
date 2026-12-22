@@ -1197,3 +1197,40 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const tb=ref?ref.parentNode:document.querySelector('#top,header,.top');if(tb){if(ref)ref.before(bg,bn);else tb.append(bg,bn);}
   reg('view.mode','切換檢視：單張、格狀、並排比較','mode（loupe 單張、grid 格狀、survey 並排比較，要先多選 2 張以上）',a=>{const m=a.mode||'grid';if(m==='survey'&&!(L.sel.size>1))throw new Error('先多選 2 張以上');window.lrView(m==='loupe'?'':m);return{nocommit:true,result:mode||'loupe'};});
 })();
+/* v157 快照（像專業修圖軟體的「快照」）：把這張照片目前的全部調整存成有名字的版本，之後點一下就回到那個版本（可以復原）。
+   每張照片各自的快照存在這台電腦的瀏覽器（IndexedDB raby-auto 的 kv，key 'lr-snaps'），以「檔名|大小」為鍵（複本另外加名字），所以重開、自動存檔還原都還在。 */
+(function(){
+  let DB={};const KEY='lr-snaps';
+  const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('raby-auto',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+  const load=async()=>{try{const d=await idb();DB=await new Promise(res=>{const q=d.transaction('kv').objectStore('kv').get(KEY);q.onsuccess=()=>res(q.result||{});q.onerror=()=>res({});});d.close();}catch(e){DB={};}draw();};
+  let tm=0;const persist=()=>{clearTimeout(tm);tm=setTimeout(async()=>{try{const d=await idb();await new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(DB,KEY);t.oncomplete=res;t.onerror=res;});d.close();}catch(e){}},300);};
+  const keyOf=p=>p.name+'|'+(p.file&&p.file.size||'')+(p.vc?'|複本':'');
+  const list=p=>DB[keyOf(p)]||[];
+  const now=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return(d.getMonth()+1)+'/'+d.getDate()+' '+z(d.getHours())+':'+z(d.getMinutes());};
+  function save(name){const p=cur();if(!p)throw new Error('請先加入照片');const nm=String(name||('快照 '+now())).slice(0,40);const l=list(p).filter(x=>x.name!==nm);l.push({name:nm,ts:Date.now(),s:JSON.parse(JSON.stringify(p.s))});DB={...DB,[keyOf(p)]:l};persist();draw();return{name:nm,count:l.length};}
+  function apply(name){const p=cur();if(!p)throw new Error('請先加入照片');const v=list(p).find(x=>x.name===name)||list(p)[+name];if(!v)throw new Error('這張照片沒有這個快照：'+name);
+    p.s=Object.assign(cps(D),JSON.parse(JSON.stringify(v.s)));geoKey='';commit();render();syncUI();try{buildStrip();}catch(e){}return{name:v.name};}
+  function del(name){const p=cur();if(!p)throw new Error('請先加入照片');const l=list(p).filter(x=>x.name!==name);DB={...DB,[keyOf(p)]:l};if(!l.length)delete DB[keyOf(p)];persist();draw();return{count:l.length};}
+  function rename(o,n){const p=cur();const l=list(p).map(x=>x.name===o?{...x,name:String(n).slice(0,40)}:x);DB={...DB,[keyOf(p)]:l};persist();draw();}
+  reg('snapshot.save','把目前照片的調整存成快照','name（不給＝日期時間）',a=>{const r=save(a.name);return r;});
+  reg('snapshot.apply','回到某個快照（可以復原）','name（或第幾個，0 起算）',a=>apply(a.name!=null?a.name:a.index));
+  reg('snapshot.delete','刪掉快照','name',a=>del(a.name));
+  reg('snapshot.list','列出目前照片的快照','',()=>{const p=cur();return p?list(p).map(x=>({name:x.name,time:new Date(x.ts).toLocaleString()})):[];});
+  // 介面：放在 LUT 那塊後面（沒有就放最上面）
+  const box=el('div','snapBox');box.style.cssText='display:flex;flex-direction:column;gap:4px;margin:4px 0 10px';
+  const h=el('h4','','快照');const add=el('button','','＋ 存成快照');add.title='把這張照片現在的全部調整存成一個版本（例如「客戶版」「黑白版」），之後點一下就回來';
+  add.onclick=async()=>{const p=cur();if(!p)return toast('請先加入照片');const v=await rabyAsk('快照名字',('快照 '+now()));if(v==null)return;save(v);toast('已存快照「'+v+'」');};
+  const ul=el('div','snapList');ul.style.cssText='display:flex;flex-direction:column;gap:2px';
+  function draw(){ul.textContent='';const p=typeof cur==='function'?cur():null;if(!p){return;}const l=list(p);if(!l.length){const e=el('div','','還沒有快照');e.style.cssText='color:var(--mut,#999);font-size:11px';ul.append(e);return;}
+    l.slice().reverse().forEach(x=>{const r=el('div');r.style.cssText='display:flex;gap:6px;align-items:center;padding:3px 6px;border-radius:8px;cursor:pointer;background:var(--field,#222)';r.title='點一下回到這個版本；點兩下改名；右鍵刪除';
+      const a=el('span','',x.name);a.style.flex='1';const t=el('span','',new Date(x.ts).toLocaleDateString());t.style.cssText='color:var(--mut,#999);font-size:10px';r.append(a,t);
+      r.onclick=()=>{try{apply(x.name);toast('已回到快照「'+x.name+'」（Ctrl+Z 可以回去）');}catch(e){toast(e.message);}};
+      r.ondblclick=async e=>{e.stopPropagation();const v=await rabyAsk('快照名字',x.name);if(v&&v!==x.name)rename(x.name,v);};
+      r.oncontextmenu=async e=>{e.preventDefault();if(await rabyConfirm('刪掉快照「'+x.name+'」？'))del(x.name);};ul.append(r);});}
+  box.append(h,add,ul);
+  const P=$('#panel'),lb=P.querySelector('.lutBox');if(lb)lb.after(box);else P.prepend(box);
+  window.lrSnap={save,apply,del,list:()=>{const p=cur();return p?list(p):[];},draw,reload:load};
+  // 換照片時更新清單
+  const _sync=syncUI;syncUI=function(){const r=_sync.apply(this,arguments);draw();return r;};
+  load();
+})();
