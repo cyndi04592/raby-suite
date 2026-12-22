@@ -3329,3 +3329,75 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   reg('export.storyboard','匯出分鏡表（一張圖，格子＋時間碼）','every（秒）或 mode markers, cols（欄數 1-8）, width（每格寬 px）, title（空白＝不要標題）, bg（底色）, format（jpg／png）, name, noDownload',async a=>({nocommit:true,result:strip(await board(a||{}))}));
   window.prFrames={frame,frames,board,grabMany,menu};
 })();
+/* v341 匯出佇列（像轉檔佇列）：好幾個序列、不同尺寸格式排在一起，一次做完打包。 */
+(function(){
+  const Q=[];let qid=1,running=false;
+  const BIT={low:4e6,high:8e6,veryhigh:14e6,max:24e6};
+  const seqs=()=>window.prSeq?window.prSeq.all():[{id:P.seqCur||1,name:P.seqName||'序列 1',w:P.w,h:P.h}];
+  function findSeq(v){const L=seqs();if(v==null||v==='')return L.find(s=>s.id===(P.seqCur||1))||L[0];const s=L.find(x=>x.id===+v||x.name===v);if(!s)throw new Error('沒有這個序列：'+v);return s;}
+  function add(o){o=o||{};const s=findSeq(o.seq);const fmt=['mp4','wav'].includes(o.format)?o.format:'mp4';const sc=Math.max(.25,Math.min(1,+o.scale||1));
+    const it={id:qid++,seq:s.id,seqName:s.name,format:fmt,fps:[24,25,30,60].includes(+o.fps)?+o.fps:30,quality:BIT[o.quality]?o.quality:'high',scale:sc,range:o.range==='io'?'io':'all',name:String(o.name||(s.name+(sc<1?'-'+Math.round(sc*100)+'%':''))).replace(/[\\/:*?"<>|]/g,'_').slice(0,60)};
+    Q.push(it);ui();return {...it};}
+  function remove(id){const i=Q.findIndex(x=>x.id===+id);if(i<0)throw new Error('佇列裡沒有這一項');Q.splice(i,1);ui();return Q.length;}
+  const ev=v=>Math.max(2,Math.round(v/2)*2);
+  async function encodeCur(it,onP){if(!total())throw new Error('「'+it.seqName+'」時間軸上沒有片段');if(P.clips.some(c=>c.kind!=='text'&&(mediaOf(c)||{missing:true}).missing))throw new Error('「'+it.seqName+'」有片段缺少素材檔');
+    const ioSave=P.ioUse;if(it.range==='all')P.ioUse=false;
+    try{const T=expLen(),R0=expR0();pause();P.sel=null;origOn();const ex={cancel:false,fast:true,fps0:P.fps,queue:true};exporting=ex;
+      try{const audio=await expAudio();
+        if(it.format==='wav'){if(!audio)throw new Error('「'+it.seqName+'」沒有聲音');return {blob:window.prAudioExport.wav(audio,16),ext:'wav',sec:+T.toFixed(2)};}
+        const w=ev(P.w*it.scale),h=ev(P.h*it.scale),bit=BIT[it.quality]*(it.scale<1?Math.max(.35,it.scale*it.scale*1.4):1);
+        const ck=await rabyFast.check(w,h,it.fps,bit,!!audio);if(ck.why)throw new Error('這台電腦不能快速匯出 MP4（'+ck.why+'）');
+        let src=cv,sx=null;if(w!==cv.width||h!==cv.height){src=document.createElement('canvas');src.width=w;src.height=h;sx=src.getContext('2d');}
+        const blob=await rabyFast.encode({canvas:src,w,h,fps:it.fps,bitrate:bit,duration:T,audio,renderFrame:async(i,t)=>{P.t=t+R0;sync();await waitSeeks();draw();if(sx)sx.drawImage(cv,0,0,w,h);},cancelled:()=>ex.cancel,onProgress:onP});
+        return {blob,ext:'mp4',sec:+T.toFixed(2),w,h};}
+      finally{if(exporting===ex)exporting=null;origOff();}}
+    finally{P.ioUse=ioSave;}}
+  async function run(o){o=o||{};if(running)throw new Error('佇列正在匯出中');if(!Q.length)throw new Error('匯出佇列是空的');running=true;
+    const cur=P.seqCur,out=[],fail=[],t0=performance.now();const mask=$('#expMask'),txt=$('#expTxt'),barI=$('#expBar')&&$('#expBar').firstElementChild;if(mask)mask.style.display='grid';
+    const list=Q.slice().sort((a,b)=>(a.seq===cur?-1:0)-(b.seq===cur?-1:0)||a.seq-b.seq);
+    try{for(let k=0;k<list.length;k++){const it=list[k];if(window.__qCancel)break;
+        const show=f=>{if(barI)barI.style.width=((k+f)/list.length*100)+'%';if(txt)txt.textContent='佇列 '+(k+1)+'／'+list.length+'：'+it.name+'　'+Math.round(f*100)+'%';};show(0);
+        try{if(window.prSeq&&it.seq!==P.seqCur)window.prSeq.switchTo(it.seq);const r=await encodeCur(it,show);let nm=it.name+'.'+r.ext,n=2;while(out.some(x=>x.name===nm))nm=it.name+'-'+(n++)+'.'+r.ext;out.push({name:nm,blob:r.blob,sec:r.sec,w:r.w,h:r.h});}
+        catch(e){if(e.message==='cancel')break;fail.push({name:it.name,why:e.message});}}}
+    finally{window.__qCancel=false;running=false;if(mask)mask.style.display='none';try{if(window.prSeq&&P.seqCur!==cur)window.prSeq.switchTo(cur);}catch(e){}P.t=0;sync();}
+    if(out.length&&!o.noDownload){if(out.length>1&&o.zip!==false)download(await rabyZip(out.map(x=>({name:x.name,blob:x.blob}))),'匯出佇列-'+stamp()+'.zip');else out.forEach(x=>download(x.blob,x.name));}
+    if(o.clear!==false)out.forEach(x=>{const i=Q.findIndex(q=>q.name+'.'+(q.format==='wav'?'wav':'mp4')===x.name);if(i>=0)Q.splice(i,1);});ui();
+    window.__prQueueOut=out;const sec=((performance.now()-t0)/1000).toFixed(1);
+    toast('匯出佇列完成：'+out.length+' 個檔'+(fail.length?'，'+fail.length+' 個失敗（'+fail.map(f=>f.name+'：'+f.why).join('；')+'）':'')+'，用了 '+sec+' 秒',fail.length?9000:undefined);
+    return {done:out.map(({blob,...x})=>({...x,bytes:blob.size})),failed:fail,seconds:+sec};}
+  /* 介面：匯出視窗多「加到佇列」「匯出佇列…」 */
+  let pan=null;
+  function ui(){const b=$('#bQueue');if(b)b.textContent='匯出佇列'+(Q.length?'（'+Q.length+'）':'')+'…';if(!pan||pan.hidden)return;const L=pan.querySelector('.qList');L.textContent='';
+    if(!Q.length){L.innerHTML='<div class="hint" style="padding:8px">佇列是空的。選好序列、格式後按「＋ 加進去」。</div>';}
+    Q.forEach(it=>{const r=el('div');r.style.cssText='display:flex;gap:6px;align-items:center;padding:4px 6px;border-bottom:1px solid var(--line,#333);font-size:12px';
+      const s=seqs().find(x=>x.id===it.seq)||{w:0,h:0};const t=el('span');t.style.flex='1';t.textContent=it.name+'　'+(it.format==='wav'?'聲音 WAV':'MP4 '+ev(s.w*it.scale)+'×'+ev(s.h*it.scale)+' '+it.fps+'fps')+(it.range==='io'?'　（入點到出點）':'');
+      const x=el('button',null,'✕');x.title='從佇列拿掉';x.onclick=()=>remove(it.id);r.append(t,x);L.append(r);});
+    pan.querySelector('#qGo').disabled=!Q.length;}
+  function open(){if(!pan){pan=el('div');pan.className='qPan';pan.style.cssText='position:fixed;right:24px;top:80px;width:420px;z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;box-shadow:0 12px 40px #0008;padding:10px';
+      pan.innerHTML='<div style="display:flex;align-items:center;margin-bottom:6px"><b style="flex:1">匯出佇列（一次做好幾個版本）</b><button id="qClose">✕</button></div>'+
+        '<div class="hint" style="margin-bottom:6px">把正片、直式短影音、小檔預覽、純聲音排在一起，按一次全部做完打包成 ZIP。</div>'+
+        '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:12px">'+
+        '<label>序列</label><select id="qSeq"></select><label>格式</label><select id="qFmt"><option value="mp4">MP4 影片</option><option value="wav">只有聲音（WAV）</option></select>'+
+        '<label>大小</label><select id="qSc"><option value="1">原尺寸</option><option value="0.5">一半（給客戶看片、傳訊息）</option><option value="0.25">四分之一（很小的預覽）</option></select>'+
+        '<label>每秒格數</label><select id="qFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select>'+
+        '<label>畫質</label><select id="qQ"><option value="low">一般</option><option value="high" selected>高</option><option value="veryhigh">很高</option><option value="max">最高</option></select>'+
+        '<label>範圍</label><select id="qR"><option value="all">整段</option><option value="io">入點到出點（要先設）</option></select>'+
+        '<label>檔名</label><input id="qName" placeholder="不填＝序列名字"></div>'+
+        '<div style="margin:6px 0"><button id="qAdd">＋ 加進去</button> <button id="qAddAll">每個序列都加一個</button></div><div class="qList" style="max-height:220px;overflow:auto;border:1px solid var(--line,#333);border-radius:8px"></div>'+
+        '<div style="margin-top:8px;display:flex;gap:6px;align-items:center"><label style="font-size:12px;flex:1"><input type="checkbox" id="qZip" checked> 打包成一個 ZIP</label><button class="pri" id="qGo">全部開始</button></div>';
+      document.body.append(pan);pan.querySelector('#qClose').onclick=()=>{pan.hidden=true;};
+      const opt=()=>({seq:+pan.querySelector('#qSeq').value,format:pan.querySelector('#qFmt').value,scale:+pan.querySelector('#qSc').value,fps:+pan.querySelector('#qFps').value,quality:pan.querySelector('#qQ').value,range:pan.querySelector('#qR').value,name:pan.querySelector('#qName').value.trim()||undefined});
+      pan.querySelector('#qAdd').onclick=()=>{try{add(opt());pan.querySelector('#qName').value='';}catch(e){toast(e.message);}};
+      pan.querySelector('#qAddAll').onclick=()=>{const o=opt();delete o.name;seqs().forEach(s=>add({...o,seq:s.id}));};
+      pan.querySelector('#qGo').onclick=()=>{pan.hidden=true;run({zip:pan.querySelector('#qZip').checked}).catch(e=>toast(e.message));};}
+    const sel=pan.querySelector('#qSeq');sel.textContent='';seqs().forEach(s=>{const o=el('option',null,s.name+'（'+s.w+'×'+s.h+'）');o.value=s.id;if(s.id===(P.seqCur||1))o.selected=true;sel.append(o);});pan.hidden=false;ui();}
+  const dlg=$('#dExp');if(dlg){const ft=dlg.querySelector('.foot');const b=el('button',null,'匯出佇列…');b.id='bQueue';b.title='好幾個序列、不同大小排在一起一次匯出';b.onclick=()=>{dlg.close();open();};ft.insertBefore(b,ft.firstChild);}
+  const ec=$('#expCancel');if(ec)ec.addEventListener('click',()=>{if(running)window.__qCancel=true;});
+  reg('queue.add','加到匯出佇列','seq（序列 id 或名字，不給＝目前）, format mp4/wav, scale 1/0.5/0.25, fps, quality low/high/veryhigh/max, range all/io, name',a=>({nocommit:true,result:add(a)}));
+  reg('queue.remove','從匯出佇列拿掉','id',a=>({nocommit:true,result:remove(a.id)}));
+  reg('queue.clear','清空匯出佇列','',()=>{Q.length=0;ui();return{nocommit:true,result:0};});
+  reg('queue.list','列出匯出佇列','',()=>({nocommit:true,result:Q.map(x=>({...x}))}));
+  reg('queue.run','開始匯出佇列（一個一個做，做完打包）','zip（預設 true）, noDownload, clear（做完拿掉，預設 true）',async a=>({nocommit:true,result:await run(a)}));
+  reg('queue.open','打開匯出佇列視窗','',()=>{open();return{nocommit:true,result:true};});
+  window.prQueue={add,remove,run,list:()=>Q.slice(),open};
+})();
