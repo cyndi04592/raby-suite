@@ -720,7 +720,7 @@ async function exportCmd(o){o=o||{};const ef=$('#eFmt'),f=String(o.format||'mp4'
   if(o.width)$('#eGifW').value=String([320,480,640,800].reduce((a,b)=>Math.abs(b-o.width)<Math.abs(a-o.width)?b:a));
   const q={'一般':0,'高':1,'很高':2,'最高':3,low:0,high:1,veryhigh:2,max:3}[o.quality];if(q!=null)$('#eBit').selectedIndex=q;if(o.name)$('#eName').value=String(o.name).slice(0,60);
   return startExport();}
-window.raby={export:exportCmd,run:(id,args)=>{try{runCmd(id,args);P.noWelcome=true;commit();}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
+window.raby={export:exportCmd,run:(id,args)=>{try{const r=runCmd(id,args);P.noWelcome=true;if(r&&typeof r.then==='function')return r.then(v=>{commit();return v;},e=>{toast(e.message);});commit();return r;}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
 window.RABY_IMPORT=f=>{P.noWelcome=true;showWelcome();return importMedia([f]);};
 
 /* ---------- 介面 ---------- */
@@ -1579,4 +1579,71 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面')||$('#props');const b=el('button','','自動置中（跟著主體）');b.id='bReframe';b.title='橫的影片放進直的畫面時，自動找主體、加位置關鍵影格讓它一直在中間（不是 AI）';
     b.onclick=async()=>{b.disabled=true;const t=b.textContent;try{const r=await autoReframe(c,{onProgress:p=>{b.textContent='分析中 '+Math.round(p*100)+'%';}});commit();buildProps();toast(r.keys?'已加 '+r.keys+' 個位置關鍵影格，主體會一直在中間；不對的地方可以再拖位置修':r.x!=null?'主體幾乎沒移動，已放在固定位置':'不需要移動');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t;}};
     const body=sec.querySelector('.pbody')||sec;body.append(b);};
+})();
+/* v131 穩定畫面（防手震，像專業剪輯軟體的「變形穩定」，做法自己寫）：隱藏的 video 2 倍速播一遍，每格縮到寬 192，
+   畫面切 4×3 塊各自找跟上一格的位移（±14 像素、找最小差＋拋物線取小數），用最小平方法配「平移＋旋轉」（去掉離群的塊再配一次），
+   一格一格跳著取（播放時取樣的畫面跟時間常對不準一格，快速抖動會修錯），累加成攝影機路徑；目標路徑＝路徑做高斯平滑（一般 0.5 秒／強 1.5 秒）或「鎖定」（整段固定），修正量＝目標−原本。
+   畫的時候 renderClip 包一層：先把這格照修正量平移、旋轉、放大（剛好蓋住邊）畫到暫存畫布，再交給原本的流程，所以縮放、位置、濾鏡、轉場照常。
+   資料存在片段 c.stab={t0 素材起點秒,dt 取樣間隔,d:[[dx,dy,角度]…]（dx dy 是畫面寬高的比例）,z 放大,mode}，用素材時間查，剪頭剪尾、切開都還對。 */
+(function(){
+  const GW=256;
+  /* 一塊（bs×bs，每 2 點取 1）在 (cx,cy) 附近 ±R 找最小差，再用拋物線取小數 */
+  function blockShift(A,B,w,h,bx,by,bs,R,cx,cy){let best=1e18,bxx=0,byy=0;const tab=new Float64Array((2*R+1)*(2*R+1)).fill(1e18);
+    for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){const ox=cx+dx,oy=cy+dy;if(bx+ox<0||by+oy<0||bx+bs+ox>w||by+bs+oy>h)continue;let s=0;
+      for(let y=by;y<by+bs;y+=2){const r0=y*w,r1=(y+oy)*w+ox;for(let x=bx;x<bx+bs;x+=2)s+=Math.abs(A[r0+x]-B[r1+x]);if(s>=best)break;}
+      tab[(dy+R)*(2*R+1)+dx+R]=s;if(s<best){best=s;bxx=dx;byy=dy;}}
+    if(best>=1e17)return null;const g=(dx,dy)=>{if(Math.abs(dx)>R||Math.abs(dy)>R)return best;const v=tab[(dy+R)*(2*R+1)+dx+R];return v>=1e17?best:v;},par=(a,b,c)=>{const d=a-2*b+c;return d>0?.5*(a-c)/d:0;};
+    /* 沒紋理的塊：四周跟最小值差不多＝不可靠 */const nb=(g(bxx-2,byy)+g(bxx+2,byy)+g(bxx,byy-2)+g(bxx,byy+2))/4;if(nb<best*1.15+bs)return null;
+    return[cx+bxx+clamp(par(g(bxx-1,byy),best,g(bxx+1,byy)),-.5,.5),cy+byy+clamp(par(g(bxx,byy-1),best,g(bxx,byy+1)),-.5,.5)];}
+  function down2(g,w,h){const w2=w>>1,h2=h>>1,o=new Float32Array(w2*h2);for(let y=0;y<h2;y++)for(let x=0;x<w2;x++){const i=2*y*w+2*x;o[y*w2+x]=(g[i]+g[i+1]+g[i+w]+g[i+w+1])/4;}return{g:o,w:w2,h:h2};}
+  function frameMotion(A,B,w,h){/* 先在一半大小找整張大概的位移，再分 6×4 塊細找，配平移＋旋轉 */
+    const a2=down2(A,w,h),b2=down2(B,w,h),m=Math.round(a2.w*.12),G=blockShift(a2.g,b2.g,a2.w,a2.h,m,m,a2.w-2*m,10,0,0)||[0,0];const gx=Math.round(G[0]*2),gy=Math.round(G[1]*2);
+    const cols=6,rows=4,bs=Math.floor(Math.min(w/(cols+1),h/(rows+1))),P=[];
+    for(let r=0;r<rows;r++)for(let q=0;q<cols;q++){const bx=Math.round((q+.5)*w/cols-bs/2),by=Math.round((r+.5)*h/rows-bs/2);const s=blockShift(A,B,w,h,bx,by,bs,5,gx,gy);if(s)P.push([bx+bs/2-w/2,by+bs/2-h/2,s[0],s[1]]);}
+    if(P.length<3)return[G[0]*2,G[1]*2,0,P.length];let f=fitRT(P);
+    for(let it=0;it<2&&P.length>5;it++){const res=P.map(([px,py,dx,dy])=>Math.hypot(dx-(f[0]-f[2]*py),dy-(f[1]+f[2]*px))),srt=res.slice().sort((u,z)=>u-z),lim=Math.max(.5,srt[Math.floor(srt.length*.6)]*2);const Q=P.filter((p,i)=>res[i]<=lim);if(Q.length>=3)f=fitRT(Q);}
+    return[...f,P.length];}
+  function fitRT(P){/* P：[[x,y,dx,dy]]（相對中心），配 dx≈tx−θy, dy≈ty+θx */const n=P.length;if(!n)return[0,0,0];let mx=0,my=0,tx=0,ty=0;P.forEach(p=>{mx+=p[0];my+=p[1];tx+=p[2];ty+=p[3];});mx/=n;my/=n;tx/=n;ty/=n;
+    let num=0,den=0;P.forEach(([x,y,dx,dy])=>{const X=x-mx,Y=y-my;num+=X*(dy-ty)-Y*(dx-tx);den+=X*X+Y*Y;});const th=den>0?num/den:0;return[tx+th*my,ty-th*mx,th];}
+  async function analyze(c,o={}){const m=mediaOf(c);if(!m||m.kind!=='video')throw new Error('先選一段影片');const a=c.in,b=Math.min(m.dur||1e9,c.in+c.dur*c.speed);
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});
+    const w=GW,h=Math.max(16,Math.round(GW*v.videoHeight/v.videoWidth)),k=document.createElement('canvas');k.width=w;k.height=h;const x=k.getContext('2d',{willReadFrequently:true});
+    let prev=null;const pts=[];let X=0,Y=0,A=0;
+    const sample=t=>{x.drawImage(v,0,0,w,h);const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0,j=0;i<d.length;i+=4,j++)g[j]=.299*d[i]+.587*d[i+1]+.114*d[i+2];
+      if(prev){const f=frameMotion(prev,g,w,h);if(f[3]>=3&&Math.abs(f[0])<w*.15&&Math.abs(f[1])<h*.15){X+=f[0];Y+=f[1];A+=f[2];}}
+      prev=g;pts.push({t,x:X/w,y:Y/h,a:A});};
+    await new Promise(res=>{v.onseeked=res;v.currentTime=a;setTimeout(res,4000);});
+    if(v.requestVideoFrameCallback&&o.rvfc){await new Promise(res=>{let done=false;const fin=()=>{if(done)return;done=true;v.pause();res();};
+      const cb=(now,meta)=>{const t=meta.mediaTime;if(t>=b-.005){fin();return;}sample(t);if(o.onProgress)o.onProgress((t-a)/(b-a));v.requestVideoFrameCallback(cb);};v.requestVideoFrameCallback(cb);v.onended=fin;
+      v.playbackRate=clamp(o.rate||2,.25,4);v.play().catch(()=>fin());setTimeout(fin,((b-a)/(o.rate||2)+20)*1000);});}
+    if(pts.length<(b-a)*8){pts.length=0;prev=null;X=Y=A=0;const st=1/30;for(let t=a+st/2;t<b-.01;t+=st){await new Promise(res=>{v.onseeked=res;v.currentTime=t;setTimeout(res,2000);});sample(t);if(o.onProgress)o.onProgress((t-a)/(b-a));}}
+    const ar=v.videoWidth/v.videoHeight||16/9;v.removeAttribute('src');v.load();if(pts.length<4)throw new Error('影片太短，不能分析');return{pts,a,b,ar};}
+  function build(an,mode){const P=an.pts,n=P.length,dur=P[n-1].t-P[0].t,dt=dur/(n-1)||1/30;
+    /* 平均間隔取樣到固定 dt（插值） */const T=[],RX=[],RY=[],RA=[];let j=0;for(let i=0;i<n;i++){const t=P[0].t+i*dt;while(j<n-2&&P[j+1].t<t)j++;const p=P[j],q=P[j+1]||p,u=q.t>p.t?clamp((t-p.t)/(q.t-p.t),0,1):0;T.push(t);RX.push(p.x+(q.x-p.x)*u);RY.push(p.y+(q.y-p.y)*u);RA.push(p.a+(q.a-p.a)*u);}
+    const sm=(arr,sig)=>{if(!isFinite(sig)){const m=arr.reduce((s,v)=>s+v,0)/arr.length;return arr.map(()=>m);}const r=Math.ceil(sig*3),wts=[];for(let k=-r;k<=r;k++)wts.push(Math.exp(-k*k/(2*sig*sig)));
+      return arr.map((_,i)=>{let s=0,ws=0;for(let k=-r;k<=r;k++){const ii=clamp(i+k,0,arr.length-1);s+=arr[ii]*wts[k+r];ws+=wts[k+r];}return s/ws;});};
+    const sig=mode==='lock'?Infinity:(mode==='strong'?1.5:.5)/dt,SX=sm(RX,sig),SY=sm(RY,sig),SA=sm(RA,sig);
+    const d=T.map((t,i)=>[SX[i]-RX[i],SY[i]-RY[i],SA[i]-RA[i]]);
+    /* 放大：每格要蓋住邊（平移 2×比例＋旋轉造成的角落外露），取第 97 百分位，上限 1.35，超過的修正量壓回去 */
+    const need=d.map(([dx,dy,th])=>1+2*Math.max(Math.abs(dx),Math.abs(dy))+Math.abs(th)*(1+an.ar)*.5).sort((u,v)=>u-v);let z=clamp(need[Math.floor(need.length*.97)]||1,1,1.35);
+    const lim=(z-1)/2;d.forEach(q=>{const r=Math.abs(q[2])*(1+an.ar)*.25,l2=Math.max(0,lim-r);q[0]=clamp(q[0],-l2,l2);q[1]=clamp(q[1],-l2,l2);});
+    return{t0:T[0],dt,d:d.map(q=>q.map(v=>+v.toFixed(5))),z:+z.toFixed(4),mode};}
+  function corrAt(st,mt){const d=st.d,f=clamp((mt-st.t0)/st.dt,0,d.length-1),i=Math.floor(f),u=f-i,p=d[i],q=d[Math.min(i+1,d.length-1)];return[p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u,p[2]+(q[2]-p[2])*u];}
+  window.stabCorr=corrAt;window.__stabAn=analyze;
+  const pool=new Map();
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.stab&&c.stab.d&&src&&sw>0&&sh>0&&c.kind!=='text'){const mt=c.in+(t-c.start)*(c.speed||1),[dx,dy,th]=corrAt(c.stab,mt),z=c.stab.z||1;
+      const key=c.id+':'+sw+'x'+sh;let cv=pool.get(key);if(!cv){if(pool.size>12)pool.clear();cv=document.createElement('canvas');cv.width=sw;cv.height=sh;pool.set(key,cv);}
+      const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,sw,sh);g.translate(sw/2,sh/2);g.scale(z,z);g.rotate(th);g.translate(-sw/2+dx*sw,-sh/2+dy*sh);g.imageSmoothingQuality='high';g.drawImage(src,0,0,sw,sh);src=cv;}
+    return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  async function stabilize(c,o={}){if(!c)throw new Error('先選一段影片');if(o.off){c.stab=null;return{off:true};}const mode=o.mode==='strong'||o.mode==='lock'?o.mode:'smooth';
+    const an=await analyze(c,o),st=build(an,mode);c.stab=st;const mx=Math.max(...st.d.map(q=>Math.hypot(q[0],q[1])));return{samples:st.d.length,zoom:st.z,mode,maxShift:+mx.toFixed(4)};}
+  window.prStabilize=stabilize;
+  reg('clip.stabilize','穩定畫面（防手震）：分析影片的晃動，自動反方向修正，畫面會稍微放大蓋住邊','clip（不給＝選取的）, mode（"smooth" 一般、"strong" 很穩、"lock" 鎖定像腳架）, off（true＝取消穩定）',async a=>{const c=a&&a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();const r=await stabilize(c,a||{});commit();buildProps&&buildProps();return r;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind==='text'||c.kind==='nest'||(typeof isAdjClip==="function"&&isAdjClip(c)))return;const m=mediaOf(c);if(!m||m.kind!=='video')return;
+    const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面')||$('#props'),body=sec.querySelector('.pbody')||sec,row=el('div','');row.style.cssText='display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px';
+    const md=el('select','');[['smooth','一般（保留走動感）'],['strong','很穩'],['lock','鎖定（像架腳架）']].forEach(([v,t])=>{const op=el('option','',t);op.value=v;md.append(op);});md.value=(c.stab&&c.stab.mode)||'smooth';
+    const b=el('button','',c.stab?'重新穩定':'穩定畫面（防手震）');b.id='bStab';b.title='分析手持晃動，自動反方向修正；畫面會稍微放大來蓋住邊（不是 AI）';
+    b.onclick=async()=>{b.disabled=true;const t0=b.textContent;try{const r=await stabilize(c,{mode:md.value,onProgress:p=>{b.textContent='分析中 '+Math.round(p*100)+'%';}});commit();buildProps();toast('已穩定，畫面放大 '+Math.round((r.zoom-1)*100)+'% 蓋住邊；晃很大或有快速甩鏡頭的地方可能還會抖');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t0;}};
+    row.append(md,b);if(c.stab){const x2=el('button','','取消穩定');x2.onclick=()=>{c.stab=null;commit();buildProps();};row.append(x2,el('span','hint','放大 '+Math.round((c.stab.z-1)*100)+'%'));}body.append(row);};
 })();
