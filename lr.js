@@ -1796,7 +1796,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   async function bs(p,s,key,goal,idx,lo,hi,steps=9){const f=async v=>{s[key]=v;return (await meanLab(p,s))[idx];};const flo=await f(lo),fhi=await f(hi),up=fhi>=flo;
     for(let k=0;k<steps;k++){const m=(lo+hi)/2,v=await f(m);if((v<goal)===up)lo=m;else hi=m;}s[key]=Math.round((lo+hi)/2);return s[key];}
   async function matchRef(ids,refId,o={}){const ref=L.photos.find(p=>p.id===(refId!=null?+refId:L.refId));if(!ref)throw new Error('先設一張參考照片');
-    const list=(ids&&ids.length?ids.map(Number):(L.sel&&L.sel.length>1?[...L.sel]:[L.cur])).map(id=>L.photos.find(p=>p.id===id)).filter(p=>p&&p!==ref);if(!list.length)throw new Error('先換到要配合的照片（或多選幾張），參考照片自己不用配');
+    const list=(ids&&ids.length?ids.map(Number):(L.sel&&[...L.sel].length>1?[...L.sel]:[L.cur])).map(id=>L.photos.find(p=>p.id===id)).filter(p=>p&&p!==ref);if(!list.length)throw new Error('先換到要配合的照片（或多選幾張），參考照片自己不用配');
     const g=await meanLab(ref,ref.s),out=[];
     for(const p of list){const s=cps(p.s),from={exp:s.exp||0,temp:s.temp||0,tint:s.tint||0};
       for(let r=0;r<(o.color===false?1:3);r++){await bs(p,s,'exp',g[0],0,-300,300);if(o.color===false)break;await bs(p,s,'temp',g[2],2,-100,100,8);await bs(p,s,'tint',g[1],1,-100,100,8);}
@@ -2508,4 +2508,37 @@ window.lrRedEye=(function(){
     const tip=el('div','hint','裁切時按 O 換種類、Shift+O 換方向；Ctrl+Alt+O 版面圖開關。只是看的，匯出不會有。');tip.style.cssText='font-size:11px;color:var(--mut);margin-top:6px';
     const x=el('button','','關閉');x.style.marginTop='6px';x.onclick=()=>pn.remove();pn.append(h,r1,al,r2,r3,tip,x);document.body.append(pn);}
   const tryBtn=()=>{const cb=$('#bCropOn');if(!cb||$('#bGuideOv'))return;const b=el('button','','構圖線…');b.id='bGuideOv';b.title='三分線、黃金螺旋、對角線，和疊上版面圖';b.onclick=panel;cb.after(b);};tryBtn();setTimeout(tryBtn,0);setTimeout(tryBtn,500);
+})();
+/* v338 快速調整（像相片管理「圖庫」模組的快速修改：一次對很多張「加一點、減一點」，每張保留自己原本的數值，跟「同步」把數字抄成一樣不同）：
+   `nudge(ids,key,delta)`：每張的 key 加 delta（照 NUM 範圍夾住），一次 commit，步驟名稱「快速調整 曝光 +1/3（N 張）」。曝光 33＝1/3 格、100＝1 格。
+   面板 `.qdPan`（上方「快速調整」`#bQuickDev`，在並排比較後面，可能在「更多」裡）：每一項 ◀◀ ◀ ▶ ▶▶，作用在多選的照片（沒有多選＝目前這張），「每張各自自動」＝每張跑一鍵變好看。 */
+(function(){
+  const KS=[['exp','曝光',33,100],['con','對比',5,20],['hi','亮部',5,20],['sh','陰影',5,20],['wh','白色',5,20],['bl','黑色',5,20],['temp','色溫',5,20],['tint','色調',5,20],['tex','紋理',5,20],['clar','清晰度',5,20],['dz','去除霧氣',5,20],['vib','鮮豔度',5,20],['sat','飽和度',5,20]];
+  const KN=Object.fromEntries(KS.map(k=>[k[0],k[1]]));
+  const targets=ids=>{let list=ids&&ids.length?ids.map(Number):(L.sel&&[...L.sel].length>1?[...L.sel]:[L.cur]);return list.map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);};
+  const dtxt=(k,d)=>k==='exp'?(d>0?'+':'−')+({33:'1/3',100:'1',67:'2/3'}[Math.abs(d)]||(Math.abs(d)/100).toFixed(2))+' 格':(d>0?'+':'')+d;
+  function label(t){if(window.rabyHist){try{const H=RABY_HIST.list();if(H[H.length-1])H[H.length-1].label=t;rabyHist.refresh();}catch(e){}}}
+  function noSync(f){const A=window.lrAutoSync,on=A&&A.get();if(on)A.set(false);try{return f();}finally{if(on)A.set(true);}}
+  function nudge(ids,key,delta){return noSync(()=>nudge0(ids,key,delta));}
+  function nudge0(ids,key,delta){if(!KN[key])throw new Error('沒有這一項：'+key+'（可用 '+Object.keys(KN).join('、')+'）');delta=+delta;if(!isFinite(delta)||!delta)throw new Error('delta 要是不是 0 的數字');
+    const ps=targets(ids);if(!ps.length)throw new Error('沒有照片');const r=NUM[key]||[-100,100],out=[];
+    for(const p of ps){const from=+(p.s[key]||0),to=Math.max(r[0],Math.min(r[1],Math.round(from+delta)));p.s[key]=to;out.push({id:p.id,name:p.name,from,to});}
+    commit();label('快速調整 '+KN[key]+' '+dtxt(key,delta)+(ps.length>1?'（'+ps.length+' 張）':''));geoKey='';buildStrip();syncUI();render();return{key,delta,photos:out};}
+  function autoEach(ids){return noSync(()=>autoEach0(ids));}
+  function autoEach0(ids){const ps=targets(ids);if(!ps.length)throw new Error('沒有照片');const keep=L.cur;const out=[];
+    for(const p of ps){L.cur=p.id;geoKey='';try{autoEnhance(p);out.push(p.name);}catch(e){}}L.cur=keep;commit();label('快速調整 自動'+(ps.length>1?'（'+ps.length+' 張）':''));geoKey='';buildStrip();syncUI();render();return{photos:out};}
+  let pan=null;function open(){if(pan){pan.remove();pan=null;return;}pan=el('div','qdPan');pan.style.cssText='position:fixed;right:330px;top:110px;z-index:40;background:var(--panel,#1c1c22);border:1px solid var(--line,#333);border-radius:14px;padding:10px 12px;box-shadow:0 10px 40px #0008;font-size:12px;min-width:270px';
+    const hd=el('div');hd.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;cursor:move;font-weight:600';const who=el('span');const x=el('button','','✕');x.onclick=open;hd.append(who,x);pan.append(hd);
+    const upd=()=>{const n=targets().length;who.textContent='快速調整（'+(n>1?n+' 張':'目前這張')+'）';};upd();
+    const tip=el('p','hint','每張照自己原本的數值加減（不會變成一樣），要整組抄一樣請用「同步」。');tip.style.margin='0 0 6px';pan.append(tip);
+    KS.forEach(([k,n,s,b])=>{const r=el('div');r.style.cssText='display:grid;grid-template-columns:64px repeat(4,1fr);gap:4px;margin:3px 0;align-items:center';r.append(el('span','',n));
+      [[-b,'◀◀'],[-s,'◀'],[s,'▶'],[b,'▶▶']].forEach(([d,t])=>{const bt=el('button','',t);bt.dataset.k=k;bt.dataset.d=d;bt.title=n+' '+dtxt(k,d);bt.onclick=()=>{try{nudge(null,k,d);upd();}catch(e){toast(e.message);}};r.append(bt);});pan.append(r);});
+    const ab=el('button','pri','每張各自自動');ab.id='qdAuto';ab.style.cssText='width:100%;margin-top:6px';ab.onclick=()=>{try{const r=autoEach();toast('已各自自動 '+r.photos.length+' 張');upd();}catch(e){toast(e.message);}};pan.append(ab);
+    let dr=null;hd.onpointerdown=e=>{if(e.target.tagName==='BUTTON')return;dr={x:e.clientX,y:e.clientY,l:pan.offsetLeft,t:pan.offsetTop};hd.setPointerCapture(e.pointerId);};hd.onpointermove=e=>{if(!dr)return;pan.style.left=(dr.l+e.clientX-dr.x)+'px';pan.style.top=(dr.t+e.clientY-dr.y)+'px';pan.style.right='auto';};hd.onpointerup=()=>{dr=null;};
+    document.body.append(pan);pan._upd=upd;}
+  const _bs=buildStrip;buildStrip=function(){const r=_bs.apply(this,arguments);if(pan&&pan._upd)pan._upd();return r;};
+  const ref=document.getElementById('bSurvey')||document.getElementById('bSync');if(ref){const b=el('button','','快速調整');b.id='bQuickDev';b.title='多選幾張，一次每張曝光、對比、色溫…各自加減一點（不會變成一樣）';b.onclick=open;ref.after(b);}
+  reg('develop.nudge','快速調整：每張照自己原本的數值加減一點','key（exp 曝光、con、hi、sh、wh、bl、temp、tint、tex、clar、dz、vib、sat）, delta（曝光 33＝1/3 格、100＝1 格；其他直接加減）, ids（不給＝多選的，沒多選＝目前這張）',a=>({nocommit:true,result:nudge(a.ids,a.key,a.delta)}));
+  reg('develop.autoEach','每張照片各自跑一鍵變好看','ids（不給＝多選的）',a=>({nocommit:true,result:autoEach(a&&a.ids)}));
+  window.lrQuickDev={nudge,autoEach,open};
 })();
