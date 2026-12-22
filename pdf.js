@@ -881,7 +881,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
       contents=[new NewRef(W.stream('',enc(`q ${fx(f.PW)} 0 0 ${fx(f.PH)} 0 0 cm /RabyIm Do Q\n`)))];}
     else if(it.src.type==='pdf'){const pg=it.src.page;doc=pg.doc;cp=copiers.get(doc);if(!cp){cp=makeCopier(W,doc,pmaps.get(doc),cmp);copiers.set(doc,cp);if(formOf(doc)&&!opt.noForm){const pis=new Set(items.filter(x=>x.src.type==='pdf'&&x.src.page.doc===doc).map(x=>doc.pages.indexOf(x.src.page)));for(const[k,v]of await formOverrides(W,S,doc,pis,cp.mapRef))cp.over.set(k,v);}}mapRef=cp.mapRef;
       const b=doc.box(pg);box=b.cb||b.mb;rot=(b.rot+it.rot)%360;
-      for(const[k,v]of pg.dict)if(!['Parent','Type','MediaBox','CropBox','Rotate','Resources','Contents','B','StructParents'].includes(k)&&!(cmp&&['Thumb','PieceInfo','Metadata'].includes(k)))dict.set(k,v);
+      for(const[k,v]of pg.dict)if(!['Parent','Type','MediaBox','CropBox','Rotate','Resources','Contents','B','StructParents'].includes(k)&&!(cmp&&['Thumb','PieceInfo','Metadata'].includes(k)))dict.set(k,v);if(opt.clean&&window.pdfCleanPage)pdfCleanPage(doc,dict,opt.clean);
       dict.set('MediaBox',b.mb);if(b.cb)dict.set('CropBox',b.cb);const r=doc.res(pg.inh.Resources);resources=r instanceof Map?new Map(r):new Map();
       const c=pg.dict.get('Contents'),cr=doc.res(c);contents=Array.isArray(cr)?cr.slice():(c!=null&&cr!=null?[c]:[]);
       if(plan&&plan.B){const an=doc.res(dict.get('Annots'));if(Array.isArray(an))dict.set('Annots',an.filter(ar=>{const ad=doc.res(ar),rc=ad instanceof Map?narr(doc,ad.get('Rect')):null;return!(rc&&plan.B.some(b=>quadHitsBox(b,[[rc[0],rc[1]],[rc[2],rc[1]],[rc[0],rc[3]],[rc[2],rc[3]]])));}));}
@@ -911,7 +911,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     fldFinish(W);const nf=W._flds||[];nf.forEach(n=>flds.push(n+' 0 R'));if(nf.length){const fo=fldFonts(W);if(!da)da=['(/Helv 0 Tf 0 g)'];if(!dr)dr=[`<< /Font << /Helv ${fo.helv} 0 R /ZaDb ${fo.zadb} 0 R >> >>`];}
     if(flds.length){const o=[`<< /Fields [${flds.join(' ')}]`];if(da)o.push(' /DA ',...da);if(dr)o.push(' /DR ',...dr);o.push(' >>');afs=' /AcroForm '+W.add(o)+' 0 R';}}
   const ol=outlineObjs(W,items,nums,opt);
-  const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol} >>`]),info=W.add(['<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
+  const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol}${window.pdfMetaCat?pdfMetaCat(opt):''} >>`]),info=W.add([window.pdfInfoDict?pdfInfoDict(opt):'<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
 /* 整頁變圖片（塗黑碰到圖片時，才能保證底下的東西刪乾淨） */
 async function flattenItem(it,opt){const tmp=await buildPDF([it],{...opt,cmp:null,noFlat:true,wm:{...opt.wm,text:''},pn:{...opt.pn,on:false}}),d=await PDFDoc.load(await tmp.arrayBuffer(),'flat'),k=200/72,r=await renderPage(d.pages[0],k,{});
   const b=await new Promise(res=>r.canvas.toBlob(res,'image/jpeg',.9)),data=new Uint8Array(await b.arrayBuffer());const w=r.canvas.width,h=r.canvas.height;r.canvas.width=1;return{data,w,h,PW:w/k,PH:h/k};}
@@ -1673,10 +1673,10 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
   load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
-    Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
+    if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
 /* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
@@ -2731,4 +2731,42 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     if(v==null)return;const b=l[+v];const t=document.querySelectorAll('#grid .tile')[b.page-1];if(t){t.scrollIntoView({block:'center'});t.animate([{outline:'3px solid #2fa36b'},{outline:'3px solid transparent'}],{duration:1200});}}
   const bmRow=document.getElementById('bmOn');if(bmRow){const row=bmRow.closest('.row');const r2=el('div','row');r2.innerHTML='<label class="chk" title="原本 PDF 裡的書籤（目錄）照新的頁序留下來，刪掉的頁不留"><input type="checkbox" id="olKeep" checked> 保留原本 PDF 的書籤</label>';row.after(r2);
     const c=r2.querySelector('input');c.checked=A.keepOl!==false;c.onchange=()=>{A.keepOl=c.checked;};const b=el('button',null,'看書籤…');b.id='bBmView';b.title='列出匯出時會有的書籤';b.onclick=viewUI;const ad=el('button',null,'＋ 在勾選的頁加書籤');ad.id='bBmAdd';ad.title='在勾選的頁加一個書籤（匯出後閱讀器的書籤欄點了會跳過去）';ad.onclick=addUI;const r3=el('div','row');r3.append(ad,b);r2.after(r3);}
+})();
+/* v158 文件資訊＋移除隱藏資訊（像 Acrobat 的「內容」和「移除隱藏資訊」）：
+   A.meta={title,author,subject,keywords}（寫進 Info，有標題就 /DisplayDocTitle，瀏覽器分頁顯示標題不是檔名）；
+   A.clean={on,comments}：匯出時拿掉每頁的中繼資料（Metadata、PieceInfo、Thumb）、頁面動作 AA、附件和多媒體註解、會執行程式的連結（JavaScript、Launch、SubmitForm、ImportData），comments＝連原本的留言、螢光筆等註解也拿掉。
+   我們本來就不會複製原檔的文件層級東西（原本的 Info、XMP、文件 JavaScript、附件清單），所以那些一律不會帶出去。 */
+(function(){
+  if(!A.meta)A.meta={title:'',author:'',subject:'',keywords:''};if(!A.clean)A.clean={on:false,comments:false};
+  const pad=n=>String(n).padStart(2,'0');
+  const pdfDate=d=>{const o=-d.getTimezoneOffset(),sg=o>=0?'+':'-',ao=Math.abs(o);return`D:${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}${sg}${pad(ao/60|0)}'${pad(ao%60)}'`;};
+  window.pdfInfoDict=function(opt){const m=(opt&&opt.meta)||{},o=['<< /Producer (Raby PDF)'];const add=(k,v)=>{v=String(v||'').trim();if(v)o.push(` /${k} ${pdfHexStr(v.slice(0,500))}`);};
+    add('Title',m.title);add('Author',m.author);add('Subject',m.subject);add('Keywords',m.keywords);const d=pdfDate(new Date());o.push(` /CreationDate (${d}) /ModDate (${d}) >>`);return o.join('');};
+  window.pdfMetaCat=opt=>opt&&opt.meta&&String(opt.meta.title||'').trim()?' /ViewerPreferences << /DisplayDocTitle true >>':'';
+  const MEDIA=['FileAttachment','Sound','Movie','Screen','RichMedia','3D'],MARKUP=['Text','FreeText','Line','Square','Circle','Polygon','PolyLine','Highlight','Underline','Squiggly','StrikeOut','Stamp','Caret','Ink','Popup','Redact'];
+  const BAD=['JavaScript','Launch','SubmitForm','ImportData','ResetForm','Rendition','Sound','Movie'];
+  window.pdfCleanPage=function(doc,dict,c){if(!c||!c.on)return;['Metadata','PieceInfo','Thumb','AA','SeparationInfo'].forEach(k=>dict.delete(k));
+    const an=doc.res(dict.get('Annots'));if(!Array.isArray(an))return;let gone=0;
+    const keep=an.filter(r=>{const a=doc.res(r);if(!(a instanceof Map))return false;const st=doc.res(a.get('Subtype')),nm=st&&st.s;
+      if(MEDIA.includes(nm)){gone++;return false;}if(c.comments&&MARKUP.includes(nm)){gone++;return false;}
+      const act=doc.res(a.get('A'));if(act instanceof Map){const s=doc.res(act.get('S'));if(s&&BAD.includes(s.s)){gone++;return false;}}
+      if(a.get('AA')&&nm!=='Widget'){gone++;return false;}return true;});
+    if(keep.length)dict.set('Annots',keep);else dict.delete('Annots');window.__pdfCleanGone=(window.__pdfCleanGone||0)+gone;};
+  reg('doc.properties','設定文件資訊（標題、作者、主旨、關鍵字）','title, author, subject, keywords',a=>{for(const k of['title','author','subject','keywords'])if(a[k]!=null)A.meta={...A.meta,[k]:String(a[k]).slice(0,500)};syncMeta();return{...A.meta};});
+  reg('doc.clean','匯出時移除隱藏資訊（開／關）','on, comments（true＝連原本的留言註解也拿掉）',a=>{A.clean={on:a.on!==false,comments:!!a.comments};syncMeta();return{...A.clean};});
+  // 介面：匯出段落多兩列
+  const ref=document.getElementById('formFlat');let ck,ck2,mb;
+  function syncMeta(){if(ck)ck.checked=!!A.clean.on;if(ck2){ck2.checked=!!A.clean.comments;ck2.disabled=!A.clean.on;}if(mb)mb.textContent=A.meta.title?'文件資訊：'+A.meta.title.slice(0,14):'文件資訊（標題、作者）…';try{auto.touch();}catch(e){}}
+  if(ref){const row0=ref.closest('.row');
+    const r1=el('div','row');r1.innerHTML='<label class="chk" title="拿掉中繼資料、附件、會自動執行的程式動作，傳給客戶或公開前建議勾"><input type="checkbox" id="cleanOn"> 移除隱藏資訊（中繼資料、附件、程式動作）</label>';
+    const r2=el('div','row');r2.innerHTML='<label class="chk" style="margin-left:22px"><input type="checkbox" id="cleanCm"> 連原本的留言、螢光筆也拿掉</label>';
+    const r3=el('div','row');mb=el('button','','文件資訊（標題、作者）…');mb.id='bMeta';mb.title='在 PDF 閱讀器的「內容」看得到；有標題時，瀏覽器分頁會顯示標題而不是檔名';r3.append(mb);
+    row0.after(r1,r2,r3);ck=r1.querySelector('input');ck2=r2.querySelector('input');
+    ck.onchange=()=>{A.clean={...A.clean,on:ck.checked};syncMeta();};ck2.onchange=()=>{A.clean={...A.clean,comments:ck2.checked};syncMeta();};
+    mb.onclick=async()=>{const L=[['title','標題'],['author','作者'],['subject','主旨'],['keywords','關鍵字（用逗號隔開）']];const v={...A.meta};
+      for(const[k,t]of L){const x=await rabyAsk(t,v[k]||'');if(x==null)return;v[k]=String(x).trim();}A.meta=v;syncMeta();toast('已設定文件資訊，匯出時會寫進去');};
+    syncMeta();}
+  window.pdfMeta={sync:syncMeta};
+  // 匯出後提示拿掉幾個東西
+  const _mk=makeOutPDF;makeOutPDF=async function(o){window.__pdfCleanGone=0;const r=await _mk.apply(this,arguments);if(A.clean&&A.clean.on&&window.__pdfCleanGone)setTimeout(()=>toast('已移除隱藏資訊（拿掉 '+window.__pdfCleanGone+' 個附件／程式動作／註解）'),1600);return r;};
 })();
