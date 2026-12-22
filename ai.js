@@ -2930,3 +2930,55 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
     const r=classify(P);const n0=S.objs.length;const msg=run(P);const o=S.sel.length===1?S.objs.find(x=>x.id===S.sel[0]):null;return{nocommit:true,result:{kind:r?r.k:null,msg,object:o&&n0<S.objs.length?{id:o.id,type:o.type,name:o.name}:null}};});
   reg('doc.cleanup','清理：刪掉孤立點、空白文字、沒填色也沒外框的形狀','stray, empty, unpainted（各自 false＝不清）',a=>{const r=cleanup(a);if(r.removed){commit();render();}return{nocommit:true,result:r};});
 })();
+/* v266 裁切影像（像向量軟體的「裁切影像」）：選一張圖片，畫面上出現裁切框（8 個控制點，框裡拖＝移動），Enter／套用＝真的把圖片裁掉
+   （圖片資料變小，不是遮色片），可以順便把解析度降到「印刷解析度」需要的大小（檔案更小）。旋轉過的圖片照圖片自己的方向裁。
+   框是用「圖片沒轉之前」的座標（跟 o.x、o.y 同一套）記，套用後新的中心照角度換算回去，所以圖片不會跳。 */
+(function(){
+  const loadIm=src=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>no(new Error('圖片讀不到'));im.src=src;});
+  async function crop(o,r,opt){opt=opt||{};if(!o||o.type!=='image')throw new Error('請先選一張圖片');
+    const x0=Math.max(o.x,r.x),y0=Math.max(o.y,r.y),x1=Math.min(o.x+o.w,r.x+r.w),y1=Math.min(o.y+o.h,r.y+r.h);if(x1-x0<1||y1-y0<1)throw new Error('裁切框要在圖片裡面');
+    const im=await loadIm(o.href),kx=im.naturalWidth/o.w,ky=im.naturalHeight/o.h,sx=(x0-o.x)*kx,sy=(y0-o.y)*ky,sw=(x1-x0)*kx,sh=(y1-y0)*ky;
+    let k=1;if(opt.ppi>0){const need=(x1-x0)*opt.ppi/96;if(sw>need)k=need/sw;}if(opt.maxLong>0){const L=Math.max(sw,sh)*k;if(L>opt.maxLong)k*=opt.maxLong/L;}
+    const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(sw*k));cv.height=Math.max(1,Math.round(sh*k));const c=cv.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(im,sx,sy,sw,sh,0,0,cv.width,cv.height);
+    let alpha=false;try{const d=c.getImageData(0,0,cv.width,cv.height).data;for(let i=3;i<d.length;i+=16)if(d[i]<255){alpha=true;break;}}catch(e){alpha=true;}
+    const keepPng=alpha||/^data:image\/png/.test(o.href)&&opt.jpg!==true;const href=keepPng?cv.toDataURL('image/png'):cv.toDataURL('image/jpeg',opt.q||.92);
+    const ocx=o.x+o.w/2,ocy=o.y+o.h/2,ncx=(x0+x1)/2,ncy=(y0+y1)/2,[cx,cy]=o.rot?rotP(ncx,ncy,ocx,ocy,rad(o.rot)):[ncx,ncy];
+    const before=o.href.length;o.href=href;o.w=x1-x0;o.h=y1-y0;o.x=cx-o.w/2;o.y=cy-o.h/2;
+    return{w:cv.width,h:cv.height,png:keepPng,bytesBefore:before,bytesAfter:href.length};}
+  window.aiCropImage=crop;
+  reg('image.crop','裁切影像：把圖片真的裁小（不是遮色片），可以順便降解析度','object, x, y, w, h（畫布座標，照圖片沒轉之前的方向；不給＝不裁只降解析度）, ppi（照印刷解析度降，例如 300）, maxLong（長邊最多幾像素）',async a=>{
+    const o=a.object!=null?byId(+a.object):selObjs()[0];if(!o||o.type!=='image')throw new Error('請先選一張圖片');const r={x:a.x??o.x,y:a.y??o.y,w:a.w??o.w,h:a.h??o.h};
+    const res=await crop(o,r,{ppi:+a.ppi||0,maxLong:+a.maxLong||0});S.sel=[o.id];S._lbl='裁切影像';commit();return res;});
+  let U=null;
+  function ui(){if(U)return;const o=selObjs()[0];if(!o||o.type!=='image'||selObjs().length!==1)return toast('先選一張圖片');if(Lk(o))return toast('這張圖片鎖住了');
+    U={o,r:{x:o.x,y:o.y,w:o.w,h:o.h}};const lay=document.createElement('div');lay.className='ciLay';lay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:40';
+    const box=document.createElement('div');box.style.cssText='position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:auto;cursor:move;outline:1.5px solid #fff;box-shadow:0 0 0 1px #000,0 0 0 100000px rgba(0,0,0,.45);background-image:linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.35));background-size:100% 1px,100% 1px,1px 100%,1px 100%;background-position:0 33.33%,0 66.66%,33.33% 0,66.66% 0;background-repeat:no-repeat';
+    lay.append(box);const H=['nw','n','ne','e','se','s','sw','w'],hs=H.map(p=>{const h=document.createElement('div');h.dataset.p=p;h.style.cssText='position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;background:#fff;border:1.5px solid #222;box-sizing:border-box;pointer-events:auto;cursor:'+p+'-resize';box.append(h);return h;});
+    const pan=document.createElement('div');pan.className='ciPan';pan.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:41;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:12px;padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.4)';
+    pan.innerHTML='<b>裁切影像</b><span class="ciInfo" style="color:var(--mut,#999)"></span><label>解析度 <select class="ciPpi"><option value="0">保留原本</option><option value="300">印刷 300ppi</option><option value="150">150ppi</option><option value="72">螢幕 72ppi</option></select></label><button class="ciN">取消</button><button class="ciO" style="background:var(--acc,#4da3ff);color:#fff">套用（Enter）</button>';document.body.append(lay,pan);
+    const im=new Image();im.src=o.href;
+    const place=()=>{const r=svg.getBoundingClientRect(),z=S.zoom,R0=U.r,a=o.rot||0,ocx=o.x+o.w/2,ocy=o.y+o.h/2;const[px,py]=a?rotP(R0.x,R0.y,ocx,ocy,rad(a)):[R0.x,R0.y];
+      box.style.left=(r.left+S.panX+px*z)+'px';box.style.top=(r.top+S.panY+py*z)+'px';box.style.width=R0.w*z+'px';box.style.height=R0.h*z+'px';box.style.transform=a?`rotate(${a}deg)`:'';
+      const pos={nw:[0,0],n:[.5,0],ne:[1,0],e:[1,.5],se:[1,1],s:[.5,1],sw:[0,1],w:[0,.5]};hs.forEach(h=>{const p=pos[h.dataset.p];h.style.left=p[0]*100+'%';h.style.top=p[1]*100+'%';});
+      const kx=(im.naturalWidth||0)/o.w;pan.querySelector('.ciInfo').textContent=kx?`${Math.round(R0.w*kx)}×${Math.round(R0.h*kx)} 像素`:'';};
+    im.onload=place;
+    const toLocal=e=>{const r=svg.getBoundingClientRect(),z=S.zoom;let x=(e.clientX-r.left-S.panX)/z,y=(e.clientY-r.top-S.panY)/z;if(o.rot)[x,y]=rotP(x,y,o.x+o.w/2,o.y+o.h/2,-rad(o.rot));return[x,y];};
+    let D=null;const down=e=>{e.preventDefault();e.stopPropagation();const p=e.target.dataset.p||'move';D={p,s:toLocal(e),r0:{...U.r},ratio:U.r.w/U.r.h};box.setPointerCapture(e.pointerId);};
+    box.addEventListener('pointerdown',down);
+    box.addEventListener('pointermove',e=>{if(!D)return;const[x,y]=toLocal(e),dx=x-D.s[0],dy=y-D.s[1],r0=D.r0,mn=4;let X0=r0.x,Y0=r0.y,X1=r0.x+r0.w,Y1=r0.y+r0.h;
+      if(D.p==='move'){const w=r0.w,h=r0.h;X0=clamp(r0.x+dx,o.x,o.x+o.w-w);Y0=clamp(r0.y+dy,o.y,o.y+o.h-h);X1=X0+w;Y1=Y0+h;}
+      else{if(D.p.includes('w'))X0=clamp(r0.x+dx,o.x,X1-mn);if(D.p.includes('e'))X1=clamp(X1+dx,X0+mn,o.x+o.w);if(D.p.includes('n'))Y0=clamp(r0.y+dy,o.y,Y1-mn);if(D.p.includes('s'))Y1=clamp(Y1+dy,Y0+mn,o.y+o.h);
+        if(e.shiftKey&&D.p.length===2){const w=X1-X0,h=w/D.ratio;if(D.p.includes('n'))Y0=Y1-h;else Y1=Y0+h;}}
+      U.r={x:X0,y:Y0,w:X1-X0,h:Y1-Y0};place();});
+    box.addEventListener('pointerup',()=>{D=null;});
+    const end=async ok=>{removeEventListener('keydown',kd,true);lay.remove();pan.remove();window.__ciPlace=null;const r=U.r;U=null;if(!ok)return;
+      try{const res=await crop(o,r,{ppi:+pan.querySelector('.ciPpi').value||0});S.sel=[o.id];S._lbl='裁切影像';commit();toast(`已裁切：${res.w}×${res.h} 像素，檔案 ${Math.round(res.bytesBefore/1024)}KB → ${Math.round(res.bytesAfter/1024)}KB`);}catch(e){toast(e.message);}};
+    pan.querySelector('.ciN').onclick=()=>end(false);pan.querySelector('.ciO').onclick=()=>end(true);
+    const kd=e=>{if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();end(true);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(false);}};addEventListener('keydown',kd,true);
+    window.__ciPlace=place;place();}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(window.__ciPlace)__ciPlace();return x;};
+  window.aiCropImageUI=ui;
+  const M=MENUS.find(m=>m[0]==='物件');if(M)M[1].push(['裁切影像（真的把圖片裁小）…','',()=>ui()]);
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs();if(l.length!==1||l[0].type!=='image')return;const P=$('#props');const h=[...P.querySelectorAll('h4')].find(x=>/影像描圖/.test(x.textContent));
+    const b=el('div','btns');b.append(uiBtn('裁切影像…',()=>ui(),'拖框把圖片真的裁小（檔案也變小），可以順便降解析度'));const box=el('div');box.append(el('h4','','裁切影像'),b);if(h)P.insertBefore(box,h);else P.append(box);};
+})();
