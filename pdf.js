@@ -3922,3 +3922,157 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   const host=$('#bar2');if(host){const b=document.createElement('button');b.id='bLayers';b.textContent='圖層';b.title='PDF 裡的圖層（Illustrator、CAD 存的 PDF 常有）：打開或關掉';b.onclick=ui;const c=$('#bComments');if(c&&c.parentNode)c.after(b);else host.append(b);}
   window.pdfLayers={list,set,ocgsOf};
 })();
+/* v285 數位簽章（憑證簽署＋驗證）：自己做的數位身分（RSA 2048，自簽憑證），匯出時把 PKCS#7 簽章寫進 PDF；打開別人簽過的 PDF 可以檢查「是誰簽的、簽完有沒有被改」 */
+(()=>{
+  const te=new TextEncoder(),u8=a=>a instanceof Uint8Array?a:new Uint8Array(a);
+  const L=n=>{if(n<128)return[n];const b=[];while(n){b.unshift(n&255);n=Math.floor(n/256);}return[0x80|b.length,...b];};
+  const tlv=(t,c)=>{c=u8(c);return cat(new Uint8Array([t,...L(c.length)]),c);};
+  const SEQ=(...x)=>tlv(0x30,cat(...x.map(u8))),SET=(...x)=>tlv(0x31,cat(...x.map(u8))),CTX=(n,...x)=>tlv(0xA0+n,cat(...x.map(u8)));
+  const INT=v=>{let b=typeof v==='number'?(()=>{const a=[];do{a.unshift(v&255);v=Math.floor(v/256);}while(v);return new Uint8Array(a);})():u8(v);let i=0;while(i<b.length-1&&b[i]===0)i++;b=b.subarray(i);if(b[0]&0x80)b=cat(new Uint8Array([0]),b);return tlv(2,b);};
+  const OID=s=>{const p=s.split('.').map(Number),o=[40*p[0]+p[1]];for(const v of p.slice(2)){const t=[];let x=v;do{t.unshift(x&127);x=Math.floor(x/128);}while(x);for(let i=0;i<t.length-1;i++)t[i]|=128;o.push(...t);}return tlv(6,o);};
+  const NUL=new Uint8Array([5,0]),UTF=s=>tlv(12,te.encode(s)),IA5=s=>tlv(22,enc(s)),OCT=b=>tlv(4,b),BIT=b=>tlv(3,cat(new Uint8Array([0]),u8(b)));
+  const tstr=d=>{const z=n=>String(n).padStart(2,'0');const y=d.getUTCFullYear();return(y<2050?String(y).slice(2):String(y))+z(d.getUTCMonth()+1)+z(d.getUTCDate())+z(d.getUTCHours())+z(d.getUTCMinutes())+z(d.getUTCSeconds())+'Z';};
+  const TIME=d=>d.getUTCFullYear()<2050?tlv(0x17,enc(tstr(d))):tlv(0x18,enc(tstr(d)));
+  const O={sha1:'1.3.14.3.2.26',sha256:'2.16.840.1.101.3.4.2.1',sha384:'2.16.840.1.101.3.4.2.2',sha512:'2.16.840.1.101.3.4.2.3',rsa:'1.2.840.113549.1.1.1',sha256rsa:'1.2.840.113549.1.1.11',data:'1.2.840.113549.1.7.1',signed:'1.2.840.113549.1.7.2',ctype:'1.2.840.113549.1.9.3',md:'1.2.840.113549.1.9.4',stime:'1.2.840.113549.1.9.5',cn:'2.5.4.3',org:'2.5.4.10',email:'1.2.840.113549.1.9.1',ku:'2.5.29.15',eku:'2.5.29.37',docsign:'1.3.6.1.4.1.311.10.3.12',ec:'1.2.840.10045.2.1',p256:'1.2.840.10045.3.1.7',p384:'1.3.132.0.34',p521:'1.3.132.0.35'};
+  const HASH={[O.sha1]:'SHA-1',[O.sha256]:'SHA-256',[O.sha384]:'SHA-384',[O.sha512]:'SHA-512'};
+  const b64=a=>{let s='';const b=u8(a);for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s);},ub64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const hex=a=>Array.from(u8(a),x=>x.toString(16).padStart(2,'0')).join('');
+  /* ---- 讀 DER ---- */
+  const rd=(b,p)=>{const t=b[p];let l=b[p+1],q=p+2;if(l&0x80){const n=l&127;l=0;for(let i=0;i<n;i++)l=l*256+b[q++];}return{t,hs:p,cs:q,e:q+l};};
+  const kids=(b,n)=>{const o=[];let p=n.cs;while(p<n.e){const k=rd(b,p);o.push(k);p=k.e;}return o;};
+  const oidStr=(b,n)=>{const v=b.subarray(n.cs,n.e),o=[Math.floor(v[0]/40),v[0]%40];let x=0;for(let i=1;i<v.length;i++){x=x*128+(v[i]&127);if(!(v[i]&128)){o.push(x);x=0;}}return o.join('.');};
+  const nameCN=(b,n,want)=>{let r='';for(const rdn of kids(b,n))for(const av of kids(b,rdn)){const k=kids(b,av);if(k.length>1&&oidStr(b,k[0])===want)r=new TextDecoder().decode(b.subarray(k[1].cs,k[1].e));}return r;};
+  /* ---- 數位身分（存在這台電腦的瀏覽器） ---- */
+  const KEY='raby-pdf-ids';const ids=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){return[];}},saveIds=a=>localStorage.setItem(KEY,JSON.stringify(a));
+  const nameDER=o=>SEQ(SET(SEQ(OID(O.cn),UTF(o.name))),...(o.org?[SET(SEQ(OID(O.org),UTF(o.org)))]:[]),...(o.email?[SET(SEQ(OID(O.email),IA5(o.email)))]:[]));
+  async function createId(o){o=o||{};const name=String(o.name||'').trim();if(!name)throw new Error('要有名字');
+    const kp=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+    const spki=new Uint8Array(await crypto.subtle.exportKey('spki',kp.publicKey)),pk8=new Uint8Array(await crypto.subtle.exportKey('pkcs8',kp.privateKey));
+    const serial=rnd(12);serial[0]&=0x7f;serial[0]|=1;const nm=nameDER({name,org:o.org,email:o.email}),now=new Date(Date.now()-6e4),to=new Date(now.getTime()+10*365.25*864e5);const alg=SEQ(OID(O.sha256rsa),NUL);
+    const ext=CTX(3,SEQ(SEQ(OID(O.ku),tlv(1,[255]),OCT(tlv(3,[6,0xC0]))),SEQ(OID(O.eku),OCT(SEQ(OID('1.3.6.1.5.5.7.3.4'),OID(O.docsign),OID('1.2.840.113583.1.1.5'))))));
+    const tbs=SEQ(CTX(0,INT(2)),INT(serial),alg,nm,SEQ(TIME(now),TIME(to)),nm,spki,ext);
+    const sig=new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',kp.privateKey,tbs)),cert=SEQ(tbs,alg,BIT(sig));
+    const id={id:'d'+Date.now().toString(36)+hex(rnd(3)),name,org:o.org||'',email:o.email||'',created:Date.now(),cert:b64(cert),key:b64(pk8)};const a=ids();a.push(id);saveIds(a);return id;}
+  const findId=v=>{const a=ids();if(v==null||v===true)return a[a.length-1]||null;return a.find(x=>x.id===v||x.name===v)||null;};
+  function certInfo(der){const b=u8(der),c=kids(b,rd(b,0)),t=kids(b,c[0]);const o=t[0].t===0xA0?1:0;const v=kids(b,t[o+3]);const ts=n=>{const s=latin.decode(b.subarray(n.cs,n.e)),y=n.t===0x17?(+s.slice(0,2)<50?2000:1900)+ +s.slice(0,2):+s.slice(0,4),r=n.t===0x17?s.slice(2):s.slice(4);return new Date(Date.UTC(y,+r.slice(0,2)-1,+r.slice(2,4),+r.slice(4,6),+r.slice(6,8),+r.slice(8,10)||0));};
+    return{serial:b.subarray(t[o].cs,t[o].e),issuerN:t[o+2],issuer:b.subarray(t[o+2].hs,t[o+2].e),subject:nameCN(b,t[o+4],O.cn),org:nameCN(b,t[o+4],O.org),email:nameCN(b,t[o+4],O.email),issuerCN:nameCN(b,t[o+2],O.cn),from:ts(v[0]),to:ts(v[1]),spki:b.subarray(t[o+5].hs,t[o+5].e),self:hex(b.subarray(t[o+2].hs,t[o+2].e))===hex(b.subarray(t[o+4].hs,t[o+4].e)),b};}
+  /* ---- 做 PKCS#7（CMS）分離式簽章 ---- */
+  async function cms(id,data){const cert=ub64(id.cert),ci=certInfo(cert),key=await crypto.subtle.importKey('pkcs8',ub64(id.key),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
+    const dg=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+    const at=[SEQ(OID(O.ctype),SET(OID(O.data))),SEQ(OID(O.stime),SET(TIME(new Date()))),SEQ(OID(O.md),SET(OCT(dg)))].sort((a,b)=>{for(let i=0;i<Math.min(a.length,b.length);i++)if(a[i]!==b[i])return a[i]-b[i];return a.length-b.length;});
+    const sa=SET(...at),sig=new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,sa)),saI=cat(new Uint8Array([0xA0]),sa.subarray(1));
+    const si=SEQ(INT(1),SEQ(ci.issuer,INT(ci.serial)),SEQ(OID(O.sha256),NUL),saI,SEQ(OID(O.rsa),NUL),OCT(sig));
+    return SEQ(OID(O.signed),CTX(0,SEQ(INT(1),SET(SEQ(OID(O.sha256),NUL)),SEQ(OID(O.data)),CTX(0,cert),SET(si))));}
+  /* ---- 簽章外觀（看得到的簽章方塊） ---- */
+  function apImage(id,o,w,h){const k=4,c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);const x=c.getContext('2d'),F='"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
+    x.fillStyle='rgba(235,242,255,.85)';x.fillRect(0,0,c.width,c.height);x.strokeStyle='#2f5fb3';x.lineWidth=k*1.2;x.strokeRect(k,k,c.width-2*k,c.height-2*k);
+    const pad=k*6,lines=['數位簽署 '+o.when.toLocaleString('zh-TW',{hour12:false}).replace(/:\d\d$/,'')];if(o.reason)lines.push('原因：'+o.reason);if(o.location)lines.push('地點：'+o.location);
+    const nh=c.height*.42;let fs=nh*.8;x.font=`700 ${fs}px ${F}`;while(x.measureText(id.name).width>c.width-2*pad&&fs>6){fs*=.92;x.font=`700 ${fs}px ${F}`;}
+    x.fillStyle='#10306e';x.textBaseline='alphabetic';x.fillText(id.name,pad,pad+fs*.9);let s=Math.min((c.height-nh-pad)/lines.length*.8,fs*.55);x.font=`${s}px ${F}`;x.fillStyle='#33415c';
+    lines.forEach((l,i)=>{let t=l;while(x.measureText(t).width>c.width-2*pad&&t.length>2)t=t.slice(0,-2)+'…';x.fillText(t,pad,nh+pad*.6+s*(i+1)*1.15);});
+    const d=x.getImageData(0,0,c.width,c.height).data,n=c.width*c.height,rgb=new Uint8Array(n*3),al=new Uint8Array(n);for(let i=0;i<n;i++){rgb[i*3]=d[i*4];rgb[i*3+1]=d[i*4+1];rgb[i*3+2]=d[i*4+2];al[i]=d[i*4+3];}return{rgb,al,W:c.width,H:c.height};}
+  const pdfDate=d=>{const z=n=>String(Math.abs(n)).padStart(2,'0'),off=-d.getTimezoneOffset();return'(D:'+d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+z(d.getHours())+z(d.getMinutes())+z(d.getSeconds())+(off>=0?'+':'-')+z(Math.floor(Math.abs(off)/60))+"'"+z(Math.abs(off)%60)+"')";};
+  const CL=8192;
+  async function signPDF(blob,o){o=o||{};const id=o.idObj||findId(o.id);if(!id)throw new Error('還沒有數位身分，請先建立一個');
+    const doc=await PDFDoc.load(await blob.arrayBuffer(),'sign');const W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;const v=doc.get(n);if(v==null)continue;if(v instanceof Stream&&(nameIs(v.dict.get('Type'),'XRef')||nameIs(v.dict.get('Type'),'ObjStm')))continue;const out=[];ser(v,out,r=>r.n+' 0 R');W.set(n,out);}
+    const rootRef=doc.trailer.get('Root'),cat0=doc.res(rootRef);const when=new Date();const place=o.place||'none';
+    const pi=place==='first'?0:place==='last'?doc.pages.length-1:o.page!=null?clamp((o.page|0)-1,0,doc.pages.length-1):null;
+    const fld=W.alloc(),sg=W.alloc();let rect='[0 0 0 0]',apRef='',pgRef='';
+    if(pi!=null&&place!=='none'){const pg=doc.pages[pi],bx=doc.box(pg),b=bx.cb||bx.mb;let w=o.w||200,h=o.h||64,x,y;
+      if(o.rect){const[rx,ry,rw,rh]=o.rect;w=rw;h=rh;x=b[0]+rx;y=b[3]-ry-rh;}else{x=b[2]-36-w;y=b[1]+36;}
+      const im=apImage(id,{when,reason:o.reason,location:o.location},w,h);const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(im.al));
+      const img=W.stream(`/Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${sm} 0 R`,await deflate(im.rgb));
+      const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${fx(w)} ${fx(h)}] /Resources << /XObject << /Im0 ${img} 0 R >> >>`,enc(`q ${fx(w)} 0 0 ${fx(h)} 0 0 cm /Im0 Do Q`));
+      rect=`[${fx(x)} ${fx(y)} ${fx(x+w)} ${fx(y+h)}]`;apRef=` /AP << /N ${ap} 0 R >>`;
+      if(pg.num!=null){const pd=new Map(pg.dict),an=doc.res(pd.get('Annots'));pd.set('Annots',[...(Array.isArray(an)?an:[]),new NewRef(fld)]);const out=[];ser(pd,out,r=>r.n+' 0 R');W.set(pg.num,out);pgRef=` /P ${pg.num} 0 R`;}}
+    else{const pg=doc.pages[0];if(pg.num!=null){const pd=new Map(pg.dict),an=doc.res(pd.get('Annots'));pd.set('Annots',[...(Array.isArray(an)?an:[]),new NewRef(fld)]);const out=[];ser(pd,out,r=>r.n+' 0 R');W.set(pg.num,out);pgRef=` /P ${pg.num} 0 R`;}}
+    const af=new Map(doc.res(cat0.get('AcroForm'))||[]),fl=doc.res(af.get('Fields'));af.set('Fields',[...(Array.isArray(fl)?fl:[]),new NewRef(fld)]);af.set('SigFlags',3);af.delete('NeedAppearances');
+    const afN=W.add((()=>{const o2=[];ser(af,o2,r=>r.n+' 0 R');return o2;})());const cd=new Map(cat0);cd.set('AcroForm',new NewRef(afN));{const out=[];ser(cd,out,r=>r.n+' 0 R');W.set(rootRef.n,out);}
+    W.set(fld,[`<< /Type /Annot /Subtype /Widget /FT /Sig /T ${pdfText('數位簽章 '+id.name+' '+when.getTime().toString(36))} /V ${sg} 0 R /F 132 /Rect ${rect}${pgRef}${apRef} >>`]);
+    const PH='/ByteRange [0 ********** ********** **********]';
+    W.set(sg,[`<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached ${PH} /Contents <`,'0'.repeat(CL*2),`> /M ${pdfDate(when)} /Name ${pdfText(id.name)}`+(o.reason?` /Reason ${pdfText(o.reason)}`:'')+(o.location?` /Location ${pdfText(o.location)}`:'')+(id.email?` /ContactInfo ${pdfText(id.email)}`:'')+` /Prop_Build << /App << /Name /Raby_PDF >> >> >>`]);
+    const info=doc.trailer.get('Info');const idh=hexOf(rnd(16));const out=W.build(rootRef.n,info instanceof Ref?info.n:W.add(['<< >>']),`/ID [${idh} ${idh}] `);
+    const b=new Uint8Array(await out.arrayBuffer()),s=latin.decode(b),p=s.lastIndexOf(PH);if(p<0)throw new Error('簽章位置找不到');const c0=s.indexOf('<',p+PH.length),c1=c0+CL*2+2;
+    const br=`/ByteRange [0 ${c0} ${c1} ${b.length-c1}]`;if(br.length>PH.length)throw new Error('檔案太大');b.set(enc(br.padEnd(PH.length,' ')),p);
+    const der=await cms(id,cat(b.subarray(0,c0),b.subarray(c1)));if(der.length>CL)throw new Error('簽章太長');b.set(enc(hex(der).padEnd(CL*2,'0')),c0+1);
+    const r=new Blob([b],{type:'application/pdf'});r.signed={name:id.name,visible:place!=='none',page:pi!=null?pi+1:null,when};return r;}
+  /* ---- 驗證 ---- */
+  async function verifySigs(bytes){const b=u8(bytes),doc=await PDFDoc.load(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'v'),res=[];
+    for(const[n]of doc.x){let v;try{v=doc.get(n);}catch(e){continue;}if(!(v instanceof Map))continue;const brA=doc.res(v.get('ByteRange'));if(!Array.isArray(brA)||brA.length!==4||!v.has('Contents'))continue;
+      const br=brA.map(x=>doc.res(x)),r={n,name:'',time:'',reason:'',location:'',sub:(doc.res(v.get('SubFilter'))||{}).s||'',ok:false,intact:false,whole:false,notes:[]};
+      const txt=k=>{const x=doc.res(v.get(k));return x instanceof Str?txtOf(x):'';};r.name=txt('Name');r.reason=txt('Reason');r.location=txt('Location');const m=txt('M'),mm=/^D:(\d{4})(\d\d)(\d\d)(\d\d)?(\d\d)?/.exec(m);r.time=mm?`${mm[1]}/${mm[2]}/${mm[3]} ${mm[4]||'00'}:${mm[5]||'00'}`:m;
+      try{r.whole=br[0]===0&&br[2]+br[3]===b.length;if(br[2]+br[3]<b.length)r.notes.push('簽完以後檔案又被加了東西（可能是之後的註解、填表或另一個簽章）');
+        const hs=latin.decode(b.subarray(br[1],br[2])).replace(/[<>\s]/g,'');const der=new Uint8Array(hs.length>>1);for(let i=0;i<der.length;i++)der[i]=parseInt(hs.substr(i*2,2),16);
+        const data=cat(b.subarray(br[0],br[0]+br[1]),b.subarray(br[2],br[2]+br[3]));
+        if(r.sub==='adbe.x509.rsa_sha1'){r.notes.push('這是很舊的簽章格式，只能看名字，無法檢查');res.push(r);continue;}
+        const ci=kids(der,rd(der,0)),sd=kids(der,kids(der,ci[1])[0]);const certs=[];let k=3;while(k<sd.length&&(sd[k].t===0xA0||sd[k].t===0xA1)){if(sd[k].t===0xA0)for(const c of kids(der,sd[k]))if(c.t===0x30)certs.push(der.subarray(c.hs,c.e));k++;}
+        const sis=kids(der,sd[sd.length-1]),si=kids(der,sis[0]);let j=1;const sid=si[j++];const dgO=oidStr(der,kids(der,si[j++])[0]),hash=HASH[dgO];let sat=null;if(si[j].t===0xA0)sat=si[j++];const salg=oidStr(der,kids(der,si[j++])[0]),sig=der.subarray(si[j].cs,si[j].e);
+        let cert=null;if(sid.t===0x30){const ser=hex((()=>{const q=kids(der,sid)[1];return der.subarray(q.cs,q.e);})()).replace(/^(00)+/,'');cert=certs.map(certInfo).find(c=>hex(c.serial).replace(/^(00)+/,'')===ser)||null;}if(!cert&&certs.length)cert=certInfo(certs[0]);
+        if(cert){r.signer=cert.subject;r.org=cert.org;r.email=cert.email;r.issuer=cert.issuerCN;r.selfSigned=cert.self;r.validFrom=cert.from.toISOString().slice(0,10);r.validTo=cert.to.toISOString().slice(0,10);if(!r.name)r.name=cert.subject;}
+        if(r.sub==='adbe.pkcs7.sha1')r.notes.push('舊格式（SHA-1）');
+        if(!hash)throw new Error('不支援的雜湊方式 '+dgO);const dg=new Uint8Array(await crypto.subtle.digest(hash,data));
+        let signed=data;if(sat){const at=kids(der,sat);let md=null;for(const a of at){const q=kids(der,a);if(oidStr(der,q[0])===O.md){const o=kids(der,q[1])[0];md=der.subarray(o.cs,o.e);}if(oidStr(der,q[0])===O.stime&&!r.time){const o=kids(der,q[1])[0];r.time=latin.decode(der.subarray(o.cs,o.e));}}
+          r.intact=!!md&&hex(md)===hex(dg);const sa=der.slice(sat.hs,sat.e);sa[0]=0x31;signed=sa;}else r.intact=true;
+        if(!cert)throw new Error('簽章裡沒有憑證');const sp=kids(cert.b,rd(cert.b,cert.spki.byteOffset-cert.b.byteOffset)),ka=kids(cert.b,sp[0]),kO=oidStr(cert.b,ka[0]);
+        if(kO===O.rsa){const key=await crypto.subtle.importKey('spki',cert.spki,{name:'RSASSA-PKCS1-v1_5',hash},false,['verify']);r.ok=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,sig,signed);}
+        else if(kO===O.ec){const cv=oidStr(cert.b,ka[1]),crv={[O.p256]:'P-256',[O.p384]:'P-384',[O.p521]:'P-521'}[cv];if(!crv)throw new Error('不支援的橢圓曲線');const nb=crv==='P-256'?32:crv==='P-384'?48:66;
+          const q=kids(sig,rd(sig,0)),pad=n=>{let x=sig.subarray(n.cs,n.e);while(x.length>nb&&x[0]===0)x=x.subarray(1);const o=new Uint8Array(nb);o.set(x,nb-x.length);return o;};
+          const key=await crypto.subtle.importKey('spki',cert.spki,{name:'ECDSA',namedCurve:crv},false,['verify']);r.ok=await crypto.subtle.verify({name:'ECDSA',hash},key,cat(pad(q[0]),pad(q[1])),signed);}
+        else r.notes.push('不支援的金鑰種類（'+salg+'）');
+      }catch(e){r.notes.push('讀不懂這個簽章：'+e.message);}
+      r.status=r.ok&&r.intact?(r.whole?'有效，簽完沒有被改過':'簽的那個版本有效，但之後又被加了東西'):r.intact===false&&r.ok===false&&!r.notes.length?'無效：簽完以後內容被改過':r.ok?'無效：內容跟簽的時候不一樣':'無法確認';
+      if(r.selfSigned)r.notes.push('憑證是簽署人自己做的（不是受信任的憑證機構發的），只能證明「簽完沒被改」，要確認是不是本人，請跟對方核對憑證');res.push(r);}
+    return res;}
+  /* ---- 介面 ---- */
+  async function pickId(){let a=ids();if(!a.length){const ok=await rabyConfirm('這台電腦還沒有數位身分。要現在建立一個嗎？（只要一次，之後簽署都用它）',{ok:'建立'});if(!ok)return null;return await createUI();}
+    if(a.length===1)return a[0];const v=await rabyChoose('用哪個數位身分簽？',a.map(x=>[x.id,x.name,(x.org||'')+(x.email?' '+x.email:'')]));return v?findId(v):null;}
+  async function createUI(){const name=await rabyAsk('你的名字（會顯示在簽章上）','');if(!name||!name.trim())return null;const org=await rabyAsk('公司或單位（可空白）','');if(org===null)return null;const email=await rabyAsk('Email（可空白）','');if(email===null)return null;
+    const id=await createId({name:name.trim(),org:(org||'').trim(),email:(email||'').trim()});toast('已建立數位身分：'+id.name+'（存在這台電腦的瀏覽器）');return id;}
+  async function manageUI(){for(;;){const a=ids();const items=[['new','＋ 建立新的數位身分','名字、公司、Email，自己做的憑證（有效 10 年）']];a.forEach(x=>items.push(['x:'+x.id,x.name,(x.org||'')+(x.email?' '+x.email:'')+'　→ 匯出憑證／刪除']));
+      const v=await rabyChoose('數位身分（存在這台電腦）',items,{hint:'簽署時用的私密金鑰只存在這台電腦的瀏覽器，不會上傳。換電腦或清掉瀏覽器資料就沒了。要讓收件人在 Acrobat 裡顯示「受信任」，把「憑證檔 .cer」傳給對方加入信任清單。'});if(!v)return;
+      if(v==='new'){await createUI();continue;}const id=findId(v.slice(2));if(!id)continue;const w=await rabyChoose(id.name,[['cer','匯出憑證檔（.cer，給收件人）'],['del','刪除這個數位身分','刪了之後不能再用它簽，已經簽好的檔案不受影響']]);
+      if(w==='cer')download(new Blob([ub64(id.cert)],{type:'application/pkix-cert'}),id.name+'.cer');
+      if(w==='del'&&await rabyConfirm('確定刪除「'+id.name+'」？刪掉的私密金鑰救不回來',{danger:true,ok:'刪除'}))saveIds(ids().filter(x=>x.id!==id.id));}}
+  async function signDlg(){const id=await pickId();if(!id)return null;const pl=await rabyChoose('簽章要不要顯示在頁面上？',[['last','顯示在最後一頁右下角','一個藍框：名字、時間、原因'],['first','顯示在第一頁右下角'],['none','看不見','只在閱讀器的簽章面板看得到']]);if(!pl)return null;
+    const reason=await rabyAsk('簽署原因（可空白）',localStorage.getItem('raby_pdf_sigreason')||'我同意這份文件的內容');if(reason===null)return null;localStorage.setItem('raby_pdf_sigreason',reason);return{idObj:id,place:pl,reason:reason.trim()};}
+  let NEXT=null;
+  /* 原本檔案裡的簽章：新檔內容已重寫，留著會在閱讀器顯示「簽章無效」，所以整個簽章欄位拿掉 */
+  const srcSigned=()=>docsOf().some(d=>{if(d._hasSig==null){try{d._hasSig=latin.decode(d.b).includes('/ByteRange');}catch(e){d._hasSig=false;}}return d._hasSig;});
+  async function stripSigs(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(),'strip'),S=new Set(),isSig=(v,n)=>{for(let i=0;i<8&&v instanceof Map;i++){if(nameIs(doc.res(v.get('FT')),'Sig'))return true;v=doc.res(v.get('Parent'));}return false;};
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v;try{v=doc.get(n);}catch(x){continue;}if(v instanceof Map&&(isSig(v)||nameIs(doc.res(v.get('Type')),'Sig')||(v.has('ByteRange')&&v.has('Contents'))))S.add(n);}
+    if(!S.size)return{blob,n:0};const fix=v=>Array.isArray(v)?v.filter(x=>!(x instanceof Ref&&S.has(x.n))).map(fix):v instanceof Map?new Map([...v].map(([k,x])=>[k,fix(x)])):v instanceof Stream?new Stream(fix(v.dict),v.data):v;
+    const W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2||S.has(n))continue;const v=doc.get(n);if(v==null)continue;if(v instanceof Stream&&(nameIs(v.dict.get('Type'),'XRef')||nameIs(v.dict.get('Type'),'ObjStm')))continue;let w=fix(v);if(w instanceof Map&&w.has('SigFlags'))w.delete('SigFlags');const out=[];ser(w,out,r=>S.has(r.n)?'null':r.n+' 0 R');W.set(n,out);}
+    const info=doc.trailer.get('Info');const nSig=[...S].filter(n=>{const v=doc.get(n);return v instanceof Map&&doc.res(v.get('V'))instanceof Map;}).length;
+    return{blob:W.build(doc.trailer.get('Root').n,info instanceof Ref?info.n:W.add(['<< >>'])),n:nSig||1};}
+  const _m=makeOutPDF;makeOutPDF=async function(o){const sg=(o&&o.sign)||NEXT,strip=srcSigned();if(!sg&&!strip)return _m.apply(this,arguments);if(sg&&o.password)throw new Error('數位簽章跟密碼不能一起用（加密會讓簽章失效），請把密碼拿掉');if(o.pdfa&&o.password)throw new Error('PDF/A 不能加密碼（長期保存的檔案規定不能加密），請把密碼拿掉');
+    let r=await _m.call(this,{...o,sign:null,password:'',lock:false});if(strip){const z=await stripSigs(r.blob);if(z.n){r={...r,blob:z.blob,msg:r.msg+'。原本檔案的數位簽章已拿掉（內容重新匯出後簽章本來就會失效）'};}}
+    if(!sg){if(o.password){r={...r,blob:await encryptPDF(r.blob,o.password,!!o.lock),msg:r.msg+'，打開要輸入密碼'+(o.lock?'，而且只能看和列印':'')};}return r;}const conf=typeof sg==='object'?sg:{};const blob=await signPDF(r.blob,conf);const s=blob.signed;return{blob,msg:r.msg+'，已用「'+s.name+'」數位簽署'+(s.visible?'（簽章在第 '+s.page+' 頁）':'（看不見的簽章）')+'；之後如果有人改內容，閱讀器會顯示簽章無效'};};
+  const _e=exportPDF;exportPDF=async function(){if(!$('#digiOut')||!$('#digiOut').checked)return _e.apply(this,arguments);if(!A.items.length)return toast('還沒有加入任何檔案');if($('#pwOpen')&&$('#pwOpen').value)return toast('數位簽章跟密碼不能一起用，請把密碼拿掉');
+    const c=await signDlg();if(!c)return;NEXT=c;try{await _e.apply(this,arguments);}finally{NEXT=null;}};
+  $('#bExport').onclick=exportPDF;
+  const ex=$('#pdfaOut')||$('#cmykOut'),row=ex&&ex.closest('.row');if(row){const r=el('div','row');r.innerHTML='<label class="chk" title="用你的數位身分（憑證）簽署：證明是誰簽的，簽完內容有沒有被改。Acrobat、macOS 預覽程式、手機都看得到簽章"><input type="checkbox" id="digiOut"> 加上數位簽章（憑證）</label> <button id="bDigiId" type="button" title="建立、匯出、刪除數位身分">數位身分…</button>';row.after(r);r.querySelector('#bDigiId').onclick=()=>manageUI();}
+  /* 檢查打開的檔案有沒有簽章 */
+  const docsOf=()=>{const s=new Set();for(const it of A.items)if(it.src&&it.src.page&&it.src.page.doc)s.add(it.src.page.doc);return[...s];};
+  async function verifyAll(){const out=[];for(const d of docsOf()){let r=d._sigs;if(!r){try{r=await verifySigs(d.b);}catch(e){r=[];}d._sigs=r;}r.forEach(x=>out.push({file:d.name,...x}));}return out;}
+  async function panel(){const all=await verifyAll();const d=el('dialog','sigDlg');d.style.cssText='max-width:560px;width:92vw';const h=el('h3','','數位簽章');d.append(h);
+    if(!all.length)d.append(el('p','hint','打開的檔案裡沒有數位簽章。要簽自己的檔案：匯出區勾「加上數位簽章（憑證）」。'));
+    all.forEach(s=>{const c=el('div','');c.style.cssText='border:1px solid var(--line,#333);border-radius:10px;padding:10px 12px;margin:8px 0';const good=s.ok&&s.intact;
+      const t=el('div','',(good?(s.whole?'✅ ':'⚠️ '):'❌ ')+(s.signer||s.name||'（沒有名字）'));t.style.cssText='font-weight:700';c.append(t);
+      [['狀態',s.status],['檔案',s.file],['時間',s.time],['原因',s.reason],['地點',s.location],['單位',s.org],['發證',s.issuer&&(s.issuer+(s.selfSigned?'（自己做的）':''))],['憑證期限',s.validFrom&&s.validFrom+' ～ '+s.validTo]].forEach(([k,v])=>{if(v){const p=el('div','',k+'：'+v);p.style.cssText='font-size:13px;opacity:.85;margin-top:2px';c.append(p);}});
+      s.notes.forEach(n=>{const p=el('div','','・'+n);p.style.cssText='font-size:12px;color:#d9a441;margin-top:4px';c.append(p);});d.append(c);});
+    if(all.length)d.append(el('p','hint','注意：在這裡改過、重新匯出的檔案，原本的簽章不會保留（內容變了，簽章本來就會失效）。要保留請另外保存原檔。'));
+    const f=el('div','');f.style.cssText='display:flex;justify-content:flex-end;gap:8px;margin-top:10px';const m=el('button','','數位身分…');m.onclick=()=>{d.close();d.remove();manageUI();};const x=el('button','pri','關閉');x.onclick=()=>{d.close();d.remove();};f.append(m,x);d.append(f);document.body.append(d);d.showModal();}
+  const host=$('#bar2');if(host){const b=el('button','','簽章');b.id='bSigs';b.title='看打開的 PDF 裡的數位簽章：誰簽的、簽完有沒有被改';b.onclick=panel;const after=$('#bLayers')||$('#bComments');if(after)after.after(b);else host.append(b);}
+  /* 加入有簽章的檔案時提醒 */
+  const _af=addFiles;addFiles=async function(){const r=await _af.apply(this,arguments);setTimeout(async()=>{const n=(await verifyAll()).length;if(n)toast('這份 PDF 有 '+n+' 個數位簽章，按上方「簽章」看驗證結果。改過重新匯出的新檔不會保留原本的簽章');},3800);return r;};
+  reg('sign.createId','建立數位身分（自己做的憑證，存在這台電腦）','name, org（公司）, email',async a=>{const id=await createId(a||{});return{nocommit:true,result:{id:id.id,name:id.name}};});
+  reg('sign.ids','列出這台電腦的數位身分','無',()=>({nocommit:true,result:ids().map(x=>{const c=certInfo(ub64(x.cert));return{id:x.id,name:x.name,org:x.org,email:x.email,validTo:c.to.toISOString().slice(0,10)};})}));
+  reg('sign.deleteId','刪除數位身分','id 或 name',a=>{const id=findId(a&&(a.id||a.name));if(!id)throw new Error('找不到這個數位身分');saveIds(ids().filter(x=>x.id!==id.id));return{nocommit:true,result:true};});
+  reg('sign.exportCert','匯出數位身分的憑證檔（.cer，給收件人加入信任）','id 或 name, noDownload',a=>{const id=findId(a&&(a.id||a.name));if(!id)throw new Error('找不到這個數位身分');const b=ub64(id.cert);if(!a||!a.noDownload)download(new Blob([b],{type:'application/pkix-cert'}),id.name+'.cer');return{nocommit:true,result:{bytes:b.length,base64:id.cert}};});
+  reg('signatures.verify','檢查打開的 PDF（或網址）裡的數位簽章','url（可省略＝目前打開的檔案）',async a=>{if(a&&a.url){const b=new Uint8Array(await(await fetch(a.url)).arrayBuffer());return{nocommit:true,result:await verifySigs(b)};}docsOf().forEach(d=>d._sigs=null);return{nocommit:true,result:await verifyAll()};});
+  const C0=CMDS['export.pdf'];if(C0){const run0=C0.run;C0.params+='、sign（數位簽章：true 或 {id 或 name, reason, location, place:"none" 看不見／"last" 最後一頁右下／"first", page, rect:[x,y,w,h] pt 從左上}）、noDownload';C0.run=async a=>{if(!a||!a.sign)return run0(a);if(!A.items.length)throw new Error('還沒有加入任何檔案');
+    const sg=a.sign===true?{}:{...a.sign};const{blob,msg}=await makeOutPDF({...a,sign:sg});if(!a.noDownload)download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-signed-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size,signed:blob.signed};window.__pdfSigned=blob;return'nocommit';};}
+  window.pdfDigiSign={createId,ids,signPDF,verifySigs,verifyAll,certInfo,panel,manageUI};
+})();
