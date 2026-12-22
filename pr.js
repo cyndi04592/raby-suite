@@ -550,7 +550,7 @@ async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&
   const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
   for(const c0 of cl){const b=(c0.dn>0&&c0.mid&&mediaOf(c0)&&bufs.get('dn'+mediaOf(c0).id+'|'+c0.dn))||bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const X=window.xfInfo?xfInfo(c0,c,b.duration):null;if(X)c=X.c;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
     g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
-    src.connect(g);let gx=g;if(X){const g3=oc.createGain();g3.gain.setValueCurveAtTime(X.curve,s,Math.max(.01,e-s));g.connect(g3);gx=g3;}const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));gx.connect(g2);g2.connect(oc.destination);}else gx.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
+    src.connect(window.prEqIn?prEqIn(oc,c0,g):g);let gx=g;if(X){const g3=oc.createGain();g3.gain.setValueCurveAtTime(X.curve,s,Math.max(.01,e-s));g.connect(g3);gx=g3;}const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));gx.connect(g2);g2.connect(oc.destination);}else gx.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
   return await oc.startRendering();}
 async function waitSeeks(){const dl=performance.now()+3000;for(;;){const pend=[...elMap.values()].map(r=>r.el).filter(e=>e.seeking||(e.readyState<2&&e.src&&e.tagName==='VIDEO'));if(!pend.length||performance.now()>dl)return;
     await Promise.race([...pend.map(e=>new Promise(r=>{const f=()=>{e.removeEventListener('seeked',f);e.removeEventListener('loadeddata',f);r();};e.addEventListener('seeked',f);e.addEventListener('loadeddata',f);})),sleep(300)]);}}
@@ -2044,4 +2044,42 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||kindOf(c)!=='a')return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
     const b=uiBtn('音樂自動配長度',async()=>{toast('分析音樂中…');try{const r=await remix(c);commit();buildProps();toast(r.how==='cut'?`已拿掉中間一段（${R(r.cut[0])}→${R(r.cut[1])} 秒），音樂剛好 ${R(r.target)} 秒`:r.how==='loop'?`已重複中間一段 ${r.repeats} 次，音樂剛好 ${R(r.target)} 秒`:r.how==='trim'?`只差一點，直接剪尾巴並淡出（${R(r.target)} 秒）`:'長度本來就一樣');}catch(e){toast(e.message);}});
     b.id='bRemix';b.title='音樂太長或太短時，在拍點上找聽起來一樣的地方接起來，跟影片 1 一起結束';sec.append(uiRow('',b));};
+})();
+/* v169 聲音等化器＋壓縮（像專業剪輯軟體的「基本聲音」人聲加強：做法自己寫）：片段 c.aeq={hp（低切 Hz，0＝不切）,lp（高切 Hz，0＝不切）,lo（低音 dB，120Hz 低架）,mid（中音 dB）,mf（中音頻率 Hz）,hi（高音 dB，6kHz 高架）,comp（壓縮 0-100）,p（預設名）}。
+   預覽：wireAudio 包一層，在 MediaElementSource 和音量之間插一串 Biquad＋DynamicsCompressor（`r.eq`），sync 時照片段設定更新（設定一樣就不動）。
+   匯出：mixAudio 的 src.connect(g) 改成 src→同一串→g（`prEqIn`）。 */
+(function(){
+  const PRE=[['none','不加效果',null],['voice','人聲清楚（訪談、口播）',{hp:80,lo:-2,mid:3,mf:3000,hi:3,comp:45}],['bright','收音偏悶 → 變亮',{hp:60,lo:-3,mid:1,mf:2500,hi:6,comp:15}],['rumble','去掉低頻嗡聲、風聲',{hp:130,lo:-4,comp:0}],
+    ['warm','廣播溫暖',{hp:70,lo:3,mid:-1,mf:500,hi:1,comp:55}],['phone','電話／對講機',{hp:400,lp:3200,mid:5,mf:1500,comp:60}],['music','音樂讓開人聲（中頻挖空）',{mid:-5,mf:2500,comp:0}],['loud','更大聲更扎實（壓縮）',{comp:75}]];
+  const DEF={hp:0,lp:0,lo:0,mid:0,mf:1500,hi:0,comp:0};
+  const on=q=>q&&(q.hp>0||q.lp>0||q.lo||q.mid||q.hi||q.comp>0);
+  function build(ctx,q){q={...DEF,...q};const n=[];const bq=(t,f,g,Q)=>{const b=ctx.createBiquadFilter();b.type=t;b.frequency.value=f;if(g!=null)b.gain.value=g;if(Q!=null)b.Q.value=Q;n.push(b);return b;};
+    const hp=bq('highpass',q.hp>0?q.hp:10,null,.707),lp=bq('lowpass',q.lp>0?q.lp:22000,null,.707),lo=bq('lowshelf',120,q.lo),mid=bq('peaking',q.mf||1500,q.mid,1),hi=bq('highshelf',4500,q.hi);
+    const cp=ctx.createDynamicsCompressor(),c=Math.max(0,Math.min(100,q.comp||0))/100;cp.threshold.value=c?-8-c*24:0;cp.ratio.value=1+c*7;cp.knee.value=8;cp.attack.value=.006;cp.release.value=.18;
+    const mk=ctx.createGain();mk.gain.value=Math.pow(10,(c*c*9)/20);n.push(cp,mk);for(let i=0;i<n.length-1;i++)n[i].connect(n[i+1]);return{inp:n[0],out:mk,hp,lp,lo,mid,hi,cp,mk,key:JSON.stringify(q)};}
+  function setTo(ch,q){q={...DEF,...(q||{})};const k=JSON.stringify(q);if(ch.key===k)return;ch.key=k;ch.hp.frequency.value=q.hp>0?q.hp:10;ch.lp.frequency.value=q.lp>0?q.lp:22000;ch.lo.gain.value=q.lo||0;ch.mid.frequency.value=q.mf||1500;ch.mid.gain.value=q.mid||0;ch.hi.gain.value=q.hi||0;
+    const c=Math.max(0,Math.min(100,q.comp||0))/100;ch.cp.threshold.value=c?-8-c*24:0;ch.cp.ratio.value=1+c*7;ch.mk.gain.value=Math.pow(10,(c*c*9)/20);}
+  window.prEqIn=function(ctx,c,dest){if(!on(c.aeq))return dest;const ch=build(ctx,c.aeq);ch.out.connect(dest);return ch.inp;};
+  const _w=wireAudio;wireAudio=function(e,r){_w.apply(this,arguments);if(!r.node||!r.gain)return;try{r.node.disconnect();const ch=build(r.node.context,DEF);r.node.connect(ch.inp);ch.out.connect(r.gain);r.eq=ch;}catch(err){}};
+  const _s=sync;sync=function(){const x=_s.apply(this,arguments);try{for(const[id,r]of elMap){if(!r.eq)continue;const c=P.clips.find(q=>q.id===id);if(c)setTo(r.eq,on(c.aeq)?c.aeq:DEF);}}catch(e){}return x;};
+  function targets(a){const l=(a.clips||[]).map(id=>P.clips.find(c=>c.id===+id)).filter(Boolean);if(!l.length){const s=P.clips.find(c=>c.id===P.sel);if(s)l.push(s);}const ok=l.filter(c=>c.kind!=='text'&&mediaOf(c)&&mediaOf(c).kind!=='image');if(!ok.length)throw new Error('先選一個有聲音的片段');return ok;}
+  reg('audio.eq','聲音等化器＋壓縮：人聲清楚、變亮、去低頻嗡聲、電話聲…或自己調低中高音','clips（片段 id 陣列，不給＝選取的）, preset（'+PRE.map(p=>p[0]).join('／')+'）, low, mid, midFreq, high（dB -15～15）, highpass, lowpass（Hz）, compress（0-100）',a=>{
+    const l=targets(a);let q=null;if(a.preset){const p=PRE.find(x=>x[0]===a.preset);if(!p)throw new Error('沒有這個效果');q=p[2]?{...p[2],p:p[0]}:null;}
+    const num=(v,lo,hi)=>Math.max(lo,Math.min(hi,+v||0));
+    for(const c of l){let o=a.preset?(q?{...q}:null):{...(c.aeq||{})};const set=(k,v)=>{o=o||{};o[k]=v;o.p='custom';};
+      if(a.low!=null)set('lo',num(a.low,-15,15));if(a.mid!=null)set('mid',num(a.mid,-15,15));if(a.midFreq!=null)set('mf',num(a.midFreq,100,10000));if(a.high!=null)set('hi',num(a.high,-15,15));
+      if(a.highpass!=null)set('hp',num(a.highpass,0,1000));if(a.lowpass!=null)set('lp',num(a.lowpass,0,20000));if(a.compress!=null)set('comp',num(a.compress,0,100));c.aeq=on(o)?o:null;}
+    return{clips:l.length,eq:l[0].aeq};});
+  // 屬性面板「聲音」段落：效果下拉＋細調
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=P.clips.find(x=>x.id===P.sel);if(!c||c.kind==='text')return;const m=mediaOf(c);if(!m||m.kind==='image'||(typeof isAdjClip==='function'&&isAdjClip(c)))return;
+    const Pp=$('#props');const h=[...Pp.querySelectorAll('h4')].find(x=>/^聲音/.test(x.textContent.trim()));if(!h)return;
+    const box=document.createElement('div');box.className='eqBox';const row=document.createElement('div');row.className='row';const lab=document.createElement('label');lab.textContent='聲音效果';
+    const s=document.createElement('select');PRE.forEach(([v,t])=>s.append(new Option(t,v)));s.append(new Option('自己調的','custom'));s.value=c.aeq?(c.aeq.p&&PRE.some(p=>p[0]===c.aeq.p)?c.aeq.p:'custom'):'none';
+    s.onchange=()=>{if(s.value==='custom')return;runCmd('audio.eq',{clips:[c.id],preset:s.value});commit();buildProps();toast(s.value==='none'?'已拿掉聲音效果':'已套用，播放時就聽得到');};row.append(lab,s);box.append(row);
+    const det=document.createElement('details');det.open=!!(c.aeq&&c.aeq.p==='custom');const sm=document.createElement('summary');sm.textContent='細調（低音、中音、高音、壓縮）';sm.style.cssText='cursor:pointer;color:var(--mut);font-size:12px;margin:4px 0';det.append(sm);
+    const q={...DEF,...(c.aeq||{})};const sl=(t,k,mn,mx,st,arg)=>{const r=document.createElement('div');r.className='row';const l2=document.createElement('label');l2.textContent=t;const i=document.createElement('input');i.type='range';i.min=mn;i.max=mx;i.step=st;i.value=q[k];i.style.flex='1';const v=document.createElement('span');v.style.cssText='width:44px;text-align:right;font-size:12px';v.textContent=q[k];
+      i.oninput=()=>{v.textContent=i.value;runCmd('audio.eq',{clips:[c.id],[arg]:+i.value});s.value=c.aeq?'custom':'none';};i.onchange=()=>commit();r.append(l2,i,v);det.append(r);};
+    sl('低切（Hz）','hp',0,400,10,'highpass');sl('低音','lo',-15,15,.5,'low');sl('中音','mid',-15,15,.5,'mid');sl('中音頻率','mf',200,8000,50,'midFreq');sl('高音','hi',-15,15,.5,'high');sl('壓縮','comp',0,100,1,'compress');
+    box.append(det);const dn=h.parentNode.querySelector('.dnBox');if(dn)dn.after(box);else{const sec=h.parentNode;if(sec&&sec.classList&&sec.classList.contains('psec'))sec.append(box);else h.after(box);}}catch(e){}};
+  window.prEq={PRE,build,on};
 })();
