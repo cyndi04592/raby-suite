@@ -1099,7 +1099,7 @@ const PWS=new Map();
 function askPw(name,wrong){return new Promise(res=>{const d=document.createElement('dialog');d.innerHTML='<h3>這個 PDF 有開啟密碼</h3><p class="hint"></p><input type="password" style="width:100%;margin:8px 0" autocomplete="off"><div class="foot" style="display:flex;gap:8px;justify-content:flex-end"><button>取消</button><button class="pri">打開</button></div>';
   d.querySelector('p').textContent=(wrong?'密碼不對，請再試一次。':'')+name;const inp=d.querySelector('input'),[no,ok]=d.querySelectorAll('button');let done=false;const fin=v=>{if(done)return;done=true;d.close();d.remove();res(v);};
   ok.onclick=()=>fin(inp.value);no.onclick=()=>fin(null);inp.onkeydown=e=>{if(e.key==='Enter')fin(inp.value);};d.addEventListener('close',()=>fin(null));document.body.append(d);d.showModal();inp.focus();});}
-async function addFiles(files){let pages=0;const bad=[];
+async function addFiles(files,o){let pages=0;const bad=[];const n0=A.items.length;o=o||{};
   for(const f of files){const fi=(A.files=A.files||[]).push(f)-1;try{
       if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const buf=await f.arrayBuffer(),pk=f.name+'/'+f.size;let doc=null,pw=PWS.get(pk),tries=0;
         for(;;){try{doc=await PDFDoc.load(buf,f.name,pw);break;}catch(e){if(!e.needPw||tries>=3)throw e;pw=await askPw(f.name,tries>0);if(pw==null)throw new Error('沒有輸入密碼，所以沒有加入');tries++;}}
@@ -1118,6 +1118,8 @@ async function addFiles(files){let pages=0;const bad=[];
       else if(/\.(doc|xls|ppt|odt)$/i.test(f.name))bad.push(f.name+(/\.doc$/i.test(f.name)?'（舊版 .doc 請先在 Word「另存新檔」成 .docx）':/\.xls$/i.test(f.name)?'（舊版 .xls 請先在 Excel「另存新檔」成 .xlsx）':/\.ppt$/i.test(f.name)?'（舊版 .ppt 請先在 PowerPoint「另存新檔」成 .pptx）':'（這種檔案還不能轉，請先在 Office 裡「匯出 PDF」）'));
       else bad.push(f.name+'（不支援這種檔案）');
     }catch(e){bad.push(f.name+'：'+e.message);}}
+  if(pages&&(o.at!=null||o.replace)){const add=A.items.splice(n0);if(o.replace&&o.replace.length){const ids=new Set(o.replace);let at=A.items.findIndex(it=>ids.has(it.id));A.items=A.items.filter(it=>!ids.has(it.id));if(at<0)at=A.items.length;A.items.splice(at,0,...add);A.sel=new Set(add.map(it=>it.id));}
+    else{const at=Math.max(0,Math.min(A.items.length,o.at|0));A.items.splice(at,0,...add);A.sel=new Set(add.map(it=>it.id));}}
   if(pages){A.noWelcome=true;commit();toast(`已加入 ${pages} 頁`+(bad.length?`；${bad.length} 個檔案沒成功`:''));}
   if(bad.length&&!pages)toast('沒有成功：'+bad[0]);else if(bad.length)setTimeout(()=>toast('沒成功的檔案：'+bad.join('、')),3200);}
 
@@ -2544,4 +2546,21 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   const foot=document.querySelector('#imgOk')&&document.querySelector('#imgOk').parentElement;if(foot){const b=el('button','','只取出裡面的圖片');b.id='imgExtract';b.title='不轉整頁，只把 PDF 裡放的照片、圖片用原始畫質拿出來';
     b.onclick=async()=>{b.disabled=true;try{const rg=$('#imgRange').value,pages=rg==='range'?($('#imgPages').value.trim()||'all'):rg;const r=await extractImages({pages,onProgress:(n,t)=>{$('#imgProg').textContent='找圖片 '+n+'/'+t;}});
         $('#imgProg').textContent='';toast('已取出 '+r.count+' 張圖片'+(r.skipped?'（跳過 '+r.skipped+' 個小圖示）':'')+(r.notes.length?'；'+r.notes.join('；'):''));}catch(e){toast(e.message);}finally{b.disabled=false;}};foot.prepend(b);}
+})();
+
+/* v128 插入檔案到指定位置／取代頁面（像 Acrobat 組織頁面的「插入」「取代」）：addFiles(files,{at 第幾個位置（0＝最前面）, replace:[頁面 id]})，新加的頁會被勾選。 */
+(function(){
+  function insertPos(where){const n=A.items.length,sel=A.items.map((it,i)=>A.sel.has(it.id)?i:-1).filter(i=>i>=0);
+    if(where==='first')return 0;if(where==='end')return n;if(where==='before')return sel.length?sel[0]:0;return sel.length?sel[sel.length-1]+1:n;}
+  async function pickFiles(){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='.pdf,application/pdf,image/*,.docx,.xlsx,.pptx';i.onchange=()=>res([...i.files]);i.addEventListener('cancel',()=>res([]));i.click();});}
+  async function ui(){if(!A.items.length){$('#fIn').click();return;}const hasSel=A.sel.size>0;
+    const it=[['after',hasSel?'放在勾選的頁後面':'放在最後面',hasSel?'勾選的最後一頁後面':''],['before','放在勾選的頁前面',hasSel?'':'沒有勾選＝放在最前面'],['first','放在最前面','當封面'],['end','放在最後面','']];
+    if(hasSel)it.push(['replace','取代勾選的 '+A.sel.size+' 頁','勾選的頁拿掉，新檔的頁放在那裡']);
+    const w=await rabyChoose('新檔案的頁要放在哪裡？',it,{def:0});if(!w)return;const files=await pickFiles();if(!files.length)return;
+    if(w==='replace')await addFiles(files,{replace:[...A.sel]});else await addFiles(files,{at:insertPos(w)});}
+  const ref=document.getElementById('bBlank');if(ref){const b=document.createElement('button');b.id='bInsFile';b.textContent='插入檔案';b.title='把另一個 PDF、圖片或 Office 檔的頁，插在指定位置或取代勾選的頁';b.onclick=ui;ref.before(b);}
+  reg('pages.insertFile','把檔案的頁插在指定位置，或取代某些頁','url（檔案網址）或 file, at（插在第幾頁後面，0＝最前面；省略＝最後）, replace（要取代的頁碼，例如 "2-3"）',async a=>{
+    let f=a.file;if(!f&&a.url){const b=await (await fetch(a.url)).blob();f=new File([b],decodeURIComponent((a.url.split('/').pop()||'file.pdf').split('?')[0]),{type:b.type||'application/pdf'});}if(!f)throw new Error('要給 url 或 file');
+    if(a.replace!=null){const ids=pagesOf(String(a.replace)).map(i=>A.items[i].id);if(!ids.length)throw new Error('找不到要取代的頁');await addFiles([f],{replace:ids});}
+    else await addFiles([f],{at:a.at==null?A.items.length:+a.at});return{nocommit:true,result:{pages:A.items.length}};});
 })();
