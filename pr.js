@@ -3972,3 +3972,41 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     let picked=null;if(a.pick)picked=pick(c,+a.pick.x,+a.pick.y);const q=set(c,a);P._lbl='顏色範圍調整';return{...q,picked};});
   window.prHslSecondary={build,wOf,pick,DEF};
 })();
+
+/* v406 自然飽和度＋銳利化（像調色面板「基本」的鮮豔度和「創意」的銳利化）：片段 c.vib（-100～100：淡的顏色加比較多、已經很鮮豔的少加、膚色減半，
+   負的＝慢慢變淡）做成 33 格 3D LUT 用 rabyLut.apply；c.shp（0-100）＝銳利化（SVG feConvolveMatrix 拉普拉斯，只加強亮暗交界），預覽和匯出一樣。
+   都套在原始畫面上（跟 HSL 一樣在亮度對比色溫滑桿之前）。 */
+(function(){
+  const N=33,CACHE=new Map(),NS='http://www.w3.org/2000/svg';
+  function vibLut(v){const key='vib'+v;if(CACHE.has(key))return CACHE.get(key);const rgb=new Uint8Array(N*N*N*3),k=v/100;
+    for(let b=0;b<N;b++)for(let g=0;g<N;g++)for(let r=0;r<N;r++){const R=r/(N-1),G=g/(N-1),B=b/(N-1),mx=Math.max(R,G,B),mn=Math.min(R,G,B),s=mx>0?(mx-mn)/mx:0,L=.299*R+.587*G+.114*B;
+      /* 膚色（紅＞綠＞藍、不太淡不太濃）少加 */const skin=R>G&&G>B&&s>.15&&s<.6?.5:1;let f;
+      if(k>=0)f=1+k*1.2*Math.pow(1-s,1.6)*skin;else f=1+k*(1-.5*s);
+      let o=[L+(R-L)*f,L+(G-L)*f,L+(B-L)*f];const m2=Math.max(...o),n2=Math.min(...o);if(m2>1||n2<0){const t=Math.min(m2>1?(1-L)/(m2-L):1,n2<0?L/(L-n2):1);o=o.map(x=>L+(x-L)*t);}
+      const i=(r+g*N+b*N*N)*3;rgb[i]=Math.round(o[0]*255);rgb[i+1]=Math.round(o[1]*255);rgb[i+2]=Math.round(o[2]*255);}
+    const out={n:N,rgb,key};if(CACHE.size>30)CACHE.clear();CACHE.set(key,out);return out;}
+  let svgEl=null;const fid=a=>'prShp'+Math.round(a);
+  function shpUrl(a,k){/* k＝畫布縮小倍率：預覽縮小時半徑不變（以像素算），強度照原本 */a=Math.round(a);if(!svgEl){svgEl=document.createElementNS(NS,'svg');svgEl.setAttribute('width','0');svgEl.setAttribute('height','0');svgEl.style.cssText='position:absolute;width:0;height:0';document.body.append(svgEl);}
+    const id=fid(a);if(!svgEl.querySelector('#'+id)){const f=document.createElementNS(NS,'filter');f.id=id;f.setAttribute('color-interpolation-filters','sRGB');f.setAttribute('x','0');f.setAttribute('y','0');f.setAttribute('width','1');f.setAttribute('height','1');
+      const s=a/100*.9,cm=document.createElementNS(NS,'feConvolveMatrix');cm.setAttribute('order','3');cm.setAttribute('kernelMatrix',[0,-s,0,-s,1+4*s,-s,0,-s,0].map(x=>+x.toFixed(4)).join(' '));cm.setAttribute('edgeMode','duplicate');cm.setAttribute('preserveAlpha','true');f.append(cm);svgEl.append(f);}
+    return'url(#'+id+')';}
+  const pool=new Map();const cvFor=(id,w,h)=>{let c=pool.get(id);if(!c){c=document.createElement('canvas');pool.set(id,c);}if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return c;};
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){
+    if(c&&src&&(+c.vib||+c.shp)&&kindOf(c)==='v'&&c.kind!=='text'){const w=Math.max(1,Math.round(sw)),h=Math.max(1,Math.round(sh));let s=src;
+      try{if(+c.vib&&window.rabyLut){const o=rabyLut.apply(s,sw,sh,vibLut(Math.round(+c.vib)),1);if(o){const k=cvFor('v'+c.id,w,h);const g=k.getContext('2d');g.clearRect(0,0,w,h);g.drawImage(o,0,0,w,h);s=k;}}
+        if(+c.shp>0){const k=cvFor('s'+c.id,w,h),g=k.getContext('2d');g.clearRect(0,0,w,h);g.filter=shpUrl(+c.shp);g.drawImage(s,0,0,w,h);g.filter='none';s=k;}}catch(e){}
+      src=s;}
+    return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  const isV=c=>c&&kindOf(c)==='v'&&c.kind!=='text';
+  function set(c,a){if(!isV(c))throw new Error('請選影片或圖片片段');if(a.vibrance!=null){const v=+a.vibrance;if(!isFinite(v))throw new Error('vibrance 要是數字');c.vib=Math.max(-100,Math.min(100,Math.round(v)));if(!c.vib)delete c.vib;}
+    if(a.sharpen!=null){const v=+a.sharpen;if(!isFinite(v))throw new Error('sharpen 要是數字');c.shp=Math.max(0,Math.min(100,Math.round(v)));if(!c.shp)delete c.shp;}
+    if(a.reset){delete c.vib;delete c.shp;}let n=0;if(a.toAll)P.clips.forEach(k=>{if(isV(k)&&k!==c){if(c.vib)k.vib=c.vib;else delete k.vib;if(c.shp)k.shp=c.shp;else delete k.shp;n++;}});return{vibrance:c.vib||0,sharpen:c.shp||0,applied:n};}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!isV(c))return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const box=el('div','vsBox');box.style.cssText='margin-top:8px;padding-top:6px;border-top:1px solid var(--line,#333)';const h=el('div');h.style.cssText='font-weight:700;margin-bottom:4px';h.textContent='自然飽和度、銳利化';box.append(h);
+    const r1=uiRange(()=>c.vib||0,v=>{c.vib=v;if(!v)delete c.vib;},-100,100,1);r1.querySelector('input').id='prVib';const r2=uiRange(()=>c.shp||0,v=>{c.shp=v;if(!v)delete c.shp;},0,100,1);r2.querySelector('input').id='prShp';
+    box.append(uiRow('自然飽和度',r1),uiRow('銳利化',r2));const tip=el('div');tip.style.cssText='font-size:11px;opacity:.65;margin:2px 0 4px';tip.textContent='自然飽和度先加淡的顏色、膚色少加（比「飽和度」自然）；銳利化只加強亮暗交界，太大會有白邊。';box.append(tip);
+    box.append(uiRow('',uiBtn('這兩個套到全部影片',()=>{const r=set(c,{toAll:true});commit();toast('已套到另外 '+r.applied+' 段');})));
+    const hsl=sec.querySelector('.hslBox');if(hsl)sec.insertBefore(box,hsl);else sec.append(box);};
+  reg('clip.creative','自然飽和度（淡的顏色加比較多、膚色少加）和銳利化','clip, vibrance（-100～100）, sharpen（0-100）, reset, toAll',a=>{a=a||{};const c=cmdClip(a);P._lbl='自然飽和度／銳利化';return set(c,a);});
+  window.prCreative={vibLut,set,shpUrl};
+})();
