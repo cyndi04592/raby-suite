@@ -211,8 +211,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__ae={C,play,pause,val,state,TPL,commit};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('ae',{save:()=>!C.layers.length?null:{data:{w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,layers:C.layers.map(l=>{const o=cpL(l);delete o._bb;o.src=l.img?l.img.src:null;delete o.img;return o;})},files:[]},
-  load:async s=>{const d=s.data,ls=[];for(const o of d.layers){const l={...o,img:null};if(o.src){const im=new Image();await new Promise(r=>{im.onload=r;im.onerror=r;im.src=o.src;});if(!im.naturalWidth)continue;l.img=im;}delete l.src;ls.push(l);}
+const auto=rabyAuto('ae',{save:()=>!C.layers.length?null:{data:{w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,layers:C.layers.map(l=>{const o=cpL(l);delete o._bb;o.src=l.img&&!l.vfile?l.img.src:null;delete o.img;delete o.vid;delete o.aud;delete o._ab;if(l.vfile){o.vf=l.vfile.name+'|'+l.vfile.size;delete o.vfile;}return o;})},files:C.layers.filter(l=>l.vfile).map(l=>l.vfile)},
+  load:async s=>{const d=s.data,ls=[];for(const o of d.layers){const l={...o,img:null};if(o.vf){const f=(s.files||[]).find(f=>f.name+'|'+f.size===o.vf);delete l.vf;if(!f||!window.__aeMediaAttach)continue;try{await window.__aeMediaAttach(l,f);}catch(e){continue;}ls.push(l);continue;}if(o.src){const im=new Image();await new Promise(r=>{im.onload=r;im.onerror=r;im.src=o.src;});if(!im.naturalWidth)continue;l.img=im;}delete l.src;ls.push(l);}
     pause();Object.assign(C,{w:d.w,h:d.h,dur:d.dur,bg:d.bg,bg2:d.bg2,sel:null,t:0,noWelcome:true});C.layers=ls;cv.width=C.w;cv.height=C.h;uid=Math.max(0,...ls.map(l=>l.id))+1;hist=[];hi=-1;commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__ae.auto=auto;
@@ -660,4 +660,72 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
         B('◆ 記一格',()=>run({action:'add'}),'在播放頭記住目前的形狀');if(on)B('刪這格',()=>run({action:'remove'}));B('清掉',()=>run({action:'clear'}),'拿掉形狀動畫，保留目前的形狀');
         const pv=K.filter(k=>k.t<C.t-1e-4).pop(),nx=K.find(k=>k.t>C.t+1e-4);if(pv)B('◀',()=>{C.t=pv.t;draw();buildProps();},'上一格');if(nx)B('▶',()=>{C.t=nx.t;draw();buildProps();},'下一格');}
       const tip=el('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);width:100%';tip.textContent='拖畫面上的黃色方塊可以改形狀'+(K.length?'（會在目前時間記一格）':'');w.append(tip);card.append(w);});};
+})();
+/* v154 影片和聲音圖層：影片＝type 'image'＋l.vid（video 元件當 l.img 畫，所以位置、縮放、遮罩、3D、動態模糊全部照用），聲音＝type 'audio'＋l.aud（不畫）。
+   l.vin＝素材從第幾秒開始、l.vol（0-2）、l.mute。素材檔 l.vfile 存進自動存檔。預覽：播放時讓影片元件自己播、差太多才跳；停著時跳到那一格。
+   快速匯出：包 rabyFast.encode，每格先把影片跳到正確時間等畫面出來再畫，聲音用 OfflineAudioContext 混好（用素材原本的聲音）。 */
+(function(){
+  const ALL=()=>C.layers.filter(l=>l.vid||l.aud),el2=l=>l.vid||l.aud;
+  const vt=(l,t)=>(l.vin||0)+(t-l.in);
+  function natural(v){try{Object.defineProperty(v,'naturalWidth',{get:()=>v.videoWidth,configurable:true});Object.defineProperty(v,'naturalHeight',{get:()=>v.videoHeight,configurable:true});}catch(e){}}
+  async function attach(l,file){const url=URL.createObjectURL(file);l.vfile=file;
+    if(l.type==='audio'){const a=new Audio();a.preload='auto';a.src=url;await new Promise((res,rej)=>{a.onloadedmetadata=res;a.onerror=()=>rej(new Error('讀不到這個聲音檔'));});l.aud=a;l.mdur=a.duration;return l;}
+    const v=document.createElement('video');v.preload='auto';v.playsInline=true;v.src=url;natural(v);
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('這個影片格式瀏覽器打不開（可以先用 PR 匯出成 MP4）'));});
+    v.addEventListener('seeked',()=>{if(!C.playing&&!window.__aeExpSeek)draw();});l.vid=v;l.img=v;l.mdur=v.duration;return l;}
+  window.__aeMediaAttach=attach;
+  const _drawLayer=drawLayer;drawLayer=function(l){if(l.type==='audio')return;if(l.vid&&l.vid.readyState<2)return;return _drawLayer.apply(this,arguments);};
+  // 預覽同步
+  let lastT=-1;
+  function syncMedia(){const exp=exporting&&exporting.fast;for(const l of ALL()){const m=el2(l);if(!m)continue;const active=C.t>=l.in&&C.t<l.out,want=Math.max(0,Math.min((l.mdur||0)-.04,vt(l,C.t)));
+      m.muted=!!l.mute||!!exp;m.volume=Math.max(0,Math.min(1,l.vol==null?1:l.vol));
+      if(exp)continue;
+      if(C.playing&&active){if(m.paused){try{m.currentTime=want;}catch(e){}m.play().catch(()=>{});}else if(Math.abs(m.currentTime-want)>.25)m.currentTime=want;}
+      else{if(!m.paused)m.pause();if(l.vid&&active&&!m.seeking&&Math.abs(m.currentTime-want)>.5/(C.fps||30))m.currentTime=want;}}}
+  const _draw=draw;draw=function(){if(!window.__aeExpSeek)syncMedia();return _draw.apply(this,arguments);};
+  const _pause=pause;pause=function(){const r=_pause.apply(this,arguments);ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});return r;};
+  // 匯出：每格先把影片跳好
+  const seekTo=(v,t)=>new Promise(res=>{if(Math.abs(v.currentTime-t)<1e-3&&v.readyState>=2)return res();let done=false;const fin=()=>{if(done)return;done=true;v.removeEventListener('seeked',fin);res();};v.addEventListener('seeked',fin);v.currentTime=t;setTimeout(fin,3000);});
+  async function prep(t){window.__aeExpSeek=true;const fr=1/(C.fps||30);await Promise.all(C.layers.filter(l=>l.vid&&t>=l.in&&t<l.out).map(l=>seekTo(l.vid,Math.max(0,Math.min(l.mdur-.02,vt(l,t)+fr*.5)))));}
+  async function decodeOf(l){if(l._ab!==undefined)return l._ab;try{const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,48000,48000);l._ab=await ac.decodeAudioData(await l.vfile.arrayBuffer());}catch(e){l._ab=null;}return l._ab;}
+  async function mix(T){const ls=ALL().filter(l=>!l.mute&&(l.vol==null||l.vol>0)&&l.vfile&&l.in<T);if(!ls.length)return null;const sr=48000,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*sr)),sr);let any=false;
+    for(const l of ls){const ab=await decodeOf(l);if(!ab)continue;const s=ctx.createBufferSource();s.buffer=ab;const g=ctx.createGain();g.gain.value=l.vol==null?1:l.vol;s.connect(g).connect(ctx.destination);
+      const off=Math.max(0,l.vin||0),dur=Math.min(l.out,T)-l.in;if(dur<=0||off>=ab.duration)continue;s.start(Math.max(0,l.in),off,dur);any=true;}
+    return any?await ctx.startRendering():null;}
+  window.__aeMix=mix;
+  const _enc=rabyFast.encode;rabyFast.encode=async function(o){if(!exporting)return _enc.apply(this,arguments);
+    ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});
+    const rf=o.renderFrame;o={...o,renderFrame:async(i,t)=>{await prep(t);return rf(i,t);}};
+    if(!o.audio){try{o.audio=await mix(o.duration);}catch(e){o.audio=null;}}
+    try{return await _enc.call(this,o);}finally{window.__aeExpSeek=false;}};
+  // 匯入：影片、聲音交給這裡，其他照舊
+  const _add=addImages;addImages=async function(files){files=[...files];const av=files.filter(f=>/^(video|audio)\//.test(f.type)||/\.(mp4|mov|webm|m4v|mp3|wav|m4a|aac|ogg)$/i.test(f.name)),rest=files.filter(f=>!av.includes(f));
+    if(rest.length)await _add.call(this,rest);if(!av.length)return;let n=0;
+    for(const f of av){const isA=/^audio\//.test(f.type)||/\.(mp3|wav|m4a|aac|ogg)$/i.test(f.name);try{const l=await addMedia(f,{audio:isA});n++;}catch(e){toast((e&&e.message)||('讀不到：'+f.name));}}
+    if(n){C.noWelcome=true;commit();refresh();}};
+  async function addMedia(f,o){o=o||{};const isA=!!o.audio,T0=o.at!=null?+o.at:(C.layers.length?R(Math.min(C.t,C.dur-.5)):0);
+    const l=newLayer(isA?'audio':'image',{name:f.name.replace(/\.[^.]+$/,'').slice(0,20),in:T0,anIn:'none',anOut:'none',inDur:0,outDur:0,vol:1,vin:0});
+    await attach(l,f);
+    // 第一個影片／音樂而且動畫比它短：把動畫加長（最多 60 秒）
+    if(!C.layers.some(x=>x.vid||x.aud)&&C.dur<T0+l.mdur-.05&&(!isA||!C.layers.length)){const od=C.dur,nd=Math.min(60,Math.round((T0+l.mdur)*10)/10);if(nd>od){C.dur=nd;C.layers.forEach(x=>{if(x.out>=od-.01)x.out=nd;});}}
+    l.out=Math.min(C.dur,R(T0+l.mdur));
+    if(!isA){const fit=o.fit||(Math.abs(l.vid.videoWidth/l.vid.videoHeight-C.w/C.h)<.02?'cover':'contain');l.w=aeFitW(l.vid,fit==='cover'?'cover':'contain');}
+    // 影片和音樂放在最下面（墊底），其他圖層蓋在上面
+    const bottom=C.layers.findIndex(x=>!(x.vid||x.aud));if(bottom>=0&&!isA)C.layers.splice(bottom,0,l);else C.layers.push(l);C.sel=l.id;return l;}
+  window.__aeAddMedia=addMedia;
+  // 拉色條左邊＝剪掉前面（素材內容不跟著跑，跟專業軟體一樣）
+  const _bd=barDrag;barDrag=function(e,l,mode){if(mode==='l'&&(l.vid||l.aud)){const in0=l.in,v0=l.vin||0;const up=()=>{removeEventListener('pointerup',up);const d=l.in-in0;if(Math.abs(d)>1e-4){l.vin=clamp(v0+d,0,Math.max(0,(l.mdur||0)-.05));if(v0+d<0){l.in=R(in0-v0);}l.out=Math.min(l.out,R(l.in+(l.mdur-l.vin)));}};addEventListener('pointerup',up);}return _bd.apply(this,arguments);};
+  {const st=document.createElement('style');st.textContent='#tracks .bar.audio{background:linear-gradient(#3d8bfd,#2a6fd6)}';document.head.append(st);}
+  // 屬性面板：影片／聲音段落；聲音圖層只留這段
+  const _bp=buildProps;buildProps=function(){const l=sel();if(l&&l.type==='audio'){const P=$('#props');P.textContent='';upd=[];P.append(el('h4','','聲音：'+l.name));mediaRows(P,l);
+      const b=el('div','srow');[['刪除',()=>act('layer.delete',{})]].forEach(([t,f])=>{const x=el('button','',t);x.onclick=f;b.append(x);});P.append(b);return;}
+    _bp.apply(this,arguments);if(l&&l.vid){const P=$('#props'),h=el('h4','','影片');const box=el('div','');box.append(h);mediaRows(box,l);P.insertBefore(box,P.children[1]||null);}syncProps();};
+  function mediaRows(P,l){P.append(row('音量',uiRange(()=>Math.round((l.vol==null?1:l.vol)*100),v=>{l.vol=v/100;},0,200,1)));
+    const mu=el('input');mu.type='checkbox';mu.checked=!!l.mute;mu.onchange=()=>{l.mute=mu.checked;commit();};const lb=el('label','');lb.append(mu,' 靜音');P.append(row('',lb));
+    P.append(row('素材從第幾秒開始',uiNum(()=>R(l.vin||0),v=>{l.vin=clamp(v,0,Math.max(0,(l.mdur||0)-.1));l.out=Math.min(C.dur,R(l.in+(l.mdur-l.vin)),l.out);},.1)));
+    const note=el('div','',`素材長 ${R(l.mdur||0)} 秒。時間軸色條拉左右邊改出現的時間${l.vid?'；匯出時影片會一格一格對準，聲音也會一起匯出':''}。`);note.style.cssText='color:var(--mut);font-size:11px;margin:4px 0';P.append(note);}
+  reg('layer.addMedia','加入影片或聲音（網址）','url, at（從第幾秒開始，預設播放頭）, audio（true＝只當聲音）, fit（cover／contain）',a=>addUrl(a).catch(e=>{toast(e.message);return{error:e.message};}));
+  async function addUrl(a){if(!a.url)throw new Error('要給影片或聲音的網址');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到');const b=await r.blob();const nm=decodeURIComponent(String(a.url).split('/').pop()||'media');
+    const isA=a.audio!=null?!!a.audio:/^audio\//.test(b.type)||/\.(mp3|wav|m4a|aac|ogg)$/i.test(nm);const l=await addMedia(new File([b],nm,{type:b.type}),{audio:isA,at:a.at,fit:a.fit});C.noWelcome=true;commit();refresh();return{layer:l.id,dur:l.mdur,comp:C.dur};}
+  reg('layer.media','改影片／聲音圖層','layer, volume（0-2）, mute, start（素材從第幾秒開始）',a=>{const l=cmdLayer(a);if(!l.vid&&!l.aud)throw new Error('這層不是影片或聲音');if(a.volume!=null)l.vol=num(a.volume,0,2,1);if(a.mute!=null)l.mute=!!a.mute;if(a.start!=null){l.vin=num(a.start,0,Math.max(0,l.mdur-.1),0);l.out=Math.min(C.dur,R(l.in+(l.mdur-l.vin)),l.out);}});
 })();

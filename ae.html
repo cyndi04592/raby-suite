@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="ae.css?v=153">
-<link rel="stylesheet" href="shared/theme.css?v=153">
+<link rel="stylesheet" href="ae.css?v=154">
+<link rel="stylesheet" href="shared/theme.css?v=154">
 </head>
 <body>
 <div id="app">
@@ -18,7 +18,7 @@
     <button id="bText">＋文字</button>
     <button id="bRect">＋矩形</button>
     <button id="bEll">＋圓形</button>
-    <button id="bImg">＋圖片</button>
+    <button id="bImg" title="照片、去背圖、影片、音樂都可以">＋圖片／影片／音樂</button>
     <button id="bPart" title="加一層會一直動的小東西：紙花、雪、火花、泡泡、星光">＋特效粒子</button>
     <span class="sep"></span>
     <button id="bUndo" title="Ctrl+Z">復原</button>
@@ -50,7 +50,7 @@
 </div>
 <div id="toast"></div>
 <div id="expMask"><div id="expBox"><h3 style="margin:0">匯出中…</h3><div id="expBar"><i></i></div><div class="hint">請把這個分頁留在最前面，不要切換或縮小視窗。</div><div style="margin-top:14px"><button id="expCancel">取消匯出</button></div></div></div>
-<input type="file" id="fImg" accept="image/*" multiple hidden>
+<input type="file" id="fImg" accept="image/*,video/*,audio/*" multiple hidden>
 <dialog id="dExp">
   <h3>匯出影片</h3>
   <div class="row"><label>格式</label><select id="eFmt" style="flex:1"></select></div>
@@ -66,10 +66,10 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/fastexport.js?v=153"></script>
-<script src="shared/ai-connect.js?v=153"></script>
-<script src="shared/nav.js?v=153"></script>
-<script src="shared/autosave.js?v=153"></script>
-<script src="ae.js?v=153"></script>
+<script src="shared/fastexport.js?v=154"></script>
+<script src="shared/ai-connect.js?v=154"></script>
+<script src="shared/nav.js?v=154"></script>
+<script src="shared/autosave.js?v=154"></script>
+<script src="ae.js?v=154"></script>
 </body>
 </html>
