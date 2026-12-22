@@ -1,4 +1,24 @@
 'use strict';
+/* v427 Mac 鍵盤：⌘＝Ctrl、⌥＝Alt。各工具的快捷鍵都照 Ctrl／Alt 寫，這裡在最前面把 Mac 的按鍵換好，工具不用各寫一套：
+   1. 按著 ⌘ 時讓 e.ctrlKey 也是 true（滑鼠、滾輪、鍵盤都是），單獨按 ⌘ 的 e.key 變成 'Control'（暫時換成移動工具這類）。
+   2. ⌥＋字母在 Mac 會變成特殊符號（⌥L＝¬），按 ⌥ 時 e.key 換回原本的字母或數字（只給快捷鍵看，在輸入框裡打字不受影響）。
+   3. 按著 ⌘ 時 Mac 不會送出其他鍵的「放開」，放開 ⌘ 時補送，免得像空白鍵這種卡住。
+   4. 畫面上的 Ctrl+Alt+Shift 寫成 ⌘⌥⇧（rabyKeyText）。
+   測試時設 window.RABY_MAC=true 可以在別的電腦模擬。這個檔要在工具自己的 js 前面載入。 */
+(function(){
+  const mac=window.RABY_MAC!=null?!!window.RABY_MAC:/Mac|iPhone|iPad/.test(navigator.platform||'')||/Mac OS X/.test(navigator.userAgent);window.rabyIsMac=mac;
+  window.rabyKeyText=mac?t=>String(t).replace(/Ctrl\s?[+＋]\s?/g,'⌘').replace(/Alt\s?[+＋]\s?/g,'⌥').replace(/Shift\s?[+＋]\s?/g,'⇧').replace(/\bCtrl\b/g,'⌘').replace(/\bAlt\b/g,'⌥').replace(/\bShift\b/g,'⇧'):t=>t;
+  if(!mac)return;
+  const set=(e,k,v)=>{try{Object.defineProperty(e,k,{value:v,configurable:true});}catch(x){}};
+  const typing=e=>{const t=e.target;return t&&(t.isContentEditable||t.tagName==='TEXTAREA'||t.tagName==='INPUT'&&!/^(range|checkbox|radio|button|color)$/.test(t.type));};
+  for(const t of['pointerdown','pointermove','pointerup','mousedown','mousemove','mouseup','click','dblclick','wheel','dragover','drop'])addEventListener(t,e=>{if(e.metaKey&&!e.ctrlKey)set(e,'ctrlKey',true);},{capture:true,passive:true});
+  const held=new Map();
+  const fix=e=>{if(!e.isTrusted)return;if(e.metaKey&&!e.ctrlKey)set(e,'ctrlKey',true);if(e.key==='Meta')set(e,'key','Control');
+    if(e.altKey&&!typing(e)){const c=e.code||'';let m=/^Key([A-Z])$/.exec(c);if(m)set(e,'key',e.shiftKey?m[1]:m[1].toLowerCase());else if((m=/^Digit(\d)$/.exec(c))&&!e.shiftKey)set(e,'key',m[1]);else{const q={BracketLeft:'[',BracketRight:']',Minus:'-',Equal:'=',Comma:',',Period:'.',Slash:'/',Backslash:'\\',Semicolon:';',Quote:"'"}[c];if(q&&!e.shiftKey)set(e,'key',q);}}};
+  addEventListener('keydown',e=>{fix(e);if(e.metaKey&&e.code&&!/^Meta/.test(e.code))held.set(e.code,e.key);},true);
+  addEventListener('keyup',e=>{fix(e);held.delete(e.code);if(/^Meta/.test(e.code)&&held.size){const L=[...held];held.clear();const t=e.target;setTimeout(()=>L.forEach(([code,key])=>(t&&t.isConnected?t:document.body).dispatchEvent(new KeyboardEvent('keyup',{code,key,bubbles:true}))),0);}},true);
+  addEventListener('blur',()=>held.clear());
+})();
 /* 共用選色面板（可打色碼、品牌色票）：所有載入 nav.js 的工具都會帶上 */
 (function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','touch.js']){const c=document.createElement('script');c.src=new URL(f,s.src).href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
@@ -45,7 +65,7 @@ window.rabyKey=function(e){const k=e.key;if(k&&k.length===1&&/[\x21-\x7e]/.test(
 document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');if(b&&e.detail>0)setTimeout(()=>{try{b.blur();}catch(x){}},0);},true);
 /* 每個工具可以定義 window.RABY_KEYS=[[按鍵,說明],...]，按 ? 或 F1 或右上角「快捷鍵」就會顯示 */
 (function(){try{if(localStorage.getItem('raby-showkeys')==='1')document.documentElement.classList.add('showKeysPending');}catch(e){}addEventListener('DOMContentLoaded',()=>{if(document.documentElement.classList.contains('showKeysPending'))document.body.classList.add('showKeys');});function show(){const L=window.RABY_KEYS;if(!L||!L.length)return;let d=document.getElementById('rabyKeysDlg');if(!d){d=document.createElement('dialog');d.id='rabyKeysDlg';d.style.cssText='max-width:560px;width:92vw;max-height:86vh;overflow:auto';d.addEventListener('click',ev=>{if(ev.target===d)d.close();});document.body.append(d);}
-  d.textContent='';const h=document.createElement('h3');h.textContent='快捷鍵';h.style.margin='0 0 10px';const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:auto 1fr;gap:6px 14px;line-height:1.5';L.forEach(([k,t])=>{const a=document.createElement('b');a.textContent=k;a.style.cssText='color:var(--acc,#ffd36b);white-space:nowrap';const b=document.createElement('span');b.textContent=t;g.append(a,b);});
+  d.textContent='';const h=document.createElement('h3');h.textContent='快捷鍵';h.style.margin='0 0 10px';const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:auto 1fr;gap:6px 14px;line-height:1.5';L.forEach(([k,t])=>{const a=document.createElement('b');a.textContent=rabyKeyText(k);a.style.cssText='color:var(--acc,#ffd36b);white-space:nowrap';const b=document.createElement('span');b.textContent=rabyKeyText(t);g.append(a,b);});
   const n=document.createElement('p');n.textContent='開著中文輸入法也可以用。在輸入框裡打字時，快捷鍵不會動作。';n.style.cssText='color:#9a9ca8;font-size:12px;margin:10px 0 0';const f=document.createElement('button');f.textContent='知道了';f.style.cssText='margin-top:12px;padding:6px 16px';f.onclick=()=>d.close();const lb=document.createElement('label');lb.style.cssText='display:flex;gap:8px;align-items:center;margin-top:12px;color:#c8c8d0;cursor:pointer';const cb=document.createElement('input');cb.type='checkbox';cb.checked=document.body.classList.contains('showKeys');cb.onchange=()=>{document.body.classList.toggle('showKeys',cb.checked);try{localStorage.setItem('raby-showkeys',cb.checked?'1':'0');}catch(e){}};lb.append(cb,'在按鈕上顯示快捷鍵（學快捷鍵時打開，熟了關掉比較清爽）');d.append(h,g,n,lb,f);if(!d.open)d.showModal();}
   window.rabyShowKeys=show;
   document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))return;if(e.key==='F1'||(e.key==='?')||(e.code==='Slash'&&e.shiftKey)){if(window.RABY_KEYS){e.preventDefault();show();}}});
@@ -59,7 +79,7 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
   const st=document.createElement('style');st.textContent='.kk{font-size:10px;line-height:1;opacity:.72;margin-left:6px;padding:2px 4px;border:1px solid currentColor;border-radius:4px;font-weight:400;font-style:normal;white-space:nowrap;vertical-align:middle}';document.head.append(st);
   const vis=e=>e&&e.offsetParent!==null&&!e.disabled;
   function annotate(){(window.RABY_BTNKEYS||[]).forEach(([sel,label])=>{document.querySelectorAll(sel).forEach(b=>{if(b.dataset.kk)return;b.dataset.kk='1';const t=(b.textContent||'').trim(),orig=b.title||'';
-    if(b.tagName==='BUTTON'&&t){const k=document.createElement('span');k.className='kk';k.textContent=label;b.append(k);}
+    if(b.tagName==='BUTTON'&&t){const k=document.createElement('span');k.className='kk';k.textContent=rabyKeyText(label);b.append(k);}
     const pure=/^[A-Za-z0-9+\-\\\[\]\/ ,.]+$/.test(orig);b.title=(orig&&!pure?orig+'（'+label+'）':((t||orig)+'（'+label+'）'));});});}
   addEventListener('load',()=>setTimeout(annotate,0));
   window.rabyAnnotateKeys=annotate;

@@ -599,3 +599,13 @@
   - `K.sections` 的 main 名稱前面加 `=` 代表要完全一樣（不然「顏色」會連「顏色混合」一起打開）。
   - 順便修好：換照片時風格縮圖偶爾會畫成別張照片（`drawThumbs()` 每一格重新上傳來源圖）。
   - 測試 /home/user/t/v426（備份 /mnt/project-files/handoff/tests-v426）：`sh all.sh "one 照片" "multi 工具" …`（真的滑鼠點每個選單每一項，one／multi／mask／empty 四種狀態）、ui.mjs（88 項）、re.mjs（自動存檔還原、40 張照片新舊速度）、ba.mjs。量「好像沒反應」時選單本身算一個面板會互抵，要單獨看。
+- v427 速度與 Mac（用真實案子量過：PS 24MP 21 層、AI 2000 物件、PDF 200 頁、LR 180 張、PR 300 段 7 層同時播、AE 60 層）：
+  - AE 預覽（ae.js 最後一個區塊）：`draw()` 平常照畫面上看得到的大小畫（把 C.w／C.h 和 cv 暫時換小，倍率 `window.__aeK`，畫完還原、`_bb` 換回原尺寸），停著沒變就不重畫，播放或拖曳跟不上再暫時降一級（`aePreview.drop`）。匯出（exporting）、`aeFullFrame()` 一律完整大小。所以：圖層的畫法一律用 C.w／C.h 算，不可以寫死像素；存在外面的畫布座標（畫到一半的鋼筆、遮罩）要乘 __aeK；要讀 cv 像素先呼叫 `aeFullFrame()`，不要直接 cv.toBlob。游標換算用 C.w／C.h，不要用 cv.width。
+  - LR：畫面照看得到的大小畫（`viewSide()`，放大看時 1800），`G.upload(im,q)` 的 q 讓清晰度、銳利化、顆粒的範圍跟 1800 那張一樣；拖曳中（`L.drag`）跟不上就先畫小張（`L.lite`），放開補清楚。直方圖讀縮小的圖（`viewPixels()`）。
+  - LR 照片記憶體 `lrBm`：每張留長邊 900 的小圖，大圖（長邊 4096）只留最近用的（上限看電腦記憶體 250／400／600MB），讀檔、縮圖在 Worker。`p.bm` 可能是大的或小的，畫的時候一定要寫 p.w、p.h（`drawImage(p.bm,0,0,p.w,p.h)`），要清楚的（匯出、印樣、相片書…）先 `await lrBm.ensure(p,長邊)`；複製照片物件要 `lrBm.bind(新物件,p._src)`。
+  - PS 自動存檔：沒改過的照片直接存原檔，其他在 Worker 壓 PNG（`pngJob`）；以前 Safari 會停住十幾秒。
+  - Mac 鍵盤在 `shared/nav.js` 最前面：⌘ 當 Ctrl（e.ctrlKey 也是 true、單獨按 ⌘ 的 e.key 是 'Control'）、⌥＋字母換回原本字母，畫面文字用 `rabyKeyText()` 換成 ⌘⌥⇧（選單、提示、toast、快捷鍵視窗）。新快捷鍵照 Ctrl／Alt 寫就好；測試設 `window.RABY_MAC=true`。
+  - `shared/canvasfilter.js`（Safari 用）：陰影、光暈改用內建 shadowBlur，大模糊先縮小再算，顏色類直接查表，快 3～8 倍、跟 Chrome 的差更小；`RABY_CF_SLOW=true` 可切回舊做法比對。
+  - 測 Safari：`apt-get install webkit2gtk-driver xvfb gstreamer1.0-libav gstreamer1.0-pulseaudio`（跟 Safari 同一個 WebKit 核心），用 WebDriver 開 MiniBrowser，範本 tests-v427/wk.mjs。這個 Linux 版播不了 H.264（用 WebM 測），真的 Mac 可以。
+  - 還會停一下的：PS 24MP 調色按確定約 1 秒、污點修復很大一筆約 1.5 秒（沒有顯示卡的測試機）。
+  - 測試在 /mnt/project-files/handoff/tests-v427：ps2、ai、pdf、lr、pr、ae、aep（量速度，`OLD=1` 量舊版、`PROF=名稱` 印最花時間的函式）、aecmp（AE 預覽跟完整大小比）、lrchk＋lrd（LR 跟舊版比）、mem2（記憶體）、cf／wk3（濾鏡）、wk2（Safari 核心操作六個工具）、mac（⌘ 快捷鍵）、pssave（自動存檔還原）。
