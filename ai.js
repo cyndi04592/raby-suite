@@ -3852,3 +3852,40 @@ var aiThread=(function(){
     const box=document.createElement('div');box.className='spBox';box.innerHTML='<h4>噴出來的符號</h4>';const b=document.createElement('button');b.id='bSpSet';b.textContent='選取這一次噴的全部（'+n+' 個）';b.onclick=()=>{runCmd('symbol.selectSet',{});buildProps();render();};box.append(b);P.prepend(box);}catch(e){}return r;};
   const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(['符號噴灑器（撒很多個符號）','Shift+S',()=>setTool('spray')]);
 })();
+
+/* v372 用最上面的形狀做封套（像向量軟體「封套扭曲：用上層物件建立」，做法自己寫）：選好幾個物件，最上面那個封閉形狀當「外框」，
+   下面選的東西（文字先轉外框）整組塞進這個形狀裡。做法：外框形狀沿邊取樣，找最靠近外框四個角的四點，把邊分成上、右、下、左四段（照長度取位置），
+   用 Coons 曲面（四條邊混合）把原本內容的外框 (u,v) 對到形狀裡；每段曲線先切小段（warpSplit）再搬錨點和把手，所以還是可以編輯的路徑。
+   外框形狀做完會拿掉（keep＝留著）。不是即時封套：改外框形狀不會跟著變，要復原重做。 */
+(function(){
+  function bboxOf(ps){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>p.subs.forEach(s=>s.nodes.forEach(n=>{x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);})));return{x:x0,y:y0,w:Math.max(1,x1-x0),h:Math.max(1,y1-y0)};}
+  function chainFn(pts){const L=[0];for(let i=1;i<pts.length;i++)L.push(L[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y));const T=L[L.length-1]||1;
+    return t=>{const s=Math.max(0,Math.min(1,t))*T;let i=1;while(i<L.length-1&&L[i]<s)i++;const a=pts[i-1],b=pts[i],d=(L[i]-L[i-1])||1,k=(s-L[i-1])/d;return[a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k];};}
+  /* 外框形狀 → (u,v)∈[0,1]² 對到形狀裡的點 */
+  function coons(env){let P=flat(env);if(!P)throw new Error('最上面的物件要是單一封閉形狀（矩形、橢圓、封閉路徑）');
+    if(env.rot){const b=boxOf(env),a=rad(env.rot);P=P.map(p=>{const q=rotP(p.x,p.y,b.cx,b.cy,a);return{x:q[0],y:q[1]};});}
+    let A=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];A+=a.x*b.y-b.x*a.y;}if(A<0)P=P.slice().reverse();
+    const xs=P.map(p=>p.x),ys=P.map(p=>p.y),X0=Math.min(...xs),X1=Math.max(...xs),Y0=Math.min(...ys),Y1=Math.max(...ys);
+    const near=(cx,cy)=>{let bi=0,bd=1e18;P.forEach((p,i)=>{const d=(p.x-cx)**2+(p.y-cy)**2;if(d<bd){bd=d;bi=i;}});return bi;};
+    const c=[near(X0,Y0),near(X1,Y0),near(X1,Y1),near(X0,Y1)],n=P.length,fw=(a,b)=>(b-a+n)%n;
+    if(new Set(c).size<4||fw(c[0],c[1])+fw(c[1],c[2])+fw(c[2],c[3])+fw(c[3],c[0])!==n)throw new Error('這個形狀找不到上下左右四個邊（太細或太怪），請換一個形狀');
+    const seg=(a,b)=>{const r=[];for(let i=a;;i=(i+1)%n){r.push(P[i]);if(i===b)break;}return r;};
+    const T=chainFn(seg(c[0],c[1])),R=chainFn(seg(c[1],c[2])),B=chainFn(seg(c[2],c[3]).reverse()),Lf=chainFn(seg(c[3],c[0]).reverse());
+    const k=[P[c[0]],P[c[1]],P[c[2]],P[c[3]]];
+    return(u,v)=>{const t=T(u),b=B(u),l=Lf(v),r=R(v),o=[0,0];for(let j=0;j<2;j++){const K=j?'y':'x';o[j]=(1-v)*t[j]+v*b[j]+(1-u)*l[j]+u*r[j]-((1-u)*(1-v)*k[0][K]+u*(1-v)*k[1][K]+u*v*k[2][K]+(1-u)*v*k[3][K]);}return o;};}
+  function pick(a){a=a||{};const sel=Array.isArray(a.objects)?a.objects.map(i=>byId(+i)).filter(Boolean):selObjs();
+    let env=a.envelope!=null?byId(+a.envelope):null;if(a.envelope!=null&&!env)throw new Error('找不到外框物件 '+a.envelope);
+    if(!env){const c=sel.filter(o=>!o.isMask&&['rect','ellipse','path'].includes(o.type)).sort((x,y)=>S.objs.indexOf(y)-S.objs.indexOf(x));env=c[0];}
+    if(!env)throw new Error('先選好幾個物件：最上面放一個封閉形狀當外框');const items=sel.filter(o=>o!==env&&!o.isMask&&['rect','ellipse','path','text'].includes(o.type));
+    if(!items.length)throw new Error('除了外框形狀，還要選要塞進去的形狀或文字（圖片不行）');return{env,items};}
+  function apply(a){a=a||{};const{env,items}=pick(a),F=coons(env),fid=Math.max(1,Math.min(12,Math.round(+a.fidelity||0)));
+    const t=items.map(o=>o.type==='text'?outlineText(o):o),ps=t.map(o=>warpPrep(o)).filter(Boolean),bx=bboxOf(ps);
+    const f=(x,y)=>F((x-bx.x)/bx.w,(y-bx.y)/bx.h);
+    const res=ps.map(p=>{const n={...p,subs:p.subs.map(s=>warpSplit(s,fid>1?fid:(s.nodes.length>60?1:s.nodes.length>20?3:6)))};mapSubs(n,n,f);return n;});
+    res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});
+    if(!a.keep){const i=S.objs.indexOf(env);if(i>=0)S.objs.splice(i,1);}S.sel=res.map(n=>n.id);S._lbl='封套（用上面的形狀）';commit();render();buildProps();
+    return{objects:res.length,envelope:env.id,kept:!!a.keep,box:bx};}
+  reg('object.envelope','用最上面的形狀當外框，把下面選的形狀、文字塞進去彎成那個形狀（文字會先轉外框）','objects（id 陣列，預設選取）、envelope（外框物件 id，預設＝選取裡最上面的封閉形狀）、keep（true＝外框形狀留著）、fidelity（每段曲線切幾份 1-12，預設自動）',a=>apply(a));
+  window.aiEnvelope={apply,coons};
+  const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('網格封套'));m[1].splice(i>=0?i+1:m[1].length,0,['封套：用最上面的形狀（塞進圓形、拱形…）','',()=>{try{const r=apply({});toast('已塞進外框形狀（'+r.objects+' 個物件），錨點可以再用直接選取調');}catch(e){toast(e.message);}}]);}
+})();
