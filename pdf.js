@@ -1673,8 +1673,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
-  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
     if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
@@ -3349,4 +3349,48 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       catch(e){q('.bProg').textContent=e.message;}q('.bGo').disabled=false;q('.bPick').disabled=false;};}
   const ref=document.getElementById('bImpose')||document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bBatch';b.textContent='批次處理…';b.title='很多個檔案各自加浮水印、頁碼、壓縮、密碼…，一次輸出（像 Acrobat 的動作精靈）';b.onclick=ui;ref.after(b);}
   window.pdfBatch={batch,ui};
+})();
+
+/* v226 PDF 頁碼標籤（像 Acrobat 整理頁面的「頁碼標籤」）：閱讀器頁碼欄顯示的號碼可以跟實際頁數不同，例如封面、目錄用 i、ii，正文從 1 開始，附錄 A-1。
+   `item.lab={s:'D'|'r'|'R'|'a'|'A'|'',p 前綴,st 起始號碼}`＝從這一頁開始一段新的編號（換新物件，跟著復原、自動存檔）。
+   匯出寫成 Catalog `/PageLabels << /Nums [...] >>`（只在正式匯出 opt.pn===A.pn 時）；第一頁沒設定時補「1、2、3」。
+   打開的 PDF 原本有頁碼標籤時，加進來時會照原本的設好（只算那個檔案自己的頁）。 */
+(function(){
+  const ROM=n=>{if(n<=0||n>=4000)return String(n);const V=[[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']];let o='';for(const[v,t]of V)while(n>=v){o+=t;n-=v;}return o;};
+  const LET=n=>{if(n<=0)return'';const c=String.fromCharCode(97+(n-1)%26);return c.repeat(Math.floor((n-1)/26)+1);};
+  function fmt(l,n){const v=l.s==='D'?String(n):l.s==='r'?ROM(n):l.s==='R'?ROM(n).toUpperCase():l.s==='a'?LET(n):l.s==='A'?LET(n).toUpperCase():'';return(l.p||'')+v;}
+  function labels(items){items=items||A.items;if(!items.some(i=>i.lab))return null;let cur={s:'D',p:'',st:1},k=0;return items.map(it=>{if(it.lab){cur=it.lab;k=0;}const n=(cur.st||1)+k;k++;return fmt(cur,n);});}
+  const hex=t=>'<FEFF'+[...String(t)].map(c=>{const u=c.codePointAt(0);if(u>0xffff){const v=u-0x10000;return((0xd800+(v>>10)).toString(16)+(0xdc00+(v&1023)).toString(16)).toUpperCase();}return u.toString(16).padStart(4,'0').toUpperCase();}).join('')+'>';
+  function catPart(items){if(!items.some(i=>i.lab))return'';const nums=[];if(!items[0].lab)nums.push('0 << /S /D >>');
+    items.forEach((it,i)=>{const l=it.lab;if(!l)return;let d='<<';if(l.s)d+=' /S /'+l.s;if(l.p)d+=' /P '+hex(l.p);if((l.st||1)!==1)d+=' /St '+Math.max(1,Math.round(l.st));d+=' >>';nums.push(i+' '+d);});return' /PageLabels << /Nums ['+nums.join(' ')+'] >>';}
+  const _ac=window.pdfAttachCat;window.pdfAttachCat=async function(W,items,opt,hasOl){const a=_ac?await _ac.apply(this,arguments):'';return a+(opt&&opt.pn===A.pn?catPart(items):'');};
+  // 原檔的頁碼標籤
+  function srcLabels(doc){if(doc._plab!==undefined)return doc._plab;const out=new Map();try{const root=doc.res(doc.trailer.get('Root')),T=doc.res(root.get('PageLabels'));let budget=3000;
+      const walk=(n,d)=>{n=doc.res(n);if(!(n instanceof Map)||d>20||budget--<0)return;const a=doc.res(n.get('Nums'));if(Array.isArray(a))for(let i=0;i+1<a.length;i+=2){const k=doc.res(a[i]),v=doc.res(a[i+1]);if(typeof k!=='number'||!(v instanceof Map))continue;
+          const S=doc.res(v.get('S')),P=doc.res(v.get('P')),St=doc.res(v.get('St'));out.set(k,{s:S instanceof Name&&/^[DRrAa]$/.test(S.s)?S.s:'',p:P?txtOf(P):'',st:typeof St==='number'?St:1});}
+        const k=doc.res(n.get('Kids'));if(Array.isArray(k))k.forEach(x=>walk(x,d+1));};if(T)walk(T,0);}catch(e){}return doc._plab=out;}
+  const _af=addFiles;addFiles=async function(files,o){const before=new Set(A.items.map(i=>i.id));const r=await _af.apply(this,arguments);let n=0;
+    for(const it of A.items){if(before.has(it.id)||it.lab||!it.src||it.src.type!=='pdf'||!it.src.page)continue;const m=srcLabels(it.src.page.doc);if(!m.size)continue;
+      const L=m.get(it.pi);if(L){it.lab={...L};n++;}else if(it.pi===0){it.lab={s:'D',p:'',st:1};}}
+    if(n){setTimeout(()=>toast('原本的 PDF 有頁碼標籤（例如 i、ii），已照原本設好；右邊「頁碼標籤…」可以改'),2600);refresh();}return r;};
+  // 縮圖標籤
+  const _rf=refresh;refresh=function(){_rf.apply(this,arguments);const L=labels();document.querySelectorAll('#grid .tile').forEach(t=>{const old=t.querySelector('.plTag');if(old)old.remove();if(!L)return;const i=+t.dataset.i,it=A.items[i];if(!it)return;if(getComputedStyle(t).position==='static')t.style.position='relative';
+      const g=el('div','plTag',L[i]||'');g.title=it.lab?'這頁開始新的頁碼標籤（點一下改）':'頁碼標籤';g.style.cssText='position:absolute;left:4px;bottom:4px;z-index:3;font-size:11px;padding:1px 6px;border-radius:8px;max-width:70%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer;'+(it.lab?'background:#6b4fd8;color:#fff':'background:rgba(0,0,0,.55);color:#ddd');
+      g.onclick=e=>{e.stopPropagation();setUI(i);};t.append(g);});};
+  const STY=[['D','1、2、3'],['r','i、ii、iii（小寫羅馬）'],['R','I、II、III（大寫羅馬）'],['a','a、b、c'],['A','A、B、C'],['','不要數字（只有前綴）']];
+  function set(i,l){const it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');if(l==null)delete it.lab;else it.lab={s:l.s,p:String(l.p||'').slice(0,40),st:Math.max(1,Math.round(+l.st||1))};commit();}
+  async function setUI(i){if(i==null){const s=[...A.sel].map(id=>A.items.findIndex(x=>x.id===id)).filter(x=>x>=0).sort((a,b)=>a-b);i=s.length?s[0]:0;}if(!A.items.length)return toast('先加入 PDF');
+    const it=A.items[i],cur=it.lab||{s:'D',p:'',st:1};const L=labels();
+    const v=await rabyChoose('第 '+(i+1)+' 頁開始的頁碼標籤'+(L?'（現在顯示「'+L[i]+'」）':''),[...STY.map(([k,t])=>[k||'none',t]),...(it.lab&&i>0?[['del','拿掉（接著前面的編號）']]:[]),...(A.items.some(x=>x.lab)?[['clear','全部拿掉（閱讀器照實際頁數）']]:[])]);if(v==null)return;
+    if(v==='clear'){A.items.forEach(x=>delete x.lab);commit();return toast('已拿掉所有頁碼標籤');}if(v==='del'){set(i,null);return toast('已拿掉');}
+    const p=await rabyAsk('前綴（可以空白，例如「附錄 A-」）',cur.p||'');if(p==null)return;let st=1;if(v!=='none'){const x=await rabyAsk('從第幾號開始',String(cur.st||1));if(x==null)return;st=+x||1;}
+    set(i,{s:v==='none'?'':v,p,st});const L2=labels();toast('第 '+(i+1)+' 頁起：'+L2.slice(i,i+3).join('、')+'…（閱讀器頁碼欄會顯示這個）');}
+  const ad=document.getElementById('bBmAdd');if(ad){const b=el('button',null,'頁碼標籤（i、ii、1）…');b.id='bLabel';b.title='閱讀器頁碼欄顯示的號碼：封面目錄用 i、ii，正文從 1 開始';b.onclick=()=>setUI();ad.parentNode.append(b);}
+  const STN={decimal:'D',roman:'r',Roman:'R',letters:'a',Letters:'A',none:''};
+  reg('pages.label','頁碼標籤：從某一頁開始用另一種編號（閱讀器頁碼欄顯示的號碼）','page（從 1 算）, style（decimal、roman、Roman、letters、Letters、none）, prefix（前綴）, start（起始號碼）, remove（true＝拿掉這頁的設定）',a=>{const i=(+a.page||1)-1;
+    if(a.remove)set(i,null);else{const st=a.style in STN?STN[a.style]:(/^[DRrAa]?$/.test(a.style||'D')?(a.style??'D'):null);if(st==null)throw new Error('style 要是 decimal、roman、Roman、letters、Letters、none');set(i,{s:st,p:a.prefix||'',st:a.start||1});}
+    return{nocommit:true,result:labels()};});
+  reg('pages.labels','列出每一頁的頁碼標籤','',()=>({nocommit:true,result:labels()||A.items.map((_,i)=>String(i+1))}));
+  reg('pages.labelClear','拿掉所有頁碼標籤','',()=>{A.items.forEach(x=>delete x.lab);});
+  window.pdfLabels={labels,fmt,catPart,srcLabels,setUI};
 })();
