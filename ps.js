@@ -4307,3 +4307,54 @@ var drawCrop;
     if(l&&l.type==='image'){const b=el('button','','套用影像…');b.id='bApplyImg';b.title='把某一層或合併畫面的色版，用混合模式疊到這層（頻率分離、亮度對比）';b.onclick=()=>dlg('apply');r.append(b);}
     const c=el('button','','運算…');c.id='bCalc';c.title='兩個色版混合成選取範圍（修膚、分開天空）';c.onclick=()=>dlg('calc');r.append(c);box.append(r);P.append(box);};
 })();
+/* v310 Alpha 色版（存起來的選取範圍＝色版，像色版面板下面那幾個 Alpha）*/
+(function(){
+  const list=()=>S.savedSels;
+  function find(n){const L=list();let i=typeof n==='number'?n:(/^\d+$/.test(String(n))?+n-1:L.findIndex(s=>s.name===n));if(typeof n==='number')i=n;const it=L[i];if(!it)throw new Error('找不到這個色版：'+n);return {it,i};}
+  function full(it){const cv=mk(S.doc.w,S.doc.h);cv.getContext('2d').drawImage(it.cv,0,0,cv.width,cv.height);return cv;}
+  function load(n,mode){const {it}=find(n),cv=full(it);mode=mode||'new';
+    if(mode!=='new'&&S.selA){const b=selToCv(),c=b.getContext('2d');c.globalCompositeOperation=mode==='add'?'source-over':mode==='sub'?'destination-out':'destination-in';c.drawImage(cv,0,0);return setMaskSel(b,(mode==='add'?'已加入：':mode==='sub'?'已減去：':'已交集：')+it.name);}
+    return setMaskSel(cv,'已載入色版：'+it.name);}
+  function uniq(base){const L=list();let n=base,k=2;while(L.some(s=>s.name===n))n=base+' '+(k++);return n;}
+  function add(name){if(!S.selA)throw new Error('請先選一塊（或用「色版」Ctrl 點紅綠藍、亮度選取）再存成色版');const n=name?String(name).slice(0,20):uniq('Alpha '+(list().length+1));selSave(n);redraw();return n;}
+  function del(n){const {i,it}=find(n);list().splice(i,1);buildProps();redraw();toast('已刪除色版：'+it.name);return it.name;}
+  function ren(n,to){const {it}=find(n);to=String(to||'').trim().slice(0,20);if(!to)throw new Error('名字不能空白');if(list().some(s=>s!==it&&s.name===to))throw new Error('已經有叫「'+to+'」的色版');it.name=to;buildProps();redraw();return to;}
+  function inv(n){const {it}=find(n),w=it.cv.width,h=it.cv.height,o=mk(w,h),c=o.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,w,h);c.globalCompositeOperation='destination-out';c.drawImage(it.cv,0,0);it.cv=o;redraw();toast('已反轉色版：'+it.name);return it.name;}
+  function dup(n){const {it}=find(n),o=mk(it.cv.width,it.cv.height);o.getContext('2d').drawImage(it.cv,0,0);const nm=uniq(it.name+' 拷貝');list().push({name:nm,cv:o});buildProps();redraw();return nm;}
+  function coverage(cv){const k=Math.min(1,96/Math.max(cv.width,cv.height)),w=Math.max(1,Math.round(cv.width*k)),h=Math.max(1,Math.round(cv.height*k)),t=mk(w,h),c=t.getContext('2d');c.drawImage(cv,0,0,w,h);const d=c.getImageData(0,0,w,h).data;let s=0;for(let i=3;i<d.length;i+=4)s+=d[i];return Math.round(s/(w*h*255)*100);}
+  /* 編輯色版：載入成快速遮色片，再按 Q 寫回這個色版 */
+  let editing=null;
+  function edit(n){const {it}=find(n);if(S.layers.find(l=>l.qm))throw new Error('已經在快速遮色片裡，先按 Q 結束');const empty=coverage(it.cv)===0;if(empty)S.selA=null;else _sm(full(it),'已載入色版：'+it.name);editing=it;raby.run('select.quickMask');
+    const q=S.layers.find(l=>l.qm);if(q&&empty){const c=q.bmp.getContext('2d');c.fillStyle='#ff2a2a';c.fillRect(0,0,q.bmp.width,q.bmp.height);dirty();}toast('正在編輯色版「'+it.name+'」：筆刷塗紅＝不選、橡皮擦擦掉＝選進來，好了按 Q 存回色版');return it.name;}
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(document.querySelector('.chPan'))setTimeout(redraw,0);return r;};
+  /* qmOff 在 commit 之後才 setMaskSel，所以用 setMaskSel 包一層抓結果 */
+  const _sm=setMaskSel;setMaskSel=function(cv,msg){const qmGone=editing&&!S.layers.some(l=>l.qm)&&/快速遮色片|選取範圍/.test(msg||'');
+    if(qmGone){const it=editing;editing=null;const o=mk(cv.width,cv.height);o.getContext('2d').drawImage(cv,0,0);it.cv=o;const r=_sm.call(this,cv,'已存回色版：'+it.name);if(r===false||!S.selA){/* 全部擦成紅色＝空的色版 */}buildProps();redraw();return r;}
+    return _sm.apply(this,arguments);};
+  /* 面板：接在「色版」面板裡 */
+  let pan=null;
+  function redraw(){pan=document.querySelector('.chPan');if(!pan)return;let sec=pan.querySelector('.alphaSec');if(sec)sec.remove();sec=el('div','alphaSec');
+    const h=el('div');h.style.cssText='font-weight:700;margin:10px 0 4px';h.textContent='Alpha 色版（存起來的選取範圍）';sec.append(h);
+    const t=el('div');t.style.cssText='font-size:11px;opacity:.7;margin-bottom:6px';t.textContent='白＝選、黑＝不選。點一下＝載入成選取（Shift 加入、Alt 減去、Shift+Alt 交集），點兩下改名。存在檔案裡（專案檔、自動存檔），但不算在復原步驟裡。';sec.append(t);
+    list().forEach((s,i)=>{const r=el('div','alRow');r.dataset.i=i;r.style.cssText='display:flex;align-items:center;gap:6px;padding:4px;border-radius:8px;cursor:pointer;margin-bottom:2px'+(editing===s?';outline:1px solid #ff5a5a':'');
+      const k=Math.min(1,48/Math.max(s.cv.width,s.cv.height)),w=Math.max(1,Math.round(s.cv.width*k)),hh=Math.max(1,Math.round(s.cv.height*k)),th=mk(w,hh),c=th.getContext('2d');c.fillStyle='#000';c.fillRect(0,0,w,hh);
+      const m=mk(w,hh),mc=m.getContext('2d');mc.fillStyle='#fff';mc.fillRect(0,0,w,hh);mc.globalCompositeOperation='destination-in';mc.drawImage(s.cv,0,0,w,hh);c.drawImage(m,0,0);th.style.cssText='width:48px;height:auto;border:1px solid #0006;border-radius:4px';
+      const nm=el('span','',s.name);nm.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';const pc=el('span','',coverage(s.cv)+'%');pc.style.cssText='font-size:10px;opacity:.6';
+      const bt=(txt,tip,fn)=>{const b=el('button','',txt);b.title=tip;b.style.cssText='padding:1px 5px;font-size:11px';b.onclick=e=>{e.stopPropagation();try{fn();}catch(er){toast(er.message);}};return b;};
+      r.append(th,nm,pc,bt('✎','編輯（快速遮色片）',()=>edit(i)),bt('◐','反轉',()=>inv(i)),bt('⧉','拷貝',()=>dup(i)),bt('✕','刪除',()=>del(i)));
+      r.onclick=e=>{if(e.detail>1)return;try{load(i,e.shiftKey&&e.altKey?'and':e.shiftKey?'add':e.altKey?'sub':'new');}catch(er){toast(er.message);}};
+      r.ondblclick=async e=>{e.stopPropagation();const v=await rabyAsk('色版名稱',s.name);if(v!=null)try{ren(i,v);}catch(er){toast(er.message);}};sec.append(r);});
+    const b=el('div','btns');b.style.cssText='display:flex;gap:4px;margin-top:4px';const nb=el('button','','＋ 選取範圍存成色版');nb.id='alNew';nb.onclick=()=>{try{add();}catch(er){toast(er.message);}};b.append(nb);sec.append(b);
+    pan.append(sec);}
+  new MutationObserver(()=>{const p=document.querySelector('.chPan');if(p&&!p.querySelector('.alphaSec'))redraw();}).observe(document.body,{childList:true,subtree:true});
+  window.psAlpha={list:()=>list().map((s,i)=>({index:i+1,name:s.name,coverage:coverage(s.cv)})),add,load,del,ren,inv,dup,edit,editing:()=>editing&&editing.name};
+  const R=(a)=>a.name!=null?a.name:a.index!=null?(+a.index-1):a.channel;
+  reg('channel.alpha.list','列出 Alpha 色版（存起來的選取範圍）','',()=>({nocommit:true,result:psAlpha.list()}));
+  reg('channel.alpha.new','把目前的選取範圍存成新的 Alpha 色版','name',a=>({nocommit:true,result:add(a.name)}));
+  reg('channel.alpha.load','把 Alpha 色版載入成選取範圍','name 或 index（從 1）, mode（new／add／sub／and）',a=>({nocommit:true,result:load(R(a),a.mode)}));
+  reg('channel.alpha.delete','刪除 Alpha 色版','name 或 index',a=>({nocommit:true,result:del(R(a))}));
+  reg('channel.alpha.rename','改 Alpha 色版名稱','name 或 index, to',a=>({nocommit:true,result:ren(R(a),a.to)}));
+  reg('channel.alpha.invert','反轉 Alpha 色版（選的變不選）','name 或 index',a=>({nocommit:true,result:inv(R(a))}));
+  reg('channel.alpha.duplicate','拷貝 Alpha 色版','name 或 index',a=>({nocommit:true,result:dup(R(a))}));
+  reg('channel.alpha.edit','用快速遮色片編輯 Alpha 色版（按 Q 存回去）','name 或 index',a=>({nocommit:true,result:edit(R(a))}));
+})();
