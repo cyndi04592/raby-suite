@@ -2571,3 +2571,40 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const ref=$('#bAdjL')||$('#bSticker');if(ref){const b=el('button',ref.className,'圖卡');b.id='bGfx';b.title='名字字卡、進度條、倒數計時、追蹤按鈕';b.onclick=async()=>{const r=await rabyChoose('加哪一種圖卡？（放在播放頭，進度條從頭到尾）',[['lower','名字字卡','左下角名字＋職稱'],['progress','進度條','上面或下面一條跑的線'],['countdown','倒數計時','5、4、3、2、1'],['cta','追蹤按鈕','「追蹤我」彈出來']]);if(r)add({kind:r}).catch(e=>toast(e.message));};ref.after(b);}
   const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);if(!isGfxClip(c))return;if(d.firstChild&&d.firstChild.nodeType===3)d.firstChild.nodeValue='▤ '+KINDS[c.gfx.k]+(c.gfx.t1&&(c.gfx.k==='lower'||c.gfx.k==='cta')?'：'+c.gfx.t1:'');d.style.background='repeating-linear-gradient(135deg,#d6467a 0 8px,#c23a6b 8px 16px)';});return r;};
 })();
+/* v246 去掉沒講話的空白（像剪輯 App 的「智慧剪口播」）：用素材的音量（`m.rms`，每秒 40 格）找出片段裡安靜超過 minGap 秒的地方剪掉，
+   講話的段落前後各留 pad 秒（不會切到字頭字尾），剩下的段落在同一條軌道上接起來，後面同軌的片段一起往前補（漣漪）。
+   門檻＝這段聲音第 95 百分位音量往下 db（預設 -26 dB，「比講話小聲很多」就算安靜），所以錄音大小聲不同也能用。
+   每一段接點加 0.06 秒聲音交叉淡化（v110 `axf`），不會有「啪」一聲。片段的關鍵影格會拿掉（時間對不起來）。
+   限制：只看音量，不懂內容（呼吸聲、背景音樂大聲時會當成講話；很小聲的講話可能被剪掉）；別條軌道上的東西（字幕、音樂）不會跟著剪。 */
+(function(){
+  function speechRanges(c,o={}){const m=mediaOf(c);if(!m||!m.rms)throw new Error('這段的聲音還在分析，等幾秒再試（或這段沒有聲音）');
+    const sp=c.speed||1,a=Math.max(0,Math.floor(c.in*40)),b=Math.min(m.rms.length,Math.ceil((c.in+c.dur*sp)*40));if(b-a<8)throw new Error('片段太短了');
+    const seg=Array.from(m.rms.slice(a,b)),sorted=[...seg].sort((p,q)=>p-q),loud=sorted[Math.floor(sorted.length*.95)]||0;if(!(loud>1e-4))throw new Error('這段幾乎沒有聲音');
+    const thr=loud*Math.pow(10,(o.db??-26)/20),pad=Math.round((o.pad??.12)*40),gap=Math.max(2,Math.round((o.minGap??.5)*40));
+    const on=seg.map(v=>v>thr);/* 去掉很短的雜音（< 0.075 秒）*/for(let i=0;i<on.length;){if(!on[i]){i++;continue;}let j=i;while(j<on.length&&on[j])j++;if(j-i<3)for(let k=i;k<j;k++)on[k]=false;i=j;}
+    const keep=new Uint8Array(on.length);on.forEach((v,i)=>{if(v)for(let k=Math.max(0,i-pad);k<=Math.min(on.length-1,i+pad);k++)keep[k]=1;});
+    /* 安靜但不夠長的留著 */for(let i=0;i<keep.length;){if(keep[i]){i++;continue;}let j=i;while(j<keep.length&&!keep[j])j++;if(j-i<gap&&i>0&&j<keep.length)for(let k=i;k<j;k++)keep[k]=1;i=j;}
+    const R=[];for(let i=0;i<keep.length;){if(!keep[i]){i++;continue;}let j=i;while(j<keep.length&&keep[j])j++;R.push([(a+i)/40,(a+j)/40]);i=j;}
+    const t0=c.in,t1=c.in+c.dur*sp;return R.map(([s,e])=>[Math.max(t0,s),Math.min(t1,e)]).filter(([s,e])=>e-s>.05);}
+  function removeSilence(c,o={}){if(!c)throw new Error('先選一個有聲音的片段');if(c.kind==='text'||c.kind==='nest'||!mediaOf(c)||mediaOf(c).kind==='image')throw new Error('要選影片或聲音片段');if(trackLocked(c))throw new Error('這條軌道鎖住了');
+    if(c.ramp||c.remix||c.rev)throw new Error('有變速曲線、音樂自動配長度或倒轉的片段不能用');const sp=c.speed||1,R=speechRanges(c,o);if(!R.length)throw new Error('整段都很安靜，沒有東西可以留');
+    const t0=c.in,t1=c.in+c.dur*sp,cuts=[];let p=t0;R.forEach(([s,e])=>{if(s-p>.01)cuts.push([p,s]);p=e;});if(t1-p>.01)cuts.push([p,t1]);
+    const removed=cuts.reduce((s,[a,b])=>s+(b-a)/sp,0);if(o.dry)return{cuts:cuts.map(x=>x.map(v=>+v.toFixed(2))),removed:+removed.toFixed(2),pieces:R.length};
+    if(removed<.05)return{cuts:[],removed:0,pieces:1};
+    const end0=c.start+c.dur,hadKf=!!(c.kf&&c.kf.length),pieces=[];let t=c.start;
+    R.forEach(([s,e],i)=>{const n=i?cpClip(c):c;if(i)n.id=uid++;n.start=+t.toFixed(4);n.in=s;n.dur=+((e-s)/sp).toFixed(4);if(i){n.fadeIn=0;n.axf=.06;if(n.tr)delete n.tr;n.inT='none';}if(i<R.length-1){n.fadeOut=0;n.outT='none';}else if(i)n.fadeOut=c.fadeOut;
+      if(hadKf){delete n.kf;}if(i)P.clips.push(n);pieces.push(n);t+=n.dur;});
+    const sh=end0-t;P.clips.forEach(k=>{if(pieces.includes(k))return;if(k.track===c.track&&(k.nest||null)===(c.nest||null)&&k.start>=end0-1e-4)k.start=Math.max(0,+(k.start-sh).toFixed(4));});
+    return{cuts:cuts.map(x=>x.map(v=>+v.toFixed(2))),removed:+removed.toFixed(2),pieces:pieces.length,clips:pieces.map(k=>k.id),kfDropped:hadKf};}
+  reg('audio.removeSilence','去掉沒講話的空白：把片段裡安靜的地方剪掉、後面接上（像智慧剪口播）','clip（預設選取的）, db（比講話小聲多少算安靜，預設 -26）, minGap（安靜超過幾秒才剪，預設 0.5）, pad（講話前後留幾秒，預設 0.12）, dry（true＝只列出會剪哪裡）',a=>{
+    const c=P.clips.find(x=>x.id===+(a.clip||P.sel));const r=removeSilence(c,{db:a.db!=null?+a.db:undefined,minGap:a.minGap!=null?+a.minGap:undefined,pad:a.pad!=null?+a.pad:undefined,dry:!!a.dry});
+    if(a.dry||!r.removed)return{nocommit:true,result:r};P.sel=r.clips[0];return r;});
+  const LV=[['normal','一般（安靜 0.5 秒以上就剪）',{db:-26,minGap:.5}],['tight','剪得緊湊（0.3 秒，節奏快）',{db:-24,minGap:.3,pad:.08}],['loose','保守（1 秒以上才剪，留呼吸）',{db:-30,minGap:1,pad:.2}]];
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=P.clips.find(x=>x.id===P.sel);if(!c||c.kind==='text'||c.kind==='nest')return;const m=mediaOf(c);if(!m||!(m.kind==='video'||m.kind==='audio'))return;
+    const h=[...$('#props').querySelectorAll('h4')].find(x=>/^聲音/.test(x.textContent.trim()));if(!h)return;
+    const b=uiBtn('去掉沒講話的空白…',async()=>{const v=await rabyChoose('去掉沒講話的空白',LV.map(([k,t])=>[k,t,'']));if(!v)return;const o=LV.find(x=>x[0]===v)[2];
+      try{const d=removeSilence(c,{...o,dry:true});if(!d.cuts.length)return toast('沒有找到夠長的安靜地方');
+        if(!(await rabyConfirm(`會剪掉 ${d.cuts.length} 段安靜的地方，共 ${d.removed} 秒，後面的片段會往前補。`)))return;const r=removeSilence(c,o);P.sel=r.clips[0];commit();toast(`剪掉 ${r.cuts.length} 段、${r.removed} 秒`+(r.kfDropped?'（關鍵影格拿掉了）':''));}catch(e){toast(e.message);}});
+    b.id='bSilence';b.title='講話的影片：自動把沒講話、停頓的地方剪掉接起來（只看音量）';const sec=h.parentNode,ref=sec&&(sec.querySelector('#bSyncA')||sec.querySelector('.dnBox'));if(ref)ref.after(b);else if(sec&&sec.classList.contains('psec'))sec.append(b);else h.after(b);}catch(e){}};
+  window.prSilence={speechRanges,removeSilence};
+})();
