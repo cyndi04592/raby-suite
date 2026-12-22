@@ -1883,3 +1883,58 @@ var aePcReset;
     box.append(el('div','hint','一格一格找那個東西在影片裡的位置（不是 AI）。被擋住、變形太大、移出畫面會跟丟；一片平的顏色找不到。做完是一般關鍵影格，可以再手動修。'));
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
+/* v294 圖表編輯器（像動態軟體的數值圖／速度圖，Shift+F3 或時間軸「圖表」）：蓋在時間軸上，看選取圖層某個屬性整段的數值曲線（或速度），
+   方塊＝關鍵影格：左右拖改時間（對齊影格，不能越過前後兩格）、上下拖改數值（Shift＝只動一個方向），點空白＝移動播放頭；選了關鍵影格可以換變化方式（平滑、先快後慢、等速、瞬間跳、曲線…）。
+   F9＝把選取圖層在播放頭這格的所有關鍵影格設成「平滑」（像 Easy Ease），Shift+F9＝先慢後快、Ctrl+Shift+F9＝先快後慢。 */
+(function(){
+  const EXTRA={ls:'字距',rx:'上下翻轉',ry:'左右翻轉',z:'前後距離',ts:'描繪起點',te:'描繪終點',inr:'星形內圈',tpo:'沿路徑位移'};
+  const nameOf=k=>(PROPS.find(p=>p[0]===k)||[0,EXTRA[k]||k])[1];
+  let box=null,cvs=null,G={prop:null,mode:'value',sel:-1},drag=null;
+  const props=l=>l?Object.keys(l.kf||{}).filter(k=>Array.isArray(l.kf[k])&&l.kf[k].length):[];
+  function css(){if($('#geCss'))return;const s=document.createElement('style');s.id='geCss';s.textContent='#geBox{position:absolute;inset:0;z-index:30;background:#121316;display:flex;flex-direction:column}#geBox .geBar{display:flex;gap:6px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line,#333);font-size:12px;flex-wrap:wrap}#geBox .geBar select,#geBox .geBar button{font-size:11px;padding:2px 8px}#geBox canvas{flex:1;min-height:0;width:100%;cursor:crosshair}#geBox .geHint{color:var(--mut,#999);margin-left:auto}';document.head.append(s);}
+  function open(on){const tw=$('#tlWrap');if(!tw)return false;if(on===false||(on===undefined&&box)){if(box){box.remove();box=null;}return false;}if(box){paint();return true;}css();tw.style.position='relative';
+    box=el('div');box.id='geBox';box.innerHTML='<div class="geBar"><b>圖表</b><select class="geP" title="哪個屬性"></select><select class="geM"><option value="value">數值圖</option><option value="speed">速度圖</option></select><span class="geK"></span><button class="geE" data-e="inout">平滑</button><button class="geE" data-e="out">先快後慢</button><button class="geE" data-e="in">先慢後快</button><button class="geE" data-e="linear">等速</button><button class="geE" data-e="hold">瞬間跳</button><button class="geC">曲線…</button><button class="geDel">刪這格</button><span class="geHint">拖方塊改時間／數值，Shift 只動一個方向；點空白＝移動播放頭</span><button class="geX" title="關閉（Shift+F3）">✕</button></div><canvas></canvas>';
+    tw.append(box);const tb=$('#tlBar');box.style.top=(tb?tb.offsetTop+tb.offsetHeight:0)+'px';cvs=box.querySelector('canvas');box.querySelector('.geX').onclick=()=>open(false);box.querySelector('.geP').onchange=e=>{G.prop=e.target.value;G.sel=-1;paint();};box.querySelector('.geM').onchange=e=>{G.mode=e.target.value;paint();};
+    box.querySelectorAll('.geE').forEach(b=>b.onclick=()=>{try{ease(b.dataset.e);}catch(er){toast(er.message);}});box.querySelector('.geDel').onclick=()=>{const l=sel(),a=l&&l.kf[G.prop];if(!a||!a[G.sel])return toast('先點一個關鍵影格');l.kf[G.prop]=a.filter((x,i)=>i!==G.sel);if(!l.kf[G.prop].length)delete l.kf[G.prop];G.sel=-1;commit();refresh();paint();};
+    box.querySelector('.geC').onclick=()=>{const l=sel(),a=l&&l.kf[G.prop];if(!a||!a[G.sel])return toast('先點一個關鍵影格');C.t=a[G.sel].t;if(window.aeCurveEditor)aeCurveEditor(l);};
+    cvs.addEventListener('pointerdown',down);new ResizeObserver(()=>paint()).observe(cvs);paint();return true;}
+  function geom(){const l=sel(),a=l&&G.prop&&l.kf[G.prop];const W=cvs.clientWidth,H=cvs.clientHeight,PL=48,PR=14,PT=14,PB=22;const t0=l?Math.max(0,l.in):0,t1=l?Math.min(C.dur,l.out):C.dur;
+    let lo=Infinity,hi=-Infinity;const N=Math.max(60,Math.round(W/2)),vs=[];const f=t=>G.mode==='speed'?Math.abs(val(l,G.prop,t+.5/C.fps)-val(l,G.prop,t-.5/C.fps))*C.fps:val(l,G.prop,t);
+    if(a)for(let i=0;i<=N;i++){const t=t0+(t1-t0)*i/N,v=+f(t)||0;vs.push([t,v]);lo=Math.min(lo,v);hi=Math.max(hi,v);}if(a&&G.mode==='value')a.forEach(k=>{lo=Math.min(lo,k.v);hi=Math.max(hi,k.v);});
+    if(!isFinite(lo)){lo=0;hi=1;}if(hi-lo<1e-6){lo-=1;hi+=1;}const pad=(hi-lo)*.12;lo-=pad;hi+=pad;if(G.mode==='speed')lo=Math.min(0,lo);
+    const X=t=>PL+(t-t0)/Math.max(1e-6,t1-t0)*(W-PL-PR),Y=v=>PT+(1-(v-lo)/(hi-lo))*(H-PT-PB),T=x=>t0+(x-PL)/(W-PL-PR)*(t1-t0),V=y=>lo+(1-(y-PT)/(H-PT-PB))*(hi-lo);return{l,a,W,H,PL,PT,PB,t0,t1,lo,hi,X,Y,T,V,vs};}
+  function paint(){if(!box||!cvs)return;const l=sel(),ps=props(l),ps2=$('.geP',box)||box.querySelector('.geP');if(!ps.includes(G.prop))G.prop=ps[0]||null;
+    ps2.innerHTML=ps.length?ps.map(k=>`<option value="${k}">${nameOf(k)}（${l.kf[k].length} 格）</option>`).join(''):'<option>（這層沒有關鍵影格）</option>';if(G.prop)ps2.value=G.prop;box.querySelector('.geM').value=G.mode;
+    const DP=devicePixelRatio||1,W=cvs.clientWidth,H=cvs.clientHeight;if(!W||!H)return;cvs.width=W*DP;cvs.height=H*DP;const g=cvs.getContext('2d');g.setTransform(DP,0,0,DP,0,0);g.clearRect(0,0,W,H);g.font='10px sans-serif';
+    const k=box.querySelector('.geK');if(!l){g.fillStyle='#888';g.fillText('先在時間軸選一個圖層',20,30);k.textContent='';return;}if(!G.prop){g.fillStyle='#888';g.fillText('這層還沒有關鍵影格：在屬性面板按碼表 ⏱ 開始做動畫',20,30);k.textContent='';return;}
+    const m=geom();g.strokeStyle='#ffffff14';g.fillStyle='#8a8f98';for(let i=0;i<=4;i++){const v=m.lo+(m.hi-m.lo)*i/4,y=m.Y(v);g.beginPath();g.moveTo(m.PL,y);g.lineTo(W-14,y);g.stroke();g.fillText((Math.abs(v)>=100?v.toFixed(0):v.toFixed(1))+(G.mode==='speed'?'/秒':''),4,y+3);}
+    const step=(m.t1-m.t0)>8?1:(m.t1-m.t0)>3?.5:.25;for(let t=Math.ceil(m.t0/step)*step;t<=m.t1+1e-6;t+=step){const x=m.X(t);g.beginPath();g.moveTo(x,m.PT);g.lineTo(x,H-m.PB);g.stroke();g.fillText(t.toFixed(step<1?2:0)+'s',x-8,H-6);}
+    g.strokeStyle=G.mode==='speed'?'#ff9f43':'#4da3ff';g.lineWidth=2;g.beginPath();m.vs.forEach(([t,v],i)=>i?g.lineTo(m.X(t),m.Y(v)):g.moveTo(m.X(t),m.Y(v)));g.stroke();
+    const px=m.X(C.t);if(C.t>=m.t0&&C.t<=m.t1){g.strokeStyle='#ff4d6d';g.lineWidth=1;g.beginPath();g.moveTo(px,0);g.lineTo(px,H);g.stroke();}
+    m.a.forEach((q,i)=>{const x=m.X(q.t),y=G.mode==='value'?m.Y(q.v):m.Y(+((m.vs.find(p=>p[0]>=q.t)||m.vs[m.vs.length-1])[1])),s=i===G.sel?6:4.5;g.fillStyle=i===G.sel?'#ffd166':'#fff';g.strokeStyle='#000';g.lineWidth=1;g.fillRect(x-s,y-s,s*2,s*2);g.strokeRect(x-s,y-s,s*2,s*2);});
+    const q=m.a[G.sel];k.textContent=q?`第 ${G.sel+1} 格：${q.t.toFixed(2)} 秒，${(+q.v).toFixed(1)}，${(EASE.find(e=>e[0]===q.e)||[0,String(q.e||'平滑').startsWith('cb:')?'自訂曲線':'平滑'])[1]}`:'';}
+  function down(e){const l=sel();if(!l||!G.prop)return;const m=geom(),r=cvs.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+    const i=m.a.findIndex(q=>Math.abs(m.X(q.t)-x)<8&&(G.mode==='speed'||Math.abs(m.Y(q.v)-y)<8));
+    if(i<0){const ix=m.a.findIndex(q=>Math.abs(m.X(q.t)-x)<6);if(ix>=0&&G.mode==='speed'){G.sel=ix;paint();return;}C.t=Math.max(0,Math.min(C.dur,Math.round(m.T(x)*C.fps)/C.fps));G.sel=-1;if(typeof buildTL==='function')buildTL();paint();return;}
+    G.sel=i;const q0={...m.a[i]},prev=m.a[i-1],next=m.a[i+1];cvs.setPointerCapture(e.pointerId);let moved=false;
+    const mv=ev=>{const nx=ev.clientX-r.left,ny=ev.clientY-r.top;let dx=nx-x,dy=ny-y;if(ev.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}if(Math.abs(dx)+Math.abs(dy)<2&&!moved)return;moved=true;
+      let t=Math.round(m.T(m.X(q0.t)+dx)*C.fps)/C.fps;const f=1/C.fps;if(prev)t=Math.max(prev.t+f,t);if(next)t=Math.min(next.t-f,t);t=Math.max(0,Math.min(C.dur,t));
+      const v=G.mode==='value'?+(m.V(m.Y(q0.v)+dy)).toFixed(2):q0.v;l.kf[G.prop]=l.kf[G.prop].map((k,j)=>j===i?{...k,t,v}:k);if(typeof draw==='function')draw();paint();};
+    const up=()=>{cvs.removeEventListener('pointermove',mv);cvs.removeEventListener('pointerup',up);if(moved){commit();if(typeof buildTL==='function')buildTL();if(typeof buildProps==='function')buildProps();}paint();};cvs.addEventListener('pointermove',mv);cvs.addEventListener('pointerup',up);}
+  function ease(e,o){o=o||{};const l=o.layer!=null?cmdLayer(o):sel();if(!l)throw new Error('先選一個圖層');const all=o.t!=null||!box||G.sel<0;const t=o.t!=null?+o.t:C.t;let n=0;
+    const ks=o.prop?[o.prop]:all?props(l):[G.prop];for(const k of ks){const a=l.kf[k];if(!a)continue;l.kf[k]=a.map((q,j)=>{const hit=all?Math.abs(q.t-t)<.5/C.fps:j===G.sel;if(hit){n++;return{...q,e};}return q;});}
+    if(!n)throw new Error(all?'播放頭這格沒有關鍵影格（先把播放頭移到方塊上，或在圖表點一個方塊）':'先點一個關鍵影格');commit();if(typeof buildProps==='function')buildProps();paint();return n;}
+  function move(o){const l=cmdLayer(o),a=l.kf[o.prop];if(!a||!a.length)throw new Error('這個屬性沒有關鍵影格');const i=a.findIndex(q=>Math.abs(q.t-(+o.t))<.5/C.fps);if(i<0)throw new Error('那個時間沒有關鍵影格');
+    const f=1/C.fps;let t=o.to!=null?Math.round(+o.to*C.fps)/C.fps:a[i].t;if(a[i-1])t=Math.max(a[i-1].t+f,t);if(a[i+1])t=Math.min(a[i+1].t-f,t);const v=o.value!=null?+o.value:a[i].v;l.kf[o.prop]=a.map((q,j)=>j===i?{...q,t:Math.max(0,Math.min(C.dur,t)),v}:q);return{t:l.kf[o.prop][i].t,v};}
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(box)setTimeout(paint,0);return r;};const _rs=restore;restore=function(){const r=_rs.apply(this,arguments);if(box)setTimeout(paint,0);return r;};
+  const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);if(box&&!drag)paint();return r;};
+  setInterval(()=>{if(box&&C.playing)paint();},120);
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+    if(e.key==='F3'&&e.shiftKey){e.preventDefault();e.stopImmediatePropagation();open();return;}
+    if(e.key==='F9'){e.preventDefault();e.stopImmediatePropagation();const ee=e.ctrlKey&&e.shiftKey?'out':e.shiftKey?'in':'inout';try{const n=ease(ee,{t:box&&G.sel>=0?undefined:C.t});toast(`${n} 個關鍵影格改成「${EASE.find(x=>x[0]===ee)[1]}」`);}catch(er){toast(er.message);}}},true);
+  const bar=$('#tlBar');if(bar){const b=el('button','','圖表');b.id='bGraph';b.title='圖表編輯器：看數值曲線、拖關鍵影格（Shift+F3）';b.onclick=()=>open();const pl=$('#bPlay');(pl&&pl.nextSibling)?bar.insertBefore(b,$('#tc')||null):bar.append(b);}
+  window.aeGraph={open,ease,move,state:G};
+  reg('graph.show','打開／關掉圖表編輯器','on, prop（x、y、scale、rot、op…）, mode（value 數值圖／speed 速度圖）',a=>{if(a.prop)G.prop=a.prop;if(a.mode)G.mode=a.mode==='speed'?'speed':'value';return{nocommit:true,result:open(a.on===undefined?true:!!a.on)};});
+  reg('key.move','移動一個關鍵影格的時間或改數值（不會越過前後兩格）','layer, prop, t（原本的秒數）, to（新秒數）, value',a=>move(a));
+  reg('key.ease','把關鍵影格的變化方式一次改掉（像 F9 慢進慢出）','layer, t（秒，不給＝播放頭）, prop（不給＝這格所有屬性）, ease（'+EASE.map(x=>x[0]).join('、')+'）',a=>{const e=EASE.some(x=>x[0]===a.ease)?a.ease:'inout';return{nocommit:true,result:ease(e,{layer:a.layer,t:a.t!=null?a.t:C.t,prop:a.prop})};});
+})();
