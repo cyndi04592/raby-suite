@@ -293,7 +293,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
     P.append(uiRow('線條顏色',uiSelect(()=>p.stroke.t||'solid',v=>ap(x=>{x.stroke.t=v;if(v!=='solid'&&!x.stroke.c2)x.stroke.c2='#ffffff';}),[['solid','單色'],['lin','線性漸層'],['rad','放射漸層']])));
     if(p.stroke.t==='lin'||p.stroke.t==='rad')P.append(uiRow('漸層到',uiColor(()=>p.stroke.c2||'#ffffff',v=>ap(x=>x.stroke.c2=v))),p.stroke.t==='lin'?uiRow('角度',uiRange(()=>p.stroke.a||0,v=>ap(x=>x.stroke.a=v),0,360,1)):el('span'));
     P.append(uiRow('粗細',uiNum(()=>p.stroke.w,v=>ap(x=>x.stroke.w=Math.max(.1,v)),{min:.1,step:.5}),uiSelect(()=>p.stroke.dash,v=>ap(x=>x.stroke.dash=v),[['','實線'],['3,2','虛線'],['0.1,2','點線'],['6,2,1,2','點虛線']])));
-    P.append(uiRow('端點',uiSelect(()=>p.stroke.cap,v=>ap(x=>x.stroke.cap=v),[['round','圓頭'],['butt','平頭'],['square','方頭']]),uiSelect(()=>p.stroke.join,v=>ap(x=>x.stroke.join=v),[['round','圓角'],['miter','尖角'],['bevel','斜角']])));if(p.type==='path'&&typeof arrowUI==='function')arrowUI(P,ap,p);if(p.stroke.on&&p.type!=='text'&&p.type!=='image')P.append(uiRow('',uiBtn('線條轉成形狀',()=>{try{outlineSelStroke();}catch(er){toast(er.message);}},'把線條變成可以填色、改錨點的形狀（像外框化筆畫）')));}
+    if(p.type==='rect'||p.type==='ellipse'||p.type==='path')P.append(uiRow('對齊',uiSelect(()=>p.stroke.al||'c',v=>ap(x=>{if(v==='c')delete x.stroke.al;else x.stroke.al=v;}),[['c','線在邊上（中間）'],['in','線在裡面'],['out','線在外面']])));P.append(uiRow('端點',uiSelect(()=>p.stroke.cap,v=>ap(x=>x.stroke.cap=v),[['round','圓頭'],['butt','平頭'],['square','方頭']]),uiSelect(()=>p.stroke.join,v=>ap(x=>x.stroke.join=v),[['round','圓角'],['miter','尖角'],['bevel','斜角']])));if(p.type==='path'&&typeof arrowUI==='function')arrowUI(P,ap,p);if(p.stroke.on&&p.type!=='text'&&p.type!=='image')P.append(uiRow('',uiBtn('線條轉成形狀',()=>{try{outlineSelStroke();}catch(er){toast(er.message);}},'把線條變成可以填色、改錨點的形狀（像外框化筆畫）')));}
   if(list.length&&list.every(x=>x.type!=='image'))apSection(P,list);
   P.append(uiRow('不透明',uiRange(()=>Math.round(o.opacity*100),v=>all(x=>x.opacity=v/100),0,100,1)));
   P.append(uiRow('混合模式',uiSelect(()=>o.blend,v=>all(x=>x.blend=v),[['normal','正常'],['multiply','色彩增值'],['screen','濾色'],['overlay','覆蓋'],['darken','變暗'],['lighten','變亮'],['difference','差異化'],['soft-light','柔光'],['hard-light','實光']])));
@@ -3386,4 +3386,29 @@ var aiThread=(function(){
     const b=uiBtn('接到選取的形狀',()=>{try{link({});commit();}catch(e){toast(e.message);}});b.id='thrAdd';d.append(uiRow('',b));
     if(n.chain.length>1){const u=uiBtn('拿掉串接',()=>{try{unlink({});commit();}catch(e){toast(e.message);}});u.id='thrDel';d.append(uiRow('',u));}box.append(d);}catch(e){}};
   return{link,unlink,info};
+})();
+
+/* ===== v313 外框對齊（線在裡面／中間／外面） ===== */
+(function(){
+  const ok=o=>o&&o.stroke&&o.stroke.on&&(o.stroke.al==='in'||o.stroke.al==='out')&&(o.type==='rect'||o.type==='ellipse'||(o.type==='path'&&o.subs.length&&o.subs.every(q=>q.closed)))&&!hasWp(o)&&!o.isMask;
+  const R2=v=>Math.round(v*100)/100;
+  const _spec=spec;
+  spec=function(o){const r=_spec(o);if(!ok(o))return r;const a=r.a,w=o.stroke.w,d=o.stroke.al==='in'?w/2:-w/2;
+    if(o.type==='rect'){const W=Math.max(.01,o.w-2*d),H=Math.max(.01,o.h-2*d),r0=clamp(o.r||0,0,Math.min(o.w,o.h)/2);a.x=R2(o.x+d);a.y=R2(o.y+d);a.width=R2(W);a.height=R2(H);a.rx=R2(r0>0?clamp(r0-d,0,Math.min(W,H)/2):0);}
+    else if(o.type==='ellipse'){a.rx=R2(Math.max(.01,o.rx-d));a.ry=R2(Math.max(.01,o.ry-d));}
+    else{a['stroke-width']=R2(w*2);
+      if(o.stroke.al==='in')a['clip-path']=`url(#sa${o.id})`;
+      else if(a.fill==='none'||o.fill.t==='none')a.mask=`url(#sa${o.id})`;
+      else a['paint-order']='stroke';}
+    return r;};
+  const _gd=gradDefs;
+  gradDefs=function(){let g=_gd();for(const o of S.objs){if(!ok(o)||o.type!=='path')continue;const d=pathD(o),fr=o.subs.length>1?(o.rule||'evenodd'):'nonzero';
+      if(o.stroke.al==='in')g+=`<clipPath id="sa${o.id}" clipPathUnits="userSpaceOnUse"><path d="${d}" clip-rule="${fr}"/></clipPath>`;
+      else if(o.fill.t==='none')g+=`<mask id="sa${o.id}" maskUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><rect x="-100000" y="-100000" width="200000" height="200000" fill="#fff"/><path d="${d}" fill="#000" fill-rule="${fr}"/></mask>`;}
+    return g;};
+  function set(ids,al){const list=(ids&&ids.length?ids.map(byId):S.sel.map(byId)).filter(o=>o&&o.stroke&&o.type!=='text'&&o.type!=='image');if(!list.length)throw new Error('先選有外框線的形狀或路徑');
+    const A={center:'c',c:'c',middle:'c',中間:'c',inside:'in',in:'in',裡面:'in',outside:'out',out:'out',外面:'out'}[al];if(!A)throw new Error('對齊要 inside／center／outside');
+    let n=0;for(const o of list){if(A==='c')delete o.stroke.al;else o.stroke.al=A;n++;}S._lbl='外框對齊';commit();return{changed:n,align:A};}
+  window.aiStrokeAlign={set,ok};
+  reg('stroke.align','外框對齊（線在裡面／中間／外面）','align, objects',a=>set(a&&a.objects,(a&&a.align)||'center'));
 })();

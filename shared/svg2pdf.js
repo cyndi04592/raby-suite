@@ -52,7 +52,7 @@
       svg.setAttribute('width',bw);svg.setAttribute('height',bh);const rootM=svg.getScreenCTM().inverse(),defs=[...svg.querySelectorAll('defs')].map(d=>d.outerHTML).join('');
       const ops=[],gs=[],imgs=[];let rasterCount=0;const gsOf=(ca,CA)=>{const k=num(ca)+'/'+num(CA);let i=gs.findIndex(g=>g.k===k);if(i<0){gs.push({k,ca,CA});i=gs.length-1;}return'/G'+i+' gs ';};
       const mOf=el=>{const m=rootM.multiply(el.getScreenCTM());return[m.a,m.b,m.c,m.d,m.e-bx,m.f-by];};
-      async function raster(el,op){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;const pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);
+      async function raster(el,op){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;let pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);try{const sw=parseFloat(getComputedStyle(el).strokeWidth)||0,m=el.getScreenCTM&&el.getScreenCTM();if(sw&&m)pad+=sw*Math.hypot(m.a,m.b);}catch(e){}
         const p1=new DOMPoint(r.left,r.top).matrixTransform(inv),p2=new DOMPoint(r.right,r.bottom).matrixTransform(inv);let x=Math.min(p1.x,p2.x)-pad,y=Math.min(p1.y,p2.y)-pad,w=Math.abs(p2.x-p1.x)+pad*2,h=Math.abs(p2.y-p1.y)+pad*2;
         x=Math.max(x,bx);y=Math.max(y,by);w=Math.min(w,bx+bw-x);h=Math.min(h,by+bh-y);if(w<=0||h<=0)return;
         const k=Math.max(1,dpi/(opt.ppi||96)),W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
@@ -73,8 +73,8 @@
           if(doF)s+=opt.cmyk?`${cmykOf(fc).map(num).join(' ')} k `:`${num(fc.r)} ${num(fc.g)} ${num(fc.b)} rg `;
           if(doS){s+=(opt.cmyk?`${cmykOf(sc).map(num).join(' ')} K`:`${num(sc.r)} ${num(sc.g)} ${num(sc.b)} RG`)+` ${num(sw)} w ${({butt:0,round:1,square:2})[cs.strokeLinecap]||0} J ${({miter:0,round:1,bevel:2})[cs.strokeLinejoin]||0} j ${num(parseFloat(cs.strokeMiterlimit)||4)} M `;
             const da=cs.strokeDasharray;if(da&&da!=='none'){const a=da.split(/[\s,]+/).map(parseFloat).filter(v=>!isNaN(v));if(a.length)s+=`[${a.map(num).join(' ')}] ${num(parseFloat(cs.strokeDashoffset)||0)} d `;}}
-          for(const g of segs)s+=g[0]==='Z'?'h ':g[0]==='C'?`${g.slice(1).map(num).join(' ')} c `:`${num(g[1])} ${num(g[2])} ${g[0]==='M'?'m':'l'} `;
-          const eo=cs.fillRule==='evenodd';s+=doF&&doS?(eo?'B*':'B'):doF?(eo?'f*':'f'):'S';ops.push(s+' Q');}}
+          let pth='';for(const g of segs)pth+=g[0]==='Z'?'h ':g[0]==='C'?`${g.slice(1).map(num).join(' ')} c `:`${num(g[1])} ${num(g[2])} ${g[0]==='M'?'m':'l'} `;
+          const eo=cs.fillRule==='evenodd';if(doF&&doS&&/^stroke/.test(cs.paintOrder||''))s+=pth+'S '+pth+(eo?'f*':'f');else s+=pth+(doF&&doS?(eo?'B*':'B'):doF?(eo?'f*':'f'):'S');ops.push(s+' Q');}}
       await walk(svg,1);
       return{bw,bh,ops,gs,imgs,rasterCount};
     }finally{host.remove();}}
