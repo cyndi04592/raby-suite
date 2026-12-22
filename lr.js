@@ -1922,3 +1922,71 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   reg('export.format','匯出格式：jpg／png／webp／tiff','format',a=>{const m={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',tiff:'image/tiff',tif:'image/tiff'}[String((a||{}).format||'').toLowerCase()];if(!m)throw new Error('format 要是 jpg、png、webp、tiff');if(fs)fs.value=m;return m;});
   window.lrExportSize={scaleOf,tiff,get:()=>({...Z})};
 })();
+
+/* ---------- v261 讀入／存出 Lightroom 預設集（.xmp） ---------- */
+(function(){
+  const KEY='raby-lr-mypre',G='我的風格',COL=['Red','Orange','Yellow','Green','Aqua','Blue','Purple','Magenta'];
+  const MAP=[['Exposure2012','exp',100],['Contrast2012','con',1],['Highlights2012','hi',1],['Shadows2012','sh',1],['Whites2012','wh',1],['Blacks2012','bl',1],['Texture','tex',1],['Clarity2012','clar',1],['Dehaze','dz',1],
+    ['Vibrance','vib',1],['Saturation','sat',1],['IncrementalTemperature','temp',1],['IncrementalTint','tint',1],['Sharpness','sharp',100/150],['SharpenEdgeMasking','smask',1],['LuminanceSmoothing','nr',1],['ColorNoiseReduction','cnr',1],
+    ['PostCropVignetteAmount','vig',1],['PostCropVignetteMidpoint','vm',1],['PostCropVignetteRoundness','vr',1],['PostCropVignetteFeather','vf',1],['PostCropVignetteHighlightContrast','vh',1],
+    ['GrainAmount','grain',1],['GrainSize','gs',1],['GrainFrequency','gr',1],['DefringePurpleAmount','dfp',5],['DefringeGreenAmount','dfg',5],['PerspectiveVertical','pv',1],['PerspectiveHorizontal','ph',1],['LensManualDistortionAmount','ldist',1]];
+  const KNOWN=new Set(['Version','ProcessVersion','PresetType','Cluster','UUID','SupportsAmount','SupportsAmount2','SupportsColor','SupportsMonochrome','SupportsHighDynamicRange','SupportsNormalDynamicRange','SupportsSceneReferred','SupportsOutputReferred','CameraModelRestriction','Copyright','ContactInfo','Name','ShortName','SortName','Group','Description','HasSettings','RequiresRGBTables','CameraProfile','Look','ToneCurveName2012','WhiteBalance','AutoLateralCA','LensProfileEnable','ConvertToGrayscale','Temperature','Tint','OverrideLookVignette','ToneCurvePV2012','ToneCurvePV2012Red','ToneCurvePV2012Green','ToneCurvePV2012Blue','ParametricShadows','ParametricDarks','ParametricLights','ParametricHighlights','ParametricShadowSplit','ParametricMidtoneSplit','ParametricHighlightSplit','ColorGradeBlending','ColorGradeShadowLum','ColorGradeMidtoneLum','ColorGradeHighlightLum','ColorGradeGlobalLum','ColorGradeMidtoneHue','ColorGradeMidtoneSat','ColorGradeGlobalHue','ColorGradeGlobalSat','SplitToningShadowHue','SplitToningShadowSaturation','SplitToningHighlightHue','SplitToningHighlightSaturation','SplitToningBalance','RedHue','RedSaturation','GreenHue','GreenSaturation','BlueHue','BlueSaturation','ShadowTint','HasCrop','CropTop','CropLeft','CropBottom','CropRight','CropAngle','CropConstrainToWarp','SharpenRadius','SharpenDetail','LuminanceNoiseReductionDetail','LuminanceNoiseReductionContrast','ColorNoiseReductionDetail','ColorNoiseReductionSmoothness','PostCropVignetteStyle','GrainSeed','ToneMapStrength','PerspectiveUpright','PerspectiveRotate','PerspectiveScale','PerspectiveAspect','PerspectiveX','PerspectiveY','UprightVersion','UprightCenterMode','UprightCenterNormX','UprightCenterNormY','UprightFocalMode','UprightFocalLength35mm','UprightPreview','UprightTransformCount','UprightFourSegmentsCount','VignetteAmount','VignetteMidpoint','DefringePurpleHueLo','DefringePurpleHueHi','DefringeGreenHueLo','DefringeGreenHueHi','LensManualDistortionAmount']);
+  const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+  function parseXmp(txt){const doc=new DOMParser().parseFromString(txt,'application/xml');if(doc.querySelector('parsererror'))throw new Error('讀不懂這個檔（要是 Lightroom 的 .xmp 預設集）');
+    const NS='http://ns.adobe.com/camera-raw-settings/1.0/',A={},seq={};let name='';
+    doc.querySelectorAll('*').forEach(e=>{for(const at of e.attributes)if(at.namespaceURI===NS)A[at.localName]=at.value;if(e.namespaceURI===NS){const lis=[...e.getElementsByTagNameNS('http://www.w3.org/1999/02/22-rdf-syntax-ns#','li')];
+        if(/^ToneCurvePV2012/.test(e.localName))seq[e.localName]=lis.map(l=>l.textContent.split(',').map(Number));else if(e.localName==='Name'&&lis.length)name=lis[0].textContent;else if(!lis.length&&e.children.length===0)A[e.localName]=e.textContent;}});
+    if(!Object.keys(A).length&&!Object.keys(seq).length)throw new Error('這個檔沒有 Lightroom 的調整設定');
+    const n=k=>A[k]==null?null:parseFloat(A[k]),v={},notes=[];
+    for(const[x,k,m]of MAP){const z=n(x);if(z!=null&&!isNaN(z)&&z!==0){const R=NUM[k]||[-100,100];v[k]=Math.round(cl(z*m,R[0],R[1]));}}
+    if(v.vm===50)delete v.vm;if(v.vf===50)delete v.vf;if(v.gs===25)delete v.gs;if(v.gr===50)delete v.gr;
+    if(n('IncrementalTemperature')==null&&n('Temperature')!=null){const T=n('Temperature');if(T&&A.WhiteBalance!=='As Shot'){v.temp=Math.round(cl((T-5500)/45,-100,100));notes.push('色溫是原始檔的絕對值（'+T+'K），換成約略的冷暖');}}
+    if(n('IncrementalTint')==null&&n('Tint')){v.tint=Math.round(cl(n('Tint'),-100,100));}
+    const bw=A.ConvertToGrayscale==='True';if(bw)v.bw=true;
+    for(const[pre,key]of[['HueAdjustment','hh'],['SaturationAdjustment','hs'],['LuminanceAdjustment','hl']]){const a=COL.map(c=>Math.round(n(pre+c)||0));if(a.some(x=>x))v[key]=a;}
+    if(bw){const g=COL.map(c=>Math.round(n('GrayMixer'+c)||0));if(g.some(x=>x))v.hl=g;}
+    const cg={sh:[n('ColorGradeShadowHue')??n('SplitToningShadowHue')??0,n('ColorGradeShadowSat')??n('SplitToningShadowSaturation')??0,n('ColorGradeShadowLum')||0],
+      mid:[n('ColorGradeMidtoneHue')||0,n('ColorGradeMidtoneSat')||0,n('ColorGradeMidtoneLum')||0],
+      hi:[n('ColorGradeHighlightHue')??n('SplitToningHighlightHue')??0,n('ColorGradeHighlightSat')??n('SplitToningHighlightSaturation')??0,n('ColorGradeHighlightLum')||0],
+      gl:[n('ColorGradeGlobalHue')||0,n('ColorGradeGlobalSat')||0,n('ColorGradeGlobalLum')||0],bal:Math.round(n('SplitToningBalance')||0),blend:Math.round(n('ColorGradeBlending')??50)};
+    if(['sh','mid','hi','gl'].some(z=>cg[z][1]||cg[z][2])||cg.bal){for(const z of['sh','mid','hi','gl'])cg[z]=cg[z].map(Math.round);v.cg=cg;}
+    const cvc={},lin=p=>p.length===2&&p[0][0]===0&&p[0][1]===0&&p[1][0]===255&&p[1][1]===255;for(const[x,ch]of[['ToneCurvePV2012','rgb'],['ToneCurvePV2012Red','r'],['ToneCurvePV2012Green','g'],['ToneCurvePV2012Blue','b']]){const p=seq[x];if(p&&p.length>=2&&!lin(p))cvc[ch]=p.map(([a,b])=>[cl(Math.round(a),0,255),cl(Math.round(b),0,255)]);}
+    const pcv={hi:n('ParametricHighlights')||0,li:n('ParametricLights')||0,da:n('ParametricDarks')||0,sh:n('ParametricShadows')||0,s1:Math.round((n('ParametricShadowSplit')??25)*2.55),s2:Math.round((n('ParametricMidtoneSplit')??50)*2.55),s3:Math.round((n('ParametricHighlightSplit')??75)*2.55)};
+    let cv=Object.keys(cvc).length?cvc:null;if(pcv.hi||pcv.li||pcv.da||pcv.sh){const e=window.lrEffCv?lrEffCv({pcv,cv:cv||{}}):null;if(e&&e.rgb)cv={...(cv||{}),rgb:e.rgb.map(([a,b])=>[Math.round(a),Math.round(b)])};}
+    if(cv)v.cv=cv;
+    const cal={rh:n('RedHue')||0,rs:n('RedSaturation')||0,gh:n('GreenHue')||0,gs:n('GreenSaturation')||0,bh:n('BlueHue')||0,bs:n('BlueSaturation')||0};if(Object.values(cal).some(x=>x))v.cal=cal;
+    if(A.HasCrop==='True')notes.push('裁切沒有帶進來（每張照片不一樣）');if(A.CameraProfile&&!/Adobe (Standard|Color)/.test(A.CameraProfile))notes.push('相機描述檔「'+A.CameraProfile+'」沒有對應（我們用的是照片本身的顏色）');
+    if(A.Look||doc.getElementsByTagNameNS(NS,'Look').length)notes.push('預設集裡的「描述檔／Look」（LUT 類）沒有帶進來');if(doc.getElementsByTagNameNS(NS,'MaskGroupBasedCorrections').length||doc.getElementsByTagNameNS(NS,'GradientBasedCorrections').length||doc.getElementsByTagNameNS(NS,'PaintBasedCorrections').length)notes.push('局部調整（遮罩）沒有帶進來');
+    const unk=Object.keys(A).filter(k=>!KNOWN.has(k)&&!MAP.some(m=>m[0]===k)&&!/^(HueAdjustment|SaturationAdjustment|LuminanceAdjustment|GrayMixer)/.test(k)&&!/^ColorGrade(Shadow|Highlight)(Hue|Sat)$/.test(k));
+    if(unk.length)notes.push('沒用到的設定：'+unk.slice(0,8).join('、')+(unk.length>8?' 等 '+unk.length+' 項':''));
+    if(!name){const t=doc.getElementsByTagNameNS(NS,'Name')[0];if(t)name=t.textContent.trim();}
+    return{name:name||'',v,notes};}
+  function addPreset(name,v){name=String(name||'').trim().slice(0,30)||'Lightroom 預設';let all;try{all=JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){all=[];}
+    if(PRESETS.some(x=>x[0]===name&&x[2]!==G))name+='（LR）';const i=all.findIndex(x=>x.name===name);if(i>=0)all[i]={name,v};else all.push({name,v});localStorage.setItem(KEY,JSON.stringify(all));
+    for(let j=PRESETS.length-1;j>=0;j--)if(PRESETS[j][2]===G)PRESETS.splice(j,1);all.forEach(p=>PRESETS.unshift([p.name,p.v,G]));if(!PGROUPS.includes(G))PGROUPS.unshift(G);return name;}
+  /* 存出 .xmp（給用 Lightroom 的人） */
+  function toXmp(name,s){const bs=s.base||{},A={};const val=k=>(s[k]||0)-(bs[k]||0);
+    for(const[x,k,m]of MAP){if(k==='ldist'||k==='pv'||k==='ph')continue;const z=val(k);if(z)A[x]=k==='exp'?(z/100).toFixed(2):String(Math.round(z/m));}
+    const sg=x=>(+x>0?'+':'')+x;['Exposure2012','Contrast2012','Highlights2012','Shadows2012','Whites2012','Blacks2012','Texture','Clarity2012','Dehaze','Vibrance','Saturation','IncrementalTemperature','IncrementalTint'].forEach(k=>{if(A[k]!=null)A[k]=sg(A[k]);});
+    for(const[pre,key]of[['HueAdjustment','hh'],['SaturationAdjustment','hs'],['LuminanceAdjustment','hl']])if(s[key]&&s[key].some(x=>x))COL.forEach((c,i)=>A[(s.bw&&key==='hl'?'GrayMixer':pre)+c]=String(s[key][i]));
+    if(s.bw)A.ConvertToGrayscale='True';
+    if(s.cg){const g=s.cg,P={sh:'Shadow',mid:'Midtone',hi:'Highlight',gl:'Global'};for(const z in P){if(!g[z])continue;A['ColorGrade'+P[z]+'Hue']=String(Math.round(g[z][0]));A['ColorGrade'+P[z]+'Sat']=String(Math.round(g[z][1]));A['ColorGrade'+P[z]+'Lum']=String(Math.round(g[z][2]));}A.ColorGradeBlending=String(g.blend??50);A.SplitToningBalance=String(g.bal||0);}
+    if(s.cal)Object.entries({rh:'RedHue',rs:'RedSaturation',gh:'GreenHue',gs:'GreenSaturation',bh:'BlueHue',bs:'BlueSaturation'}).forEach(([k,x])=>{if(s.cal[k])A[x]=String(Math.round(s.cal[k]));});
+    const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');const cv=window.lrEffCv?lrEffCv(s):s.cv;
+    const seqX=(tag,p)=>`   <crs:${tag}>\n    <rdf:Seq>\n${p.map(([a,b])=>`     <rdf:li>${Math.round(a)}, ${Math.round(b)}</rdf:li>`).join('\n')}\n    </rdf:Seq>\n   </crs:${tag}>\n`;
+    let curves='';if(cv){for(const[ch,t]of[['rgb','ToneCurvePV2012'],['r','ToneCurvePV2012Red'],['g','ToneCurvePV2012Green'],['b','ToneCurvePV2012Blue']])if(cv[ch]&&cv[ch].length>=2)curves+=seqX(t,cv[ch]);}
+    const attrs=Object.entries(A).map(([k,v])=>`    crs:${k}="${esc(v)}"`).join('\n');
+    return`<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Raby Studio">\n <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n  <rdf:Description rdf:about=""\n    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"\n    crs:PresetType="Normal"\n    crs:Cluster=""\n    crs:UUID="${[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase()}"\n    crs:SupportsAmount="False"\n    crs:SupportsColor="True"\n    crs:SupportsMonochrome="True"\n    crs:SupportsHighDynamicRange="True"\n    crs:SupportsNormalDynamicRange="True"\n    crs:SupportsSceneReferred="True"\n    crs:SupportsOutputReferred="False"\n    crs:Version="16.0"\n    crs:ProcessVersion="11.0"\n${attrs}${attrs?'\n':''}    crs:HasSettings="True">\n   <crs:Name>\n    <rdf:Alt>\n     <rdf:li xml:lang="x-default">${esc(name)}</rdf:li>\n    </rdf:Alt>\n   </crs:Name>\n${curves}  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n`;}
+  function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+  async function importFiles(files){const out=[];for(const f of files){const t=await f.text();try{const r=parseXmp(t);const nm=addPreset(r.name||f.name.replace(/\.xmp$/i,''),r.v);out.push({name:nm,keys:Object.keys(r.v),notes:r.notes});}catch(e){out.push({name:f.name,error:e.message});}}
+    pGroup=G;if(typeof buildPresetGrid==='function')buildPresetGrid();return out;}
+  window.lrXmp={parseXmp,toXmp,importFiles};
+  reg('preset.importXmp','讀入 Lightroom／Camera Raw 的預設集（.xmp），變成「我的風格」','text（檔案內容）, name, url',async a=>{let t=a.text;if(!t&&a.url)t=await (await fetch(a.url)).text();if(!t)throw new Error('要給 text 或 url');const r=parseXmp(t);const nm=addPreset(a.name||r.name||'Lightroom 預設',r.v);pGroup=G;buildPresetGrid();return{name:nm,keys:Object.keys(r.v),notes:r.notes,v:r.v};});
+  reg('preset.exportXmp','把目前這張的調整存成 Lightroom 能讀的 .xmp 預設集','name, noDownload',a=>{const p=cur();if(!p)throw new Error('請先加入照片');const name=String(a.name||'Raby 風格');const x=toXmp(name,p.s);if(!a.noDownload)dl(new Blob([x],{type:'application/rdf+xml'}),name+'.xmp');return{name,text:a.noDownload?x:undefined,bytes:x.length};});
+  /* 「我的風格」分頁加兩顆按鈕 */
+  const _bg=buildPresetGrid;buildPresetGrid=function(){_bg.apply(this,arguments);if(pGroup!==G)return;const g=$('#preGrid');if(!g)return;const bar=el('div');bar.style.cssText='grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px';
+    const bi=el('button','','讀入 Lightroom 預設 (.xmp)…');bi.id='bXmpIn';bi.onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='.xmp';f.multiple=true;f.onchange=async()=>{const r=await importFiles([...f.files]);const ok=r.filter(x=>!x.error),bad=r.filter(x=>x.error);
+        const notes=[...new Set(ok.flatMap(x=>x.notes))];toast('讀入 '+ok.length+' 個風格'+(bad.length?'，'+bad.length+' 個讀不懂':'')+(notes.length?'。'+notes.slice(0,2).join('；'):''));};f.click();};
+    const bo=el('button','','把目前的調整存成 .xmp…');bo.id='bXmpOut';bo.title='給用 Lightroom 的同事';bo.onclick=async()=>{if(!cur())return toast('請先加入照片');const n=await rabyAsk('預設集名字（Lightroom 裡會顯示這個名字）','Raby 風格');if(n==null)return;try{runCmd('preset.exportXmp',{name:n});}catch(e){toast(e.message);}};
+    bar.append(bi,bo);g.prepend(bar);};
+})();
