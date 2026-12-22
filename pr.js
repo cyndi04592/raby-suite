@@ -1400,3 +1400,36 @@ reg('sticker.list','列出可以用的貼圖','',()=>STICKERS.map(s=>({name:s[0]
     s.title='快慢變化的速度（會把片段切成很多小段，每段不同速度；聲音也跟著變速）';sec.append(uiRow('變速曲線',s));
     if(c.ramp){const n=segsOf(c).length;sec.append(uiRow('',el('div','hint','這段是「'+c.ramp.name+'」變速的一部分（共 '+n+' 小段），改速度請用上面的變速曲線')));}};
 })();
+/* v104：自動切場景（像專業剪輯軟體的「場景偵測」）：把一支已經剪好的影片，在換鏡頭的地方自動切開。
+   做法：隱藏的 video 用 4 倍速播一遍（requestVideoFrameCallback 每格取樣；不支援時改成每 0.1 秒跳一次），每格縮成 64×36 算亮度差＋直方圖差，
+   跟前後 1 秒的中位數比，明顯跳一下（而且超過門檻）的地方就是換鏡頭，至少隔 0.5 秒。不是 AI：淡入淡出、很慢的轉場可能抓不到；閃光可能多切一刀（可 Ctrl+Z）。 */
+(function(){
+  async function sceneScan(c,o={}){const m=mediaOf(c);if(!m||m.kind!=='video')throw new Error('先選一段影片');const a=c.in,b=Math.min(m.dur||1e9,c.in+c.dur*c.speed);
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});
+    const W=64,H=36,k=document.createElement('canvas');k.width=W;k.height=H;const x=k.getContext('2d',{willReadFrequently:true});let prev=null,ph=null;const out=[];
+    const sample=t=>{x.drawImage(v,0,0,W,H);const d=x.getImageData(0,0,W,H).data,lum=new Float32Array(W*H),hist=new Float32Array(16);for(let i=0,j=0;i<d.length;i+=4,j++){const L=.299*d[i]+.587*d[i+1]+.114*d[i+2];lum[j]=L;hist[Math.min(15,L>>4)]++;}
+      if(prev){let s=0;for(let j=0;j<lum.length;j++)s+=Math.abs(lum[j]-prev[j]);let hd=0;for(let q=0;q<16;q++)hd+=Math.abs(hist[q]-ph[q]);out.push({t,d:.5*s/lum.length/255+.5*hd/(2*lum.length)});}prev=lum;ph=hist;};
+    await new Promise(res=>{v.onseeked=res;v.currentTime=a;setTimeout(res,4000);});
+    if(v.requestVideoFrameCallback&&!o.seek){await new Promise((res)=>{let done=false;const fin=()=>{if(done)return;done=true;v.pause();res();};
+        const cb=(now,meta)=>{const t=meta.mediaTime;if(t>=b-.01){fin();return;}sample(t);if(o.onProgress)o.onProgress((t-a)/(b-a));v.requestVideoFrameCallback(cb);};v.requestVideoFrameCallback(cb);v.onended=fin;
+        v.playbackRate=Math.min(4,o.rate||4);v.play().catch(()=>fin());setTimeout(fin,((b-a)/2+20)*1000);});}
+    if(out.length<(b-a)*2){out.length=0;prev=null;for(let t=a;t<b-.05;t+=.1){await new Promise(res=>{v.onseeked=res;v.currentTime=t;setTimeout(res,2000);});sample(t);if(o.onProgress)o.onProgress((t-a)/(b-a));}}
+    const sens=clamp(o.sens==null?50:+o.sens,0,100),thr=.16-sens*.0011,cuts=[];
+    for(let i=0;i<out.length;i++){const p=out[i],win=out.filter(q=>Math.abs(q.t-p.t)<=1&&q!==p).map(q=>q.d).sort((u,w)=>u-w),med=win.length?win[win.length>>1]:0;
+      if(p.d>thr&&p.d>med*3+.02&&(!out[i+1]||p.d>=out[i+1].d)&&(!out[i-1]||p.d>out[i-1].d)){if(!cuts.length||p.t-cuts[cuts.length-1]>=.5)cuts.push(p.t);}}
+    /* 4 倍速取樣會晚幾格：在每個切點前 0.3 秒一格一格跳，找第一張「變了」的畫面 */
+    const fps=m.fps||30,refined=[];for(const t of cuts){let pv=null,ph2=null,best=t,bd=0;const grab=async tt=>{await new Promise(res=>{v.onseeked=res;v.currentTime=tt;setTimeout(res,1500);});x.drawImage(v,0,0,W,H);return x.getImageData(0,0,W,H).data;};
+      for(let f0=Math.floor(Math.max(a,t-.3)*fps),fi=f0;fi<=Math.ceil((t+.02)*fps);fi++){const d=await grab((fi+.5)/fps);if(pv){let s2=0;for(let i=0;i<d.length;i+=4)s2+=Math.abs(d[i]-pv[i])+Math.abs(d[i+1]-pv[i+1])+Math.abs(d[i+2]-pv[i+2]);if(s2>bd){bd=s2;best=fi/fps;}}pv=d;}refined.push(best);}
+    v.removeAttribute('src');v.load();
+    return refined.filter(t=>t>a+.2&&t<b-.2);}
+  async function sceneSplit(c,o={}){if(!c)throw new Error('先選一段影片');if(trackLocked(c))throw new Error('這條軌道鎖住了');if(c.nest||c.kind==='nest')throw new Error('巢狀裡的片段不能自動切');
+    const cuts=await sceneScan(c,o);const tl=cuts.map(mt=>c.start+(mt-c.in)/c.speed).sort((u,w)=>w-u);if(o.dry)return tl;
+    for(const t of tl)CMDS['clip.split'].run({clip:c.id,at:t});return tl;}
+  reg('clip.sceneSplit','自動切場景：在換鏡頭的地方把影片切開','clip, sens（靈敏度 0-100，預設 50）, dry（true＝只找不切）',async a=>{const tl=await sceneSplit(cmdClip(a),a);if(!a.dry&&tl.length)commit();return tl.map(t=>Math.round(t*100)/100);});
+  window.sceneSplit=sceneSplit;
+  async function ui(){const c=sel();if(!c||(mediaOf(c)||{}).kind!=='video')return toast('先點選一段影片');pause&&pause();let last=0;const t0=toast('正在找換鏡頭的地方…');
+    try{const tl=await sceneSplit(c,{onProgress:p=>{const n=Math.round(p*100);if(n-last>=10){last=n;toast('正在找換鏡頭的地方… '+n+'%');}}});if(tl.length){commit();toast('切成 '+(tl.length+1)+' 段（換鏡頭 '+tl.length+' 處），不對可以按 Ctrl+Z');}else toast('沒有找到明顯換鏡頭的地方');}catch(e){toast(e.message);}}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||(mediaOf(c)||{}).kind!=='video'||c.nest)return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
+    const b=uiBtn('自動切場景',ui);b.id='bScene';b.title='一支已經剪好的影片，在換鏡頭的地方自動切成很多段（不是 AI，淡入淡出可能抓不到）';sec.append(uiRow('',b));};
+})();
