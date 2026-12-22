@@ -1555,3 +1555,57 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   window.lrSlideshowUI=dlg;
   const ref=document.getElementById('bProof')||document.getElementById('bSheet');if(ref){const b=el('button','','幻燈片影片');b.id='bSlides';b.title='把照片做成有轉場、慢慢推近、可配音樂的 MP4（給客戶看、放社群）';b.onclick=dlg;ref.after(b);}
 })();
+
+/* v213 LR 參考線拉正（像 Lightroom「變形」的參考線模式）：在照片上沿著應該是直的牆、柱子、地平線拉 1-4 條線，
+   程式算出垂直透視 pv、水平透視 ph、拉正角度 str，讓那些線變成真正的垂直／水平。
+   做法：線一畫下去就換算成「進入模式那一刻」的貼圖座標（著色器 uv＝F(畫面 uv)，F 是 v98 的投影變換），之後每次都從那個狀態重算：
+   候選 (a,b,θ)：貼圖點先繞中心轉 θ（拉正角度改變＝貼圖內容旋轉），再用 F 的反函式回到畫面，量每條線離垂直（或水平）多少度，平方加總，
+   用樣式搜尋（每次步長減半）找最小。自由度：有線就能轉 θ；垂直線 ≥2 條才改 pv；水平線 ≥2 條才改 ph（跟 Lightroom 一樣，線不夠時其他維持原樣）。 */
+(function(){
+  const F=(x,y,a,b)=>{const sc=1/(1+(Math.abs(a)+Math.abs(b))/2),dx=(x-.5)*sc,dy=(y-.5)*sc,w=1+a*dy+b*dx;return[.5+dx/w,.5+dy/w];};
+  const Fi=(x,y,a,b)=>{const sc=1/(1+(Math.abs(a)+Math.abs(b))/2),ex=x-.5,ey=y-.5,w=1/(1-a*ey-b*ex),dx=ex*w,dy=ey*w;return[.5+dx/sc,.5+dy/sc];};
+  const rot=(x,y,t,asp,k)=>{k=k||1;const c=Math.cos(t)*k,s=Math.sin(t)*k,X=(x-.5)*asp,Y=y-.5;return[.5+(X*c-Y*s)/asp,.5+X*s+Y*c];};
+  /* 拉正角度改變時 geom 會照 fill＝cos+sin×長寬比 放大內容（不露黑邊），也要算進去 */
+  const fillOf=(deg,r)=>{const a=Math.abs(deg)*Math.PI/180;return Math.cos(a)+Math.sin(a)*r;};const Sk=(g,t)=>fillOf((g.s0.str||0)+t*180/Math.PI,g.pr)/fillOf(g.s0.str||0,g.pr);
+  let G=null; // {s0:{pv,ph,str},asp,lines:[{t:[[x,y],[x,y]],v}]}
+  const A=s=>(s.pv||0)*.006,Bv=s=>(s.ph||0)*.006;
+  function solve(g){const nv=g.lines.filter(l=>l.v).length,nh=g.lines.length-nv,a0=A(g.s0),b0=Bv(g.s0),asp=g.asp;if(!g.lines.length)return{a:a0,b:b0,t:0,err:0};
+    const err=(a,b,t)=>{let e=0;const k=Sk(g,t);for(const l of g.lines){const p=l.t.map(q=>{const r=rot(q[0],q[1],t,asp,k);return Fi(r[0],r[1],a,b);});const dx=(p[1][0]-p[0][0])*asp,dy=p[1][1]-p[0][1];const ang=l.v?Math.atan2(dx,Math.abs(dy)||1e-9):Math.atan2(dy,Math.abs(dx)||1e-9);e+=ang*ang;}
+      return e+((a-a0)**2+(b-b0)**2)*1e-4+t*t*1e-5;};
+    const fa=nv>=2,fb=nh>=2,lim=[.6,.6,15*Math.PI/180];let x=[a0,b0,0],best=err(...x),st=[.08,.08,.03];
+    for(let it=0;it<400&&Math.max(...st)>2e-6;it++){let imp=false;for(let k=0;k<3;k++){if(k===0&&!fa||k===1&&!fb)continue;for(const sg of[1,-1]){const y=x.slice();y[k]=Math.max(-lim[k],Math.min(lim[k],y[k]+sg*st[k]));const e=err(...y);if(e<best){best=e;x=y;imp=true;break;}}}if(!imp)st=st.map(v=>v/2);}
+    return{a:x[0],b:x[1],t:x[2],err:best};}
+  function apply(){const p=cur();if(!p||!G)return null;const r=solve(G);p.s.pv=clamp(Math.round(r.a/.006*10)/10,-100,100);p.s.ph=clamp(Math.round(r.b/.006*10)/10,-100,100);p.s.str=clamp(Math.round(((G.s0.str||0)+r.t*180/Math.PI)*100)/100,-15,15);render();syncUI();draw();
+    return{pv:p.s.pv,ph:p.s.ph,straighten:p.s.str,left:Math.round(Math.sqrt(r.err/Math.max(1,G.lines.length))*180/Math.PI*100)/100};}
+  // 畫面 uv（目前）→ 模式開始時的貼圖 uv
+  const toT=(x,y)=>{const p=cur(),s=p.s,dt=((s.str||0)-(G.s0.str||0))*Math.PI/180,q=F(x,y,A(s),Bv(s));return rot(q[0],q[1],-dt,G.asp,1/Sk(G,dt));};
+  const toD=(x,y)=>{const p=cur(),s=p.s,dt=((s.str||0)-(G.s0.str||0))*Math.PI/180,q=rot(x,y,dt,G.asp,Sk(G,dt));return Fi(q[0],q[1],A(s),Bv(s));};
+  function start(){const p=cur();if(!p)throw new Error('先選一張照片');const v=$('#view');G={pr:Math.max(p.w/p.h,p.h/p.w),s0:{pv:p.s.pv||0,ph:p.s.ph||0,str:p.s.str||0},asp:(v.width||1)/(v.height||1),lines:[],snap:JSON.stringify(p.s)};ov.style.display='block';bar.style.display='flex';draw();}
+  function stop(ok){const p=cur();if(G&&p){if(!ok){Object.assign(p.s,JSON.parse(G.snap));render();syncUI();}else if(G.lines.length)commit();}G=null;ov.style.display='none';bar.style.display='none';}
+  const ov=document.createElementNS('http://www.w3.org/2000/svg','svg');ov.id='guOv';ov.style.cssText='position:fixed;z-index:6;display:none;cursor:crosshair;touch-action:none';document.body.append(ov);
+  const bar=el('div');bar.className='guBar';bar.style.cssText='position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:30;background:#22303c;color:#fff;border:1px solid #4da3ff;border-radius:12px;padding:6px 10px;display:none;gap:8px;align-items:center;font-size:13px;box-shadow:0 6px 20px #0008';
+  const tip=el('span','','沿著應該是直的牆、柱子、地平線拉線（最多 4 條），放開就自動拉正');const bClr=el('button','','清掉線'),bOk=el('button','','完成（Enter）'),bNo=el('button','','取消（Esc）');bar.append(tip,bClr,bOk,bNo);document.body.append(bar);
+  bClr.onclick=()=>{if(!G)return;G.lines=[];const p=cur();Object.assign(p.s,{pv:G.s0.pv,ph:G.s0.ph,str:G.s0.str});render();syncUI();draw();};bOk.onclick=()=>stop(true);bNo.onclick=()=>stop(false);
+  function draw(){if(!G){ov.style.display='none';return;}const v=$('#view'),r=v.getBoundingClientRect();Object.assign(ov.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});ov.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);ov.textContent='';
+    const mk=(n,at)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in at)e.setAttribute(k,at[k]);ov.append(e);return e;};
+    G.lines.forEach((l,i)=>{const p=l.t.map(q=>toD(q[0],q[1])).map(q=>[q[0]*r.width,q[1]*r.height]);const col=l.v?'#ffd21f':'#29e0ff';
+      mk('line',{x1:p[0][0],y1:p[0][1],x2:p[1][0],y2:p[1][1],stroke:'#000a','stroke-width':4});mk('line',{x1:p[0][0],y1:p[0][1],x2:p[1][0],y2:p[1][1],stroke:col,'stroke-width':2});
+      p.forEach((q,j)=>mk('circle',{cx:q[0],cy:q[1],r:6,fill:col,stroke:'#000','stroke-width':1,'data-l':i,'data-e':j,style:'cursor:move'}));});}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(G)requestAnimationFrame(draw);return x;};addEventListener('resize',()=>G&&draw());
+  ov.addEventListener('pointerdown',e=>{if(!G)return;e.preventDefault();e.stopPropagation();const r=ov.getBoundingClientRect(),uv=ev=>[clamp((ev.clientX-r.left)/r.width,0,1),clamp((ev.clientY-r.top)/r.height,0,1)];
+    const h=e.target.dataset&&e.target.dataset.l!=null?{i:+e.target.dataset.l,j:+e.target.dataset.e}:null;if(e.altKey&&h){G.lines.splice(h.i,1);apply();return;}
+    let L0;if(h)L0=G.lines[h.i];else{if(G.lines.length>=4){toast('最多 4 條線（拖線頭可以改，Alt 點線頭刪掉）');return;}const q=uv(e);const t=toT(...q);L0={t:[t,t.slice()],v:true,d:[q,q.slice()],nw:true};}
+    const j=h?h.j:1;const d0=L0.t.map(q=>toD(q[0],q[1]));
+    const mv=ev=>{const q=uv(ev);const d=d0.slice();d[j]=q;const dx=(d[1][0]-d[0][0])*G.asp,dy=d[1][1]-d[0][1];if(L0.nw&&Math.hypot(dx,dy)<.02)return;if(L0.nw&&!G.lines.includes(L0)){G.lines.push(L0);}L0.t[j]=toT(...q);if(L0.nw)L0.v=Math.abs(dy)>=Math.abs(dx);draw();};
+    const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);delete L0.nw;if(G&&G.lines.includes(L0)){const res=apply();if(res)tip.textContent=`已依 ${G.lines.length} 條線拉正（垂直透視 ${res.pv}、水平透視 ${res.ph}、角度 ${res.straighten}°）`;}};
+    addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  addEventListener('keydown',e=>{if(!G)return;if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();stop(true);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stop(false);}},true);
+  // 按鈕：放在「垂直透視」那列
+  const lab=[...document.querySelectorAll('label')].find(x=>x.textContent==='垂直透視（往上拍變梯形）');const row=lab&&lab.parentElement;
+  if(row){const b=el('button','','參考線…');b.title='在照片上沿著牆、柱子、地平線拉線，照著那些線拉正（Shift+T）';b.style.marginLeft='4px';b.onclick=()=>{try{G?stop(true):start();}catch(er){toast(er.message);}};row.append(b);}
+  addEventListener('keydown',e=>{const t=e.target;if(t&&/INPUT|TEXTAREA|SELECT/.test(t.tagName)&&t.type!=='range')return;if(document.querySelector('dialog[open]'))return;if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.key==='T'||e.key==='t')&&cur()){e.preventDefault();try{G?stop(true):start();}catch(er){toast(er.message);}}});
+  reg('develop.guidedUpright','參考線拉正：給幾條應該是直的線，算出透視和角度','lines（[[x1,y1,x2,y2],…] 目前畫面上的位置 0-1，最多 4 條；比較直立的當垂直線、比較橫的當水平線）, types（可選，["v","h",…]）',a=>{const p=cur();if(!p)throw new Error('先選一張照片');
+    const ls=Array.isArray(a.lines)?a.lines.slice(0,4):[];if(!ls.length)throw new Error('至少要一條線');start();for(let i=0;i<ls.length;i++){const q=ls[i].map(Number);const t0=toT(q[0],q[1]),t1=toT(q[2],q[3]);const dx=(q[2]-q[0])*G.asp,dy=q[3]-q[1];G.lines.push({t:[t0,t1],v:a.types&&a.types[i]?a.types[i]==='v':Math.abs(dy)>=Math.abs(dx)});}
+    const r=apply();stop(true);return r;});
+  window.lrGuided={F,Fi,solve,start,stop,toD,toT,get state(){return G;}};
+})();
