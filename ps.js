@@ -5011,3 +5011,68 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     S.hsCol=k;buildProps();const q=bandOf(l,k);return {layer:l.id,color:k,name:nameOf(k),hue:q?q[4]:0,sat:q?q[5]:0,light:q?q[6]:0};});
   window.psHueColor={setBand,bandOf,keyOf,get pick(){return pick;},set pick(v){pick=!!v;}};
 })();
+/* ===== v387 匯出圖層成檔案（每一層一個檔，裁掉透明邊，@1x @2x）＋快速匯出 PNG ===== */
+(function(){
+  const okL=l=>l&&!l.qm&&l.type!=='adjust';
+  function targets(which){const top=S.layers.filter(l=>!l.parent);
+    if(which==='selected'){const s=selLayers().filter(okL);if(!s.length)throw new Error('請先選要匯出的圖層（可以 Ctrl 點選很多個）');return s;}
+    if(which==='all')return S.layers.filter(l=>okL(l)&&l.type!=='group'&&l.visible&&!hiddenByGroup(l)&&!l.clip);
+    return top.filter(l=>okL(l)&&l.visible&&!l.clip);}
+  /* 這一層要一起畫的：自己、群組的子孫、剪裁在它上面的、上層群組（要開著才畫得出來） */
+  function setOf(l){const s=new Set([l.id]);if(l.type==='group')descOf(l).forEach(x=>s.add(x.id));
+    const i=S.layers.indexOf(l);for(let j=i+1;j<S.layers.length&&S.layers[j].clip&&S.layers[j].parent===l.parent;j++)s.add(S.layers[j].id);
+    let p=l.parent,n=0;while(p&&n++<20){s.add(p);const g=S.layers.find(x=>x.id===p);p=g&&g.parent;}return s;}
+  function render(l,k,fmt){const keep=S.layers.map(x=>[x,x.visible]),ob=S.doc.bgOn,set=setOf(l);
+    const W=Math.max(1,Math.round(S.doc.w*k)),H=Math.max(1,Math.round(S.doc.h*k));if(W*H>8e7)throw new Error('太大了（'+W+'×'+H+'），請用小一點的倍數');
+    const cv=mk(W,H);try{S.layers.forEach(x=>{if(!set.has(x.id))x.visible=false;else if(x.id===l.id||x.type==='group')x.visible=true;});S.doc.bgOn=false;renderDoc(cv,k);}
+    finally{keep.forEach(([x,v])=>x.visible=v);S.doc.bgOn=ob;}return cv;}
+  function bbox(cv){const W=cv.width,H=cv.height,d=cv.getContext('2d').getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;
+    for(let y=0;y<H;y++){const r=y*W*4;let any=false;for(let x=0;x<W;x++)if(d[r+x*4+3]>2){any=true;if(x<x0)x0=x;if(x>x1)x1=x;}if(any){if(y<y0)y0=y;y1=y;}}
+    return x1<0?null:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};}
+  const MIME={png:'image/png',jpg:'image/jpeg',webp:'image/webp'};
+  async function exportLayers(o){o=o||{};const fmt=String(o.format||'png').toLowerCase().replace('jpeg','jpg');if(!MIME[fmt])throw new Error('format 要 png、jpg、webp');
+    const which=o.layers?'ids':(o.which||'selected');if(!['selected','top','all','ids'].includes(which))throw new Error('which 要 selected（選取的）、top（最外層每一個）、all（每一層，群組拆開）');
+    let ls=which==='ids'?[].concat(o.layers).map(v=>S.layers.find(l=>l.id===v||l.name===v)).filter(okL):targets(which);if(!ls.length)throw new Error('沒有可以匯出的圖層');
+    const scales=[].concat(o.scales||o.scale||1).map(Number).filter(v=>v>0&&v<=4);if(!scales.length)throw new Error('scales 要 0.1-4，例如 [1,2]');
+    const trim=o.trim!==false,pad=Math.max(0,Math.min(500,+o.pad||0)),used={},files=[],skipped=[],pre=(o.prefix||'').replace(/[\\/:*?"<>|]/g,'_');
+    for(const l of ls){let base=pre+String(l.name||'圖層').replace(/[\\/:*?"<>|]/g,'_').slice(0,80);
+      if(used[base]){used[base]++;base+='-'+used[base];}else used[base]=1;
+      for(const k of scales){const cv=render(l,k,fmt);let r={x:0,y:0,w:cv.width,h:cv.height};
+        if(trim){const b=bbox(cv);if(!b){skipped.push(l.name);break;}const p=Math.round(pad*k);r={x:b.x-p,y:b.y-p,w:b.w+p*2,h:b.h+p*2};}
+        const out=mk(r.w,r.h),x=out.getContext('2d');if(fmt==='jpg'){x.fillStyle=o.bg||'#ffffff';x.fillRect(0,0,r.w,r.h);}x.drawImage(cv,-r.x,-r.y);
+        const q=Math.max(.3,Math.min(1,(o.quality||92)/100)),blob=await new Promise(res=>out.toBlob(res,MIME[fmt],q));
+        files.push({name:base+(scales.length>1||k!==1?'@'+(Math.round(k*100)/100)+'x':'')+'.'+fmt,blob,w:r.w,h:r.h,layer:l.id});}}
+    if(!files.length)throw new Error('選的圖層都是空的（沒有畫到東西）');
+    const info={files:files.map(f=>({name:f.name,w:f.w,h:f.h})),skipped};
+    if(o.noDownload){info.blobs=files;return info;}
+    if(files.length===1&&o.zip!==true)download(files[0].blob,files[0].name);else download(await rabyZip(files.map(f=>({name:f.name,blob:f.blob}))),(o.name||'圖層')+'.zip');
+    toast('已匯出 '+files.length+' 個檔'+(skipped.length?'（'+skipped.length+' 個空圖層跳過）':''));return info;}
+  const ST=()=>{try{return Object.assign({which:'selected',fmt:'png',trim:true,pad:0,s:[1],zip:true},JSON.parse(localStorage.getItem('raby_ps_explayers')||'{}'));}catch(e){return{which:'selected',fmt:'png',trim:true,pad:0,s:[1],zip:true};}};
+  function ui(){$('#dExp')&&$('#dExp').open&&$('#dExp').close();const st=ST(),d=document.createElement('dialog');d.className='elDlg';
+    d.innerHTML='<h3 style="margin:0 0 8px">匯出圖層成檔案</h3><p style="margin:0 0 10px;color:var(--mut);font-size:13px">每一層（或每個群組）存成自己的圖檔，透明的邊會裁掉，給網頁、簡報、App 切圖用。</p>'+
+      '<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center">'+
+      '<span>匯出哪些</span><select class="w"><option value="selected">選取的圖層</option><option value="top">最外層每一個（群組算一個）</option><option value="all">每一層（群組拆開）</option></select>'+
+      '<span>格式</span><select class="f"><option value="png">PNG（透明）</option><option value="webp">WebP（透明、檔案小）</option><option value="jpg">JPG（白底）</option></select>'+
+      '<span>大小</span><span class="sc">'+[.5,1,2,3].map(v=>'<label style="margin-right:10px"><input type="checkbox" value="'+v+'"> '+v+'x</label>').join('')+'</span>'+
+      '<span>透明邊</span><label><input type="checkbox" class="t"> 裁掉（只留有東西的範圍）</label>'+
+      '<span>四周留白</span><label><input type="number" class="p" min="0" max="500" style="width:70px"> 像素</label>'+
+      '<span>打包</span><label><input type="checkbox" class="z"> 多個檔時打包成一個 ZIP</label></div>'+
+      '<div class="ls" style="margin-top:10px;max-height:160px;overflow:auto;font-size:12px;color:var(--mut)"></div>'+
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="c">取消</button><button class="pri ok">匯出</button></div>';
+    document.body.append(d);const q=s=>d.querySelector(s);q('.w').value=S.multi&&S.multi.size||S.sel!=null?st.which:'top';q('.f').value=st.fmt;q('.t').checked=st.trim;q('.p').value=st.pad;q('.z').checked=st.zip;
+    d.querySelectorAll('.sc input').forEach(i=>i.checked=st.s.includes(+i.value));
+    const list=()=>{let t='';try{const ls=targets(q('.w').value);t='會匯出 '+ls.length+' 個：'+ls.slice(0,40).map(l=>l.name).join('、')+(ls.length>40?'…':'');}catch(e){t=e.message;}q('.ls').textContent=t;};
+    q('.w').onchange=list;list();q('.c').onclick=()=>{d.close();d.remove();};
+    q('.ok').onclick=async()=>{const s=[...d.querySelectorAll('.sc input:checked')].map(i=>+i.value);const o={which:q('.w').value,format:q('.f').value,trim:q('.t').checked,pad:+q('.p').value||0,scales:s.length?s:[1],zip:q('.z').checked};
+      localStorage.setItem('raby_ps_explayers',JSON.stringify({which:o.which,fmt:o.format,trim:o.trim,pad:o.pad,s:o.scales,zip:o.zip}));
+      q('.ok').disabled=true;q('.ok').textContent='匯出中…';try{await exportLayers(o);d.close();d.remove();}catch(e){toast(e.message);q('.ok').disabled=false;q('.ok').textContent='匯出';}};
+    d.addEventListener('close',()=>d.remove());d.showModal();}
+  /* 快速匯出 PNG：選取的圖層，裁邊、1x */
+  async function quick(){try{const s=selLayers().filter(okL);if(!s.length)return toast('先選一個圖層（快速匯出＝選取的圖層存成 PNG）');await exportLayers({which:'selected',format:'png',trim:true,scales:[1]});}catch(e){toast(e.message);}}
+  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.code==='Quote'&&!e.altKey){const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;e.preventDefault();e.stopPropagation();quick();}
+    else if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.altKey&&e.code==='KeyW'){e.preventDefault();e.stopPropagation();ui();}},true);
+  const ref=$('#eData')||$('#eMulti');if(ref){const b=document.createElement('button');b.id='eLayers';b.textContent='匯出圖層成檔案…';b.title='每一層存成自己的圖檔（裁掉透明邊、@2x），Ctrl+Alt+Shift+W；快速匯出選取的圖層 PNG：Ctrl+Shift+\'';b.onclick=ui;ref.after(b);}
+  window.psExportLayers={exportLayers,ui,quick};
+  reg('export.layers','匯出圖層成檔案（每層一個檔）','which（selected、top、all）或 layers（id／名稱陣列）, format（png、jpg、webp）, scales（例如 [1,2]）, trim（預設 true）, pad, prefix, quality, zip, name, noDownload',a=>exportLayers(a));
+  reg('export.layersPanel','打開「匯出圖層成檔案」視窗','',()=>{ui();return{nocommit:true,result:true};});
+})();
