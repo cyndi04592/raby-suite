@@ -2791,3 +2791,61 @@ var aePcReset;
   reg('text.paragraph','段落文字：對齊（靠左／置中／靠右）、段落框寬（自動換行）、行距','layer, width（框寬＝畫面寬 %，0＝拿掉）, align（left/center/right）, lineHeight（字高 %，預設 125）',a=>setPara(a.layer!=null?cmdLayer(a):sel(),a));
   window.aePara={wrap,textOf,set:setPara};
 })();
+
+/* v383 文字底框（像新聞標題、短影音字幕的底色條、螢光筆標重點）：文字圖層 `l.tbx={m block 整塊／line 每行一條／bar 螢光筆（每行下半）／under 底線,c,op 0-1,px,py 留白（以 1080 高為準的像素）,r 圓角,an none/grow 從左邊長出來/fade,ad 動畫秒,st 每行錯開秒}`（換新物件）。
+   drawLayer 最外層包一層：存畫面→清空→照常畫這層文字（字型、描邊、逐字動畫、打字機、效果都在裡面）→ 用 `_bb`（外框）決定整塊的範圍；每行模式掃這一塊的透明度找出每一行實際的左右上下（打字機打到哪裡框就到哪裡）
+   → 框用 destination-over 畫在字的下面（透明度跟著圖層）→ 原本畫面墊回。圖層有旋轉時每行模式改用整塊。 */
+(function(){
+  const PRE={caption:['字幕黑底',{m:'line',c:'#000000',op:.65,px:18,py:8,r:10,an:'none'}],news:['新聞白條',{m:'line',c:'#ffffff',op:1,px:22,py:10,r:0,an:'grow',ad:.45,st:.1}],
+    marker:['螢光筆',{m:'bar',c:'#ffe14d',op:.9,px:6,py:0,r:3,an:'grow',ad:.5,st:.15}],pill:['粉紅膠囊',{m:'block',c:'#ff4d8d',op:1,px:36,py:16,r:999,an:'grow',ad:.4}],
+    card:['半透明卡片',{m:'block',c:'#111111',op:.55,px:40,py:28,r:22,an:'fade',ad:.4}],under:['粗底線',{m:'under',c:'#ff4d8d',op:1,px:4,py:0,r:4,an:'grow',ad:.5,st:.12}]};
+  const on=l=>l&&l.type==='text'&&l.tbx&&l.tbx.op>0;
+  const keep=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const ease=x=>x<=0?0:x>=1?1:1-Math.pow(1-x,3);
+  function lines(bb){const x0=Math.max(0,Math.floor(bb.x-bb.w/2-4)),y0=Math.max(0,Math.floor(bb.y-bb.h/2-4)),x1=Math.min(cv.width,Math.ceil(bb.x+bb.w/2+4)),y1=Math.min(cv.height,Math.ceil(bb.y+bb.h/2+4)),w=x1-x0,h=y1-y0;if(w<2||h<2)return[];
+    const d=ctx.getImageData(x0,y0,w,h).data,rows=new Int32Array(h).fill(-1),L=new Int32Array(h),R=new Int32Array(h);
+    for(let y=0;y<h;y++){let a=-1,b=-1;for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>10){if(a<0)a=x;b=x;}if(a>=0){rows[y]=1;L[y]=a;R[y]=b;}}
+    const out=[];let gap=Math.max(2,Math.round(h*.02)),y=0;while(y<h){if(rows[y]<0){y++;continue;}let s=y,l=L[y],r=R[y],e=y,g=0;y++;while(y<h){if(rows[y]>0){e=y;l=Math.min(l,L[y]);r=Math.max(r,R[y]);g=0;}else if(++g>gap)break;y++;}out.push({x:x0+l,y:y0+s,w:r-l+1,h:e-s+1});}
+    /* 很矮的一段（標點、逗號被切出來）併到上一行 */
+    const m=[];out.forEach(o=>{const p=m[m.length-1];if(p&&o.h<p.h*.35){const t=Math.min(p.y,o.y),b=Math.max(p.y+p.h,o.y+o.h),l=Math.min(p.x,o.x),r=Math.max(p.x+p.w,o.x+o.w);p.x=l;p.y=t;p.w=r-l;p.h=b-t;}else m.push(o);});return m;}
+  function paint(l,t,bb){const b=l.tbx,u=Math.min(C.w,C.h)/1080,px=(b.px||0)*u,py=(b.py||0)*u,s=state(l,t),al=Math.max(0,Math.min(1,(b.op??1)*(s.op??1)));if(al<=0)return;
+    const lt=t-l.in,ad=Math.max(.05,b.ad||.4),rot=(bb.rot||0)%360;let R;
+    if(b.m!=='block'&&Math.abs(rot)<.01)R=lines(bb);if(!R||!R.length){if(b.m!=='block'&&Math.abs(rot)<.01)return;R=[{x:bb.x-bb.w/2,y:bb.y-bb.h/2,w:bb.w,h:bb.h,blk:1}];}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-over';ctx.fillStyle=b.c||'#000';ctx.filter='none';
+    if(R[0].blk&&rot){ctx.translate(bb.x,bb.y);ctx.rotate(rot*Math.PI/180);R=[{x:-bb.w/2,y:-bb.h/2,w:bb.w,h:bb.h}];}
+    R.forEach((q,i)=>{let k=1;const tt=lt-i*(b.st||0);if(b.an==='grow')k=ease(tt/ad);let a=al;if(b.an==='fade')a*=ease(tt/ad);if(k<=0||a<=0)return;
+      let X=q.x-px,Y=q.y-py,W=q.w+px*2,H=q.h+py*2;if(b.m==='bar'){Y=q.y+q.h*.45;H=q.h*.6+py;}else if(b.m==='under'){H=Math.max(3*u,q.h*.14);Y=q.y+q.h+Math.max(2*u,q.h*.06);}
+      W*=k;ctx.globalAlpha=a;ctx.beginPath();ctx.roundRect(X,Y,Math.max(0,W),H,Math.min(b.r*u||0,H/2,Math.max(0,W)/2));ctx.fill();});
+    ctx.restore();}
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    if(bb)try{paint(l,t0,bb);}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const num=(v,a,b)=>Math.max(a,Math.min(b,+v||0));
+  const MODES={block:'整塊',line:'每行一條',bar:'螢光筆（下半）',under:'粗底線'},ANS={none:'不要',grow:'從左邊長出來',fade:'淡入'};
+  function set(l,a){if(!l||l.type!=='text')throw new Error('要選一個文字圖層');a=a||{};if(a.off||a.preset==='none'){delete l.tbx;return{off:true};}
+    let b={...(l.tbx||PRE.caption[1])};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));b={...p[1],p:a.preset};}
+    let cu=false;if(a.mode!=null){if(!MODES[a.mode])throw new Error('mode 要是 block、line、bar、under');b.m=a.mode;cu=true;}
+    if(a.color!=null){if(!/^#[0-9a-f]{6}$/i.test(a.color))throw new Error('color 要是 #RRGGBB');b.c=a.color;cu=true;}
+    if(a.anim!=null){if(!ANS[a.anim])throw new Error('anim 要是 none、grow、fade');b.an=a.anim;cu=true;}
+    const M={opacity:['op',0,1],padX:['px',0,300],padY:['py',0,300],radius:['r',0,999],animDur:['ad',.05,5],stagger:['st',0,2]};
+    for(const k in M)if(a[k]!=null){b[M[k][0]]=num(k==='opacity'&&+a[k]>1?a[k]/100:a[k],M[k][1],M[k][2]);cu=true;}
+    if(cu&&!a.preset)delete b.p;l.tbx=b;return{...b};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.textBox','文字底框：字幕黑底、新聞白條、螢光筆、膠囊、卡片、底線（框跟著字，打字機打到哪框就到哪）','layer, preset（'+Object.keys(PRE).join('／')+'／none）, mode（block 整塊／line 每行／bar 螢光筆／under 底線）, color, opacity, padX, padY（留白像素，以 1080 為準）, radius, anim（none/grow/fade）, animDur, stagger（每行錯開秒）, off',
+    a=>{a=a||{};const l=pick(a);if(!l)throw new Error('找不到圖層');const r=set(l,a);C._lbl='文字底框';draw();return r;});
+  window.aeTextBox={PRE,set,lines};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type!=='text')return;
+    const box=el('div','tbxBox');box.append(el('h4','','文字底框（字幕底色、螢光筆、底線）'));const run=a=>{try{set(l,a);C._lbl='文字底框';commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeTbx';s.append(new Option('不要','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.tbx&&!l.tbx.p)s.append(new Option('自訂','custom'));
+    s.value=l.tbx?(l.tbx.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.tbx){const b=l.tbx;const sm=el('select');sm.id='aeTbxMode';Object.entries(MODES).forEach(([k,v])=>sm.append(new Option(v,k)));sm.value=b.m;sm.onchange=()=>{run({mode:sm.value});sm.blur();};box.append(row('方式',sm));
+      const sa=el('select');sa.id='aeTbxAnim';Object.entries(ANS).forEach(([k,v])=>sa.append(new Option(v,k)));sa.value=b.an||'none';sa.onchange=()=>{run({anim:sa.value});sa.blur();};box.append(row('出現',sa));
+      const ci=uiColor(()=>(l.tbx||{}).c||'#000000',v=>{if(l.tbx){l.tbx={...l.tbx,c:v};delete l.tbx.p;draw();}});ci.id='aeTbxCol';box.append(row('顏色',ci));
+      const R=(t,k,mn,mx,st)=>{const i=uiRange(()=>(l.tbx||{})[k]??0,v=>{if(l.tbx){l.tbx={...l.tbx,[k]:v};delete l.tbx.p;draw();}},mn,mx,st);i.dataset.tbx=k;box.append(row(t,i));};
+      R('濃淡','op',0,1,.05);R('左右留白','px',0,120,1);R('上下留白','py',0,80,1);R('圓角','r',0,120,1);R('動畫秒數','ad',.1,2,.05);R('每行錯開秒','st',0,.6,.02);
+      box.append(el('div','hint','框跟著字走，打字機打到哪框就到哪。圖層有旋轉時「每行」會變整塊。'));upd.forEach(f=>f());}
+    const at=P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
