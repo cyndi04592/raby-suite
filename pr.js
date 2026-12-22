@@ -3842,3 +3842,46 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const ref=$('#bGfx')||$('#bAdjL')||$('#bSticker');if(ref){const b=el('button',ref.className,'形狀');b.id='bShape';b.title='矩形、圓形、直線、箭頭、星形、對話框';b.onclick=async()=>{const r=await rabyChoose('加哪一種形狀？（放在播放頭）',Object.entries(KINDS).map(([v,n])=>[v,n]));if(r){try{await add({kind:r});}catch(e){toast(e.message);}}};ref.after(b);}
   const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);if(!isShpClip(c))return;if(d.firstChild&&d.firstChild.nodeType===3)d.firstChild.nodeValue='◆ '+KINDS[c.shp.k];d.style.background='repeating-linear-gradient(135deg,#3a8f7a 0 8px,#2f7d6a 8px 16px)';});return r;};
 })();
+/* ===== v388 調色前後對照（分割、並排、跟參考畫面並排），學調色面板的「比較檢視」 ===== */
+(function(){
+  const CS={on:false,mode:'split',pos:.5,ref:null,refT:null};
+  /* 拿掉調色：亮度對比飽和、色溫色調亮部陰影、自動調色、色輪曲線、LUT、HSL、顏色比對 */
+  function strip(c){const s={f:c.f,lut:c.lut,hsl:c.hsl,cm:c.cm};const f=Object.assign({},c.f||{});f.br=100;f.ct=100;f.sa=100;['tp','tn','hi','sh','lv','cw','cvp'].forEach(k=>delete f[k]);c.f=f;delete c.lut;delete c.hsl;delete c.cm;return s;}
+  function back(c,s){c.f=s.f;['lut','hsl','cm'].forEach(k=>{if(s[k]!==undefined)c[k]=s[k];else delete c[k];});}
+  const graded=c=>{const f=c.f||{};return f.br!==100&&f.br!=null||f.ct!==100&&f.ct!=null||f.sa!==100&&f.sa!=null||f.tp||f.tn||f.hi||f.sh||f.lv||f.cw||f.cvp||c.lut||c.hsl||c.cm;};
+  let B=null,A=null;const cnv=(c,w,h)=>{if(!c)c=document.createElement('canvas');if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return c;};
+  function label(x,t,X,Y,al){const dw=cv.getBoundingClientRect().width||cv.width,s=Math.max(11,Math.round(12*cv.width/dw));x.font='600 '+s+'px system-ui,sans-serif';const w=x.measureText(t).width+s;x.fillStyle='rgba(0,0,0,.55)';const xx=al==='r'?X-w:X;x.fillRect(xx,Y,w,s*1.5);x.fillStyle='#fff';x.textBaseline='middle';x.fillText(t,xx+s/2,Y+s*.75);}
+  function fitIn(x,img,X,Y,W,H){const k=Math.min(W/img.width,H/img.height),w=img.width*k,h=img.height*k;x.drawImage(img,X+(W-w)/2,Y+(H-h)/2,w,h);}
+  const _d=draw;draw=function(){
+    if(!CS.on||exporting||fullDraw.on)return _d.apply(this,arguments);
+    const T=P.t,act=P.clips.filter(c=>T>=c.start&&T<c.start+c.dur&&c.kind!=='text');let r;
+    if(CS.mode!=='ref'){const sv=act.map(c=>[c,strip(c)]);RK=-1;try{r=_d.apply(this,arguments);}finally{sv.forEach(([c,s])=>back(c,s));}
+      if(RK===-1)return r;B=cnv(B,cv.width,cv.height);B.getContext('2d').drawImage(cv,0,0);}
+    RK=-1;r=_d.apply(this,arguments);if(RK===-1)return r;
+    const x=ctx,W=cv.width,H=cv.height,m=Math.round(6*W/(cv.getBoundingClientRect().width||W));x.save();x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';
+    if(CS.mode==='split'){const sx=Math.round(CS.pos*W);x.drawImage(B,0,0,sx,H,0,0,sx,H);x.fillStyle='#fff';x.fillRect(sx-1,0,2,H);
+      x.beginPath();x.arc(sx,H/2,Math.max(8,W*.012),0,Math.PI*2);x.fill();label(x,'調色前',m,m);label(x,'調色後',W-m,m,'r');}
+    else{A=cnv(A,W,H);A.getContext('2d').drawImage(cv,0,0);x.fillStyle='#111';x.fillRect(0,0,W,H);const side=W>=H,hw=side?W/2:W,hh=side?H:H/2;
+      const L=CS.mode==='ref'?CS.ref:B;if(L)fitIn(x,L,0,0,hw,hh);else{x.fillStyle='#555';x.font=Math.round(Math.min(W,H)*.03)+'px system-ui';x.fillText('按「目前這格設成參考」',m*2,hh/2);}
+      fitIn(x,A,side?hw:0,side?0:hh,hw,hh);x.fillStyle='#fff';side?x.fillRect(hw-1,0,2,H):x.fillRect(0,hh-1,W,2);
+      label(x,CS.mode==='ref'?'參考 '+(CS.refT!=null?fmtT(CS.refT):''):'調色前',m,m);label(x,CS.mode==='ref'?'目前 '+fmtT(T):'調色後',side?W-m:W-m,side?m:hh+m,'r');}
+    x.restore();return r;};
+  const fmtT=t=>{const s=Math.max(0,t);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')+'.'+String(Math.floor(s%1*100)).padStart(2,'0');};
+  function redraw(){draw.ok=false;try{draw();}catch(e){}}
+  function setRef(){const sv=CS.on;CS.on=false;draw.ok=false;try{fullDraw.on=true;draw();}finally{fullDraw.on=false;CS.on=sv;}CS.ref=cnv(null,cv.width,cv.height);CS.ref.getContext('2d').drawImage(cv,0,0);CS.refT=P.t;redraw();return CS.refT;}
+  /* 畫面上的小工具列 */
+  let bar=null;function ui(){if(!bar){bar=document.createElement('div');bar.className='cmpBar';bar.style.cssText='position:absolute;left:8px;top:8px;z-index:30;display:flex;gap:6px;align-items:center;background:rgba(20,20,24,.88);border:1px solid var(--line,#333);border-radius:10px;padding:5px 8px;font-size:12px;color:#ddd';
+      bar.innerHTML='<b style="font-weight:600">調色對照</b><select class="cm" title="對照方式"><option value="split">分割（拖白線）</option><option value="side">左右並排</option><option value="ref">跟參考畫面並排</option></select><button class="rf" title="把目前這一格存成參考（之後跳到別段比較顏色）">目前這格設成參考</button><button class="x" title="關掉對照">✕</button>';
+      bar.querySelector('.cm').onchange=e=>set({mode:e.target.value});bar.querySelector('.rf').onclick=()=>{setRef();if(CS.mode!=='ref')set({mode:'ref'});toast('已存參考畫面：'+fmtT(CS.refT));};bar.querySelector('.x').onclick=()=>set({on:false});
+      const pv=$('#pv');if(getComputedStyle(pv).position==='static')pv.style.position='relative';pv.append(bar);}
+    bar.style.display=CS.on?'flex':'none';bar.querySelector('.cm').value=CS.mode;bar.querySelector('.rf').style.display=CS.mode==='ref'?'':'none';if(btn)btn.classList.toggle('on',CS.on);}
+  function set(o){if(o.mode!=null){if(!['split','side','ref'].includes(o.mode))throw new Error('mode 要 split（分割）、side（並排）、ref（跟參考畫面）');CS.mode=o.mode;if(o.on==null)o.on=true;}
+    if(o.pos!=null)CS.pos=clamp(+o.pos,0,1);if(o.on!=null)CS.on=!!o.on;ui();redraw();return state();}
+  const state=()=>({on:CS.on,mode:CS.mode,pos:Math.round(CS.pos*1000)/1000,ref:CS.refT,graded:P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur&&graded(c)).length});
+  /* 拖分割線 */
+  window.addEventListener('pointerdown',e=>{if(!CS.on||CS.mode!=='split'||e.target!==cv||e.button!==0)return;const r=cv.getBoundingClientRect(),lx=r.left+CS.pos*r.width;if(Math.abs(e.clientX-lx)>14)return;
+    e.preventDefault();e.stopPropagation();const mv=ev=>{CS.pos=clamp((ev.clientX-r.left)/r.width,0,1);redraw();},up=()=>{window.removeEventListener('pointermove',mv);window.removeEventListener('pointerup',up);};window.addEventListener('pointermove',mv);window.addEventListener('pointerup',up);},true);
+  let btn=null;const ref=$('#bBurn')||$('#bGuides')||$('#bScopes');if(ref){btn=document.createElement('button');btn.className=ref.className.replace(/\bon\b/,'');btn.id='bCompare';btn.textContent='調色對照';btn.title='預覽上看調色前後（分割、並排），或跟另一段的參考畫面並排比較顏色（匯出不會有）';btn.onclick=()=>set({on:!CS.on});ref.after(btn);}
+  window.prCompare={set,setRef,state,strip,back};
+  reg('view.compare','調色前後對照（預覽用，匯出不會有）','on, mode（split 分割／side 並排／ref 跟參考畫面）, pos（分割線 0-1）, setRef（true＝目前這格設成參考）',a=>{a=a||{};if(a.setRef)setRef();const r=set({on:a.on!=null?a.on:(a.mode||a.pos!=null||a.setRef?true:!CS.on),mode:a.mode||(a.setRef&&!a.mode?'ref':undefined),pos:a.pos});return{nocommit:true,result:r};});
+})();
