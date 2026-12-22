@@ -3623,3 +3623,34 @@ var drawCrop;
   reg('crop.perspective','透視裁切：把四個角圍起來的地方拉成正面長方形（斜拍的海報、文件、螢幕）','pts（[[x,y]×4] 畫布座標：左上、右上、右下、左下）, w, h（輸出像素，不給＝自動；只給一個＝照比例）',a=>{
     const pts=Array.isArray(a.pts)?a.pts.map(p=>Array.isArray(p)?{x:+p[0],y:+p[1]}:{x:+p.x,y:+p.y}):null;return apply({pts,w:a.w,h:a.h});});
 })();
+/* v251 鏡頭校正、位移、極座標（學 Photoshop「濾鏡 › 扭曲／其他」的做法，名字自己取）：都是智慧型濾鏡，可改可關。
+   鏡頭校正 lcor：變形（正＝修桶狀、負＝修枕狀）、紅／青色邊、藍／黃色邊（紅、藍色版各自縮放一點點）、暈影（正＝四角變亮，中點決定從哪裡開始）、
+   垂直／水平透視（投影變換，直線還是直的）、角度、縮放；邊緣：延伸、透明，或「自動縮放」放大到剛好看不到邊。
+   位移 offset：整張往右下推（%），推出去的從另一邊繞回來（做無縫拼貼圖樣時用來檢查接縫）。極座標 polar：直角→極座標（把一條街變成小星球）或反過來。 */
+(function(){
+  FILTERS.lcor={n:'鏡頭校正（變形、色邊、暈影、透視）',g:'扭曲',p:[['dist','變形（正＝修桶狀、負＝修枕狀）',-100,100,0],['ca','紅／青色邊',-100,100,0],['cb','藍／黃色邊',-100,100,0],['vig','暈影（正＝四角變亮）',-100,100,0],['vmid','暈影中點',0,100,50],
+    ['pv','垂直透視',-100,100,0],['ph','水平透視',-100,100,0],['ang','角度',-20,20,0,.1],['sc','縮放（%）',50,150,100],['edge','邊緣','sel','auto',[['auto','自動縮放（看不到邊）'],['ext','延伸邊緣'],['clear','透明']]]]};
+  FILTERS.offset={n:'位移（拼貼圖樣檢查接縫）',g:'其他',p:[['dx','往右（%）',-100,100,50],['dy','往下（%）',-100,100,50]]};
+  FILTERS.polar={n:'極座標（小星球）',g:'扭曲',p:[['mode','方向','sel','r2p',[['r2p','直角 → 極座標（小星球）'],['p2r','極座標 → 直角']]]]};
+  /* 輸出 (x,y) → 來源座標；ch：0 紅、1 綠、2 藍（色邊用） */
+  function lensMap(p,W,H){const cx=W/2,cy=H/2,Rn=Math.hypot(cx,cy),k=(p.dist||0)/100*.35,a=(p.pv||0)/100*.6,b=(p.ph||0)/100*.6,an=-(p.ang||0)*Math.PI/180,ca=Math.cos(an),sa=Math.sin(an);
+    const cs=[1+(p.ca||0)/100*.006,1,1+(p.cb||0)/100*.006];
+    const f=(x,y,s,ch,q)=>{let u=(x-cx)/Rn/s,v=(y-cy)/Rn/s;const u1=u*ca-v*sa,v1=u*sa+v*ca;u=u1;v=v1;const w=1+a*v+b*u;u/=w;v/=w;const r2=u*u+v*v,m=(1-k*r2)*cs[ch];q.x=cx+u*m*Rn;q.y=cy+v*m*Rn;};
+    return f;}
+  function autoScale(p,W,H){const f=lensMap(p,W,H),q={x:0,y:0},pts=[];for(let i=0;i<=16;i++){const t=i/16;pts.push([t*W,0],[t*W,H],[0,t*H],[W,t*H]);}
+    const ok=s=>pts.every(([x,y])=>[0,1,2].every(ch=>{f(x,y,s,ch,q);return q.x>=-.5&&q.x<=W+.5&&q.y>=-.5&&q.y<=H+.5;}));if(ok(1))return 1;let lo=1,hi=3;if(!ok(hi))return hi;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(ok(m))hi=m;else lo=m;}return hi;}
+  function lcor(src,p){const W=src.width,H=src.height,f=lensMap(p,W,H);let s=(p.sc||100)/100;if(p.edge==='auto')s*=autoScale(p,W,H);
+    const cx=W/2,cy=H/2,Rn=Math.hypot(cx,cy),vg=(p.vig||0)/100,mid=Math.max(.02,(p.vmid==null?50:p.vmid)/100),clear=p.edge==='clear';
+    return pix(src,(A,B)=>{const q={x:0,y:0};for(let y=0;y<H;y++)for(let x=0;x<W;x++){const o=(y*W+x)*4;let alpha=0;
+      for(let ch=0;ch<3;ch++){f(x+.5,y+.5,s,ch,q);let fx=q.x-.5,fy=q.y-.5;const out=fx<-.5||fy<-.5||fx>W-.5||fy>H-.5;if(clear&&out){if(ch===1)alpha=0;B[o+ch]=0;continue;}
+        fx=Math.max(0,Math.min(W-1.001,fx));fy=Math.max(0,Math.min(H-1.001,fy));const ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i0=(iy*W+ix)*4,i1=i0+4,i2=i0+W*4,i3=i2+4;
+        B[o+ch]=(A[i0+ch]*(1-ax)+A[i1+ch]*ax)*(1-ay)+(A[i2+ch]*(1-ax)+A[i3+ch]*ax)*ay;if(ch===1)alpha=(A[i0+3]*(1-ax)+A[i1+3]*ax)*(1-ay)+(A[i2+3]*(1-ax)+A[i3+3]*ax)*ay;}
+      B[o+3]=alpha;if(vg){const r=Math.hypot(x+.5-cx,y+.5-cy)/Rn,t=Math.max(0,Math.min(1,(r-mid*.7)/(1.02-mid*.7))),w=t*t*(3-2*t),m=1+vg*w*(vg>0?.9:.75);for(let ch=0;ch<3;ch++)B[o+ch]=vg>0?B[o+ch]+(255-B[o+ch])*vg*w*.75:B[o+ch]*m;}}});}
+  function offset(src,p){const W=src.width,H=src.height,c=mk(W,H),x=c.getContext('2d');let dx=Math.round((p.dx||0)/100*W)%W,dy=Math.round((p.dy||0)/100*H)%H;if(dx<0)dx+=W;if(dy<0)dy+=H;
+    for(const ox of[dx-W,dx])for(const oy of[dy-H,dy])x.drawImage(src,ox,oy);return c;}
+  function polar(src,p){const W=src.width,H=src.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2;
+    if(p.mode==='p2r')return warpPix(src,(x,y,q)=>{const th=x/W*2*Math.PI-Math.PI/2,r=(1-y/H)*R;q.x=cx+Math.cos(th)*r*W/Math.min(W,H);q.y=cy+Math.sin(th)*r*H/Math.min(W,H);});
+    return warpPix(src,(x,y,q)=>{const dx=(x-cx)/(W/2),dy=(y-cy)/(H/2),r=Math.hypot(dx,dy);let th=Math.atan2(dy,dx)+Math.PI/2;if(th<0)th+=2*Math.PI;q.x=th/(2*Math.PI)*W;q.y=(1-Math.min(1,r))*H;});}
+  const _rf=runFilter;runFilter=function(src,k,p,res){if(k==='lcor')return lcor(src,p);if(k==='offset')return offset(src,p);if(k==='polar')return polar(src,p);return _rf.apply(this,arguments);};
+  window.psLens={lensMap,autoScale};
+})();
