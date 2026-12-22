@@ -306,7 +306,7 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
 (function(){
-  const KEYS=[[l=>[!!l.hid,!!l.lock,!!l.solo,!!l.shy,l.lab||''].join(),'圖層開關'],[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
+  const KEYS=[[l=>JSON.stringify(l.glt||null),'故障效果'],[l=>[!!l.hid,!!l.lock,!!l.solo,!!l.shy,l.lab||''].join(),'圖層開關'],[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
   function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';if(JSON.stringify(a.wa||null)!==JSON.stringify(b.wa||null))return'工作區域';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
@@ -2551,4 +2551,63 @@ var aePcReset;
       R('開頭變清楚（秒）','fin',0,5,.1);R('結尾變模糊（秒）','fout',0,5,.1);
       box.append(el('div','hint','把這層疊好幾份平均起來，所以光暈、投影也會一起糊。數值不能做關鍵影格；要「衝進來」用「開頭變清楚」。'));}
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
+/* v365 故障效果（RGB 分離、切片位移、色塊、掃描線、雜訊；做法自己寫）：l.glt={amt,rgb,sl,rate,blk,lines,noise,sp,fin,fout,p}（換新物件）。
+   drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層→只取外框（左右加上位移量）逐點重排→疊回。
+   每秒換 sp 次（預設 12），用圖層 id＋第幾次換當固定亂數，所以匯出每次一樣；rate＝有幾成的時間在故障（1＝一直故障）。 */
+(function(){
+  const keep=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const PRE={soft:['輕微故障（偶爾閃一下）',{amt:18,rgb:60,sl:8,rate:.25,blk:0,lines:0,noise:0,sp:12}],
+    digital:['數位故障',{amt:60,rgb:70,sl:14,rate:.45,blk:3,lines:0,noise:10,sp:12}],
+    vhs:['錄影帶（掃描線＋色偏）',{amt:10,rgb:100,sl:4,rate:1,blk:0,lines:35,noise:22,sp:10}],
+    rgb:['RGB 分離（一直）',{amt:14,rgb:100,sl:0,rate:1,blk:0,lines:0,noise:0,sp:8}],
+    heavy:['強烈故障',{amt:140,rgb:80,sl:20,rate:.7,blk:6,lines:15,noise:25,sp:15}],
+    glitchIn:['故障進場',{amt:120,rgb:80,sl:16,rate:1,blk:4,lines:0,noise:15,sp:15,fin:.6}],
+    glitchOut:['故障離場',{amt:120,rgb:80,sl:16,rate:1,blk:4,lines:0,noise:15,sp:15,fout:.6}]};
+  const H=(...a)=>{let h=2166136261;for(const v of a){h=Math.imul(h^(v|0),16777619);h^=h>>>13;}h=Math.imul(h^(h>>>16),2246822507);return((h^(h>>>15))>>>0)/4294967296;};
+  const sm=t=>t*t*(3-2*t);
+  function kOf(l,t){const G=l.glt,s=t-l.in,e=l.out-t;let k=1;if(G.fin>0||G.fout>0){k=0;if(G.fin>0&&s<G.fin)k=Math.max(k,1-sm(Math.max(0,s/G.fin)));if(G.fout>0&&e<G.fout)k=Math.max(k,sm(1-Math.max(0,e/G.fout)));}return k;}
+  function apply(l,t){const bb=l._bb;if(!bb||!(bb.w>0))return 0;const G=l.glt,K=cv.width/1920,s=t-l.in,st=Math.floor(s*(G.sp||12)),id=l.id|0;
+    let k=kOf(l,t);if(k<=.001)return 0;const rate=G.rate??1;if(rate<1&&H(id,st,1)>=rate)k=0;
+    const lines=(G.lines||0)/100,noise=(G.noise||0)/100;if(k<=0&&!lines&&!noise)return 0;
+    const mag=k*(rate<1?.45+.55*H(id,st,2):.7+.3*H(id,st,2)),A=(G.amt??40)*K*mag,RS=A*(G.rgb??60)/100*.5;
+    const half=Math.hypot(bb.w,bb.h)/2,mg=Math.ceil(A+RS+2);
+    const x0=Math.max(0,Math.floor(bb.x-half-mg)),y0=Math.max(0,Math.floor(bb.y-half-2)),x1=Math.min(cv.width,Math.ceil(bb.x+half+mg)),y1=Math.min(cv.height,Math.ceil(bb.y+half+2)),w=x1-x0,h=y1-y0;if(w<2||h<2)return 0;
+    const im=ctx.getImageData(x0,y0,w,h),S=im.data,O=new Uint8ClampedArray(S.length);
+    /* 每一列的水平位移（切片）*/
+    const DX=new Float32Array(h);const n=Math.max(0,G.sl|0);if(n&&A>.5){let y=0,i=0;while(y<h){const bh=Math.max(2,Math.round(h/n*(.3+1.4*H(id,st,10+i))));const on=H(id,st,200+i)<.55,d=on?(H(id,st,400+i)-.5)*2*A:0;for(let j=y;j<Math.min(h,y+bh);j++)DX[j]=d;y+=bh;i++;}}
+    const rs=Math.round(RS);
+    for(let y=0;y<h;y++){const dx=Math.round(DX[y]),row=y*w;for(let x=0;x<w;x++){const o=(row+x)*4,xg=x-dx,xr=xg-rs,xb=xg+rs;
+      let r=0,g=0,b=0,ar=0,ag=0,ab=0;if(xr>=0&&xr<w){const q=(row+xr)*4;r=S[q];ar=S[q+3];}if(xg>=0&&xg<w){const q=(row+xg)*4;g=S[q+1];ag=S[q+3];}if(xb>=0&&xb<w){const q=(row+xb)*4;b=S[q+2];ab=S[q+3];}
+      const a=Math.max(ar,ag,ab);if(!a)continue;/* 預乘：各色照自己的透明度 */O[o]=ar?r*ar/a:0;O[o+1]=ag?g*ag/a:0;O[o+2]=ab?b*ab/a:0;O[o+3]=a;}}
+    /* 色塊（顏色反相或換色版的方塊）*/const nb=k>0?Math.round((G.blk||0)*mag):0;for(let i=0;i<nb;i++){const bw=Math.max(4,Math.round(w*(.05+.3*H(id,st,600+i)))),bh2=Math.max(2,Math.round(h*(.01+.06*H(id,st,700+i)))),bx=Math.floor((w-bw)*H(id,st,800+i)),by=Math.floor((h-bh2)*H(id,st,900+i)),mode=H(id,st,1000+i)*3|0;
+      for(let y=by;y<by+bh2;y++)for(let x=bx;x<bx+bw;x++){const o=(y*w+x)*4;if(!O[o+3])continue;const r=O[o],g=O[o+1],b=O[o+2];if(mode===0){O[o]=255-r;O[o+1]=255-g;O[o+2]=255-b;}else if(mode===1){O[o]=g;O[o+1]=b;O[o+2]=r;}else{O[o]=O[o+1]=O[o+2]=(r+g+b)/3>127?255:0;}}}
+    if(lines){const p=Math.max(2,Math.round(3*K));for(let y=0;y<h;y++){if(((y+y0)%p)>=p/2)continue;for(let x=0;x<w;x++){const o=(y*w+x)*4;O[o]*=1-lines;O[o+1]*=1-lines;O[o+2]*=1-lines;}}}
+    if(noise){const amp=noise*90;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=(y*w+x)*4;if(!O[o+3])continue;const v=(H(x+x0,y+y0,st)-.5)*amp;O[o]+=v;O[o+1]+=v;O[o+2]+=v;}}
+    im.data.set(O);ctx.putImageData(im,x0,y0);return mag;}
+  const on=l=>l&&l.glt&&l.type!=='camera'&&l.type!=='audio'&&!l.nul;
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    try{apply(l,t0);}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const num=(v,a,b)=>Math.max(a,Math.min(b,+v||0));
+  function setGlt(l,a){if(!l||l.type==='camera'||l.type==='audio'||l.nul)throw new Error('這種圖層不能加故障效果');a=a||{};if(a.off||a.preset==='none'){delete l.glt;return{off:true};}
+    let g={...(l.glt||PRE.digital[1])};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));g={...p[1],p:a.preset};}
+    const M={amount:['amt',0,600],rgb:['rgb',0,200],slices:['sl',0,60],rate:['rate',0,1],blocks:['blk',0,30],scanlines:['lines',0,100],noise:['noise',0,100],speed:['sp',1,30],settleIn:['fin',0,30],growOut:['fout',0,30]};
+    let custom=false;for(const k in M)if(a[k]!=null){g[M[k][0]]=num(k==='rate'&&+a[k]>1?a[k]/100:a[k],M[k][1],M[k][2]);custom=true;}
+    if(custom&&!a.preset)delete g.p;l.glt=g;return{...g};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.glitch','故障效果：RGB 分離、切片位移、色塊、掃描線、雜訊（會自己閃）','layer, preset（'+Object.keys(PRE).join('／')+'／none）, amount（位移像素，以 1920 寬為準）, rgb（色版分開 %）, slices（切幾條）, rate（0-1，有幾成時間在故障，1＝一直）, blocks（色塊數）, scanlines（掃描線濃度 %）, noise（雜訊 %）, speed（每秒換幾次）, settleIn（開頭幾秒故障後變正常）, growOut（結尾幾秒變故障）, off',
+    a=>{a=a||{};const l=pick(a);if(!l)throw new Error('找不到圖層');const r=setGlt(l,a);C._lbl='故障效果';draw();return r;});
+  window.aeGlitch={PRE,setGlt,apply};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','gltBox');box.append(el('h4','','故障效果（RGB 分離、切片、掃描線）'));const run=a=>{try{setGlt(l,a);C._lbl='故障效果';commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeGlt';s.append(new Option('不加','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.glt&&!l.glt.p)s.append(new Option('自訂','custom'));
+    s.value=l.glt?(l.glt.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.glt){const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.glt||{})[k]??0,v=>{if(l.glt){l.glt={...l.glt,[k]:v};delete l.glt.p;draw();}},mn,mx,st)));
+      R('位移量','amt',0,300,1);R('RGB 分開 %','rgb',0,150,1);R('切幾條','sl',0,40,1);R('故障時間比例','rate',0,1,.05);R('色塊','blk',0,15,1);R('掃描線','lines',0,80,1);R('雜訊','noise',0,80,1);R('每秒換幾次','sp',1,30,1);R('開頭故障後變正常（秒）','fin',0,3,.1);R('結尾變故障（秒）','fout',0,3,.1);
+      box.append(el('div','hint','用時間算的，匯出每次一樣。數值不能做關鍵影格。'));}
+    const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
