@@ -1673,10 +1673,10 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
   load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
-    if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
+    if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
 /* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
@@ -3671,4 +3671,68 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   $('#bExport').onclick=exportPDF;
   const C0=CMDS['export.pdf'];if(C0){const run0=C0.run;C0.params+='、pdfa（true＝存成 PDF/A-2b 長期保存格式）';C0.run=async a=>{if(!a||!a.pdfa)return run0(a);if(!A.items.length)throw new Error('還沒有加入任何檔案');const{blob,msg}=await makeOutPDF(a);
     if(!a.noDownload)download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-PDFA-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size,pdfa:blob.pdfaStats,msg,blob:a.noDownload?blob:undefined};return'nocommit';};}
+})();
+/* v256 背景／信紙（像 PDF 軟體的「加背景」「疊加頁面」）：A.bg={on,name,kind:'pdf'|'img',data(Uint8Array),page（PDF 的第幾頁）,mode:'under'|'over',which:'all'|'first'|'rest'|'odd'|'even',fit:'stretch'|'fit'|'fill',op}。
+   做法：buildPDF 包一層（只在正式匯出、預覽這種 opt.pn===A.pn 的時候），做好後用自己的讀取器重讀一次：信紙 PDF 的那一頁複製成表單物件（向量、字還能選），圖片變成圖片物件，
+   每一頁的 Contents 前面（下面）或後面（上面，原本內容包在 q／Q 裡）多一段「q 矩陣 cm /RbBg Do Q」，Resources 加 /RbBg（有不透明度時加 /RbBgA）。照頁面的旋轉、裁切範圍放正。
+   不進復原記錄；自動存檔有存。 */
+(function(){
+  if(!A.bg)A.bg={on:false,mode:'under',which:'all',fit:'stretch',op:1,page:1};
+  const f=v=>String(+(+v).toFixed(4));
+  const inv=m=>{const d=m[0]*m[3]-m[1]*m[2];return[m[3]/d,-m[1]/d,-m[2]/d,m[0]/d,(m[2]*m[5]-m[3]*m[4])/d,(m[1]*m[4]-m[0]*m[5])/d];};
+  const mul=(a,b)=>[a[0]*b[0]+a[1]*b[2],a[0]*b[1]+a[1]*b[3],a[2]*b[0]+a[3]*b[2],a[2]*b[1]+a[3]*b[3],a[4]*b[0]+a[5]*b[2]+b[4],a[4]*b[1]+a[5]*b[3]+b[5]];/* 先 a 再 b */
+  const upright=(bx,rot)=>{const[x0,y0,x1,y1]=bx;return rot===90?[0,-1,1,0,-y0,x1]:rot===180?[-1,0,0,-1,x1,y1]:rot===270?[0,1,-1,0,y1,-x0]:[1,0,0,1,-x0,-y0];};
+  const norm=b=>[Math.min(b[0],b[2]),Math.min(b[1],b[3]),Math.max(b[0],b[2]),Math.max(b[1],b[3])];
+  function wantPage(i,n,which){return which==='first'?i===0:which==='rest'?i>0:which==='odd'?i%2===0:which==='even'?i%2===1:true;}
+  async function bgObj(W,bg){if(bg.kind==='pdf'){if(!bg._doc)Object.defineProperty(bg,'_doc',{value:await PDFDoc.load(bg.data.slice().buffer,'bg'),enumerable:false,writable:true,configurable:true});const G=bg._doc;const pg=G.pages[Math.max(0,Math.min(G.pages.length-1,(bg.page||1)-1))];if(!pg)throw new Error('信紙 PDF 沒有頁面');
+      const cp=makeCopier(W,G,new Map(),null),b=G.box(pg),bx=norm(b.cb||b.mb),res=G.res(pg.inh.Resources);let cs=G.res(pg.dict.get('Contents'));cs=Array.isArray(cs)?cs:cs?[cs]:[];const parts=[];
+      for(const r of cs){const s=G.res(r);if(s instanceof Stream){try{parts.push(await decodeStream(s));}catch(e){}}}let n=0;for(const p of parts)n+=p.length+1;const body=new Uint8Array(n);let q=0;for(const p of parts){body.set(p,q);q+=p.length;body[q++]=10;}
+      const rn=W.alloc(),ro=[];ser(res instanceof Map?res:new Map(),ro,cp.mapRef);W.set(rn,ro);const num=W.stream(`/Type /XObject /Subtype /Form /BBox [${bx.map(f).join(' ')}] /Resources ${rn} 0 R /Filter /FlateDecode`,await deflate(body));await cp.flush();
+      const rot=((b.rot||0)%360+360)%360,w=bx[2]-bx[0],h=bx[3]-bx[1];return{num,M0:upright(bx,rot),vw:rot%180?h:w,vh:rot%180?w:h};}
+    const bm=await createImageBitmap(new Blob([bg.data]));const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;const x=c.getContext('2d');x.drawImage(bm,0,0);bm.close();
+    const d=x.getImageData(0,0,c.width,c.height).data,N=c.width*c.height,rgb=new Uint8Array(N*3),al=new Uint8Array(N);let hasA=false;for(let i=0;i<N;i++){rgb[i*3]=d[i*4];rgb[i*3+1]=d[i*4+1];rgb[i*3+2]=d[i*4+2];al[i]=d[i*4+3];if(d[i*4+3]<255)hasA=true;}
+    let sm='';if(hasA){const sn=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al));sm=` /SMask ${sn} 0 R`;}
+    const num=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${sm}`,await deflate(rgb));
+    return{num,M0:[c.width,0,0,c.height,0,0],vw:c.width,vh:c.height,img:true};}
+  async function addBg(blob,bg){const doc=await PDFDoc.load(await blob.arrayBuffer(),'bgout'),R=v=>doc.res(v),W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
+    const B=await bgObj(W,bg),op=Math.max(.02,Math.min(1,+bg.op||1));let gsn=0;if(op<1)gsn=W.add([`<< /Type /ExtGState /ca ${f(op)} /CA ${f(op)} >>`]);
+    const done=new Map(),total=doc.pages.length;let cnt=0;
+    for(let i=0;i<total;i++){const pg=doc.pages[i];if(!wantPage(i,total,bg.which))continue;const b=doc.box(pg),bx=norm(b.cb||b.mb),rot=((b.rot||0)%360+360)%360,w=bx[2]-bx[0],h=bx[3]-bx[1],VW=rot%180?h:w,VH=rot%180?w:h;
+      let sx=VW/B.vw,sy=VH/B.vh,tx=0,ty=0;if(bg.fit==='fit'||bg.fit==='fill'){const s=bg.fit==='fit'?Math.min(sx,sy):Math.max(sx,sy);sx=sy=s;tx=(VW-B.vw*s)/2;ty=(VH-B.vh*s)/2;}
+      const M=mul(mul(B.M0,[sx,0,0,sy,tx,ty]),inv(upright(bx,rot)));
+      const txt=`q ${gsn?'/RbBgA gs ':''}${M.map(f).join(' ')} cm /RbBg Do Q\n`;const d=new Map(pg.dict);
+      const res0=R(pg.inh.Resources),res=new Map(res0 instanceof Map?res0:[]),xo=new Map(R(res.get('XObject'))instanceof Map?R(res.get('XObject')):[]);xo.set('RbBg',new NewRef(B.num));res.set('XObject',xo);
+      if(gsn){const gs=new Map(R(res.get('ExtGState'))instanceof Map?R(res.get('ExtGState')):[]);gs.set('RbBgA',new NewRef(gsn));res.set('ExtGState',gs);}d.set('Resources',res);
+      let cs=pg.dict.get('Contents');const arr=Array.isArray(R(cs))?R(cs).slice():cs?[cs]:[];const bn=W.stream('',enc(txt));
+      if(bg.mode==='over'){const qa=W.stream('',enc('q\n')),qb=W.stream('',enc('\nQ\n'));d.set('Contents',[new NewRef(qa),...arr,new NewRef(qb),new NewRef(bn)]);}else d.set('Contents',[new NewRef(bn),...arr]);
+      done.set(pg.num,d);cnt++;}
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v=done.has(n)?done.get(n):doc.get(n);if(v==null)continue;if(v instanceof Stream&&/^(XRef|ObjStm)$/.test((R(v.dict.get('Type'))||{}).s||''))continue;const out=[];ser(v,out,r=>r.n+' 0 R');W.set(n,out);}
+    const root=doc.trailer.get('Root'),inf=doc.trailer.get('Info');const info=inf instanceof Ref?inf.n:W.add(['<< /Producer (Raby PDF) >>']);const b2=W.build(root.n,info);b2.bgPages=cnt;return b2;}
+  const _b=buildPDF;buildPDF=async function(items,opt){const blob=await _b.apply(this,arguments);const bg=A.bg;if(!opt||opt.pn!==A.pn||!bg||!bg.on||!bg.data)return blob;
+    try{const nb=await addBg(blob,bg);for(const k of Object.keys(blob))if(!(k in nb))nb[k]=blob[k];return nb;}catch(e){console.warn('背景加不上去',e);setTimeout(()=>toast('背景／信紙加不上去：'+e.message),0);return blob;}};
+  async function setFile(data,name){const isPdf=data[0]===0x25&&data[1]===0x50&&data[2]===0x44&&data[3]===0x46;let pages=1;
+    if(isPdf){const G=await PDFDoc.load(data.slice().buffer,'bg');pages=G.pages.length;A.bg={...A.bg,on:true,kind:'pdf',data,name,page:1,_doc:G};}else{try{const bm=await createImageBitmap(new Blob([data]));bm.close();}catch(e){throw new Error('這個檔案不是 PDF 也不是圖片');}A.bg={...A.bg,on:true,kind:'img',data,name,page:1};}
+    {const d=A.bg._doc;delete A.bg._doc;Object.defineProperty(A.bg,'_doc',{value:d,enumerable:false,writable:true,configurable:true});}return pages;}
+  const WH={all:'每一頁',first:'只有第 1 頁',rest:'第 2 頁以後',odd:'單數頁',even:'雙數頁'},FIT={stretch:'拉滿整頁',fit:'整張放進（不變形）',fill:'填滿（多的切掉）'};
+  async function set(a){a=a||{};if(a.off){A.bg={...A.bg,on:false};return{on:false};}if(a.remove){A.bg={on:false,mode:'under',which:'all',fit:'stretch',op:1,page:1};return{on:false};}
+    if(a.url||a.file){let data,name;if(a.file){data=new Uint8Array(await a.file.arrayBuffer());name=a.file.name;}else{const r=await fetch(a.url);if(!r.ok)throw new Error('讀不到檔案');data=new Uint8Array(await r.arrayBuffer());name=decodeURIComponent(String(a.url).split('/').pop());}await setFile(data,name);}
+    if(!A.bg.data)throw new Error('先選一個信紙 PDF 或圖片');const g={...A.bg};Object.defineProperty(g,'_doc',{value:A.bg._doc,enumerable:false,writable:true,configurable:true});
+    if(a.mode!=null){if(!/^(under|over)$/.test(a.mode))throw new Error('mode 要是 under 或 over');g.mode=a.mode;}if(a.which!=null){if(!WH[a.which])throw new Error('which 要是 '+Object.keys(WH).join('、'));g.which=a.which;}
+    if(a.fit!=null){if(!FIT[a.fit])throw new Error('fit 要是 stretch、fit、fill');g.fit=a.fit;}if(a.opacity!=null)g.op=Math.max(.02,Math.min(1,+a.opacity));if(a.page!=null)g.page=Math.max(1,Math.round(+a.page)||1);if(a.on!=null)g.on=!!a.on;else g.on=true;
+    A.bg=g;return{on:g.on,name:g.name,kind:g.kind,mode:g.mode,which:g.which,fit:g.fit,opacity:g.op,page:g.page};}
+  reg('background.set','背景／信紙：把一頁 PDF（例如公司信紙）或圖片疊在每一頁下面或上面','url 或 file（PDF 或圖片）, page（信紙 PDF 的第幾頁）, mode（under 下面／over 上面）, which（all／first／rest／odd／even）, fit（stretch／fit／fill）, opacity（0-1）, on, off, remove',async a=>{const r=await set(a);refresh();sync();return r;});
+  reg('background.get','看目前的背景／信紙設定','',()=>({on:!!A.bg.on,name:A.bg.name||null,kind:A.bg.kind||null,mode:A.bg.mode,which:A.bg.which,fit:A.bg.fit,opacity:A.bg.op,page:A.bg.page}));
+  // 介面：右邊「浮水印」下面
+  let box=null;function sync(){if(!box)return;box.innerHTML='';const g=A.bg;
+    const r1=document.createElement('div');r1.className='row';const pick=document.createElement('button');pick.id='bBgPick';pick.textContent=g.data?'換檔案…':'選信紙 PDF 或圖片…';pick.onclick=()=>fi.click();
+    const fi=document.createElement('input');fi.type='file';fi.accept='application/pdf,.pdf,image/*';fi.style.display='none';fi.onchange=async()=>{const fl=fi.files[0];if(!fl)return;try{await set({file:fl});refresh();sync();toast('已加上背景，右邊預覽看得到');}catch(e){toast(e.message);}};
+    r1.append(pick,fi);if(g.data){const nm=document.createElement('span');nm.className='hint';nm.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';nm.textContent=(g.on?'':'（關閉中）')+g.name;nm.title=g.name;r1.append(nm);
+      const off=document.createElement('button');off.textContent='拿掉';off.id='bBgDel';off.onclick=()=>{set({remove:true});refresh();sync();};r1.append(off);}box.append(r1);
+    if(!g.data){const h=document.createElement('div');h.className='hint';h.textContent='例如公司信紙、表頭、底紋：放在每一頁的內容下面（或蓋在上面）。';box.append(h);return;}
+    const sel=(id,lab,opts,val,k)=>{const r=document.createElement('div');r.className='row';const l=document.createElement('label');l.textContent=lab;const s=document.createElement('select');s.id=id;s.style.flex='1';Object.entries(opts).forEach(([v,t])=>s.append(new Option(t,v)));s.value=val;s.onchange=()=>{s.blur();set({[k]:s.value}).then(()=>{refresh();}).catch(e=>toast(e.message));};r.append(l,s);box.append(r);};
+    sel('bgMode','位置',{under:'放在內容下面（信紙、底紋）',over:'蓋在內容上面（框線、印章）'},g.mode,'mode');sel('bgWhich','哪些頁',WH,g.which,'which');sel('bgFit','大小',FIT,g.fit,'fit');
+    const r4=document.createElement('div');r4.className='row';const l4=document.createElement('label');l4.textContent='濃淡';const op=document.createElement('input');op.type='range';op.min=5;op.max=100;op.value=Math.round((g.op||1)*100);op.id='bgOp';op.onchange=()=>{op.blur();set({opacity:op.value/100}).then(()=>refresh());};r4.append(l4,op);box.append(r4);
+    if(g.kind==='pdf'&&g._doc&&g._doc.pages.length>1){const r5=document.createElement('div');r5.className='row';const l5=document.createElement('label');l5.textContent='用第幾頁';const n=document.createElement('input');n.type='number';n.min=1;n.max=g._doc.pages.length;n.value=g.page||1;n.id='bgPage';n.style.width='60px';n.onchange=()=>{n.blur();set({page:+n.value}).then(()=>refresh());};r5.append(l5,n,document.createTextNode(' / '+g._doc.pages.length));box.append(r5);}}
+  try{const h=[...document.querySelectorAll('h4')].find(x=>x.textContent.trim()==='頁碼');if(h){const t=document.createElement('h4');t.textContent='背景／信紙';box=document.createElement('div');box.id='bgBox';h.before(t,box);sync();}}catch(e){}
+  window.pdfBg={set,addBg,sync};
 })();
