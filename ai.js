@@ -1238,8 +1238,9 @@ Object.assign(window.__ai=window.__ai||{},{addShape,aiDraw,SHAPES,boolOp,polyBoo
 (function(){let inl=null;const stage=document.getElementById('stage');
   function place(){if(!inl)return;const{o,ta}=inl;if(!S.objs.includes(o)){end();return;}const b=tboxes.get(o.id);if(!b)return;const z=S.zoom,r=svg.getBoundingClientRect(),st=stage.getBoundingClientRect();
     const L=o.size*(o.lh||1.25),n=Math.max(1,o.text.split('\n').length),ch=Math.max(1,b.height-(n-1)*L),top=b.y-(L-ch)/2,w=(b.width+o.size*.6),h=n*L;
-    const left=o.anchor==='middle'?b.x+b.width/2-w/2:o.anchor==='end'?b.x+b.width-w:b.x,ox=r.left-st.left+S.panX,oy=r.top-st.top+S.panY;
-    Object.assign(ta.style,{left:(ox+left*z)+'px',top:(oy+top*z)+'px',width:(w*z)+'px',height:(h*z)+'px',font:`${o.italic?'italic ':''}${o.weight||400} ${o.size*z}px ${o.font}`,lineHeight:(L*z)+'px',letterSpacing:((o.ls||0)/1000*o.size*z)+'px',textAlign:o.anchor==='middle'?'center':o.anchor==='end'?'right':'left',transform:o.rot?`rotate(${o.rot}deg)`:'',transformOrigin:`${(b.x+b.width/2-left)*z}px ${(b.y+b.height/2-top)*z}px`});}
+    let left=o.anchor==='middle'?b.x+b.width/2-w/2:o.anchor==='end'?b.x+b.width-w:b.x,ox=r.left-st.left+S.panX,oy=r.top-st.top+S.panY;
+    let W2=w,H2=h,T2=top;if(o.vt){W2=n*L;H2=b.height+o.size*.6;left=o.x+L/2-W2;T2=b.y-o.size*.3;}ta.style.writingMode=o.vt?'vertical-rl':'';
+    Object.assign(ta.style,{left:(ox+left*z)+'px',top:(oy+T2*z)+'px',width:(W2*z)+'px',height:(H2*z)+'px',font:`${o.italic?'italic ':''}${o.weight||400} ${o.size*z}px ${o.font}`,lineHeight:(L*z)+'px',letterSpacing:((o.ls||0)/1000*o.size*z)+'px',textAlign:o.anchor==='middle'?'center':o.anchor==='end'?'right':'left',transform:o.rot?`rotate(${o.rot}deg)`:'',transformOrigin:`${(b.x+b.width/2-left)*z}px ${(b.y+b.height/2-top)*z}px`});}
   function end(){if(!inl)return;const{o,ta,orig}=inl;inl=null;ta.remove();if(o.text!==orig){if(!o.text.trim()&&S.objs.includes(o)){S.objs.splice(S.objs.indexOf(o),1);S.sel=S.sel.filter(i=>i!==o.id);}commit();}render();}
   function edit(o,all){if(!o||o.type!=='text'||tpOf(o))return false;end();const ta=document.createElement('textarea');ta.id='inlText';ta.spellcheck=false;ta.value=o.text;
     const c=(o.fill&&o.fill.c)||'#3b82f6';ta.style.cssText='position:absolute;z-index:5;margin:0;padding:0;border:0;outline:1px dashed rgba(80,160,255,.9);outline-offset:2px;background:transparent;color:transparent;resize:none;overflow:hidden;white-space:pre;user-select:text;caret-color:'+(c.toLowerCase()==='#ffffff'?'#3b82f6':c);
@@ -2813,4 +2814,37 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
   const _do=drawOverlay;drawOverlay=function(){const x=_do.apply(this,arguments);if(window.__mwPlace||window.__fdPlace)overlay.style.visibility='hidden';else overlay.style.visibility='';return x;};
   window.aiMeshWarpUI=ui;
   const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('自由扭曲'));m[1].splice(i>=0?i+1:m[1].length,0,['網格封套（拖網格點彎曲）…','',()=>ui()]);}
+})();
+/* v254 直排文字（像向量軟體的「直式文字工具」，做法自己寫）：文字物件 `o.vt=true`。每一行變一欄、由右往左，o.x＝第一欄的中線、o.y＝字的開頭；對齊（靠左／置中／靠右）＝靠上／置中／靠下。
+   不靠瀏覽器的 SVG writing-mode（有的電腦字型沒有直排資料時字會疊在一起），自己排：`vLayout(o)` 算每個字的位置——中日韓字直立一格一字、英文數字和括號破折號轉 90°（tspan rotate="90"）、，。、放字格右上，
+   每個字一個 tspan（x、y 都寫死），所以畫面、SVG、PNG、PDF 一樣；文字轉外框用同一份位置畫到 canvas 再描。畫面上打字的透明框改成直排（textarea writing-mode）。段落文字框（自動換行）在直排時不用（拿掉 bw）。 */
+(function(){
+  const ROT=/[（）「」『』【】〔〕《》〈〉〖〗｛｝［］—–…～ー\-\(\)\[\]{}<>~_]/,CORNER=/[，。、．]/,CJK=/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u303F\uAC00-\uD7AF]/;
+  function vLayout(o){const fs=o.size,lh=fs*(o.lh||1.25),ls=(o.ls||0)/1000*fs,al={start:0,middle:.5,end:1}[o.anchor]||0;tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${fs}px ${o.font||'sans-serif'}`;tMeasure.letterSpacing='0px';
+    const out=[];String(o.text||'').split('\n').forEach((line,i)=>{const cx=o.x-i*lh,gl=[];let len=0;for(const ch of line){let t,adv;if(ch===' '||ch==='\t'){t='sp';adv=fs*.35;}else if(CJK.test(ch)&&!ROT.test(ch)){t=CORNER.test(ch)?'corner':'up';adv=fs;}else{t='rot';adv=tMeasure.measureText(ch).width;}gl.push({ch,t,adv});len+=adv+ls;}
+      let y=o.y-len*al;for(const g of gl){if(g.t==='up')out.push({ch:g.ch,x:cx-fs/2,y:y+fs*.88});else if(g.t==='corner')out.push({ch:g.ch,x:cx-fs/2+fs*.55,y:y+fs*.88-fs*.6});else if(g.t==='rot')out.push({ch:g.ch,x:cx-fs*.36,y,rot:90});y+=g.adv+ls;}});return out;}
+  const _sp=spec;spec=function(o){const r=_sp.apply(this,arguments);if(o&&o.type==='text'&&o.vt&&!tpOf(o)){r.a['text-anchor']='start';delete r.a['letter-spacing'];if(o.ul)delete r.a['text-decoration'];}return r;};
+  const _tk=tParaKey;tParaKey=function(o){return _tk(o)+(o.vt?',vt,'+[o.font,o.weight,o.italic,o.ls,o.anchor,o.y].join(','):'');};
+  const _ts=tSpanList;tSpanList=function(o){if(!o.vt)return _ts(o);const R2=v=>Math.round(v*100)/100;const L=vLayout(o);if(!L.length)return[{s:' ',a:{x:R2(o.x),y:R2(o.y)}}];return L.map(g=>{const a={x:R2(g.x),y:R2(g.y)};if(g.rot)a.rotate=g.rot;return{s:g.ch,a};});};
+  const _ot=outlineText;outlineText=function(o){if(!o||o.type!=='text'||!o.vt)return _ot.apply(this,arguments);
+    const L=vLayout(o);if(!L.length)throw new Error('這段文字沒有可以轉的筆畫');const k=clamp(220/o.size,.05,40),fs=o.size,pad=fs*.8;
+    const x0=Math.min(...L.map(g=>g.x))-pad,y0=Math.min(...L.map(g=>g.y))-fs-pad,x1=Math.max(...L.map(g=>g.x))+fs+pad,y1=Math.max(...L.map(g=>g.y))+fs+pad;
+    const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});c.width=Math.ceil((x1-x0)*k);c.height=Math.ceil((y1-y0)*k);if(c.width*c.height>36e6)throw new Error('文字太長，請分段轉外框');
+    x.font=`${o.italic?'italic ':''}${o.weight||400} ${fs*k}px ${o.font}`;x.fillStyle='#000';x.textAlign='left';x.textBaseline='alphabetic';
+    L.forEach(g=>{const X=(g.x-x0)*k,Y=(g.y-y0)*k;if(g.rot){x.save();x.translate(X,Y);x.rotate(Math.PI/2);x.fillText(g.ch,0,0);x.restore();}else x.fillText(g.ch,X,Y);});
+    const d=x.getImageData(0,0,c.width,c.height).data,m=new Uint8Array(c.width*c.height);for(let i=0;i<m.length;i++)m[i]=d[i*4+3]>=128?1:0;
+    const loops=traceMask(m,c.width,c.height,4);if(!loops.length)throw new Error('這段文字沒有可以轉的筆畫');
+    const subs=loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)})).filter(s=>s.nodes.length>2),bo=tboxes.get(o.id);
+    const n={...clone(o),type:'path',subs,name:'外框 '+o.text.slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot','vt','bw'].forEach(kk=>delete n[kk]);n.rot=0;
+    mapSubs(n,n,(px,py)=>[x0+px/k,y0+py/k]);if(o.rot&&bo)mapSubs(n,n,(px,py)=>rotP(px,py,bo.x+bo.width/2,bo.y+bo.height/2,rad(o.rot)));
+    S.objs[S.objs.indexOf(o)]=n;S.sel=[n.id];return n;};
+  function setV(objs,on){const l=objs.filter(o=>o.type==='text');if(!l.length)throw new Error('先選文字');let tp=0;l.forEach(o=>{if(tpOf(o)){tp++;return;}const b=tboxes.get(o.id);const nv=on==null?!o.vt:!!on;if(nv===!!o.vt)return;
+      if(b){/* 換方向時讓文字留在原本的位置：直排＝右上角對齊原本的右上，橫排＝左上 */if(nv){o.x=b.x+b.width-o.size/2;o.y=b.y;}else{o.x=b.x;o.y=b.y+o.size*.88;}if(o.anchor&&o.anchor!=='start'){o.anchor='start';}}
+      if(nv){if(o.bw>0)delete o.bw;o.vt=true;}else delete o.vt;});if(tp)toast('沿路徑的文字不能改直排');return l.filter(o=>!tpOf(o)).length;}
+  reg('text.vertical','文字改直排／橫排（中文直立、由右往左一欄一欄）','on（true＝直排、false＝橫排、不給＝切換）, objects（id 陣列，不給＝選取的）',a=>{a=a||{};const objs=a.objects?a.objects.map(id=>byId(+id)).filter(Boolean):selObjs();const n=setV(objs,a.on);return{changed:n,vertical:!!(objs[0]&&objs[0].vt)};});
+  try{const m=MENUS.find(m=>m[0]==='文字');if(m)m[1].push(null,['直排／橫排切換','',()=>{try{runCmd('text.vertical',{});commit();}catch(e){toast(e.message);}}]);}catch(e){}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const l=selObjs();if(l.length!==1||l[0].type!=='text'||tpOf(l[0]))return;const o=l[0],ta=document.getElementById('pText');if(!ta)return;
+    const r=el('div','row');r.className='row vtRow';const lb=el('label','','排列');const s=el('select');s.id='aiVt';s.append(new Option('橫排','h'),new Option('直排（由右往左）','v'));s.value=o.vt?'v':'h';
+    s.onchange=()=>{try{runCmd('text.vertical',{on:s.value==='v'});commit();buildProps();if(s.value==='v')toast('直排：對齊的靠左／置中／靠右＝靠上／置中／靠下');}catch(e){toast(e.message);}};r.append(lb,s);ta.after(r);}catch(e){}};
+  window.aiVertical={setV,vLayout};
 })();
