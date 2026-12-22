@@ -4386,3 +4386,54 @@ var drawCrop;
   reg('layer.lock','圖層部分鎖定：透明像素（只畫在有東西的地方）、影像像素（不能畫）、位置（不能移動）、全部','layer, alpha, pixels, position, all（true／false）',a=>{a=a||{};const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');
     for(const k of['alpha','pixels','position','all'])if(a[k]!=null)lkSet(l,k,!!a[k]);S._lbl='鎖定';return{layer:l.id,alpha:!!l.lockA,pixels:!!l.lockPx,position:!!l.lockPos,all:!!l.locked};});
 })();
+/* v322 修整、全部顯示、畫布尺寸可選位置（像 Photoshop 影像選單的「修整」「全部顯示」「版面尺寸」的錨點，做法自己寫）：
+   `reframe(x,y,w,h)`＝畫布改成文件座標 (x,y) 開始的 w×h（可以比原本大或在外面），所有圖層位置、調整圖層 amask、參考線、取樣點、路徑、智慧型物件扭曲點、
+   動畫每格、圖層構圖記的位置一起平移（以前「改畫布尺寸」沒動 amask，調整圖層的範圍會錯位，一起修）。 */
+(function(){
+  const MAXS=8192;
+  function shiftPts(p,dx,dy){return p&&{...p,x:p.x-dx,y:p.y-dy,i:p.i&&{...p.i,x:p.i.x-dx,y:p.i.y-dy},o:p.o&&{...p.o,x:p.o.x-dx,y:p.o.y-dy}};}
+  function shiftL(map,dx,dy){if(!map)return map;const o={};for(const[k,v]of Object.entries(map))o[k]=v&&v.x!=null?{...v,x:v.x-dx,y:v.y-dy}:v;return o;}
+  function reframe(x,y,w,h){x=Math.round(x);y=Math.round(y);w=Math.round(w);h=Math.round(h);if(w<1||h<1)throw new Error('畫布太小');if(w>MAXS||h>MAXS)throw new Error('畫布最大 '+MAXS+' 像素');
+    S.layers=S.layers.map(l=>{const n={...l,x:l.x-x,y:l.y-y};if(l.amask){const m=mk(w,h);m.getContext('2d').drawImage(l.amask,-x,-y);n.amask=m;}
+      if(l.so&&l.so.pts)n.so={...l.so,pts:l.so.pts.map(p=>Array.isArray(p)?[p[0]-x,p[1]-y]:{...p,x:p.x-x,y:p.y-y}),box:l.so.box&&{...l.so.box,x:l.so.box.x-x,y:l.so.box.y-y}};return n;});
+    const d={...S.doc,w,h};if(d.guides)d.guides=d.guides.map(g=>({...g,p:g.p-(g.o==='v'?x:y)}));if(Array.isArray(d.samplers))d.samplers=d.samplers.map(s=>({...s,x:s.x-x,y:s.y-y}));
+    if(Array.isArray(d.paths))d.paths=d.paths.map(p=>({...p,pts:(p.pts||[]).map(q=>shiftPts(q,x,y))}));
+    if(d.anim&&d.anim.frames)d.anim={...d.anim,frames:d.anim.frames.map(f=>({...f,L:shiftL(f.L,x,y)}))};if(Array.isArray(d.comps))d.comps=d.comps.map(c=>({...c,L:shiftL(c.L,x,y)}));
+    S.doc=d;S.selA=null;S.crop=null;if(S.pen&&S.pen.pts)S.pen={...S.pen,pts:S.pen.pts.map(q=>shiftPts(q,x,y))};if(typeof dirty==='function')dirty();return{w,h,dx:-x,dy:-y};}
+  function composite(noBg){const c=mk(S.doc.w,S.doc.h),ob=S.doc.bgOn;if(noBg)S.doc.bgOn=false;try{renderDoc(c,1);}finally{S.doc.bgOn=ob;}return c;}
+  function trimBox(o){o=o||{};const mode=o.mode||'transparent',tol=Math.max(0,Math.min(255,o.tolerance==null?8:+o.tolerance));const c=composite(mode==='transparent');const W=c.width,H=c.height,d=c.getContext('2d').getImageData(0,0,W,H).data;
+    let ref=null;if(mode!=='transparent'){const i=mode==='bottomright'?((H-1)*W+W-1)*4:0;ref=[d[i],d[i+1],d[i+2],d[i+3]];}
+    const keep=mode==='transparent'?(i=>d[i+3]>tol):(i=>Math.abs(d[i]-ref[0])>tol||Math.abs(d[i+1]-ref[1])>tol||Math.abs(d[i+2]-ref[2])>tol||Math.abs(d[i+3]-ref[3])>tol);
+    let x0=W,y0=H,x1=-1,y1=-1;for(let y=0;y<H;y++){let r=y*W*4,any=false;for(let x=0;x<W;x++,r+=4)if(keep(r)){any=true;if(x<x0)x0=x;if(x>x1)x1=x;}if(any){if(y<y0)y0=y;y1=y;}}
+    if(x1<0)throw new Error(mode==='transparent'?'整張都是透明的，沒有東西可以留':'整張都是同一個顏色');
+    const side=k=>o[k]!==false;return{x:side('left')?x0:0,y:side('top')?y0:0,x2:side('right')?x1+1:W,y2:side('bottom')?y1+1:H};}
+  function trim(o){const b=trimBox(o);if(b.x===0&&b.y===0&&b.x2===S.doc.w&&b.y2===S.doc.h)return{changed:false,w:S.doc.w,h:S.doc.h};const r=reframe(b.x,b.y,b.x2-b.x,b.y2-b.y);S._lbl='修整';return{changed:true,...r};}
+  function revealBox(){let x0=0,y0=0,x1=S.doc.w,y1=S.doc.h;for(const l of S.layers){if(!l.visible||l.type==='adjust'||l.type==='group'||l.qm)continue;const b=contentBox(l);x0=Math.min(x0,b.x0);y0=Math.min(y0,b.y0);x1=Math.max(x1,b.x1);y1=Math.max(y1,b.y1);}
+    return{x:Math.floor(x0),y:Math.floor(y0),w:Math.ceil(x1)-Math.floor(x0),h:Math.ceil(y1)-Math.floor(y0)};}
+  function revealAll(){const b=revealBox();if(b.x===0&&b.y===0&&b.w===S.doc.w&&b.h===S.doc.h)return{changed:false,w:S.doc.w,h:S.doc.h};const r=reframe(b.x,b.y,b.w,b.h);S._lbl='全部顯示';return{changed:true,...r};}
+  const ANC={tl:[0,0],t:[.5,0],tr:[1,0],l:[0,.5],c:[.5,.5],r:[1,.5],bl:[0,1],b:[.5,1],br:[1,1]};
+  function canvasSize(o){o=o||{};const rel=!!o.relative;let w=o.w==null||o.w===''?S.doc.w:+o.w,h=o.h==null||o.h===''?S.doc.h:+o.h;if(rel){w=S.doc.w+(o.w==null||o.w===''?0:+o.w);h=S.doc.h+(o.h==null||o.h===''?0:+o.h);}
+    if(!isFinite(w)||!isFinite(h))throw new Error('寬高要是數字');const A=ANC[o.anchor||'c'];if(!A)throw new Error('anchor 要是 tl t tr l c r bl b br');
+    const x=(S.doc.w-w)*A[0],y=(S.doc.h-h)*A[1];const r=reframe(x,y,w,h);if(o.color){S.doc={...S.doc,bg:hexOk(o.color,S.doc.bg),bgOn:true};}S._lbl='畫布尺寸 '+Math.round(w)+'×'+Math.round(h);return r;}
+  window.psCanvasOps={reframe,trim,trimBox,revealAll,revealBox,canvasSize};
+  reg('image.trim','修整：把四邊透明或同一個顏色的地方裁掉','mode（transparent 透明／topleft 左上角的顏色／bottomright 右下角的顏色）, tolerance（0-255，預設 8）, top, bottom, left, right（false＝那一邊不裁）',a=>trim(a||{}));
+  reg('image.revealAll','全部顯示：畫布放大到包住所有圖層（拖到畫面外的部分也看得到）','',()=>revealAll());
+  reg('canvas.size','改畫布尺寸（可選原本的東西放在哪個位置）','w, h（像素）, relative（true＝在原本上面加減）, anchor（tl t tr l c r bl b br，預設 c 中間）, color（新的地方的底色，不給＝照目前背景）',a=>canvasSize(a||{}));
+  function trimUI(){rabyChoose('修整：裁掉四邊的…',[['transparent','透明的地方','去背後留下剛好包住東西的大小'],['topleft','跟左上角一樣的顏色','例如白底的產品圖，把多的白邊裁掉'],['bottomright','跟右下角一樣的顏色','']]).then(m=>{if(!m)return;try{const r=trim({mode:m});if(!r.changed){toast('四邊沒有可以裁的地方');return;}commit();buildProps();fit();toast('已修整成 '+r.w+'×'+r.h);}catch(e){toast(e.message);}});}
+  function sizeUI(){const d=el('dialog','csDlg');d.style.cssText='padding:18px;border-radius:14px;min-width:300px';const st=JSON.parse(localStorage.getItem('raby_ps_csz')||'{}');let anc=st.anchor||'c';
+    d.innerHTML='<h3 style="margin:0 0 10px">畫布尺寸</h3><div style="color:var(--mut);font-size:12px;margin-bottom:8px">目前 '+S.doc.w+'×'+S.doc.h+'。圖層大小不變，只改畫布（加大＝四周多出空白，變小＝裁掉）</div>'+
+      '<label style="display:flex;gap:8px;align-items:center;margin:6px 0">寬 <input id="csW" type="number" style="width:90px"> 高 <input id="csH" type="number" style="width:90px"></label>'+
+      '<label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input id="csRel" type="checkbox">在原本的大小上加減（例如寬 200＝左右共多 200）</label><div style="margin:8px 0 4px">原本的東西放在</div><div id="csAnc" style="display:grid;grid-template-columns:repeat(3,34px);gap:4px"></div>'+
+      '<div id="csInfo" style="color:var(--mut);font-size:12px;margin-top:8px"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="csNo">取消</button><button id="csOk" class="pri">確定</button></div>';
+    document.body.append(d);const W=d.querySelector('#csW'),H=d.querySelector('#csH'),R=d.querySelector('#csRel'),G=d.querySelector('#csAnc'),I=d.querySelector('#csInfo');R.checked=!!st.rel;
+    const setV=()=>{W.value=R.checked?0:S.doc.w;H.value=R.checked?0:S.doc.h;};setV();
+    const info=()=>{const w=R.checked?S.doc.w+(+W.value||0):+W.value,h=R.checked?S.doc.h+(+H.value||0):+H.value;I.textContent='新的大小 '+w+'×'+h+(w<S.doc.w||h<S.doc.h?'（會裁掉一部分）':'');};
+    const drawA=()=>{G.textContent='';Object.keys(ANC).forEach(k=>{const b=el('button','',k===anc?'●':'');b.dataset.a=k;b.style.cssText='width:34px;height:34px;padding:0';b.onclick=()=>{anc=k;drawA();};G.append(b);});};drawA();info();
+    W.oninput=H.oninput=info;R.onchange=()=>{setV();info();};const close=()=>{d.close();d.remove();};d.querySelector('#csNo').onclick=close;d.addEventListener('cancel',close);
+    d.querySelector('#csOk').onclick=()=>{try{const r=canvasSize({w:W.value,h:H.value,relative:R.checked,anchor:anc});localStorage.setItem('raby_ps_csz',JSON.stringify({anchor:anc,rel:R.checked}));close();commit();buildProps();fit();toast('畫布 '+r.w+'×'+r.h);}catch(e){toast(e.message);}};d.showModal();}
+  window.psCanvasOps.trimUI=trimUI;window.psCanvasOps.sizeUI=sizeUI;
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);if(sel())return;const P=$('#props'),h=[...P.querySelectorAll('h4')].find(x=>x.textContent==='畫布');if(!h)return;const b=el('div','btns');
+    b.append(uiBtn('畫布尺寸…',sizeUI,'Ctrl+Alt+C：改畫布大小，可選原本的東西靠哪邊'),uiBtn('修整…',trimUI,'裁掉四邊透明或同色的地方'),uiBtn('全部顯示',()=>{try{const r=revealAll();if(!r.changed){toast('所有圖層都已經在畫布裡');return;}commit();buildProps();fit();toast('畫布變成 '+r.w+'×'+r.h);}catch(e){toast(e.message);}},'畫布放大到包住所有圖層'));
+    const tip=P.querySelector('p');if(tip)P.insertBefore(b,tip);else P.append(b);};
+  addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.altKey&&!e.shiftKey&&(e.key==='c'||e.key==='C'||e.code==='KeyC')){const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;e.preventDefault();e.stopImmediatePropagation();sizeUI();}},true);
+})();
