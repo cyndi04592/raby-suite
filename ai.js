@@ -2602,3 +2602,46 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   reg('pathfinder.crop','形狀運算 裁切：最上面的形狀當範圍，只留下面在範圍裡的部分','objects',a=>run('crop',a&&a.objects));
   window.aiPfx={run,islands};
 })();
+/* v230 字符面板（特殊符號）＋標點整理：文字選單「字符（特殊符號）…」（Alt+Shift+F11）。
+   在畫面上打字時點符號＝插在游標的地方（記住最後的游標位置，因為點面板會結束打字，插好再打開繼續打）；選了文字物件＝加在最後；都沒有＝新增一個文字。 */
+(function(){
+  const CAT=[['常用','© ® ™ ° ± × ÷ • · … — – ‰ § ¶ † ‡ № ℃ ℉ µ ∞ ≈ ≠ ≤ ≥ ※ 〃'],['中文標點','「 」 『 』 《 》 〈 〉 【 】 〔 〕 （ ） ， 。 、 ； ： ？ ！ ⋯ — ～ ‧ ・ ﹏ ＿'],['箭頭','← → ↑ ↓ ↔ ↕ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇑ ⇓ ⇔ ➜ ➔ ➤ ▶ ◀ ▲ ▼ ↺ ↻ ⤴ ⤵'],['形狀','★ ☆ ♥ ♡ ◆ ◇ ● ○ ◎ ■ □ ▲ △ ▼ ▽ ◢ ◣ ◤ ◥ ✦ ✧ ✱ ✳ ❖ ✓ ✔ ✗ ✘ ☐ ☑ ☒'],['圈數字','① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ ⑪ ⑫ ⑬ ⑭ ⑮ ⑯ ⑰ ⑱ ⑲ ⑳ ❶ ❷ ❸ ❹ ❺ ❻ ❼ ❽ ❾ ❿ Ⓐ Ⓑ Ⓒ'],['上下標分數','¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁰ ⁺ ⁻ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ ₀ ½ ⅓ ⅔ ¼ ¾ ⅛ ⅜ ⅝ ⅞'],['貨幣數學','$ ¢ £ ¥ € ₩ ฿ ₫ ₹ ∑ √ ∫ π Δ Ω α β γ θ λ μ σ ∠ ⊥ ∥ ∴ ∵ ∈ ∩ ∪'],['羅馬數字','Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ Ⅵ Ⅶ Ⅷ Ⅸ Ⅹ Ⅺ Ⅻ ⅰ ⅱ ⅲ ⅳ ⅴ ⅵ ⅶ ⅷ ⅸ ⅹ']];
+  const RK='raby_ai_glyphs';const recent=()=>{try{return JSON.parse(localStorage.getItem(RK)||'[]');}catch(e){return[];}};
+  function remember(ch){const r=[ch,...recent().filter(x=>x!==ch)].slice(0,24);try{localStorage.setItem(RK,JSON.stringify(r));}catch(e){}}
+  let last=null;/* {id,s,e,t} 最後一次在畫面上打字的位置 */
+  const track=()=>{const ta=document.getElementById('inlText');if(!ta)return;const o=S.objs.find(x=>x.type==='text'&&S.sel.includes(x.id));if(o)last={id:o.id,s:ta.selectionStart,e:ta.selectionEnd,t:Date.now()};};
+  ['keyup','input','pointerup','select','focusin'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target&&e.target.id==='inlText')setTimeout(track,0);},true));
+  function insert(ch,objId){ch=String(ch||'');if(!ch)throw new Error('沒有符號');let o=null,s=null,e=null;
+    if(objId!=null)o=S.objs.find(x=>x.id===+objId||x.name===objId);
+    else if(last&&Date.now()-last.t<20000){o=S.objs.find(x=>x.id===last.id);if(o){s=last.s;e=last.e;}}
+    if(!o){const so=selObjs().find(x=>x.type==='text');if(so)o=so;}
+    if(o&&o.type!=='text')throw new Error('請選文字物件');
+    if(!o){runCmd('text.add',{text:ch,x:50,y:50,size:10});remember(ch);return {new:true,id:S.sel[0]};}
+    const t=String(o.text||''),fromCaret=s!=null;if(s==null||s>t.length){s=e=t.length;}o.text=t.slice(0,s)+ch+t.slice(e);S.sel=[o.id];remember(ch);const pos=s+ch.length;last=fromCaret?{id:o.id,s:pos,e:pos,t:Date.now()}:null;return {id:o.id,text:o.text,caret:pos,atCaret:fromCaret};}
+  let pan=null;
+  function ui(){if(pan){pan.remove();pan=null;return;}pan=document.createElement('div');pan.className='glPan';pan.style.cssText='position:fixed;right:320px;top:110px;width:330px;max-height:72vh;overflow:auto;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;box-shadow:var(--sh3,0 8px 30px #0008);padding:10px;z-index:80;font-size:13px';document.body.append(pan);draw(0);}
+  let cat=0;
+  function draw(c){if(!pan)return;if(c!=null)cat=c;pan.textContent='';const h=document.createElement('div');h.style.cssText='display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px';h.append('字符（特殊符號）');const x=document.createElement('button');x.textContent='✕';x.onclick=ui;h.append(x);pan.append(h);
+    const tip=document.createElement('div');tip.style.cssText='font-size:11px;opacity:.65;margin-bottom:6px';tip.textContent='正在打字時點一下＝插在游標的地方；選了文字＝加在最後；沒選＝新增一個文字。';pan.append(tip);
+    const tabs=document.createElement('div');tabs.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px';const R=recent();const cats=R.length?[['最近用過',R.join(' ')],...CAT]:CAT;cats.forEach(([n],i)=>{const b=document.createElement('button');b.textContent=n;b.className='glTab';if(i===cat)b.style.cssText='background:var(--acc,#ff7a00);color:#fff';b.onclick=()=>draw(i);tabs.append(b);});pan.append(tabs);
+    const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(8,1fr);gap:3px';const list=(cats[cat]||cats[0])[1].split(' ').filter(Boolean);
+    list.forEach(ch=>{const b=document.createElement('button');b.className='glyph';b.textContent=ch;b.title='U+'+ch.codePointAt(0).toString(16).toUpperCase().padStart(4,'0');b.style.cssText='font-size:18px;height:34px;padding:0';
+      b.onclick=()=>{try{const r=insert(ch);commit();if(!r.new){const o=S.objs.find(x=>x.id===r.id);if(o&&r.atCaret&&window.__ai&&__ai.inlineEdit){__ai.inlineEdit(o,false);const ta=document.getElementById('inlText');if(ta){ta.setSelectionRange(r.caret,r.caret);}}}if(cat===0&&recent().length)draw(0);}catch(er){toast(er.message);}};g.append(b);});pan.append(g);
+    const own=document.createElement('div');own.style.cssText='display:flex;gap:4px;margin-top:8px';const inp=document.createElement('input');inp.placeholder='貼上或打其他符號';inp.style.flex='1';const ok=document.createElement('button');ok.textContent='插入';ok.onclick=()=>{if(!inp.value)return;try{insert(inp.value);commit();inp.value='';}catch(er){toast(er.message);}};own.append(inp,ok);pan.append(own);}
+  /* 標點整理 */
+  const CJK=/[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+  function punct(t,mode){let s=String(t);const both=mode==='both';
+    if(mode==='cjk'||both){s=s.replace(/\.\.\.|。。。|…{2,}/g,'…').replace(/--/g,'—');const FW={',':'，','.':'。','?':'？','!':'！',':':'：',';':'；','(':'（',')':'）'};
+      s=s.replace(/[,.?!:;()]/g,(m,i)=>{const a=s[i-1]||'',b=s[i+1]||'';if(m==='.'&&/\d/.test(a)&&/\d/.test(b))return m;if(m===':'&&/\d/.test(a)&&/\d/.test(b))return m;return (CJK.test(a)||CJK.test(b))?FW[m]:m;});
+      s=s.replace(/([\u3400-\u9fff])\s+([\u3400-\u9fff])/g,'$1$2');}
+    if(mode==='smart'||both){let dq=0,sq=0;s=s.replace(/"|'/g,(m,i)=>{const a=s[i-1]||'',b=s[i+1]||'';const cj=CJK.test(a)||CJK.test(b);
+      if(m==='"'){dq^=1;return cj?(dq?'「':'」'):(dq?'“':'”');}if(/[A-Za-z0-9]/.test(a)&&/[A-Za-z]/.test(b))return '’';sq^=1;return cj?(sq?'『':'』'):(sq?'‘':'’');});}
+    return s;}
+  function punctObjs(mode,ids){const list=(ids&&ids.length?S.objs.filter(o=>ids.includes(o.id)):selObjs().length?selObjs():S.objs).filter(o=>o.type==='text');let n=0;list.forEach(o=>{const t=punct(o.text,mode);if(t!==o.text){o.text=t;n++;}});return {changed:n,total:list.length};}
+  try{const m=MENUS.find(m=>m[0]==='文字');if(m)m[1].push(null,['字符（特殊符號）…','Alt+Shift+F11',ui],['標點整理（全形標點、引號、刪節號）…','',async()=>{const v=await rabyChoose('標點整理',[['cjk','中文標點變全形','中文旁邊的 , . ? ! : ; ( ) 變成 ，。？！：；（），... 變 …，-- 變 —，中文字之間多的空白拿掉'],['smart','引號變正式引號','英文用 “ ” ‘ ’，中文用「」『』'],['both','兩個都做','']]);if(!v)return;const r=punctObjs(v,null);if(r.changed){S._lbl='標點整理';commit();}toast(r.total?('改了 '+r.changed+' 個文字（共 '+r.total+' 個）'):'沒有文字可以整理');}]);}catch(e){}
+  addEventListener('keydown',e=>{if(e.key==='F11'&&e.altKey&&e.shiftKey){e.preventDefault();ui();}},true);
+  reg('glyph.insert','插入特殊符號（字符）','char（符號）, object（文字物件 id，不給＝正在打字的地方或選取的文字，都沒有就新增）',a=>insert(a.char,a.object));
+  reg('glyph.list','列出字符面板的分類和符號','',()=>CAT.map(([n,s])=>({name:n,chars:s.split(' ')})));
+  reg('text.punctuation','標點整理：中文標點變全形、引號變正式引號','mode（cjk／smart／both）, objects（不給＝選取的，沒選＝全部文字）',a=>{const r=punctObjs(a.mode||'both',a.objects);if(r.changed)S._lbl='標點整理';return r;});
+  window.aiGlyph={insert,punct,ui};
+})();
