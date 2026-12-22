@@ -1916,7 +1916,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   reg('clip.slip','內滑：位置長度不變，換素材裡前後的內容','clip、delta（秒，正＝片段往右拖＝看到更前面的內容）',one('slip',0));
   reg('clip.slide','外滑：內容不變，在前後片段之間移動','clip、delta（秒）',one('slide',0));
   // 介面：分割按鈕前面一組工具
-  const css=document.createElement('style');css.textContent=`#etools{display:inline-flex;gap:2px;background:var(--field,#222);border-radius:var(--r2,8px);padding:2px}#etools button{padding:3px 7px;min-width:0;font-size:12px;background:transparent;border:0}#etools button.on{background:var(--acc,#9b6cff);color:#fff}
+  const css=document.createElement('style');css.textContent=`#etools{display:inline-flex;gap:2px;background:var(--field,#222);border-radius:var(--r2,8px);padding:2px}#etools button{padding:3px 7px;min-width:0;font-size:12px;background:transparent;border:0}#etools button.on{background:var(--acc,#9b6cff);color:var(--onacc,#fff)}
 #trimTip{position:fixed;z-index:99;display:none;background:#000c;color:#fff;font:12px ui-monospace,monospace;padding:3px 8px;border-radius:6px;pointer-events:none}
 #tlScroll[data-etool=ripple] .clip .hl,#tlScroll[data-etool=ripple] .clip .hr{background:#f5c84288}#tlScroll[data-etool=roll] .clip .hl,#tlScroll[data-etool=roll] .clip .hr{background:#ff6b6b88}#tlScroll[data-etool=slip] .clip,#tlScroll[data-etool=slide] .clip{cursor:ew-resize}`;document.head.append(css);
   const tip=document.createElement('div');tip.id='trimTip';document.body.append(tip);
@@ -2499,7 +2499,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const SZ=[['same','跟目前一樣'],['1920x1080','橫式 16:9'],['1080x1920','直式 9:16'],['1080x1080','方形 1:1'],['1080x1350','直式 4:5'],['3840x2160','4K 16:9']];
   function bar(){B.textContent='';
     all().forEach(s=>{const t=document.createElement('button');t.className='seqTab';t.dataset.id=s.id;t.textContent=s.name;t.title=`${s.name}（${s.w}×${s.h}，${s.clips.length} 段）\n點一下切換、點兩下改名、右鍵刪除`;
-      t.style.cssText='font-size:12px;padding:2px 10px;border-radius:8px;white-space:nowrap;'+(s.id===P.seqCur?'background:var(--acc,#9b6bff);color:#fff':'');
+      t.style.cssText='font-size:12px;padding:2px 10px;border-radius:8px;white-space:nowrap;'+(s.id===P.seqCur?'background:var(--acc,#9b6bff);color:var(--onacc,#fff)':'');
       t.onclick=()=>{try{switchTo(s.id);}catch(e){toast(e.message);}};t.ondblclick=async()=>{const n=await rabyAsk('序列名字',s.name);if(n){try{rename(s.id,n);}catch(e){toast(e.message);}}};
       t.oncontextmenu=async e=>{e.preventDefault();if(!P.seqs.length)return toast('至少要留一個序列');if(await rabyConfirm('刪掉序列「'+s.name+'」？（素材不會被刪）'))remove(s.id);};B.append(t);});
     const add=document.createElement('button');add.id='seqAdd';add.textContent='＋';add.title='新增序列（空白、複製成直式、橫式、方形）';add.style.cssText='font-size:12px;padding:2px 8px;white-space:nowrap';
