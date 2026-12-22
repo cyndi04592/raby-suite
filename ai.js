@@ -1075,7 +1075,7 @@ addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTARE
 /* --- 選單補上新功能 --- */
 (function(){const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));
   M['文字'].push(null,['文字沿路徑（選一個文字和一條路徑）','',()=>{const l=selObjs(),t=l.find(o=>o.type==='text'),p=l.find(o=>o.type!=='text'&&o.type!=='image');textOnPath(t,p);commit();}],['脫離路徑','',()=>{textOffPath(txtSel()[0]);commit();}],['轉成外框（變成可以改的形狀）','Ctrl+Shift+O',()=>{const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(outlineText);commit();toast('已轉成外框');}]);
-  M['物件'].push(null,['新增圖層','',()=>{addLayer();commit();}],['移到目前圖層','',()=>{toLayer(S.curL);commit();}],['新增畫板…','',addBoardUI],['全部畫板匯出 PNG','',()=>exportAllBoards('png')],['全部畫板匯出 SVG','',()=>exportAllBoards('svg')]);
+  M['物件'].push(null,['新增圖層','',()=>{addLayer();commit();}],['移到目前圖層','',()=>{toLayer(S.curL);commit();}],['新增畫板…','',addBoardUI],['全部畫板匯出 PNG','',()=>exportAllBoards('png')],['全部畫板匯出 SVG','',()=>exportAllBoards('svg')],['匯出選取的物件（每個一個檔）…','',()=>window.assetUI&&assetUI()]);
   M['檢視'].push(null,['筆刷','B',()=>setTool('brush')],['橡皮擦','E',()=>setTool('eraser')],['剪刀','C',()=>setTool('scissors')],['形狀組合','Shift+M',()=>setTool('builder')]);})();
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&rabyKey(e)==='o'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();e.stopImmediatePropagation();try{const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(outlineText);commit();toast('已轉成外框');}catch(er){toast(er.message);}}},true);
 
@@ -1294,7 +1294,7 @@ reg('stroke.outline','線條轉成形狀（外框化筆畫）：把選取物件�
       txt&&['文字轉成外框（建立外框）','Ctrl+Shift+O',outlineSelText],strk&&['線條轉成形狀（外框化筆畫）','',outlineSelStroke],has&&l.some(o=>['rect','ellipse','path'].includes(o.type))&&['位移路徑…','',offsetUI],has&&l.some(o=>o.type==='rect'||o.type==='ellipse')&&['轉成路徑','',()=>{convertSel();commit();}],(txt||strk)&&null,
       l.length>1&&['群組','Ctrl+G',groupSel],has&&l.some(o=>o.g)&&['解散群組','Ctrl+Shift+G',ungroupSel],l.length>1&&['建立剪裁遮色片','Ctrl+7',makeClip],
       has&&['移到最上面','Ctrl+Shift+]',()=>order('top')],has&&['上移一層','Ctrl+]',()=>order('up')],has&&['下移一層','Ctrl+[',()=>order('down')],has&&['移到最下面','Ctrl+Shift+[',()=>order('bot')],null,
-      has&&['水平翻轉','',()=>flip(true)],has&&['垂直翻轉','',()=>flip(false)],has&&['鎖定','Ctrl+2',lockSel],has&&['隱藏','Ctrl+3',hideSel],has&&['刪除','Delete',()=>{S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];commit();}],
+      has&&['匯出選取的物件（每個一個檔）…','',()=>window.assetUI&&assetUI()],null,has&&['水平翻轉','',()=>flip(true)],has&&['垂直翻轉','',()=>flip(false)],has&&['鎖定','Ctrl+2',lockSel],has&&['隱藏','Ctrl+3',hideSel],has&&['刪除','Delete',()=>{S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];commit();}],
       !has&&['全選','Ctrl+A',()=>setSel(S.objs.filter(o=>V(o)&&!Lk(o)).map(o=>o.id))]].filter(x=>x!==false&&x!==undefined);
     m=document.createElement('div');m.className='ctxMenu';m.style.cssText=`position:fixed;z-index:50;left:${e.clientX}px;top:${e.clientY}px;min-width:220px;padding:6px;background:var(--panel2,#26262a);border:1px solid var(--line,#ffffff14);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 10px 30px #0008);font-size:13px`;
     let lastSep=true;items.forEach(it=>{if(!it){if(!lastSep){const hr=document.createElement('div');hr.style.cssText='height:1px;background:var(--line,#ffffff14);margin:4px 2px';m.append(hr);lastSep=true;}return;}lastSep=false;
@@ -1916,3 +1916,31 @@ function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=
   overlay.append(sv('line',{x1:ax,y1:ay,x2:bx,y2:by,...P}));if(v){overlay.append(sv('line',{x1:ax-e,y1:ay,x2:ax+e,y2:ay,...P}),sv('line',{x1:bx-e,y1:by,x2:bx+e,y2:by,...P}));}else{overlay.append(sv('line',{x1:ax,y1:ay-e,x2:ax,y2:ay+e,...P}),sv('line',{x1:bx,y1:by-e,x2:bx,y2:by+e,...P}));}
   const t=String(g.t),w=(t.length*6.5+8)*u,h=15*u,cx=(ax+bx)/2,cy=(ay+by)/2;overlay.append(sv('rect',{x:cx-w/2,y:cy-h/2,width:w,height:h,rx:4*u,fill:col,'pointer-events':'none'}));
   const tx=sv('text',{x:cx,y:cy+4*u,'font-size':11*u,'font-weight':600,'font-family':'sans-serif','text-anchor':'middle',fill:'#fff','pointer-events':'none'});tx.textContent=t;overlay.append(tx);}
+
+/* v112：匯出選取的物件（像向量軟體的「資產匯出」）：選取的每個物件（群組算一個）各自存成一個檔，裁到物件大小（含線條粗細、陰影外光暈的範圍），
+   PNG／JPG 可同時出 1x、2x、3x（檔名加 @2x），也可存 SVG；檔名用物件名稱，重複的加編號，多個檔打包成 ZIP。`exportAssets(objs,o)`、`assetUI()`、指令 export.assets。 */
+(function(){
+  const safe=n=>String(n||'').replace(/[\\/:*?"<>|]/g,'').trim().slice(0,40);
+  function padOf(list){let p=0;for(const o of list){let q=0;if(o.stroke&&o.stroke.on)q=Math.max(q,(+o.stroke.w||0)/2+1);if(o.sh&&o.sh.on)q=Math.max(q,Math.max(Math.abs(+o.sh.dx||0),Math.abs(+o.sh.dy||0))+(+o.sh.blur||0)*1.5+2);if(o.type==='text')q=Math.max(q,(+o.size||20)*.25+(o.italic?(+o.size||20)*.2:0));
+      if(o.fx){if(o.fx.blur)q=Math.max(q,o.fx.blur*2.5);if(o.fx.gl)q=Math.max(q,(o.fx.gr||10)*2.5);}if(o.ap)o.ap.forEach(a=>{q=Math.max(q,(a.w||0)/2+Math.abs(a.dx||0)+Math.abs(a.dy||0)+1);});p=Math.max(p,q);}return Math.ceil(p);}
+  function unitName(u,i){const g=u.length>1||u[0].g;let n=g?(u.find(o=>o.name&&!/^(路徑|矩形|橢圓|形狀) \d+$/.test(o.name))||{}).name:u[0].name;if(!n&&u[0].type==='text')n=String(u[0].text||'').split('\n')[0];return safe(n)||('物件'+(i+1));}
+  function svgOf(u,b,bg){const keep=S.objs,bgk=S.doc.bgOn,masks=keep.filter(o=>o.isMask&&u.some(x=>x.clipBy===o.id));let t;try{S.objs=keep.filter(o=>u.includes(o)||masks.includes(o));S.doc.bgOn=!!bg;t=toSVG({x:b.x,y:b.y,w:b.w,h:b.h,name:''},0);}finally{S.objs=keep;S.doc.bgOn=bgk;}return t;}
+  async function raster(svgTxt,w,h,k,fmt){const u=URL.createObjectURL(new Blob([svgTxt],{type:'image/svg+xml'})),im=new Image();try{im.src=u;await im.decode();}finally{setTimeout(()=>URL.revokeObjectURL(u),2000);}
+    const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const x=c.getContext('2d');if(fmt==='jpg'){x.fillStyle='#ffffff';x.fillRect(0,0,c.width,c.height);}x.drawImage(im,0,0,c.width,c.height);
+    return await new Promise(r=>c.toBlob(r,fmt==='jpg'?'image/jpeg':'image/png',.92));}
+  async function exportAssets(objs,o={}){const list=(objs||selObjs()).filter(x=>V(x)&&!x.isMask);if(!list.length)throw new Error('先選要匯出的物件');const units=alignUnits(list),fmt=o.format||'png',scales=(o.scales&&o.scales.length?o.scales:[1]).map(Number).filter(k=>k>0&&k<=8),extra=Math.max(0,+o.pad||0),files=[],used=new Map();
+    for(let i=0;i<units.length;i++){const u=units[i],b0=aabb(u);if(!(b0.w>0||b0.h>0))continue;const p=padOf(u)+extra,b={x:b0.x-p,y:b0.y-p,w:Math.max(1,b0.w+2*p),h:Math.max(1,b0.h+2*p)};
+      let nm=unitName(u,i);const c=used.get(nm)||0;used.set(nm,c+1);if(c)nm+='-'+(c+1);const svgTxt=svgOf(u,b,fmt==='jpg'?false:!!o.bg);
+      if(fmt==='svg'){files.push({name:nm+'.svg',blob:new Blob([svgTxt],{type:'image/svg+xml'})});continue;}
+      for(const k of scales){const bl=await raster(svgTxt,b.w,b.h,k,fmt);if(bl)files.push({name:nm+(k!==1?'@'+k+'x':'')+'.'+fmt,blob:bl,w:Math.round(b.w*k),h:Math.round(b.h*k)});}}
+    if(!files.length)throw new Error('沒有東西可以匯出');if(!o.noDownload){if(files.length>1&&o.zip!==false&&window.rabyZip)download(await rabyZip(files),'物件匯出-'+stamp()+'.zip');else for(const f of files){download(f.blob,f.name);await new Promise(r=>setTimeout(r,250));}}
+    return files;}
+  window.exportAssets=exportAssets;
+  reg('export.assets','匯出選取的物件，每個（群組算一個）各存一個檔','format（png、jpg、svg）, scales（倍數陣列，例如 [1,2,3]）, pad（四邊多留幾像素）, bg（true＝含畫板底色）, zip（預設 true）, noDownload',async a=>{const f=await exportAssets(null,a||{});return f.map(x=>({name:x.name,w:x.w,h:x.h,size:x.blob.size}));});
+  window.assetUI=function(){const l=selObjs();if(!l.length)return toast('先選要匯出的物件（可以一次選很多個）');const n=alignUnits(l).length,P=JSON.parse(localStorage.getItem('raby_ai_asset')||'{}');
+    const d=document.createElement('dialog');d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:16px;padding:16px;min-width:320px';
+    d.innerHTML=`<b>匯出選取的 ${n} 個物件（每個一個檔）</b><div style="display:grid;grid-template-columns:auto 1fr;gap:8px 10px;margin:12px 0;align-items:center"><span>格式</span><select id="asF"><option value="png">PNG（透明背景）</option><option value="jpg">JPG（白底）</option><option value="svg">SVG（向量）</option></select><span>倍數</span><span id="asK"><label><input type="checkbox" value="1"> 1x</label> <label><input type="checkbox" value="2"> 2x</label> <label><input type="checkbox" value="3"> 3x</label></span><span>四邊留白</span><input type="number" id="asP" min="0" max="200" value="${P.p||0}"><span></span><label><input type="checkbox" id="asZ" ${P.z===false?'':'checked'}> 多個檔打包成一個 ZIP</label></div><div style="color:var(--mut,#aaa);font-size:12px">檔名用物件名稱（物件清單裡可以改名）。線條、陰影、外光暈會自動留夠空間。</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="asC">取消</button><button id="asG" class="pri">匯出</button></div>`;
+    document.body.append(d);d.querySelector('#asF').value=P.f||'png';const ks=P.k||[1,2];d.querySelectorAll('#asK input').forEach(c=>c.checked=ks.includes(+c.value));d.showModal();d.querySelector('#asC').onclick=()=>{d.close();d.remove();};
+    d.querySelector('#asG').onclick=async()=>{const f=d.querySelector('#asF').value,k=[...d.querySelectorAll('#asK input')].filter(c=>c.checked).map(c=>+c.value),p=+d.querySelector('#asP').value||0,z=d.querySelector('#asZ').checked;if(f!=='svg'&&!k.length)return toast('至少勾一個倍數');
+      localStorage.setItem('raby_ai_asset',JSON.stringify({f,k,p,z}));d.close();d.remove();try{const r=await exportAssets(null,{format:f,scales:k,pad:p,zip:z});toast('已匯出 '+r.length+' 個檔');}catch(e){toast(e.message);}};};
+})();
