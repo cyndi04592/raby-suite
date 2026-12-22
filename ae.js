@@ -91,11 +91,11 @@ reg('key.set','在指定秒數設關鍵影格，讓數值隨時間變化','layer
 reg('key.clear','清掉某個屬性的所有關鍵影格','layer, prop',a=>{const l=cmdLayer(a);if(l.kf[a.prop]){l[a.prop]=val(l,a.prop,C.t);delete l.kf[a.prop];}});
 reg('comp.set','設定整支動畫','dur（總長度秒數 1-60）, bg（背景色）, bg2（漸層第二色，空字串表示不要漸層）, size（"9:16"、"16:9"、"1:1"、"4:5"）',a=>{if(a.dur!=null){const d=num(a.dur,1,60,6),old=C.dur;C.dur=d;C.layers.forEach(l=>{if(l.out>=old-.01||l.out>d)l.out=d;if(l.in>=d)l.in=Math.max(0,d-.5);});C.t=Math.min(C.t,d);}if(a.bg)C.bg=hexOk(a.bg,C.bg);if(a.bg2!=null)C.bg2=a.bg2===''?'':hexOk(a.bg2,C.bg2);
   if(a.size){const m={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080],'4:5':[1080,1350]}[a.size];if(m){C.w=m[0];C.h=m[1];cv.width=C.w;cv.height=C.h;}}});
-function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);c.run(args&&typeof args==='object'?args:{});}
+function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==='object'?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,60)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){C.noWelcome=true;commit();}return{ok,fail};}
 /* 剛加的圖層如果有進場動畫、播放頭又停在它開頭，畫面會是空的（新手以為沒加成功）：把播放頭移到進場做完那一刻 */
 function showNew(){if(C.playing)return;const l=C.layers.find(x=>x.id===C.sel);if(!l)return;const e=Math.min(l.out,l.in+(l.anIn&&l.anIn!=='none'?l.inDur:0));if(C.t>=l.in-1e-6&&C.t<e)C.t=R(e);}
-function act(id,args){try{runCmd(id,args);C.noWelcome=true;if(/^layer\.add/.test(id))showNew();commit();}catch(e){toast(e.message);}}
+function act(id,args){try{const r=runCmd(id,args);if(r&&r.nocommit)return r.result;C.noWelcome=true;if(/^layer\.add/.test(id))showNew();commit();return r;}catch(e){toast(e.message);}}
 function summary(){return{size:C.w+'x'+C.h,dur:C.dur,bg:C.bg,currentTime:R(C.t),selected:C.sel,layers:C.layers.map((l,i)=>Object.assign({id:l.id,order:i,name:l.name,type:l.type,x:R(l.x),y:R(l.y),scale:l.scale,start:l.in,end:l.out,animIn:l.anIn,animOut:l.anOut,loop:l.loop},l.type==='text'?{text:l.text,size:l.size,color:l.color}:l.type==='shape'?{kind:l.kind,fill:l.fill,w:l.w,h:l.h}:{},Object.keys(l.kf).length?{keyframes:l.kf}:{}))};}
 const AI_RULE='輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。座標 x、y 是中心點，單位是畫面寬高的百分比；顏色用 #RRGGBB；文字用繁體中文、簡短有力，每行的「字數 × size」不可超過 86。讓元素依序出現：用 start 錯開時間（例如每個差 0.3 到 0.6 秒），並善用 animIn、animOut、loop。圖層清單裡 order 越大越上層；背景色塊要先加。';
 async function aiCommand(text,fresh){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
@@ -1488,4 +1488,62 @@ var aePcReset;
     if(g.k==='stripes'){rg('角度','angle','ang',-180,180);rg('邊緣柔和','softness','soft',0,100);}
     if(g.k==='rays'){rg('光芒數','rays','n',2,120);rg('邊緣柔和','softness','soft',0,100);}
     box.append(el('p','hint','是程式算出來的畫面，預覽和匯出每次一樣。想當背景就放最下面；想疊在照片上可以把混合模式改成「濾色」或「覆蓋」（在「效果」段落）。'));P.prepend(box);};
+})();
+
+/* ---------- v259 動畫預設集（把一個圖層的動畫存起來，套到別的圖層；可匯出給同事） ---------- */
+(function(){
+  const R=v=>Math.round(v*1000)/1000;
+  const ANIM=['anIn','inDur','anOut','outDur','loop','ex','wg','mb','echo','sweep','ta','mps','ao','ar'],STYLE=['fx','bm','gf'];
+  const KEY='raby-ae-anims';
+  const BUILT={
+    pushIn:['慢慢推近（整段放大 12%）',{kf:{scale:[{dt:0,m:1},{de:0,m:1.12}]},anIn:'fade',inDur:.4}],
+    drift:['左右慢移（整段）',{kf:{x:[{dt:0,a:-3},{de:0,a:3}]}}],
+    hero:['商品亮相（彈出＋光澤掃過＋柔和投影）',{anIn:'pop',inDur:.6,sweep:{start:.7,dur:.9,w:18,ang:20,int:.8,color:'#ffffff',rep:0},fx:{sh:{c:'#000000',dist:10,ang:120,blur:24,op:45}}}],
+    floatCard:['浮動卡片（飄浮＋投影）',{anIn:'up',inDur:.5,loop:'float',fx:{sh:{c:'#000000',dist:14,ang:120,blur:30,op:35}}}],
+    neon:['霓虹閃爍（光暈＋閃爍）',{anIn:'fade',inDur:.3,loop:'blink',fx:{gl:{c:'#36f1ff',r:24,amt:80}}}],
+    spinIn:['轉進來（旋轉 -90°→0、放大）',{kf:{rot:[{dt:0,a:-90,e:'out'},{dt:.7,a:0}],scale:[{dt:0,m:.4,e:'out'},{dt:.7,m:1}],op:[{dt:0,v:0},{dt:.3,v:100}]},anIn:'none'}],
+    slam:['重擊落下（從大縮回＋震動）',{kf:{scale:[{dt:0,m:2.2,e:'in'},{dt:.35,m:1}],op:[{dt:0,v:0},{dt:.15,v:100}]},anIn:'none',wg:{pos:.6,rot:.4,sc:0,f:12,p:'shake'}}],
+    exitUp:['最後往上飛走',{kf:{y:[{de:-.6,a:0,e:'in'},{de:0,a:-60}],op:[{de:-.3,v:100},{de:0,v:0}]},anOut:'none'}]};
+  const lib=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}');}catch(e){return{};}};const put=o=>{try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){throw new Error('存不下（瀏覽器空間滿了）');}};
+  const all=()=>{const u=lib(),o={};for(const k in BUILT)o[k]={name:BUILT[k][0],p:BUILT[k][1],built:true};for(const k in u)o['u:'+k]={name:k,p:u[k]};return o;};
+  const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
+  function capture(l,style){const L=Math.max(.05,l.out-l.in),p={len:R(L),kf:{}};for(const k in l.kf||{}){const a=l.kf[k];if(!a||!a.length)continue;
+      p.kf[k]=a.map(f=>{const dt=f.t-l.in;return dt>L/2?{de:R(f.t-l.out),v:f.v,e:f.e}:{dt:R(dt),v:f.v,e:f.e};});}
+    for(const k of ANIM)if(l[k]!=null)p[k]=clone(l[k]);if(style)for(const k of STYLE)if(l[k]!=null)p[k]=clone(l[k]);p.type=l.type;return p;}
+  const okProp=(l,k)=>!(((k==='ts'||k==='te'||k==='inr')&&l.type!=='shape')||(k==='ls'&&l.type!=='text')||(k==='tpo'&&!l.tp));
+  function applyP(l,p){if(!l||l.type==='camera'||l.type==='audio')throw new Error('這種圖層不能套動畫');const L=Math.max(.05,l.out-l.in);let n=0,skip=0;l.kf=l.kf||{};
+    for(const k in p.kf||{}){if(!okProp(l,k)){skip++;continue;}const cur=+(val(l,k,l.in)??0);
+      const ks=p.kf[k].map(f=>{let t=f.de!=null?l.out+f.de:l.in+f.dt;t=R(Math.max(l.in,Math.min(l.out,t)));const v=f.m!=null?cur*f.m:f.a!=null?cur+f.a:f.v;return{t,v:typeof v==='number'?R(v):v,e:f.e};}).sort((a,b)=>a.t-b.t);
+      const ded=[];for(const f of ks){if(ded.length&&Math.abs(ded[ded.length-1].t-f.t)<1e-3)ded[ded.length-1]=f;else ded.push(f);}l.kf[k]=ded;n+=ded.length;}
+    for(const k of ANIM)if(p[k]!==undefined){if(k==='ta'&&l.type!=='text')continue;l[k]=clone(p[k]);}
+    for(const k of STYLE)if(p[k]!==undefined)l[k]=clone(p[k]);
+    if((l.anIn==='ta'||l.anOut==='ta')&&l.type!=='text'){if(l.anIn==='ta')l.anIn='fade';if(l.anOut==='ta')l.anOut='fade';}
+    return{keys:n,skipped:skip};}
+  function findP(name){const A=all();if(A[name])return A[name];if(A['u:'+name])return A['u:'+name];const hit=Object.values(A).find(x=>x.name===name);if(!hit)throw new Error('找不到動畫預設：'+name);return hit;}
+  window.aeAnimPresets={capture,applyP,all,BUILT};
+  reg('anim.save','把圖層的動畫存成預設（存在這台電腦，所有專案都能用）','layer, name, style（true＝連效果、混合模式、漸層一起存）',a=>{const l=cmdLayer(a);const name=String(a.name||'').trim();if(!name)throw new Error('要給名字');if(BUILT[name])throw new Error('不能跟內建的同名');
+    const p=capture(l,!!a.style);const has=Object.keys(p.kf).length||ANIM.some(k=>p[k]!=null&&!(k==='anIn'&&p[k]==='none')&&!(k==='anOut'&&p[k]==='none')&&!(k==='loop'&&p[k]==='none'));if(!has)throw new Error('這個圖層沒有動畫可以存');
+    const u=lib();u[name]=p;put(u);return{nocommit:true,result:{name,props:Object.keys(p.kf),len:p.len}};});
+  reg('anim.apply','把動畫預設套到圖層（關鍵影格照圖層的開始／結束放；放大推近這種是照目前的數值算）','layers（id 陣列，預設＝選取的）, name',a=>{const p=findP(a.name).p;const ids=a.layers&&a.layers.length?a.layers:[sel()&&sel().id];let k=0,sk=0,n=0;
+    for(const id of ids){const l=C.layers.find(x=>x.id===+id||x.name===id);if(!l)continue;const r=applyP(l,p);k+=r.keys;sk+=r.skipped;n++;}if(!n)throw new Error('沒有選取圖層');return{layers:n,keys:k,skipped:sk};});
+  reg('anim.delete','刪掉自己存的動畫預設','name',a=>{const u=lib();if(!u[a.name])throw new Error('沒有這個（內建的不能刪）：'+a.name);delete u[a.name];put(u);return{nocommit:true,result:true};});
+  reg('anim.list','列出動畫預設','',()=>({nocommit:true,result:Object.entries(all()).map(([id,x])=>({id,name:x.name,built:!!x.built}))}));
+  reg('anim.export','把自己存的動畫預設存成檔案（給同事）','noDownload',a=>{const u=lib();if(!Object.keys(u).length)throw new Error('還沒有自己存的動畫預設');const txt=JSON.stringify({raby:'ae-anims',v:1,items:u},null,1);
+    if(!a.noDownload){const b=new Blob([txt],{type:'application/json'}),x=document.createElement('a');x.href=URL.createObjectURL(b);x.download='動畫預設.json';x.click();setTimeout(()=>URL.revokeObjectURL(x.href),5000);}return{nocommit:true,result:{count:Object.keys(u).length,text:a.noDownload?txt:undefined}};});
+  reg('anim.import','讀入同事給的動畫預設檔（同名會覆蓋）','text（檔案內容）',a=>{let o;try{o=JSON.parse(a.text);}catch(e){throw new Error('不是動畫預設檔');}if(!o||o.raby!=='ae-anims'||!o.items)throw new Error('不是動畫預設檔');
+    const u=lib();let n=0;for(const k in o.items){if(BUILT[k])continue;const p=o.items[k];if(!p||typeof p!=='object')continue;u[k]=p;n++;}put(u);return{nocommit:true,result:{count:n}};});
+  /* 屬性面板 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','apBox'),h=el('h4','','動畫預設集');box.append(h);const s=el('select');s.id='apSel';const A=all();
+    s.innerHTML='<optgroup label="內建">'+Object.entries(A).filter(x=>x[1].built).map(([k,x])=>`<option value="${k}">${x.name}</option>`).join('')+'</optgroup>'+(Object.keys(lib()).length?'<optgroup label="我的">'+Object.entries(A).filter(x=>!x[1].built).map(([k,x])=>`<option value="${k}"></option>`).join('')+'</optgroup>':'');
+    [...s.querySelectorAll('optgroup[label="我的"] option')].forEach(o=>o.textContent=A[o.value].name);
+    const ba=el('button','pri','套用');ba.id='apApply';ba.onclick=()=>{try{const r=CMDS['anim.apply'].run({name:s.value});commit();buildProps();toast('已套用「'+A[s.value].name+'」'+(r.skipped?'（有 '+r.skipped+' 項這種圖層不能用，跳過）':''));}catch(e){toast(e.message);}};
+    const bs=el('button','','存這層的動畫…');bs.id='apSave';bs.onclick=async()=>{const r=await rabyChoose('存成動畫預設',[['a','只存動畫'],['s','動畫＋效果、混合模式、漸層']]);if(!r)return;const n=await rabyAsk('動畫預設的名字',l.name+' 的動畫');if(!n)return;
+      try{CMDS['anim.save'].run({name:n,style:r==='s'});buildProps();toast('已存「'+n+'」，別的圖層、別的專案都能套');}catch(e){toast(e.message);}};
+    const bd=el('button','','刪除');bd.id='apDel';bd.disabled=!s.value.startsWith('u:');s.onchange=()=>{bd.disabled=!s.value.startsWith('u:');};
+    bd.onclick=async()=>{const nm=A[s.value].name;if(!await rabyConfirm('刪掉動畫預設「'+nm+'」？'))return;try{CMDS['anim.delete'].run({name:nm});buildProps();}catch(e){toast(e.message);}};
+    const be=el('button','','匯出…');be.id='apExp';be.title='把自己存的動畫預設存成檔案給同事';be.onclick=()=>{try{CMDS['anim.export'].run({});}catch(e){toast(e.message);}};
+    const bi=el('button','','匯入…');bi.id='apImp';bi.onclick=()=>{const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{const x=f.files[0];if(!x)return;try{const r=CMDS['anim.import'].run({text:await x.text()});buildProps();toast('讀入 '+r.result.count+' 個動畫預設');}catch(e){toast(e.message);}};f.click();};
+    box.append(row('',s,ba),row('',bs,bd),row('',be,bi),el('p','hint','關鍵影格照這層的開始和結束放（後半段的動畫會貼齊結尾），推近、慢移這類照目前的大小位置算。'));
+    const kc=P.querySelector('.kcBox');kc?kc.before(box):P.append(box);};
 })();
