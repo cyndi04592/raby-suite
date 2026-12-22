@@ -3284,3 +3284,48 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   /* 新字幕跟著上一句 */
   const _at=addText;addText=function(){const base=P.clips.filter(k=>k.kind==='text').pop(),c=_at.apply(this,arguments);if(base&&c&&base.kara)c.kara=Object.assign({},base.kara);return c;};
 })();
+/* v335 匯出畫面（像剪輯軟體的「匯出影格」＋分鏡表）：
+   `grab(t,k)`：暫時設 exporting（完整畫質、有預覽小檔時改用原檔）→ 跳到 t、等影片找好畫面（waitSeeks）→ draw → 複製畫布（照 k 縮放），做完回到原本的時間。
+   這一格（PNG／JPG、原尺寸／一半／兩倍、可順便加到素材庫）、每個標記一張（ZIP，檔名＝時間＋標記名）、每 N 秒一張（ZIP）、分鏡表（一張圖：格子＋時間碼）。
+   截圖按鈕 #bShot 和 Ctrl+Shift+E 打開選單。 */
+(function(){
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const tc=t=>{const m=Math.floor(t/60),s=t-m*60;return String(m).padStart(2,'0')+'：'+s.toFixed(2).padStart(5,'0');};
+  const fileTc=t=>{const m=Math.floor(t/60),s=Math.floor(t-m*60),f=Math.round((t%1)*100);return String(m).padStart(2,'0')+'m'+String(s).padStart(2,'0')+'s'+String(f).padStart(2,'0');};
+  let busy=false;
+  async function grabMany(ts,k){if(busy)throw new Error('正在匯出畫面，請等一下');if(P.playing&&typeof pause==='function')pause();busy=true;const t0=P.t,ex={cancel:false,still:true},px=P.media.some(m=>m.proxy);
+    exporting=ex;if(px)origOn();const out=[];try{for(const t of ts){P.t=Math.max(0,Math.min(t,Math.max(0,total()-.001)));sync();await waitSeeks();await sleep(0);sync();await waitSeeks();draw();
+      const w=Math.max(1,Math.round(P.w*k)),h=Math.max(1,Math.round(P.h*k)),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cv,0,0,w,h);out.push({t:P.t,c});}}
+    finally{if(exporting===ex)exporting=null;if(px)origOff();busy=false;P.t=t0;sync();await waitSeeks();draw();}return out;}
+  const toBlob=(c,fmt)=>new Promise(r=>c.toBlob(r,fmt==='jpg'?'image/jpeg':'image/png',.92));
+  const baseName=()=>(($('#eName')&&$('#eName').value)||'raby-pr').replace(/[\\/:*?"<>|]/g,'_');
+  async function frame(a){a=a||{};const fmt=a.format==='jpg'?'jpg':'png',k=Math.max(.1,Math.min(+a.scale||1,4)),t=a.at!=null?+a.at:P.t;if(!total())throw new Error('時間軸上還沒有東西');
+    const [g]=await grabMany([t],k),blob=await toBlob(g.c,fmt),name=(a.name||baseName()+'-畫面-'+fileTc(g.t))+'.'+fmt;
+    if(a.toBin){const f=new File([blob],name,{type:blob.type});await importMedia([f]);}if(!a.noDownload)download(blob,name);return{t:+g.t.toFixed(3),w:g.c.width,h:g.c.height,name,size:blob.size,toBin:!!a.toBin,blob:a.noDownload?blob:undefined};}
+  function times(a){const T=total();if(!T)throw new Error('時間軸上還沒有東西');if(a.mode==='markers'){const m=(P.markers||[]).filter(x=>x.t<=T).sort((x,y)=>x.t-y.t);if(!m.length)throw new Error('還沒有標記（按 M 在播放頭加標記）');return m.map(x=>({t:x.t,name:x.name||''}));}
+    const ev=Math.max(.25,+a.every||(T/12));const r=[];for(let t=Math.min(ev/2,T/2);t<T&&r.length<300;t+=ev)r.push({t,name:''});return r;}
+  async function frames(a){a=a||{};const fmt=a.format==='jpg'?'jpg':'png',k=Math.max(.1,Math.min(+a.scale||1,4)),L=times(a);const gs=await grabMany(L.map(x=>x.t),k);const files=[],used={};
+    for(let i=0;i<gs.length;i++){let n=String(i+1).padStart(3,'0')+'_'+fileTc(gs[i].t)+(L[i].name?'_'+L[i].name.replace(/[\\/:*?"<>|]/g,'_').slice(0,40):'');if(used[n])n+='-'+(++used[n]);else used[n]=1;files.push({name:n+'.'+fmt,blob:await toBlob(gs[i].c,fmt)});}
+    let blob;if(files.length===1&&a.zip===false)blob=files[0].blob;else blob=await rabyZip(files);const name=(a.name||baseName()+(a.mode==='markers'?'-標記畫面':'-畫面'))+(files.length===1&&a.zip===false?'.'+fmt:'.zip');
+    if(!a.noDownload)download(blob,name);return{count:files.length,times:gs.map(g=>+g.t.toFixed(2)),name,blob:a.noDownload?blob:undefined};}
+  async function board(a){a=a||{};const L=times(a.mode==='markers'?a:{every:a.every}),cols=Math.max(1,Math.min(+a.cols||4,8)),cw=Math.max(120,Math.min(+a.width||360,960)),k=cw/P.w,gs=await grabMany(L.map(x=>x.t),k);
+    const ch=Math.round(P.h*k),pad=16,lab=26,rows=Math.ceil(gs.length/cols),head=a.title===''?0:56,W=pad+cols*(cw+pad),H=head+pad+rows*(ch+lab+pad);if(W*H>60e6)throw new Error('太多張了，請把間隔拉大或減少欄數');
+    const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle=a.bg||'#ffffff';x.fillRect(0,0,W,H);const dark=(a.bg||'#ffffff').toLowerCase()<'#888888';x.fillStyle=dark?'#fff':'#111';
+    if(head){x.font='bold 24px system-ui,"Noto Sans TC",sans-serif';x.textBaseline='middle';x.fillText(a.title||baseName()+' 分鏡表',pad,head/2+6);x.font='14px system-ui,sans-serif';x.textAlign='right';x.fillText(`${gs.length} 格・總長 ${tc(total())}`,W-pad,head/2+6);x.textAlign='left';}
+    gs.forEach((g,i)=>{const cx=pad+(i%cols)*(cw+pad),cy=head+pad+Math.floor(i/cols)*(ch+lab+pad);x.drawImage(g.c,cx,cy);x.strokeStyle=dark?'#444':'#ccc';x.lineWidth=1;x.strokeRect(cx+.5,cy+.5,cw-1,ch-1);
+      x.fillStyle=dark?'#ddd':'#333';x.font='bold 13px ui-monospace,monospace';x.textBaseline='top';x.fillText(String(i+1).padStart(2,'0')+'  '+tc(g.t),cx,cy+ch+6);if(L[i].name){x.font='13px system-ui,"Noto Sans TC",sans-serif';x.textAlign='right';x.fillText(L[i].name.slice(0,24),cx+cw,cy+ch+6);x.textAlign='left';}});
+    const fmt=a.format==='png'?'png':'jpg',blob=await toBlob(c,fmt),name=(a.name||baseName()+'-分鏡表')+'.'+fmt;if(!a.noDownload)download(blob,name);return{count:gs.length,w:W,h:H,name,blob:a.noDownload?blob:undefined};}
+  async function menu(){const v=await rabyChoose('匯出畫面',[['png','這一格存 PNG','畫質最好、可透明背景以外的一般用途'],['jpg','這一格存 JPG','檔案小，給 YouTube 縮圖、LINE'],['bin','這一格加到素材庫','存成圖片片段，可以接著放到時間軸（例如片頭停格）'],['markers','每個標記各一張（ZIP）',(P.markers||[]).length+' 個標記'],['every','每隔幾秒一張（ZIP）'],['board','分鏡表（一張圖）','格子排好，標上時間碼，給客戶看']]);if(!v)return;
+    try{if(v==='png'||v==='jpg'){const r=await frame({format:v});toast(`已匯出畫面 ${r.w}×${r.h}（${tc(r.t)}）`);}
+      else if(v==='bin'){const r=await frame({format:'png',toBin:true,noDownload:true});toast('已加到素材庫：'+r.name);}
+      else if(v==='markers'){const r=await frames({mode:'markers',format:'jpg'});toast(`已匯出 ${r.count} 張標記畫面（ZIP）`);}
+      else if(v==='every'){const s=await rabyAsk('每隔幾秒一張？',String(Math.max(1,Math.round(total()/12))));if(s==null)return;const r=await frames({every:+s,format:'jpg'});toast(`已匯出 ${r.count} 張（ZIP）`);}
+      else{const m=await rabyChoose('分鏡表怎麼取畫面？',[['every','平均取 12 格'],['every6','平均取 24 格'],['markers','每個標記一格']]);if(!m)return;const r=await board(m==='markers'?{mode:'markers'}:{every:total()/(m==='every'?12:24)});toast(`分鏡表已匯出：${r.count} 格、${r.w}×${r.h}`);}}catch(e){toast(e.message);}}
+  const bs=$('#bShot');if(bs){bs.onclick=menu;bs.title='匯出畫面：這一格、每個標記、分鏡表（Ctrl+Shift+E）';}
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range')return;if((e.ctrlKey||e.metaKey)&&e.shiftKey&&!e.altKey&&(e.key||'').toLowerCase()==='e'){e.preventDefault();e.stopImmediatePropagation();menu();}},true);
+  const strip=r=>{if(r&&r.blob)delete r.blob;return r;};
+  reg('export.frame','匯出目前這一格（或指定時間）成圖片','at（秒，不給＝播放頭）, format（png／jpg）, scale（倍率）, toBin（true＝加到素材庫）, name, noDownload',async a=>({nocommit:true,result:strip(await frame(a||{}))}));
+  reg('export.frames','一次匯出很多張畫面（ZIP）','mode（markers＝每個標記一張；不給＝每隔 every 秒一張）, every, format, scale, zip, name, noDownload',async a=>({nocommit:true,result:strip(await frames(a||{}))}));
+  reg('export.storyboard','匯出分鏡表（一張圖，格子＋時間碼）','every（秒）或 mode markers, cols（欄數 1-8）, width（每格寬 px）, title（空白＝不要標題）, bg（底色）, format（jpg／png）, name, noDownload',async a=>({nocommit:true,result:strip(await board(a||{}))}));
+  window.prFrames={frame,frames,board,grabMany,menu};
+})();
