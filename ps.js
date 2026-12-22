@@ -3568,3 +3568,58 @@ var drawCrop;
   reg('history.brushSource','設定步驟記錄筆刷的來源','source（"start"、快照名字、或步驟編號 1 起）',a=>{const s=String(a.source??'start');if(s==='start')HB.src=null;else{const sn=S.snaps.find(x=>x.name===s);if(sn)HB.src=sn.h;else if(/^\d+$/.test(s)&&hist[+s-1])HB.src=hist[+s-1];else throw new Error('找不到這個來源');}refreshSrc();return{nocommit:true,result:s};});
   window.psHistBrush={HB,snapshot};
 })();
+/* v245 透視裁切（像修圖軟體的「透視裁切工具」，Shift+C）：拖四個角對準斜拍的海報、螢幕、文件、招牌，Enter 就把那塊拉成正面的長方形。
+   `S.pc={pts:[左上,右上,右下,左下]（畫布座標）}`。套用 `pcropApply({w,h})`：輸出寬高預設＝上下邊平均長、左右邊平均長；
+   每個圖片／文字／形狀圖層先照位置旋轉（含濾鏡、遮罩、外框、樣式，跟「轉成圖片」一樣）畫到畫布大小，再用投影變換（`homog()`）反算每個輸出像素（預乘透明的雙線性），
+   所以圖層還是分開的（文字、形狀會變成圖片，濾鏡、遮罩會合併進去）；調整圖層的範圍（amask）一起轉；參考線、選取清掉；一步復原「透視裁切」。 */
+(function(){
+  const HAND=12;let drag=null;
+  const quadOk=q=>q&&q.length===4&&q.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+  function initQuad(){const W=S.doc.w,H=S.doc.h,m=.1;return[{x:W*m,y:H*m},{x:W*(1-m),y:H*m},{x:W*(1-m),y:H*(1-m)},{x:W*m,y:H*(1-m)}];}
+  const D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  function autoSize(q){return{w:Math.max(1,Math.round((D(q[0],q[1])+D(q[3],q[2]))/2)),h:Math.max(1,Math.round((D(q[0],q[3])+D(q[1],q[2]))/2))};}
+  function warpTo(src,q,W2,H2){/* src：畫布大小的畫布；回傳 W2×H2 */const sw=src.width,sh=src.height,sd=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,sw,sh).data,M=homog(q);
+    const o=mk(W2,H2),oc=o.getContext('2d'),od=oc.createImageData(W2,H2),d=od.data;
+    for(let v=0;v<H2;v++){const tv=(v+.5)/H2;for(let u=0;u<W2;u++){const tu=(u+.5)/W2,w=M[6]*tu+M[7]*tv+M[8],x=(M[0]*tu+M[1]*tv+M[2])/w-.5,y=(M[3]*tu+M[4]*tv+M[5])/w-.5;
+      if(x<-1||y<-1||x>sw||y>sh)continue;const x0=Math.floor(x),y0=Math.floor(y),fx=x-x0,fy=y-y0;let r=0,g=0,b=0,a=0;
+      for(let k=0;k<4;k++){const xx=x0+(k&1),yy=y0+(k>>1);if(xx<0||yy<0||xx>=sw||yy>=sh)continue;const wt=((k&1)?fx:1-fx)*((k>>1)?fy:1-fy),i=(yy*sw+xx)*4,al=sd[i+3]*wt;r+=sd[i]*al;g+=sd[i+1]*al;b+=sd[i+2]*al;a+=al;}
+      if(a>0){const i=(v*W2+u)*4;d[i]=r/a;d[i+1]=g/a;d[i+2]=b/a;d[i+3]=a;}}}oc.putImageData(od,0,0);return o;}
+  function layerFull(l){const W=S.doc.w,H=S.doc.h,cv=mk(W,H),c=cv.getContext('2d');let s0;try{s0=source(l);if(l.ol&&l.ol.on&&l.ol.w>0)s0=outlined(l,s0);if(fxOn(l))s0=styled(l,s0);}catch(e){return cv;}
+    if(!s0||!s0.cv||!s0.cv.width)return cv;c.save();c.translate(l.x,l.y);c.rotate(l.rot||0);c.scale(l.flipX?-1:1,l.flipY?-1:1);c.drawImage(s0.cv,-s0.dw/2,-s0.dh/2,s0.dw,s0.dh);c.restore();return cv;}
+  function apply(o={}){const q=o.pts||(S.pc&&S.pc.pts);if(!quadOk(q))throw new Error('先拉好四個角');const a=Math.abs((q[1].x-q[0].x)*(q[3].y-q[0].y)-(q[3].x-q[0].x)*(q[1].y-q[0].y));if(a<16)throw new Error('框太小了');
+    let {w,h}=autoSize(q);if(+o.w>0&&+o.h>0){w=Math.round(+o.w);h=Math.round(+o.h);}else if(+o.w>0){h=Math.round(h*(+o.w)/w);w=Math.round(+o.w);}else if(+o.h>0){w=Math.round(w*(+o.h)/h);h=Math.round(+o.h);}
+    if(w*h>8192*8192)throw new Error('輸出太大了（最多 8192×8192）');
+    const out=S.layers.map(l=>{if(l.type==='group')return l;if(l.type==='adjust'){if(!l.amask)return l;return{...l,amask:warpTo(l.amask,q,w,h)};}
+      const full=layerFull(l),bm=warpTo(full,q,w,h),n=newLayer('image',{bmp:bm,w,h,x:w/2,y:h/2,rot:0,opacity:l.opacity,blend:l.blend,visible:l.visible,parent:l.parent,clip:l.clip,locked:l.locked,f:{...l.f},sh:{...l.sh},name:l.name});n.id=l.id;if(l.bif)n.bif={...l.bif};return n;});
+    S.layers=out;S.doc={...S.doc,w,h,guides:[]};S.selA=null;S.pc=null;if(typeof cache!=='undefined')cache.clear();S._lbl='透視裁切';commit();setTool('move');if(typeof fit==='function')fit();dirty();buildProps&&buildProps();return{w,h};}
+  window.pcropApply=apply;
+  /* 畫面上的框 */
+  const _dp=drawPatch;drawPatch=function(c){const r=_dp.apply(this,arguments);try{if(S.tool==='pcrop'&&S.pc&&quadOk(S.pc.pts)){const P=S.pc.pts.map(toScr);c.save();c.setTransform(1,0,0,1,0,0);
+      c.fillStyle='#0009';c.beginPath();c.rect(0,0,c.canvas.width,c.canvas.height);c.moveTo(P[0].x,P[0].y);for(let i=3;i>=0;i--)c.lineTo(P[i].x,P[i].y);c.closePath();c.fill('evenodd');
+      const M=homog(S.pc.pts),at=(u,v)=>{const w=M[6]*u+M[7]*v+M[8];return toScr({x:(M[0]*u+M[1]*v+M[2])/w,y:(M[3]*u+M[4]*v+M[5])/w});};
+      c.strokeStyle='#ffffff99';c.lineWidth=1;c.beginPath();for(let i=1;i<3;i++){let a=at(i/3,0),b=at(i/3,1);c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);a=at(0,i/3);b=at(1,i/3);c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);}c.stroke();
+      c.strokeStyle='#4da3ff';c.lineWidth=2;c.beginPath();P.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();c.stroke();
+      P.forEach(p=>{c.fillStyle='#fff';c.strokeStyle='#4da3ff';c.lineWidth=2;c.fillRect(p.x-6,p.y-6,12,12);c.strokeRect(p.x-6,p.y-6,12,12);});
+      const s=autoSize(S.pc.pts);c.fillStyle='#fff';c.font='12px sans-serif';c.fillText(`輸出約 ${s.w} × ${s.h}（Enter 套用，Esc 取消）`,P[0].x+8,P[0].y-10);c.restore();}}catch(e){}return r;};
+  const inQuad=(q,p)=>{let ins=false;for(let i=0,j=3;i<4;j=i++){if(((q[i].y>p.y)!==(q[j].y>p.y))&&(p.x<(q[j].x-q[i].x)*(p.y-q[i].y)/(q[j].y-q[i].y)+q[i].x))ins=!ins;}return ins;};
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='pcrop'||e.button||(typeof spaceDown!=='undefined'&&spaceDown))return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);if(!S.pc)S.pc={pts:initQuad()};
+    const q=S.pc.pts,tol=HAND/S.zoom;let k=q.findIndex(c=>D(c,p)<=tol);view.setPointerCapture(e.pointerId);
+    if(k>=0)drag={k,p0:p,q0:q.map(c=>({...c}))};else if(inQuad(q,p))drag={k:-1,p0:p,q0:q.map(c=>({...c}))};else{/* 框外拖＝重新拉一個長方形 */drag={k:-2,p0:p};}
+    const mv=ev=>{const m=toDoc(ev);if(drag.k>=0){S.pc.pts=drag.q0.map((c,i)=>i===drag.k?{x:m.x,y:m.y}:c);}else if(drag.k===-1){const dx=m.x-drag.p0.x,dy=m.y-drag.p0.y;S.pc.pts=drag.q0.map(c=>({x:c.x+dx,y:c.y+dy}));}
+      else{const a=drag.p0;if(Math.abs(m.x-a.x)<3/S.zoom&&Math.abs(m.y-a.y)<3/S.zoom)return;S.pc.pts=[{x:a.x,y:a.y},{x:m.x,y:a.y},{x:m.x,y:m.y},{x:a.x,y:m.y}];}dirty();};
+    const up=()=>{view.removeEventListener('pointermove',mv);view.removeEventListener('pointerup',up);drag=null;sync();};view.addEventListener('pointermove',mv);view.addEventListener('pointerup',up);},true);
+  /* 工具按鈕、選項列 */
+  const ic='<path d="M5 4l10 1.5L16 16 4 15z"/><path d="M2 4h3M15 16v2M4 15H2"/>';const tip='透視裁切 (Shift+C)',hint='拖四個角對準斜拍的海報、文件、螢幕，Enter 拉成正面長方形';
+  TOOLS.push(['pcrop','',tip]);ICON.pcrop=ic;LABEL.pcrop='透視裁切';if(typeof HINTS!=='undefined')HINTS.pcrop=hint;
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="crop"]');if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>透視裁切</span>';b.dataset.t='pcrop';b.title=tip+'：'+hint;b.append(el('i','kb','⇧C'));b.onclick=()=>{setTool('pcrop');toast(hint);};after?after.after(b):tb.append(b);}
+  const opt=$('#opt'),box=el('span');box.id='pcOpt';box.style.cssText='display:none;gap:8px;align-items:center';box.innerHTML='<label>寬 <input id="pcW" type="number" min="0" placeholder="自動" style="width:70px"></label><label>高 <input id="pcH" type="number" min="0" placeholder="自動" style="width:70px"></label><button id="pcOk">套用（Enter）</button><button id="pcReset">重設</button><button id="pcCancel">取消</button>';if(opt){const g=opt.querySelector('.grow');opt.insertBefore(box,g||null);}
+  function sync(){const s=S.pc&&quadOk(S.pc.pts)?autoSize(S.pc.pts):null;const w=$('#pcW'),h=$('#pcH');if(s&&w&&h){w.placeholder=s.w;h.placeholder=s.h;}}
+  const go=()=>{try{const r=apply({w:+$('#pcW').value||0,h:+$('#pcH').value||0});toast(`已拉正：${r.w} × ${r.h}`);}catch(e){toast(e.message);}};
+  $('#pcOk').onclick=go;$('#pcReset').onclick=()=>{S.pc={pts:initQuad()};sync();dirty();};$('#pcCancel').onclick=()=>{S.pc=null;setTool('move');dirty();};
+  const _st=setTool;setTool=function(t){_st.apply(this,arguments);box.style.display=t==='pcrop'?'inline-flex':'none';if(t==='pcrop'){if(!S.pc)S.pc={pts:initQuad()};sync();view.style.cursor='crosshair';$('#sHint')&&($('#sHint').textContent=hint);dirty();}};
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+    if(S.tool==='pcrop'&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();go();return;}if(S.tool==='pcrop'&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();S.pc=null;setTool('move');dirty();return;}
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='c'){e.preventDefault();e.stopImmediatePropagation();setTool('pcrop');toast(hint);}},true);
+  reg('crop.perspective','透視裁切：把四個角圍起來的地方拉成正面長方形（斜拍的海報、文件、螢幕）','pts（[[x,y]×4] 畫布座標：左上、右上、右下、左下）, w, h（輸出像素，不給＝自動；只給一個＝照比例）',a=>{
+    const pts=Array.isArray(a.pts)?a.pts.map(p=>Array.isArray(p)?{x:+p[0],y:+p[1]}:{x:+p.x,y:+p.y}):null;return apply({pts,w:a.w,h:a.h});});
+})();
