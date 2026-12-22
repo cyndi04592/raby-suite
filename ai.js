@@ -2685,3 +2685,84 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
   reg('text.paragraph','段落設定（縮排、段後間距、左右對齊）','first（首行縮排，負＝凸排）, left, right, after（段後間距，都是畫布像素）, justify（true／false，段落文字框才有用）, align（left/center/right）, objects',a=>{const objs=a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs();const n=setPara(objs,a);S._lbl='段落設定';return n;});
   window.aiPara={setPara,tSpanList,tLinesP};
 })();
+/* v242 圖表工具（像向量軟體的長條圖、圓形圖工具）：打資料（像試算表，第一列是數列名稱）就做出一組可以改顏色、字型的向量圖表：
+   直條（column）、橫條（bar）、堆疊直條／橫條（stack）、折線（line）、區域（area）、圓餅（pie）、環圈（donut）。
+   圖表是一個群組，每個成員都有 `o.chart`（原本的設定＋外框），所以「編輯圖表資料」可以在原本位置重新產生（自己改過的顏色會回到設定的顏色）。
+   刻度是自動的「好看的數字」（1、2、2.5、5 倍），有負數時從 0 線往下長。 */
+(function(){
+  const PAL=['#2f6bff','#ff7a45','#22b07d','#f5b700','#8e5cf7','#ff4d8d','#14b8c4','#7a8699'];
+  const KIND={column:'直條圖',bar:'橫條圖',line:'折線圖',area:'區域圖',pie:'圓餅圖',donut:'環圈圖'};
+  function parse(txt){const tx=String(txt||'').trim(),sepR=/\t/.test(tx)?/\t/:/[,，]/;const rows=tx.split(/\r?\n/).map(r=>r.split(sepR).map(c=>c.trim())).filter(r=>r.some(c=>c!==''));if(!rows.length)throw new Error('沒有資料');
+    const isNum=c=>c!==''&&Number.isFinite(+c.replace(/,/g,'').replace(/%$/,''));let head=null;if(rows[0].slice(1).some(c=>c&&!isNum(c))||(rows.length>1&&!rows[0].slice(1).some(isNum)))head=rows.shift();
+    const n=Math.max(...rows.map(r=>r.length))-1;if(n<1)throw new Error('每一列要有「名稱, 數字」');const series=Array.from({length:n},(_,j)=>(head&&head[j+1])||(n>1?'數列 '+(j+1):'數值'));
+    return{labels:rows.map(r=>r[0]),series,vals:rows.map(r=>series.map((_,j)=>{const c=(r[j+1]||'').replace(/,/g,'').replace(/%$/,'');return isNum(c)?+c:0;}))};}
+  function nice(lo,hi,n=5){if(hi===lo)hi=lo+1;const raw=(hi-lo)/n,p=Math.pow(10,Math.floor(Math.log10(raw)));const st=[1,2,2.5,5,10].map(m=>m*p).find(s=>s>=raw-1e-12);return{step:st,lo:Math.floor(lo/st+1e-9)*st,hi:Math.ceil(hi/st-1e-9)*st};}
+  const fmt=v=>{const a=Math.abs(v);const s=a>=1e6?(v/1e6).toFixed(a%1e6?1:0)+'M':a>=1e4&&a%1000===0?(v/1e3)+'K':(Math.round(v*100)/100).toLocaleString('en-US');return s;};
+  const tw=(s,fs)=>[...String(s)].reduce((w,c)=>w+(/[\u2e80-\uffff]/.test(c)?fs:fs*.58),0);
+  function arcPts(cx,cy,r,a0,a1){/* 回傳貝茲節點（從 a0 到 a1，每段 ≤90°） */const n=Math.max(1,Math.ceil(Math.abs(a1-a0)/(Math.PI/2))),da=(a1-a0)/n,k=4/3*Math.tan(da/4),out=[];
+    for(let i=0;i<=n;i++){const a=a0+da*i,x=cx+r*Math.cos(a),y=cy+r*Math.sin(a),tx=-Math.sin(a)*r*k,ty=Math.cos(a)*r*k;out.push({x,y,ix:i?x-tx:x,iy:i?y-ty:y,ox:i<n?x+tx:x,oy:i<n?y+ty:y,t:'s'});}return out;}
+  function build(sp){const D=parse(sp.data),k=KIND[sp.kind]?sp.kind:'column',{x,y,w,h}=sp.box,cols=(sp.colors&&sp.colors.length?sp.colors:PAL),C=i=>cols[i%cols.length];
+    const fs=sp.fs||Math.max(9,Math.min(w,h)/26),font=FONTS[0][1],out=[],txtC=sp.textColor||'#3a4250',gridC='#d9dde3';
+    const T=(s,X,Y,anc,opt={})=>{const o=newObj('text',{x:X,y:Y,text:String(s),font,size:opt.size||fs,weight:opt.bold?'700':'400',anchor:anc||'start'});o.stroke.on=false;o.fill={t:'solid',c:opt.c||txtC,c2:'#fff',a:0};o.name=(opt.n||'圖表文字')+' '+o.id;out.push(o);return o;};
+    const RC=(X,Y,W,H,c,n)=>{const o=newObj('rect',{x:X,y:Y,w:Math.max(.5,W),h:Math.max(.5,H)});o.stroke.on=false;o.fill={t:'solid',c,c2:'#fff',a:0};o.name=n+' '+o.id;out.push(o);return o;};
+    const PATH=(subs,n,fill,stroke,sw)=>{const o=newObj('path',{subs});if(fill)o.fill={t:'solid',c:fill,c2:'#fff',a:0};else o.fill.t='none';o.stroke={...o.stroke,on:!!stroke,c:stroke||'#000',w:sw||1,cap:'round',join:'round',dash:''};o.name=n+' '+o.id;out.push(o);return o;};
+    let top=y;if(sp.title){T(sp.title,x,y+fs*1.4,'start',{size:fs*1.5,bold:true,n:'圖表標題'});top+=fs*2.4;}
+    const multi=D.series.length>1&&k!=='pie'&&k!=='donut';
+    if(k==='pie'||k==='donut'){const vs=D.vals.map(r=>Math.max(0,r[0])),sum=vs.reduce((a,b)=>a+b,0);if(!(sum>0))throw new Error('圓餅圖的數字要大於 0');
+      const legW=Math.max(...D.labels.map(l=>tw(l,fs)))+fs*4.5,R0=Math.max(10,Math.min((w-legW)/2,(y+h-top)/2)-fs*.3),cx=x+R0+fs*.3,cy=top+(y+h-top)/2,ri=k==='donut'?R0*(sp.hole??.55):0;let a=-Math.PI/2;
+      vs.forEach((v,i)=>{if(!v)return;const a1=a+v/sum*Math.PI*2,full=v>=sum-1e-9;let subs;
+        if(full){subs=[{closed:true,nodes:arcPts(cx,cy,R0,0,Math.PI*2).slice(0,-1)}];if(ri)subs.push({closed:true,nodes:arcPts(cx,cy,ri,Math.PI*2,0).slice(0,-1)});}
+        else{const o=arcPts(cx,cy,R0,a,a1);let nodes;if(ri){const inn=arcPts(cx,cy,ri,a1,a);nodes=[...o,...inn];}else nodes=[...o,{...N(cx,cy)}];subs=[{closed:true,nodes}];}
+        const p=PATH(subs,'扇形 '+D.labels[i],C(i),sp.gap===false?null:'#ffffff',Math.max(1,R0/90));if(full&&ri)p.rule='evenodd';
+        if(sp.values!==false&&v/sum>=.04){const m=(a+a1)/2,rr=ri?(R0+ri)/2:R0*.62;T(Math.round(v/sum*100)+'%',cx+rr*Math.cos(m),cy+rr*Math.sin(m)+fs*.35,'middle',{c:'#ffffff',bold:true,n:'百分比'});}a=a1;});
+      if(k==='donut'&&sp.center!==false)T(fmt(sum),cx,cy+fs*.6,'middle',{size:fs*1.7,bold:true,n:'總數'});
+      const lx=cx+R0+fs*2,ly0=cy-D.labels.length*fs*1.7/2;D.labels.forEach((l,i)=>{const yy=ly0+i*fs*1.7;RC(lx,yy,fs,fs,C(i),'圖例色塊');T(l,lx+fs*1.5,yy+fs*.85,'start',{n:'圖例'});});}
+    else{const hor=k==='bar',stack=!!sp.stack&&(k==='column'||k==='bar'),vals=D.vals;
+      let lo=0,hi=0;vals.forEach(r=>{if(stack){let p=0,q=0;r.forEach(v=>v>=0?p+=v:q+=v);hi=Math.max(hi,p);lo=Math.min(lo,q);}else r.forEach(v=>{hi=Math.max(hi,v);lo=Math.min(lo,v);});});
+      if(k==='line'&&sp.zero===false){lo=Math.min(...vals.flat());hi=Math.max(...vals.flat());}const NS=nice(lo,hi,sp.ticks||5);
+      if(multi){let lx=x;D.series.forEach((s,i)=>{RC(lx,top,fs,fs,C(i),'圖例色塊');T(s,lx+fs*1.4,top+fs*.85,'start',{n:'圖例'});lx+=fs*2.6+tw(s,fs);});top+=fs*2;}
+      const tickLab=[];for(let v=NS.lo;v<=NS.hi+NS.step*1e-6;v+=NS.step)tickLab.push(+v.toPrecision(12));
+      const valW=Math.max(...tickLab.map(v=>tw(fmt(v),fs)))+fs*.8,catW=Math.max(...D.labels.map(l=>tw(l,fs)))+fs*.8;
+      const L=x+(hor?catW:valW),Bt=y+h-(hor?fs*1.8:fs*2),Wp=x+w-L-fs*.5,Hp=Bt-top-fs*.6,Tp=top+fs*.6;if(Wp<20||Hp<20)throw new Error('圖表太小了');
+      const vPos=v=>hor?L+(v-NS.lo)/(NS.hi-NS.lo)*Wp:Bt-(v-NS.lo)/(NS.hi-NS.lo)*Hp;
+      const grid=[];tickLab.forEach(v=>{const p=vPos(v);if(hor){grid.push({closed:false,nodes:[N(p,Tp),N(p,Bt)]});T(fmt(v),p,Bt+fs*1.3,'middle',{n:'刻度'});}else{grid.push({closed:false,nodes:[N(L,p),N(L+Wp,p)]});T(fmt(v),L-fs*.5,p+fs*.35,'end',{n:'刻度'});}});
+      if(sp.grid!==false)PATH(grid,'格線',null,gridC,Math.max(.6,fs/14));
+      const n=D.labels.length,gw=(hor?Hp:Wp)/n,z=vPos(Math.max(NS.lo,Math.min(NS.hi,0)));
+      D.labels.forEach((l,i)=>{const c=(hor?Tp:L)+gw*(i+.5);if(hor)T(l,L-fs*.5,c+fs*.35,'end',{n:'類別'});else T(l,c,Bt+fs*1.4,'middle',{n:'類別'});});
+      if(k==='column'||k==='bar'){const inner=gw*(sp.width??.7),m=stack?1:D.series.length,bw=inner/m;
+        vals.forEach((r,i)=>{let pos=0,neg=0;r.forEach((v,j)=>{const s0=stack?(v>=0?pos:neg):0,s1=s0+v;if(stack){if(v>=0)pos=s1;else neg=s1;}const a=vPos(s0),b=vPos(s1),o0=(hor?Tp:L)+gw*i+(gw-inner)/2+(stack?0:j*bw);
+          if(hor)RC(Math.min(a,b),o0,Math.abs(b-a),bw*.92,C(j),'長條 '+D.labels[i]);else RC(o0,Math.min(a,b),bw*.92,Math.abs(b-a),C(j),'長條 '+D.labels[i]);
+          if(sp.values!==false&&!stack&&v){const tx=hor?b+(v>=0?fs*.4:-fs*.4):o0+bw*.46,ty=hor?o0+bw*.46+fs*.35:b+(v>=0?-fs*.4:fs*1.2);T(fmt(v),tx,ty,hor?(v>=0?'start':'end'):'middle',{size:fs*.9,n:'數值'});}});});}
+      else{D.series.forEach((s,j)=>{const P=vals.map((r,i)=>[L+gw*(i+.5),vPos(r[j])]);if(k==='area'){PATH([{closed:true,nodes:[N(P[0][0],z),...P.map(p=>N(p[0],p[1])),N(P[P.length-1][0],z)]}],'區域 '+s,C(j),null).opacity=multi?.55:.85;}
+          const ln=PATH([{closed:false,nodes:P.map(p=>N(p[0],p[1]))}],'折線 '+s,null,C(j),Math.max(1.5,fs/5));
+          if(k==='line'&&sp.dots!==false)P.forEach(p=>{const e=newObj('ellipse',{cx:p[0],cy:p[1],rx:fs*.32,ry:fs*.32});e.fill={t:'solid',c:'#ffffff',c2:'#fff',a:0};e.stroke={...e.stroke,on:true,c:C(j),w:Math.max(1.2,fs/7)};e.name='資料點 '+e.id;out.push(e);});
+          if(sp.values!==false&&!multi)P.forEach((p,i)=>T(fmt(vals[i][j]),p[0],p[1]-fs*.7,'middle',{size:fs*.9,n:'數值'}));});}
+      PATH([{closed:false,nodes:hor?[N(z,Tp),N(z,Bt)]:[N(L,z),N(L+Wp,z)]}],'基準線',null,'#8a93a3',Math.max(1,fs/10));}
+    const g=uid++,spec={...sp,box:{...sp.box}};out.forEach(o=>{o.g=g;o.chart=spec;});return out;}
+  function make(sp){const objs=build(sp);S.objs.push(...objs);S.sel=objs.map(o=>o.id);S._lbl='圖表';commit();render();buildProps&&buildProps();return objs;}
+  function chartOf(){const o=selObjs().find(o=>o.chart);return o?{g:o.g,spec:o.chart}:null;}
+  function rebuild(g,spec){const old=S.objs.filter(o=>o.g===g&&o.chart),at=S.objs.indexOf(old[0]);const objs=build(spec);S.objs=S.objs.filter(o=>!old.includes(o));S.objs.splice(Math.max(0,Math.min(at,S.objs.length)),0,...objs);S.sel=objs.map(o=>o.id);S._lbl='編輯圖表';commit();render();buildProps&&buildProps();return objs;}
+  const SAMPLE='月份,門市,網路\n1月,120,80\n2月,135,96\n3月,150,130\n4月,142,155\n5月,168,170';
+  function ui(edit){const cur=edit?chartOf():null;if(edit&&!cur){toast('先選一個圖表');return;}const sp=cur?cur.spec:JSON.parse(localStorage.getItem('raby_ai_chart')||'null')||{kind:'column',data:SAMPLE,values:true,grid:true};
+    const d=document.createElement('dialog');d.className='chDlg';d.style.cssText='border:none;border-radius:16px;padding:16px;background:var(--panel,#222);color:var(--tx,#eee);width:460px;max-width:94vw';
+    d.innerHTML=`<h3 style="margin:0 0 10px">${edit?'編輯圖表資料':'做圖表'}</h3><label style="display:block;margin-bottom:6px">種類 <select id="chK">${Object.entries(KIND).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select> <label><input type="checkbox" id="chSt"> 堆疊</label></label>
+      <div style="font-size:12px;color:var(--mut,#999)">每一列一個類別，用逗號或 Tab 隔開（可以直接從試算表貼上）。第一列可以寫數列名稱。圓餅圖只用第一欄數字。</div>
+      <textarea id="chD" rows="8" style="width:100%;box-sizing:border-box;font-family:monospace;margin:6px 0"></textarea>
+      <label style="display:block">標題 <input id="chT" style="width:70%"></label>
+      <div style="margin:6px 0"><label><input type="checkbox" id="chV"> 顯示數值</label> <label><input type="checkbox" id="chG"> 格線</label></div>
+      <div style="text-align:right;margin-top:8px"><button id="chC">取消</button> <button id="chOk" style="background:var(--acc,#2f6bff);color:#fff">${edit?'重新產生':'做出來'}</button></div>`;
+    document.body.append(d);const $d=s=>d.querySelector(s);$d('#chK').value=sp.kind;$d('#chD').value=sp.data;$d('#chT').value=sp.title||'';$d('#chV').checked=sp.values!==false;$d('#chG').checked=sp.grid!==false;$d('#chSt').checked=!!sp.stack;
+    $d('#chC').onclick=()=>d.remove();d.addEventListener('close',()=>d.remove());
+    $d('#chOk').onclick=()=>{const nsp={...sp,kind:$d('#chK').value,data:$d('#chD').value,title:$d('#chT').value.trim(),values:$d('#chV').checked,grid:$d('#chG').checked,stack:$d('#chSt').checked};
+      try{if(cur)rebuild(cur.g,nsp);else{const b=curBoard(),W=Math.round(b.w*.7),H=Math.round(Math.min(b.h*.6,W*.7));nsp.box={x:Math.round(b.x+(b.w-W)/2),y:Math.round(b.y+(b.h-H)/2),w:W,h:H};make(nsp);}
+        const keep={...nsp};delete keep.box;try{localStorage.setItem('raby_ai_chart',JSON.stringify(keep));}catch(e){}d.remove();toast(cur?'圖表已重新產生':'圖表做好了，是一個群組：可以改顏色字型，選它再按「編輯圖表資料」改數字');}catch(e){toast(e.message);}};
+    d.showModal();}
+  reg('chart.make','做圖表（直條、橫條、折線、區域、圓餅、環圈），產生可編輯的向量群組','kind（column、bar、line、area、pie、donut）, data（"名稱,數列1,數列2\\n1月,10,20"；或 rows [[名稱,數字…]]＋series）, title, x, y, w, h（畫布座標，不給＝目前畫板中間）, stack, values（顯示數值）, grid, colors（色碼陣列）, hole（環圈內圈 0-0.9）',a=>{
+    let data=a.data;if(!data&&Array.isArray(a.rows))data=[a.series?['',...a.series].join(','):null,...a.rows.map(r=>r.join(','))].filter(x=>x!=null).join('\n');if(!data)throw new Error('要給 data 或 rows');
+    const b=curBoard(),W=+a.w||Math.round(b.w*.7),H=+a.h||Math.round(Math.min(b.h*.6,W*.7));const sp={kind:a.kind||'column',data,title:a.title||'',stack:!!a.stack,values:a.values!==false,grid:a.grid!==false,colors:Array.isArray(a.colors)?a.colors:null,hole:a.hole!=null?+a.hole:undefined,box:{x:a.x!=null?+a.x:Math.round(b.x+(b.w-W)/2),y:a.y!=null?+a.y:Math.round(b.y+(b.h-H)/2),w:W,h:H}};
+    const objs=make(sp);return{group:objs[0].g,objects:objs.length};});
+  reg('chart.edit','改選取圖表的資料或種類（在原本位置重新產生）','data, kind, title, stack, values, grid, colors',a=>{const cur=chartOf();if(!cur)throw new Error('先選一個圖表');const sp={...cur.spec};['data','kind','title','stack','values','grid','colors'].forEach(k=>{if(a[k]!=null)sp[k]=a[k];});const objs=rebuild(cur.g,sp);return{group:objs[0].g,objects:objs.length};});
+  try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['圖表（直條、橫條、折線、圓餅）…','',()=>ui(false)],['編輯圖表資料…','',()=>ui(true)]);}catch(e){}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=chartOf();if(!c)return;const P=$('#props');if(!P)return;const box=el('div','chBox');const b=el('button','','編輯圖表資料…');b.id='bChartEdit';b.onclick=()=>ui(true);const t=el('div','','這是圖表（'+(KIND[c.spec.kind]||'')+'）。改資料會在原本位置重新產生。');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';box.append(b,t);P.prepend(box);};
+  window.aiChart={parse,nice,build,make,ui};
+})();
