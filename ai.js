@@ -2200,3 +2200,42 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   window.aiDistortUI=ui;
   const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('彎曲'));m[1].splice(i>=0?i+1:m[1].length,0,['扭曲與變形（縮攏膨脹、粗糙、鋸齒、扭轉）…','',()=>ui()]);}
 })();
+/* v179 自由扭曲（像 Illustrator 的「任意扭曲」）：選形狀或文字（文字先轉外框），畫面上出現四個角，拖角＝整組照四邊形扭曲（投影變換，所以直線還是直的）；
+   勾「透視」時拖一角，同一邊的另一角反方向動（左右拖＝上下那條邊、上下拖＝左右那條邊），做出透視。每段曲線先切成 3 小段再搬錨點和把手（warpSplit），結果是可以再編輯的路徑（不是即時效果）。Enter 套用、Esc 取消。 */
+(function(){
+  function homog(q){const[[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=q,dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;let a,b,c,d,e,f,g=0,h=0;
+    if(Math.abs(dx3)<1e-9&&Math.abs(dy3)<1e-9){a=x1-x0;b=x2-x1;c=x0;d=y1-y0;e=y2-y1;f=y0;}else{const det=dx1*dy2-dx2*dy1||1e-9;g=(dx3*dy2-dx2*dy3)/det;h=(dx1*dy3-dx3*dy1)/det;a=x1-x0+g*x1;b=x3-x0+h*x3;c=x0;d=y1-y0+g*y1;e=y3-y0+h*y3;f=y0;}
+    return(u,v)=>{const w=g*u+h*v+1||1e-9;return[(a*u+b*v+c)/w,(d*u+e*v+f)/w];};}
+  function bboxOf(ps){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>p.subs.forEach(s=>s.nodes.forEach(n=>{x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);})));return{x:x0,y:y0,w:Math.max(1,x1-x0),h:Math.max(1,y1-y0)};}
+  function fdApply(objs,quad){const ps=objs.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length)throw new Error('選取的東西不能扭曲（圖片不行，文字會先轉外框）');const bx=bboxOf(ps),H=homog(quad),f=(x,y)=>H((x-bx.x)/bx.w,(y-bx.y)/bx.h);
+    return ps.map(p=>{const n={...p,subs:p.subs.map(s=>warpSplit(s,s.nodes.length>60?1:3))};mapSubs(n,n,f);return n;});}
+  window.aiFreeDistort=fdApply;
+  const cornersOf=bx=>[[bx.x,bx.y],[bx.x+bx.w,bx.y],[bx.x+bx.w,bx.y+bx.h],[bx.x,bx.y+bx.h]];
+  function prepTargets(){let t=warpTargets();if(!t.length)throw new Error('先選形狀或文字');return t;}
+  reg('object.freeDistort','自由扭曲：把選取的形狀、文字照四個角扭曲（文字會先轉外框）','corners（[[x,y]×4] 畫布座標，左上、右上、右下、左下）或 tl、tr、br、bl（[dx,dy] 位移）',a=>{let t=prepTargets();t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);
+    const ps=t.map(o=>warpPrep(o)).filter(Boolean),bx=bboxOf(ps);let q=cornersOf(bx);if(Array.isArray(a.corners)&&a.corners.length===4)q=a.corners.map(c=>[+c[0],+c[1]]);else['tl','tr','br','bl'].forEach((k,i)=>{if(Array.isArray(a[k]))q[i]=[q[i][0]+(+a[k][0]||0),q[i][1]+(+a[k][1]||0)];});
+    if(q.some(c=>!isFinite(c[0])||!isFinite(c[1])))throw new Error('角的座標不對');const res=fdApply(t,q);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});S._lbl='自由扭曲';commit();return res.length;});
+  let A=null;
+  function ui(){if(A)return;let t;try{t=prepTargets();}catch(e){return toast(e.message);}const before=S.objs.slice(),selB=[...S.sel],hasText=t.some(o=>o.type==='text');
+    if(hasText){t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);}const orig=t.map(o=>clone(o)),ps=orig.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length){S.objs=before;S.sel=selB;render();return toast('選取的東西不能扭曲');}
+    const bx=bboxOf(ps),q0=cornersOf(bx);A={q:q0.map(c=>c.slice()),persp:false};
+    const lay=document.createElement('div');lay.className='fdLay';lay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:40';const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');sv.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:visible';const poly=document.createElementNS('http://www.w3.org/2000/svg','polygon');poly.setAttribute('fill','none');poly.setAttribute('stroke','#4da3ff');poly.setAttribute('stroke-width','1.5');poly.setAttribute('stroke-dasharray','6 4');sv.append(poly);lay.append(sv);
+    const hs=[0,1,2,3].map(i=>{const h=document.createElement('div');h.style.cssText='position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;background:#fff;border:2px solid #4da3ff;border-radius:3px;pointer-events:auto;cursor:move;box-sizing:border-box';h.title='拖這個角扭曲（勾「透視」＝同一邊的另一角反方向動）';lay.append(h);return h;});
+    const scr=c=>{const r=svg.getBoundingClientRect();return[r.left+S.panX+c[0]*S.zoom,r.top+S.panY+c[1]*S.zoom];};
+    const place=()=>{const P=A.q.map(scr);poly.setAttribute('points',P.map(p=>p.join(',')).join(' '));hs.forEach((h,i)=>{h.style.left=P[i][0]+'px';h.style.top=P[i][1]+'px';});};
+    let raf=0;const show=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;try{const res=fdApply(orig,A.q);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});render();}catch(e){}place();});};
+    hs.forEach((h,i)=>{h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);const s=toDoc(e),q=A.q.map(c=>c.slice());
+      h.onpointermove=ev=>{const p=toDoc(ev);let dx=p.x-s.x,dy=p.y-s.y;A.q=q.map(c=>c.slice());A.q[i]=[q[i][0]+dx,q[i][1]+dy];
+        if(A.persp||ev.ctrlKey&&ev.shiftKey&&ev.altKey){const hor=Math.abs(dx)>=Math.abs(dy),j=hor?(i<2?1-i:5-i):3-i;if(hor){A.q[i]=[q[i][0]+dx,q[i][1]];A.q[j]=[q[j][0]-dx,q[j][1]];}else{A.q[i]=[q[i][0],q[i][1]+dy];A.q[j]=[q[j][0],q[j][1]-dy];}}show();};
+      h.onpointerup=()=>{h.onpointermove=null;};};});
+    const pan=document.createElement('div');pan.className='fdPan';pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:240px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    pan.innerHTML='<b style="display:block;margin-bottom:6px">自由扭曲</b><div style="font-size:11px;color:var(--mut,#999);margin-bottom:6px">拖四個角。'+(hasText?'文字已先轉成外框（取消會還原）。':'')+'Enter 套用、Esc 取消。</div><label style="display:flex;gap:6px;align-items:center"><input type=checkbox class=fdP>透視（同一邊的另一角反方向動）</label><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class=fdR>重設</button><button class=fdN>取消</button><button class="fdO pri">套用</button></div>';
+    document.body.append(lay,pan);pan.querySelector('.fdP').onchange=e=>{A.persp=e.target.checked;e.target.blur();};
+    const end=ok=>{removeEventListener('keydown',kd,true);lay.remove();pan.remove();if(ok){S._lbl='自由扭曲';commit();toast('已扭曲，錨點可以再用直接選取工具調');}else{S.objs=before;S.sel=selB;render();}A=null;window.__fdPlace=null;};
+    pan.querySelector('.fdR').onclick=()=>{A.q=q0.map(c=>c.slice());show();};pan.querySelector('.fdN').onclick=()=>end(false);pan.querySelector('.fdO').onclick=()=>end(true);
+    const kd=e=>{if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();end(true);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(false);}};addEventListener('keydown',kd,true);
+    window.__fdPlace=place;place();}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(window.__fdPlace)__fdPlace();return x;};
+  window.aiFreeDistortUI=ui;
+  const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('彎曲'));m[1].splice(i>=0?i+1:m[1].length,0,['自由扭曲（拖四個角、透視）…','',()=>ui()]);}
+})();
