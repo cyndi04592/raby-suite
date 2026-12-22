@@ -2362,3 +2362,38 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const P2=$('#props'),secs=[...P2.querySelectorAll('.psec')],at=secs.find(x=>x.dataset.sec==='遮罩')||secs.find(x=>x.dataset.sec==='畫面');if(at)at.after(box);else P2.append(box);};
   window.prTrackMatte={set:setTM,matteOf};
 })();
+
+/* v216 PR 改速度時保持音調（像 Premiere 的「保持音訊音調」）：預覽本來就是瀏覽器播放元件（preservesPitch 預設開），
+   但匯出用 AudioBufferSourceNode 的 playbackRate，會變成娃娃音／低沉聲，跟預覽聽到的不一樣。
+   現在匯出時，速度不是 1 而且沒有勾掉「保持音調」的片段，先用 WSOLA（找最像的接點再重疊相加）把那一段聲音拉長／壓短成新的聲音，再用 1 倍速混音。
+   片段 `c.pitch`：沒設定＝保持音調（跟預覽一樣），'shift'＝跟著速度變音調（預覽也照這樣播）。倒轉片段（v192 自己處理）不動。 */
+(function(){
+  /* WSOLA：frame 40 毫秒、輸出每次前進半個 frame，輸入照速度前進，在 ±12 毫秒內找跟「上一段自然接下去」最像的位置（先在 1/4 取樣找，再細修） */
+  function wsola(chs,sr,speed){const N=Math.round(sr*.04)&~1,H=N/2,D=Math.round(sr*.012),len=chs[0].length,outLen=Math.max(1,Math.floor(len/speed)),out=chs.map(()=>new Float32Array(outLen+N)),wsum=new Float32Array(outLen+N);
+    const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+    const mono=new Float32Array(len);for(const c of chs)for(let i=0;i<len;i++)mono[i]+=c[i]/chs.length;
+    let prev=0;for(let o=0,k=0;o<outLen;o+=H,k++){const nom=Math.round(k*H*speed);let pos=nom;
+      if(k>0){const tgt=prev+H;let best=-Infinity,bp=nom;const corr=(p,st)=>{let s=0;for(let i=0;i<H;i+=st){const a=tgt+i,b=p+i;if(a>=len||b>=len||b<0)break;s+=mono[a]*mono[b];}return s;};
+        for(let d=-D;d<=D;d+=4){const p=nom+d;if(p<0||p+N>len)continue;const s=corr(p,4);if(s>best){best=s;bp=p;}}for(let d=-3;d<=3;d++){const p=bp+d;if(p<0||p+N>len)continue;const s=corr(p,1);if(s>best){best=s;bp=p;}}pos=bp;}
+      pos=Math.max(0,Math.min(len-1,pos));for(let ci=0;ci<chs.length;ci++){const src=chs[ci],dst=out[ci];for(let i=0;i<N;i++){const j=pos+i;if(j>=len)break;dst[o+i]+=src[j]*win[i];}}for(let i=0;i<N;i++)wsum[o+i]+=win[i];prev=pos;}
+    for(let ci=0;ci<out.length;ci++){const d=out[ci];for(let i=0;i<outLen;i++)if(wsum[i]>1e-3)d[i]/=wsum[i];}return out.map(d=>d.subarray(0,outLen));}
+  window.prWsola=wsola;
+  const CACHE=new Map();
+  async function stretched(c,m,src){const M=1.5,a=Math.max(0,c.in-M*c.speed),b=Math.min(src.duration,c.in+(c.dur+M)*c.speed),key=[m.id,c.dn||0,c.speed,Math.round(a*1000),Math.round(b*1000)].join('|');if(CACHE.has(key))return CACHE.get(key);
+    const sr=src.sampleRate,i0=Math.floor(a*sr),i1=Math.min(src.length,Math.ceil(b*sr)),chs=[];for(let ch=0;ch<src.numberOfChannels;ch++)chs.push(src.getChannelData(ch).subarray(i0,i1));
+    const o=wsola(chs,sr,c.speed),ab=new AudioBuffer({numberOfChannels:o.length,length:o[0].length,sampleRate:sr});o.forEach((d,i)=>ab.copyToChannel(d,i));const r={buf:ab,a};if(CACHE.size>40)CACHE.clear();CACHE.set(key,r);return r;}
+  const _mx=mixAudio;mixAudio=async function(T){const list=P.clips.filter(c=>c.kind!=='text'&&!c.rev&&c.pitch!=='shift'&&Math.abs((c.speed||1)-1)>.001&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>.01&&mediaOf(c)&&mediaOf(c).kind!=='image'&&!mediaOf(c).missing);
+    if(!list.length)return _mx.apply(this,arguments);const saved=[],tmpM=[];
+    try{for(const c of list){const m=mediaOf(c);let src=null;if(c.dn>0&&window.dnBuf){try{src=await dnBuf(m,c.dn);}catch(e){}}if(!src)src=await decodeAudioOf(m);if(!src)continue;
+        const r=await stretched(c,m,src),tm={...m,id:'ts'+c.id+'_'+Math.random().toString(36).slice(2,7),file:null,missing:false};_abufCache.set(tm.id,r.buf);P.media.push(tm);tmpM.push(tm);
+        saved.push([c,{mid:c.mid,in:c.in,speed:c.speed,dn:c.dn,vk:c.vk}]);const sp=c.speed,in0=c.in;c.mid=tm.id;c.in=(in0-r.a)/sp;c.speed=1;c.dn=0;if(Array.isArray(c.vk))c.vk=c.vk.map(q=>({...q,m:(q.m-r.a)/sp}));}
+      return await _mx.apply(this,arguments);}
+    finally{for(const[c,o]of saved)Object.assign(c,o);for(const tm of tmpM){const i=P.media.indexOf(tm);if(i>=0)P.media.splice(i,1);_abufCache.delete(tm.id);}}};
+  // 預覽：勾掉保持音調的片段才讓瀏覽器跟著速度變音調
+  const _dr=drive;drive=function(e,c){const r=_dr.apply(this,arguments);if(e&&'preservesPitch' in e){const want=c.pitch!=='shift';if(e.preservesPitch!==want)e.preservesPitch=want;}return r;};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='text')return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
+    const w=uiCheck(()=>c.pitch!=='shift',v=>{if(v)delete c.pitch;else c.pitch='shift';},'改速度時保持音調（不會變娃娃音）');w.id='cPitch';w.title='勾著：快轉、慢動作時聲音音調不變（跟 Premiere 的「保持音訊音調」一樣）。不勾：聲音跟著速度變高變低';
+    const rows=[...sec.querySelectorAll('.row')],sp=rows.find(r=>(r.querySelector('label')||{}).textContent==='速度');const row=uiRow('',w);sp?sp.after(row):sec.append(row);upd.forEach(f=>{try{f();}catch(er){}});};
+  reg('clip.pitch','改速度時要不要保持音調','clips（id 陣列，預設選取的）, keep（true＝保持音調，false＝跟著速度變）',a=>{const ids=Array.isArray(a.clips)?a.clips.map(Number):[(cmdClip(a)||{}).id];let n=0;
+    for(const c of P.clips){if(!ids.includes(c.id))continue;if(a.keep===false)c.pitch='shift';else delete c.pitch;n++;}if(!n)throw new Error('沒有選到片段');commit();buildProps();return n;});
+})();
