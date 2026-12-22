@@ -2956,3 +2956,53 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   reg('edit.lift','挖空：把入點到出點那段拿掉，留空白（影片 1 會自動靠攏）','in, out',a=>({nocommit:true,result:remove('lift',a)}));
   reg('clip.matchFrame','對應畫面：在來源監看打開這段的原始素材，跳到同一格','clip, at（時間軸秒數，不給＝播放頭）',a=>({nocommit:true,result:matchFrame(a)}));
 })();
+
+/* v299 錄旁白：從播放頭開始一邊播時間軸一邊錄麥克風，停下來自動放到空的聲音軌（標記成人聲，音樂會自動讓開） */
+(function(){
+  let R=null;const N=()=>P.media.filter(m=>/^旁白 \d+/.test(m.name)).length+1;
+  async function devices(){try{return(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');}catch(e){return[];}}
+  function freeA(t0,t1){const ok=t=>t&&t.kind==='a'&&!t.lock&&!P.clips.some(c=>c.track===t.id&&!c.nest&&c.start<t1-1e-3&&c.start+c.dur>t0+1e-3);
+    const s=trackOf(P.selTrack);if(ok(s))return s;return TRACKS.find(ok)||addTrack('a');}
+  async function start(o){o=o||{};if(R)throw new Error('正在錄音');if(!navigator.mediaDevices||!window.MediaRecorder)throw new Error('這個瀏覽器不能錄音');
+    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:o.device?{exact:o.device}:undefined,echoCancellation:true,noiseSuppression:o.ns!==false,autoGainControl:false}});}catch(e){throw new Error('拿不到麥克風（'+(e.name==='NotAllowedError'?'沒有允許使用麥克風，請在網址列左邊打開':e.message)+'）');}
+    const mime=['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+    const cd=Math.max(0,Math.min(10,o.countdown!=null?+o.countdown:3));
+    R={stream,mime,chunks:[],t0:P.t,mutes:null,o,ui:o.ui||null,cancel:false};
+    if(cd&&R.ui){for(let k=cd;k>0;k--){R.ui.count(k);await new Promise(r=>setTimeout(r,1000));if(!R||R.cancel){stop(true);throw new Error('取消了');}}R.ui.count(0);}
+    if(o.muteOthers){R.mutes=TRACKS.map(t=>[t,t.mute]);TRACKS.forEach(t=>t.mute=true);}
+    const ac=new AudioContext(),an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(stream).connect(an);R.ac=ac;R.an=an;
+    const rec=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:160000}:undefined);R.rec=rec;rec.ondataavailable=e=>{if(e.data&&e.data.size)R&&R.chunks.push(e.data);};
+    R.done=new Promise(res=>{rec.onstop=res;});rec.start(250);R.ms0=performance.now();P.t=R.t0;if(total()>R.t0+.05)play();
+    if(o.seconds)R.timer=setTimeout(()=>stop(false),Math.max(.3,+o.seconds)*1000);return R;}
+  function level(){if(!R||!R.an)return 0;const a=new Float32Array(R.an.fftSize);R.an.getFloatTimeDomainData(a);let m=0;for(const v of a)m=Math.max(m,Math.abs(v));return m;}
+  async function stop(cancel){if(!R)return null;const r=R;clearTimeout(r.timer);r.cancel=!!cancel;if(P.playing)pause();
+    if(r.rec&&r.rec.state!=='inactive'){r.rec.stop();await r.done;}const ms=performance.now()-(r.ms0||performance.now());r.stream.getTracks().forEach(t=>t.stop());try{r.ac&&r.ac.close();}catch(e){}
+    if(r.mutes)r.mutes.forEach(([t,m])=>t.mute=m);R=null;if(cancel||!r.chunks.length){P.t=r.t0;return null;}
+    let blob=new Blob(r.chunks,{type:(r.mime||'audio/webm').split(';')[0]});if(/webm/.test(blob.type)&&window.rabyFast&&rabyFast.fixWebm){try{blob=await rabyFast.fixWebm(blob,ms);}catch(e){}}
+    const ext=/ogg/.test(blob.type)?'ogg':/mp4/.test(blob.type)?'m4a':'webm',name=`旁白 ${N()}.${ext}`,f=new File([blob],name,{type:blob.type});
+    await importMedia([f]);const m=P.media.filter(x=>x.name===name).pop();if(!m)throw new Error('錄好的聲音讀不進來');
+    const d=Math.min(m.dur||ms/1000,ms/1000+.5),tr=freeA(r.t0,r.t0+d),c=mkClip(m,tr.id,r.t0);c.dur=d;c.dlg=true;c.inT='none';c.outT='none';P.clips.push(c);P.sel=c.id;P.t=r.t0;P._lbl='錄旁白';commit();buildTL&&buildTL();buildProps&&buildProps();
+    return{clip:c.id,track:tr.id,start:+r.t0.toFixed(2),dur:+d.toFixed(2),name};}
+  window.prVoiceover={start,stop,level,devices,get recording(){return!!R;}};
+  /* 面板 */
+  async function panel(btn){document.querySelector('.voPan')?.remove();const pan=el('div','voPan');const rc=btn.getBoundingClientRect();
+    pan.style.cssText=`position:fixed;left:${Math.min(innerWidth-320,rc.left)}px;bottom:${innerHeight-rc.top+6}px;z-index:90;width:300px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px;display:grid;gap:8px`;
+    const S0=(()=>{try{return JSON.parse(localStorage.getItem('raby_pr_vo')||'{}');}catch(e){return{};}})();
+    pan.innerHTML=`<b>錄旁白</b><label>麥克風 <select id="voDev" style="max-width:190px"><option value="">預設麥克風</option></select></label>
+      <label><input type="checkbox" id="voMute"${S0.mute?' checked':''}> 錄音時把其他聲音關掉（沒戴耳機時勾）</label><label><input type="checkbox" id="voNs"${S0.ns===false?'':' checked'}> 降低背景雜音</label>
+      <div style="height:8px;background:#0006;border-radius:4px;overflow:hidden"><div id="voLv" style="height:100%;width:0;background:linear-gradient(90deg,#3c6,#fc3 70%,#f44)"></div></div>
+      <div id="voInfo" class="hint" style="opacity:.8">從播放頭（${P.t.toFixed(1)} 秒）開始，倒數 3 秒後一邊播一邊錄。空白鍵或「停止」結束，Esc 取消。</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button id="voClose">關閉</button><button id="voGo" class="pri">● 開始錄</button></div>`;
+    document.body.append(pan);const $p=s=>pan.querySelector(s);(await devices()).forEach((d,i)=>$p('#voDev').append(new Option(d.label||('麥克風 '+(i+1)),d.deviceId)));if(S0.dev)$p('#voDev').value=S0.dev;
+    const save=()=>{try{localStorage.setItem('raby_pr_vo',JSON.stringify({dev:$p('#voDev').value,mute:$p('#voMute').checked,ns:$p('#voNs').checked}));}catch(e){}};pan.querySelectorAll('select,input').forEach(x=>x.onchange=()=>{save();x.blur();});
+    let raf=0,big=null;const meter=()=>{const v=level();$p('#voLv').style.width=Math.min(100,v*130)+'%';if(R&&R.ms0)$p('#voInfo').textContent=`錄音中 ${((performance.now()-R.ms0)/1000).toFixed(1)} 秒…（空白鍵停止，Esc 取消）`+(v>.98?'  太大聲了，離麥克風遠一點':'');raf=requestAnimationFrame(meter);};
+    const ui={count:k=>{if(!big){big=el('div');big.style.cssText='position:fixed;inset:0;display:grid;place-items:center;font:700 140px system-ui;color:#fff;text-shadow:0 4px 30px #000;pointer-events:none;z-index:200';document.body.append(big);}big.textContent=k||'';if(!k){big.remove();big=null;}}};
+    const end=async cancel=>{cancelAnimationFrame(raf);removeEventListener('keydown',key,true);$p('#voGo').textContent='● 開始錄';try{const r=await stop(cancel);if(r)toast(`已放到 ${r.track}，${r.dur} 秒，標記成人聲（音樂會自動讓開）`);else if(cancel)toast('取消錄音');}catch(e){toast(e.message);}};
+    const key=e=>{if(!R)return;if(e.code==='Space'){e.preventDefault();e.stopImmediatePropagation();end(false);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();if(big){R.cancel=true;}else end(true);}};
+    $p('#voGo').onclick=async()=>{if(R){end(false);return;}save();addEventListener('keydown',key,true);$p('#voGo').textContent='■ 停止';try{await start({device:$p('#voDev').value||null,muteOthers:$p('#voMute').checked,ns:$p('#voNs').checked,ui});meter();}catch(e){$p('#voGo').textContent='● 開始錄';removeEventListener('keydown',key,true);if(big){big.remove();big=null;}toast(e.message);}};
+    $p('#voClose').onclick=()=>{if(R)end(true);pan.remove();};}
+  const ref=$('#bAdjL')||$('#bSticker');if(ref){const b=el('button',ref.className,'錄旁白');b.id='bVO';b.title='用麥克風錄旁白：從播放頭開始一邊播一邊錄，錄好自動放到聲音軌';b.onclick=()=>panel(b);ref.after(b);}
+  reg('voiceover.record','錄旁白：從播放頭開始一邊播一邊錄麥克風，錄好放到空的聲音軌（標記成人聲）','seconds（錄幾秒，必填）, device（麥克風 id）, muteOthers（錄音時關掉其他聲音）, ns（降低雜音，預設 true）, at（從幾秒開始，預設播放頭）',async a=>{a=a||{};if(!(+a.seconds>0))throw new Error('要給 seconds（錄幾秒）');if(a.at!=null)P.t=Math.max(0,+a.at);
+    const{seconds,...o}=a;await start({...o,countdown:0});await new Promise(r=>setTimeout(r,+seconds*1000));const r=await stop(false);if(!r)throw new Error('沒有錄到聲音');return{nocommit:true,result:r};});
+  reg('voiceover.devices','列出麥克風','',async()=>({nocommit:true,result:(await devices()).map(d=>({id:d.deviceId,name:d.label}))}));
+})();
