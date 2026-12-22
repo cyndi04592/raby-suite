@@ -3488,3 +3488,38 @@ var drawCrop;
   window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl+2／3／4／5','看彩色／紅／綠／藍色版'],['Ctrl+Alt+2','選取亮部（亮度選取）']);
   window.psChannels={setView,selChannel,selLum,ui};
 })();
+/* v233 直排文字（像直式文字工具）：文字圖層 l.vt=true。每一行變成一欄，由右往左排；中文字一個一個往下，
+   括號、破折號、刪節號、英文數字轉 90°（英數 1-2 個字的數字直立放＝縱中橫），，。、這類標點放在字格右上。
+   l.w＝欄數×字級×行高，l.h＝最長那欄的高度；align left／center／right＝靠上／置中／靠下。 */
+(function(){
+  const ROT='（）()「」『』【】《》〈〉〔〕［］｛｝[]{}<>—–-─ー～~…⋯‥_＿=＝|｜→←',CORNER='，。、．,.';
+  const isAsc=ch=>ch.charCodeAt(0)<0x2E80&&!ROT.includes(ch)&&!CORNER.includes(ch);
+  function cols(l){return String(l.text||'').split('\n').map(s=>{const out=[];const a=[...s];for(let i=0;i<a.length;i++){const ch=a[i];
+      if(/[0-9]/.test(ch)){let j=i;while(j<a.length&&/[0-9]/.test(a[j]))j++;const run=a.slice(i,j).join('');if(run.length<=2){out.push({t:run,k:'up'});i=j-1;continue;}}
+      if(isAsc(ch)&&ch!==' '){let j=i;while(j<a.length&&isAsc(a[j])&&!/[\s]/.test(a[j]))j++;out.push({t:a.slice(i,j).join(''),k:'rot'});i=j-1;continue;}
+      out.push({t:ch,k:ch===' '?'sp':ROT.includes(ch)?'rot':CORNER.includes(ch)?'corner':'up'});}return out;});}
+  function adv(c,g,l){const ls=l.ls||0;if(g.k==='rot'){return c.measureText(g.t).width+ls;}if(g.k==='sp')return l.size*.5+ls;return l.size+ls;}
+  function layout(l){mctx.font=fontStr(l);try{mctx.letterSpacing='0px';}catch(e){}const C=cols(l),H=C.map(col=>col.reduce((s,g)=>s+adv(mctx,g,l),0));return{C,H,colW:l.size*(l.lh||1.2),maxH:Math.max(l.size,...H)};}
+  const _mt=measureText;measureText=function(l){if(!l||!l.vt)return _mt.apply(this,arguments);if(typeof fitText==='function')try{fitText(l);}catch(e){}
+    const L=layout(l),ow=l.w,oh=l.h;l.w=Math.ceil(L.C.length*L.colW);l.h=Math.ceil(L.maxH);
+    /* 改字時固定右上角（直排從右上開始寫） */
+    if(ow>0&&oh>0&&(l.w!==ow||l.h!==oh)){const dx=-(l.w-ow)/2,dy=(l.h-oh)/2,r=l.rot||0;l.x+=dx*Math.cos(r)-dy*Math.sin(r);l.y+=dx*Math.sin(r)+dy*Math.cos(r);}};
+  const VC=new Map();
+  const _src=source;source=function(l){if(!l||l.type!=='text'||!l.vt)return _src.apply(this,arguments);
+    const pad=Math.ceil((l.strokeW||0)+l.size*.25),key=JSON.stringify([l.text,l.font,l.size,l.weight,l.italic,l.color,l.stroke,l.strokeW,l.align,l.lh,l.ls,l.w,l.h,'vt'])+'|'+RS;let c=VC.get(l.id);
+    if(!c||c.key!==key){const q=RS,cv=mk((l.w+pad*2)*q,(l.h+pad*2)*q),x=cv.getContext('2d');x.scale(q,q);x.font=fontStr(l);try{x.letterSpacing='0px';}catch(e){}x.textBaseline='middle';x.textAlign='center';x.lineJoin='round';
+      const L=layout(l);
+      const pass=(stroke)=>{L.C.forEach((col,i)=>{const cx=pad+l.w-(i+.5)*L.colW,colH=L.H[i];let y=pad+(l.align==='right'?l.h-colH:l.align==='center'?(l.h-colH)/2:0);
+          for(const g of col){const a=adv(x,g,l);if(g.k!=='sp'){x.save();
+              if(g.k==='rot'){x.translate(cx,y+a/2);x.rotate(Math.PI/2);}else if(g.k==='corner'){x.translate(cx+l.size*.32,y+a/2-l.size*.3);}else{x.translate(cx,y+a/2);if(g.t.length===2){x.scale(.6,1);}}
+              if(stroke)x.strokeText(g.t,0,0);else x.fillText(g.t,0,0);x.restore();}y+=a;}});};
+      if(l.strokeW>0){x.lineWidth=l.strokeW*2;x.strokeStyle=l.stroke;pass(true);}x.fillStyle=l.color;pass(false);
+      c={key,cv,pad};VC.set(l.id,c);}
+    return{cv:c.cv,dw:l.w+c.pad*2,dh:l.h+c.pad*2};};
+  /* 直排時在畫面上直接打字的透明框是橫的，改成在屬性面板打字 */
+  const _ie=inlineEdit;inlineEdit=function(l){if(l&&l.vt){const p=$('#pText');if(p){p.focus();p.setSelectionRange(p.value.length,p.value.length);toast('直排文字請在右邊的文字框打字');}return;}return _ie.apply(this,arguments);};
+  function setVt(l,on){on=!!on;if(!!l.vt===on)return l;const cx=l.x,cy=l.y;if(on){l.vt=true;if(!l.align||l.align==='center')l.align='left';}else delete l.vt;delete l.bw;measureText(l);l.x=cx;l.y=cy;return l;}
+  const _at=aiTextRow;aiTextRow=function(P,l){if(l&&l.type==='text'){P.append(uiRow('排列',uiSelect(l,()=>l.vt?'v':'h',v=>{setVt(l,v==='v');commit();buildProps();},[['h','橫排'],['v','直排（由右往左）']])));}return _at.apply(this,arguments);};
+  reg('text.vertical','文字改成直排（由右往左，一行變一欄）或橫排','layer, on（true＝直排、false＝橫排）',a=>{const l=a.layer!=null?S.layers.find(k=>k.id===+a.layer||k.name===a.layer):sel();if(!l||l.type!=='text')throw new Error('請選文字圖層');setVt(l,a.on!==false);dirty();return{vertical:!!l.vt,w:Math.round(l.w),h:Math.round(l.h)};});
+  window.psVertical={cols,setVt};
+})();
