@@ -3134,3 +3134,48 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   const ref=$('#bGfx')||$('#bAdjL');if(ref){const b=el('button',ref.className,'片尾名單');b.id='bCred';b.title='片尾名單（往上捲）、跑馬燈（橫向）';b.onclick=async()=>{const r=await rabyChoose('加哪一種？',[['roll','片尾名單（接在最後，往上捲）'],['crawl','跑馬燈（在播放頭，橫向跑過下方）']]);if(!r)return;try{await add(r==='crawl'?{mode:'crawl',at:P.t,text:'今日特價：全館 8 折\n限時免運\n追蹤我們看更多'}:{});toast('已加好。右邊打名單，拉長片段＝捲得慢');}catch(e){toast(e.message);}};ref.after(b);}
   const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);if(!isCredClip(c))return;const lab=d.querySelector('.lab,.name,span');const t=(c.cred.mode==='crawl'?'⇠ 跑馬燈':'⇡ 片尾名單');if(d.firstChild&&d.firstChild.nodeType===3)d.firstChild.textContent=t;else if(lab)lab.textContent=t;d.style.backgroundImage='repeating-linear-gradient(135deg,#4a3a8a,#4a3a8a 6px,#3a2d70 6px,#3a2d70 12px)';});return r;};
 })();
+
+/* ===== v317 貼上屬性（像 Premiere 的「貼上屬性」：把一段的動態、不透明、調色、特效、轉場、速度、聲音、遮罩、關鍵影格選擇性貼到別段） ===== */
+(function(){
+  const G=[
+    ['motion','位置、大小、旋轉、裁切',['x','y','scale','rot','flipH','fit','kb','cropL','cropR','cropT','cropB','mask','radius','border','borderColor','size'],'vt'],
+    ['opacity','不透明度、混合模式',['op','blend'],'vt'],
+    ['color','調色（亮度對比、色溫、色輪、LUT、只調某色、去背）',['f','lut','hsl','key'],'v'],
+    ['fx','特效',['fx'],'v'],
+    ['trans','進出場和淡入淡出',['inT','outT','fadeIn','fadeOut','anim','animOut','animD'],'vta'],
+    ['speed','速度、倒轉、保持音調',['speed','rev','pitch'],'va'],
+    ['audio','聲音（音量、聲音效果、降噪、左右聲道、自動變小、人聲）',['vol','mute','aeq','dn','pan','chm','duck','dlg','vk'],'va'],
+    ['masks','遮罩、軌道遮罩',['msk','tmk'],'v'],
+    ['kf','關鍵影格（動畫）',['kf','kfE'],'vt']];
+  let CLIP=null;
+  const deep=v=>v==null?v:JSON.parse(JSON.stringify(v));
+  function copy(c){c=c||sel();if(!c)throw new Error('先選一段片段');const k=kindOf(c),d={};for(const[g,,keys]of G)for(const q of keys)if(c[q]!==undefined)d[q]=deep(c[q]);CLIP={k,d,dur:c.dur,from:c.id,name:(mediaOf(c)||{}).name||c.text||'片段'};return{kind:k,keys:Object.keys(d).length};}
+  function targets(scope){const c=sel();if(scope==='all'||!c){if(!CLIP)return[];const want=CLIP.k;return P.clips.filter(x=>x.id!==CLIP.from&&!x.nest&&!trackLocked(x)&&(want==='t'?kindOf(x)==='t':kindOf(x)!=='t'));}
+    if(scope==='track')return P.clips.filter(x=>x.track===c.track&&x.id!==CLIP.from&&!x.nest&&!trackLocked(x));return[c].filter(x=>x.id!==CLIP.from&&!trackLocked(x));}
+  function paste(o){o=o||{};if(!CLIP)throw new Error('先在一段片段上「複製屬性」');const groups=o.groups&&o.groups.length?o.groups:G.map(g=>g[0]);
+    const list=o.clips?o.clips.map(id=>P.clips.find(c=>c.id===+id)).filter(Boolean):targets(o.scope||'sel');if(!list.length)throw new Error('沒有可以貼上的片段（選一段別的片段，或改成同一軌／全部）');
+    let n=0,skip=0;for(const c of list){if(c.ramp&&groups.includes('speed')){skip++;}const k=kindOf(c);let did=false;
+      for(const[g,,keys,ok]of G){if(!groups.includes(g))continue;if(!ok.includes(k))continue;if(g==='speed'&&(c.ramp||c.remix||k==='t'))continue;if((g==='audio'||g==='speed')&&k==='t')continue;
+        if(g==='speed'&&CLIP.d.speed&&c.speed!==CLIP.d.speed){const span=c.dur*(c.speed||1);c.dur=Math.max(.1,span/CLIP.d.speed);}
+        for(const q of keys){if(k==='t'&&(q==='size')&&CLIP.k!=='t')continue;if(CLIP.k==='t'&&k!=='t'&&q==='size')continue;
+          if(CLIP.d[q]===undefined){if(q in c&&!['x','y','scale','rot','op','vol','speed','fit','inT','outT','fadeIn','fadeOut','mute','flipH','kb'].includes(q))delete c[q];continue;}
+          let v=deep(CLIP.d[q]);if(q==='kf'&&Array.isArray(v))v=v.filter(f=>f.t<=c.dur+1e-6);if(q==='vk'&&k!==CLIP.k)continue;c[q]=v;did=true;}}
+      if(did)n++;}
+    P._lbl='貼上屬性';commit();if(typeof buildTL==='function'){window.__tlForce=1;buildTL();}return{pasted:n,clips:list.length,groups,skippedRamp:skip};}
+  function dlg(){if(!CLIP)return toast('先選一段片段按「複製屬性」（Ctrl+Alt+C）');const d=el('dialog','paDlg');const last=JSON.parse(localStorage.getItem('raby_pr_paste')||'null');
+    d.innerHTML=`<h3>貼上屬性</h3><p class="hint">從「${String(CLIP.name).replace(/[<>&]/g,'')}」貼上勾選的設定（原本的那些設定會被取代）</p>`+G.map(([g,t])=>`<label class="chk" style="display:block;margin:4px 0"><input type="checkbox" data-g="${g}" ${(!last||last.includes(g))?'checked':''}> ${t}</label>`).join('')+
+      `<div class="row" style="margin-top:8px"><label>貼到</label><select id="paScope"><option value="sel">選取的這一段</option><option value="track">同一軌全部片段</option><option value="all">全部同類片段（${CLIP.k==='t'?'字幕':'影片、圖片、聲音'}）</option></select></div>
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px"><button id="paNo">取消</button><button id="paOk" class="pri">貼上</button></div>`;
+    document.body.append(d);d.showModal();d.querySelector('#paNo').onclick=()=>d.remove();
+    d.querySelector('#paOk').onclick=()=>{const gs=[...d.querySelectorAll('input[data-g]')].filter(i=>i.checked).map(i=>i.dataset.g);localStorage.setItem('raby_pr_paste',JSON.stringify(gs));try{const r=paste({groups:gs,scope:d.querySelector('#paScope').value});toast(`已貼到 ${r.pasted} 段片段`);}catch(e){toast(e.message);}d.remove();};
+    d.addEventListener('close',()=>d.remove());}
+  const _bp=buildProps;
+  buildProps=function(){const r=_bp.apply(this,arguments);const c=sel(),B=$('#props');if(!c||!B||B.querySelector('.paRow'))return r;const row=el('div','row paRow');row.style.cssText='gap:6px';
+    const b1=el('button','','複製屬性');b1.title='記住這一段的位置、調色、特效、聲音…（Ctrl+Alt+C）';b1.onclick=()=>{const x=copy(c);toast('已複製這一段的屬性，選別段按「貼上屬性…」（Ctrl+Alt+V）');buildProps();};
+    const b2=el('button','','貼上屬性…');b2.title='選要貼哪些設定（Ctrl+Alt+V）';b2.disabled=!CLIP;b2.onclick=dlg;row.append(b1,b2);B.prepend(row);return r;};
+  addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||!e.altKey||e.shiftKey)return;const k=e.key.toLowerCase();if(k!=='c'&&k!=='v'&&e.code!=='KeyC'&&e.code!=='KeyV')return;if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||document.querySelector('dialog[open]'))return;
+    e.preventDefault();e.stopPropagation();if(e.code==='KeyC'||k==='c'){try{copy();toast('已複製這一段的屬性');buildProps();}catch(er){toast(er.message);}}else dlg();},true);
+  window.prPasteAttr={copy,paste,groups:()=>G.map(g=>({id:g[0],name:g[1]})),get:()=>CLIP};
+  reg('clip.copyAttributes','複製這一段的屬性（之後用「貼上屬性」貼到別段）','clip',a=>{const c=a&&a.clip!=null?P.clips.find(x=>x.id===+a.clip):sel();return{nocommit:true,result:copy(c)};});
+  reg('clip.pasteAttributes','貼上屬性：把複製的設定選擇性貼到別段','groups（'+G.map(g=>g[0]).join('/')+'，不給＝全部）, scope（sel／track／all）, clips（片段 id 陣列）',a=>({nocommit:true,result:paste(a||{})}));
+})();
