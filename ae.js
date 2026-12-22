@@ -1246,3 +1246,42 @@ var aePcReset;
     d.querySelector('#sqC').onclick=()=>{d.close();d.remove();};d.querySelector('#sqK').onclick=()=>{try{const r=CMDS['layers.sequence'].run({order:d.querySelector('#sqO').value,fit:!!d.querySelector('#sqF').value,overlap:+d.querySelector('#sqV').value,start:+d.querySelector('#sqS').value});commit();d.close();d.remove();if(r)toast(`已依序排好 ${r.layers} 個圖層`+(r.cut?`（${r.cut} 個超出結尾被切短，可以把動畫加長或選「平均分配」）`:''));}catch(e){toast(e.message);}};}
   window.aeV217={addNull,copyKeys,pasteKeys,sequence,clip:()=>CLIP};
 })();
+
+/* v223 AE 殘影（拖尾）＋光澤掃過（Logo 閃一道光）
+   殘影 `l.echo={n 幾個,dt 間隔秒,decay 每個變淡多少,front}`：drawLayer 包一層，先畫 n 個「比較早的時間」的樣子（越早越淡），最後畫現在的；
+   只有圖層在動的時候看得出來。不用亂數，匯出每次一樣。
+   光澤掃過 `l.sweep={start 圖層開始後幾秒,dur,w 光帶寬（圖層寬 %）,ang 角度,int 強度,color,rep 每隔幾秒再掃一次（0＝一次）}`：
+   這層先單獨畫在清空的畫面上，用 source-atop 畫一道會移動的漸層光帶（只亮在這層有東西的地方），再把原本的畫面墊回下面。 */
+(function(){
+  let EK=1;const _s=state;state=function(){const s=_s.apply(this,arguments);if(EK!==1)s.op*=EK;return s;};
+  const keep=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const rgba=(hex,a)=>{const h=String(hex||'#fff').replace('#',''),f=h.length===3?h.split('').map(x=>x+x).join(''):h.padEnd(6,'0');return`rgba(${parseInt(f.slice(0,2),16)},${parseInt(f.slice(2,4),16)},${parseInt(f.slice(4,6),16)},${a})`;};
+  function sweepK(l,t){const s=l.sweep;if(!s||!(s.int>0))return null;let lt=t-l.in-(s.start||0);const d=Math.max(.05,s.dur||.8);if(lt<0)return null;if(s.rep>0){const per=Math.max(d,s.rep);lt=lt%per;}if(lt>d)return null;const u=lt/d;return u*u*(3-2*u);}
+  const _dl1=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.sweep||t0<l.in||t0>=l.out)return _dl1.apply(this,arguments);const k=sweepK(l,t0);if(k==null)return _dl1.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl1.apply(this,arguments),bb=l._bb;
+    if(bb&&bb.w>0){const s=l.sweep,a=(s.ang??25)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),bw=Math.max(4,(s.w||18)/100*bb.w),D=(Math.abs(bb.w*ca)+Math.abs(bb.h*sa))/2+bw,c=-D+2*D*k,cx=bb.x+ca*c,cy=bb.y+sa*c;
+      const g=ctx.createLinearGradient(cx-ca*bw,cy-sa*bw,cx+ca*bw,cy+sa*bw),A=Math.min(1,(s.int||70)/100);g.addColorStop(0,rgba(s.color,0));g.addColorStop(.5,rgba(s.color,A));g.addColorStop(1,rgba(s.color,0));
+      ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-atop';ctx.fillStyle=g;ctx.fillRect(0,0,cv.width,cv.height);ctx.restore();}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const _dl2=drawLayer;drawLayer=function(l,t0,ri){const e=l&&l.echo;if(!e||!(e.n>0)||t0<l.in||t0>=l.out||l.type==='camera'||l.type==='audio')return _dl2.apply(this,arguments);
+    const n=Math.min(12,Math.round(e.n)),dt=Math.max(1/120,e.dt||.06),dc=Math.min(.95,Math.max(.05,e.decay??.6));
+    const draws=[];for(let k=n;k>=1;k--){const t=t0-k*dt;if(t<l.in)continue;draws.push([t,Math.pow(dc,k)]);}
+    const main=()=>{EK=1;return _dl2.call(this,l,t0,ri);};let r;
+    if(e.front){r=main();const bb=l._bb;for(const[t,a]of draws){EK=a;try{_dl2.call(this,l,t,ri);}finally{EK=1;}}l._bb=bb;}
+    else{for(const[t,a]of draws){EK=a;try{_dl2.call(this,l,t,ri);}finally{EK=1;}}r=main();}return r;};
+  reg('layer.echo','殘影（拖尾）：圖層移動時後面留下一串越來越淡的分身','layer, count（1-12，0＝拿掉）, gap（每個分身差幾秒，預設 0.06）, decay（每個變淡多少 0.05-0.95，預設 0.6）, front（true＝分身畫在前面）',a=>{const l=cmdLayer(a);
+    if(a.off||a.count===0){delete l.echo;return null;}l.echo={n:clamp(Math.round(a.count??(l.echo||{}).n??5),1,12),dt:clamp(+(a.gap??(l.echo||{}).dt??.06),1/120,1),decay:clamp(+(a.decay??(l.echo||{}).decay??.6),.05,.95),front:!!(a.front??(l.echo||{}).front)};return l.echo;});
+  reg('layer.sweep','光澤掃過：一道光從圖層上掃過去（Logo、文字、商品常用）','layer, start（圖層開始後幾秒，預設 0.3）, dur（掃過要幾秒，預設 0.8）, width（光帶寬，圖層寬的 %，預設 18）, angle（度，預設 25）, intensity（0-100，0＝拿掉）, color, repeat（每隔幾秒再掃一次，0＝一次）',a=>{const l=cmdLayer(a);
+    if(a.off||a.intensity===0){delete l.sweep;return null;}const o=l.sweep||{};l.sweep={start:+(a.start??o.start??.3),dur:clamp(+(a.dur??o.dur??.8),.1,10),w:clamp(+(a.width??o.w??18),2,100),ang:+(a.angle??o.ang??25),int:clamp(+(a.intensity??o.int??70),1,100),color:a.color||o.color||'#ffffff',rep:Math.max(0,+(a.repeat??o.rep??0))};return l.sweep;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','esBox'),h=el('h4','','殘影、光澤掃過');box.append(h);
+    const ec=el('select');ec.id='aeEcho';[['0','不要殘影'],['3','殘影 3 個'],['5','殘影 5 個'],['8','殘影 8 個（長拖尾）']].forEach(([v,t])=>ec.append(new Option(t,v)));ec.value=String(l.echo?(l.echo.n<=3?3:l.echo.n<=5?5:8):0);
+    ec.onchange=()=>{try{CMDS['layer.echo'].run({count:+ec.value});commit();buildProps();if(+ec.value)toast('殘影要圖層在動才看得出來（例如有位置動畫或進場）');}catch(e){toast(e.message);}};box.append(row('殘影',ec));
+    if(l.echo){box.append(row('間隔',uiRange(()=>Math.round(l.echo.dt*100),v=>{l.echo.dt=v/100;},1,30)));box.append(row('變淡',uiRange(()=>Math.round(l.echo.decay*100),v=>{l.echo.decay=v/100;},5,95)));}
+    const sw=el('select');sw.id='aeSweep';[['','不要光澤'],['once','掃一次'],['loop','每 2 秒掃一次']].forEach(([v,t])=>sw.append(new Option(t,v)));sw.value=l.sweep?(l.sweep.rep>0?'loop':'once'):'';
+    sw.onchange=()=>{try{if(!sw.value)CMDS['layer.sweep'].run({off:true});else CMDS['layer.sweep'].run({repeat:sw.value==='loop'?2:0});commit();buildProps();}catch(e){toast(e.message);}};box.append(row('光澤掃過',sw));
+    if(l.sweep){box.append(row('開始（秒）',uiNum(()=>l.sweep.start,v=>{l.sweep.start=Math.max(0,v);},.1)));box.append(row('強度',uiRange(()=>l.sweep.int,v=>{l.sweep.int=v;},5,100)));box.append(row('光帶寬',uiRange(()=>l.sweep.w,v=>{l.sweep.w=v;},4,60)));box.append(row('角度',uiRange(()=>l.sweep.ang,v=>{l.sweep.ang=v;},-80,80)));}
+    const fx=[...P.querySelectorAll('h4')].find(x=>/^效果/.test(x.textContent));const at=fx&&fx.parentNode===P?fx:fx&&fx.closest('#props > *');if(at&&at.parentNode)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+  window.aeEchoSweep={sweepK};
+})();
