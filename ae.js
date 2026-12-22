@@ -2105,3 +2105,79 @@ var aePcReset;
   reg('export.lottie','匯出 Lottie 動畫 JSON（網頁、App 用；形狀是向量，文字圖片變內嵌圖）','transparent（不要背景）, fps, name, noDownload',async a=>({nocommit:true,result:await exportLottie(a||{})}));
   reg('export.gif','匯出 GIF 動圖','size（長邊 120-1080，預設 480）, fps（預設 15）, from, to（秒，不給＝工作區域或整段，最多 30 秒）, loop（0＝一直重播）, name, noDownload',async a=>({nocommit:true,result:await exportGif(a||{})}));
 })();
+/* v318 範本欄位＋用資料一次做很多支（像動態圖像範本的「可編輯欄位」＋資料驅動的批次匯出），做法自己寫：
+   圖層 l.tpl=[{n:欄位名稱,k:'text'|'color'|'image'}]（存在圖層上，跟著復原、自動存檔、專案檔）。
+   「範本欄位」視窗：列出所有欄位，直接改值（不用找圖層）；貼 CSV（第一列＝欄位名稱，可從試算表複製貼上），一列做一支 MP4，打包 ZIP。
+   匯出時每列先套值→快速匯出（rabyFast.encode，跟一般匯出同一條路，所以聲音、工作區域都照用）→ 做完把原本的值換回來（不進步驟記錄）。 */
+(function(){
+  const KN={text:'文字',color:'顏色',image:'圖片'};
+  const all=()=>{const o=[];for(const l of C.layers)for(const f of(l.tpl||[]))o.push({name:f.n,kind:f.k,layer:l.id,lname:l.name,value:getV(l,f.k)});return o;};
+  const kindsFor=l=>l.type==='text'?['text','color']:l.type==='shape'&&!l.nul?['color']:l.type==='image'&&!l.vid&&!l.pc&&!l.adj&&!l.gen&&!l.spec?['image']:[];
+  function getV(l,k){return k==='text'?l.text:k==='color'?(l.type==='text'?l.color:l.fill):(l.img&&l.img.src&&l.img.src.length<200?l.img.src:'（目前的圖）');}
+  const IMGS=new Map();// 檔名（不分大小寫、可省副檔名）→ 網址
+  const key=s=>String(s).trim().toLowerCase();
+  function imgUrl(v){const s=String(v).trim();const k=key(s);if(IMGS.has(k))return IMGS.get(k);const k2=k.replace(/\.[^.]+$/,'');for(const[n,u]of IMGS)if(n.replace(/\.[^.]+$/,'')===k2)return u;if(/^(https?:|data:|blob:|\/|\.)/.test(s))return s;return null;}
+  async function setV(l,k,v){if(v==null)return false;v=String(v);if(v.trim()==='')return false;
+    if(k==='text'){l.text=v.replace(/\\n/g,'\n');return true;}
+    if(k==='color'){const c=window.rabyColor&&rabyColor.parse?rabyColor.parse(v):(/^#[0-9a-f]{3,6}$/i.test(v)?v:null);if(!c)throw new Error('看不懂的顏色：'+v);if(l.type==='text')l.color=c;else l.fill=c;return true;}
+    const u=imgUrl(v);if(!u)throw new Error('找不到圖片「'+v+'」（請在視窗裡選圖片檔，或格子裡寫網址）');const im=new Image();im.crossOrigin='anonymous';await new Promise((res,rej)=>{im.onload=res;im.onerror=()=>rej(new Error('圖片載入失敗：'+v));im.src=u;});l.img=im;return true;}
+  function setField(l,k,name,off){if(!l)throw new Error('找不到圖層');if(!kindsFor(l).includes(k))throw new Error('這個圖層不能當「'+(KN[k]||k)+'」欄位');
+    const t=(l.tpl||[]).filter(f=>f.k!==k);if(!off){name=String(name||'').trim()||(l.name+(k==='text'?'':'（'+KN[k]+'）'));if(all().some(f=>f.name===name&&!(f.layer===l.id&&f.kind===k)))throw new Error('已經有叫「'+name+'」的欄位');t.push({n:name,k});}
+    if(t.length)l.tpl=t;else delete l.tpl;return{layer:l.id,fields:(l.tpl||[]).map(f=>f.n)};}
+  function parseCSV(txt){txt=String(txt||'').replace(/^\uFEFF/,'');const first=txt.split(/\r?\n/)[0]||'';const d=first.includes('\t')?'\t':(first.split(';').length>first.split(',').length?';':',');
+    const rows=[];let r=[],c='',q=false;for(let i=0;i<txt.length;i++){const ch=txt[i];if(q){if(ch==='"'){if(txt[i+1]==='"'){c+='"';i++;}else q=false;}else c+=ch;continue;}
+      if(ch==='"'&&c==='')q=true;else if(ch===d){r.push(c);c='';}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&txt[i+1]==='\n')i++;r.push(c);rows.push(r);r=[];c='';}else c+=ch;}
+    if(c!==''||r.length){r.push(c);rows.push(r);}const ok=rows.filter(x=>x.some(v=>v.trim()!==''));if(ok.length<2)throw new Error('資料至少要兩列：第一列欄位名稱，第二列開始是內容');
+    return{head:ok[0].map(s=>s.trim()),rows:ok.slice(1)};}
+  function check(csv){const{head,rows}=parseCSV(csv),names=all().map(f=>f.name);return{rows:rows.length,matched:head.filter(h=>names.includes(h)),unknown:head.filter(h=>!names.includes(h)&&!/^(檔名|file(name)?)$/i.test(h)),unused:names.filter(n=>!head.includes(n))};}
+  async function applyRow(head,row){const F=all();let n=0;for(let i=0;i<head.length;i++){const f=F.find(x=>x.name===head[i]);if(!f)continue;const l=C.layers.find(x=>x.id===f.layer);if(await setV(l,f.kind,row[i]))n++;}return n;}
+  const snap=()=>C.layers.filter(l=>l.tpl).map(l=>({l,text:l.text,color:l.color,fill:l.fill,img:l.img}));
+  const back=s=>s.forEach(o=>Object.assign(o.l,{text:o.text,color:o.color,fill:o.fill,img:o.img}));
+  function pickRows(spec,n){if(!spec)return[...Array(n).keys()];const out=[];String(spec).split(/[,，、\s]+/).filter(Boolean).forEach(p=>{const m=p.match(/^(\d+)(?:-(\d+))?$/);if(!m)return;const a=+m[1],b=m[2]?+m[2]:a;for(let i=a;i<=b;i++)if(i>=1&&i<=n)out.push(i-1);});return[...new Set(out)];}
+  async function exportData(o){o=o||{};if(!all().length)throw new Error('還沒有範本欄位：選文字／形狀／圖片圖層，在屬性面板「範本欄位」勾選');if(!window.rabyFast)throw new Error('這個瀏覽器不能快速匯出 MP4');
+    const{head,rows}=parseCSV(o.csv),idx=pickRows(o.rows,rows.length);if(!idx.length)throw new Error('沒有要做的列');if(idx.length>100)throw new Error('一次最多 100 支');
+    const fps=C.fps||30,bit=+(($('#eBit')||{}).value||8e6),why=(await rabyFast.check(C.w,C.h,fps,bit,false)).why;if(why)throw new Error('快速匯出用不了：'+why);
+    const fi=head.findIndex(h=>/^(檔名|file(name)?)$/i.test(h)),base=String(o.name||'動畫').replace(/[\\/:*?"<>|]/g,'_'),used=new Set(),out=[],s0=snap(),sel0=C.sel,t0=C.t;pause();C.sel=null;
+    const ex={cancel:false,fast:true};exporting=ex;const mask=$('#expMask');if(mask)mask.style.display='grid';
+    try{for(let j=0;j<idx.length;j++){const r=rows[idx[j]];back(s0);await applyRow(head,r);
+        let nm=(fi>=0&&r[fi]&&r[fi].trim()?r[fi].trim():base+'-'+String(idx[j]+1).padStart(2,'0')).replace(/[\\/:*?"<>|]/g,'_');let k=2,u=nm;while(used.has(u))u=nm+'-'+k++;used.add(u);
+        const blob=await rabyFast.encode({canvas:cv,w:C.w,h:C.h,fps,bitrate:bit,duration:C.dur,audio:null,renderFrame:async(i,t)=>{C.t=t;draw();},cancelled:()=>ex.cancel,onProgress:f=>{const b=$('#expBar');if(b&&b.firstElementChild)b.firstElementChild.style.width=((j+f)/idx.length*100)+'%';if(o.onProgress)o.onProgress(j,idx.length,f);}});
+        out.push({name:u+'.mp4',blob});}}
+    finally{back(s0);exporting=null;if(mask)mask.style.display='none';C.sel=sel0;C.t=t0;draw();}
+    window.__aeData=out;const zip=o.zip!==false&&out.length>1;
+    if(!o.noDownload){if(zip&&window.rabyZip)download(await rabyZip(out),base+'-'+out.length+'支.zip');else out.forEach(f=>download(f.blob,f.name));}
+    return{done:out.length,files:out.map(f=>({name:f.name,size:f.blob.size})),zip};}
+  async function setValues(v){let n=0;for(const[name,val]of Object.entries(v||{})){const f=all().find(x=>x.name===name);if(!f)throw new Error('沒有叫「'+name+'」的欄位');if(await setV(C.layers.find(l=>l.id===f.layer),f.kind,val))n++;}return n;}
+  const pick=a=>a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  window.aeTemplate={fields:all,setField,setValues,check,exportData,parseCSV,images:IMGS};
+  reg('template.field','把圖層的文字／顏色／圖片設成範本欄位（之後在「範本欄位」視窗直接改，或用資料一次做很多支）','layer, kind（text／color／image）, name（欄位名稱）, off（true＝拿掉）',a=>{a=a||{};const l=pick(a);const k=a.kind||(l&&kindsFor(l)[0]);return setField(l,k,a.name,a.off);});
+  reg('template.fields','列出範本欄位和目前的值','',()=>({nocommit:true,result:all()}));
+  reg('template.set','改範本欄位的值','values（{欄位名稱:值}，顏色用色碼、圖片用網址或選過的檔名）',async a=>{const n=await setValues(a&&a.values);draw();return{changed:n};});
+  reg('template.images','先給圖片（資料裡寫檔名就對得到）','urls（網址陣列）或 map（{檔名:網址}）',a=>{a=a||{};(a.urls||[]).forEach(u=>IMGS.set(key(decodeURIComponent(u.split('/').pop().split('?')[0])),u));Object.entries(a.map||{}).forEach(([n,u])=>IMGS.set(key(n),u));return{nocommit:true,result:{images:IMGS.size}};});
+  reg('template.exportData','用資料一次做很多支影片（一列一支 MP4）','csv（第一列＝欄位名稱，「檔名」欄＝輸出檔名）, rows（"1-3, 5"）, name, zip（預設 true）, noDownload',async a=>({nocommit:true,result:await exportData(a||{})}));
+  // 屬性面板：這個圖層的哪些東西當欄位
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l)return;const ks=kindsFor(l);if(!ks.length)return;
+    const box=el('div','tfBox');box.append(el('h4','','範本欄位（給同事改字、換圖、換色）'));
+    ks.forEach(k=>{const f=(l.tpl||[]).find(x=>x.k===k);const cb=el('input');cb.type='checkbox';cb.checked=!!f;cb.id='tf_'+k;const nm=el('input');nm.type='text';nm.value=f?f.n:'';nm.placeholder='欄位名稱';nm.disabled=!f;nm.style.width='9em';
+      const go=off=>{try{setField(l,k,nm.value,off);commit();buildProps();}catch(e){toast(e.message);buildProps();}};cb.onchange=()=>go(!cb.checked);nm.onchange=()=>{go(false);nm.blur();};
+      const lb=el('label','chk');lb.append(cb,document.createTextNode(' '+KN[k]+'當欄位 '));const r=el('div','row');r.append(lb,nm);box.append(r);});
+    const b=el('button','','範本欄位視窗…');b.id='aeTfOpen';b.onclick=dlg;box.append(b);box.append(el('div','hint','勾了以後，在「範本欄位」視窗不用找圖層就能改；也可以貼試算表資料，一列做一支影片。'));P.append(box);};
+  function dlg(){const d=el('dialog','tfDlg');d.style.cssText='width:min(560px,94vw)';
+    const draw2=()=>{const F=all();d.innerHTML='';d.append(el('h3','','範本欄位'));
+      if(!F.length)d.append(el('p','hint','還沒有欄位：選文字、形狀或圖片圖層，在屬性面板「範本欄位」勾選。'));
+      F.forEach(f=>{const l=C.layers.find(x=>x.id===f.layer);const r=el('div','row');r.append(el('label','',f.name));let inp;
+        if(f.kind==='text'){inp=el('textarea');inp.rows=1;inp.value=l.text||'';inp.style.flex='1';inp.onchange=async()=>{await setV(l,'text',inp.value||' ');commit();draw();};}
+        else if(f.kind==='color'){inp=el('input');inp.type='color';inp.value=getV(l,'color')||'#ffffff';inp.onchange=async()=>{await setV(l,'color',inp.value);commit();draw();};}
+        else{inp=el('button','','換圖片…');inp.onclick=()=>{const fi=el('input');fi.type='file';fi.accept='image/*';fi.onchange=async()=>{const fl=fi.files[0];if(!fl)return;const u=URL.createObjectURL(fl);IMGS.set(key(fl.name),u);try{await setV(l,'image',u);commit();draw();}catch(e){toast(e.message);}};fi.click();};}
+        inp.dataset.f=f.name;r.append(inp);d.append(r);});
+      d.append(el('h4','','用資料一次做很多支'));const ta=el('textarea');ta.id='tfCsv';ta.rows=5;ta.style.width='100%';ta.placeholder=(F.map(f=>f.name).concat('檔名')).join(',')+'\n（從試算表複製貼上，第一列寫欄位名稱，一列做一支）';ta.value=localStorage.getItem('raby_ae_tfcsv')||'';d.append(ta);
+      const info=el('div','hint');info.id='tfInfo';const upd=()=>{localStorage.setItem('raby_ae_tfcsv',ta.value);if(!ta.value.trim()){info.textContent='';return;}try{const c=check(ta.value);info.textContent=`${c.rows} 列；對到：${c.matched.join('、')||'沒有'}`+(c.unknown.length?`；沒有這些欄位（不會用到）：${c.unknown.join('、')}`:'')+(c.unused.length?`；沒填的欄位照原本：${c.unused.join('、')}`:'');}catch(e){info.textContent=e.message;}};ta.oninput=upd;upd();d.append(info);
+      const r2=el('div','row');r2.style.cssText='gap:6px;flex-wrap:wrap';const hd=el('button','','填入標題列');hd.onclick=()=>{ta.value=F.map(f=>f.name).concat('檔名').join(',')+'\n'+F.map(f=>{const v=getV(C.layers.find(x=>x.id===f.layer),f.kind);return f.kind==='image'?'':String(v||'').replace(/\n/g,'\\n');}).concat('第一支').join(',');upd();};
+      const im=el('button','','選資料裡用到的圖片…');im.onclick=()=>{const fi=el('input');fi.type='file';fi.accept='image/*';fi.multiple=true;fi.onchange=()=>{[...fi.files].forEach(f=>IMGS.set(key(f.name),URL.createObjectURL(f)));toast('已加入 '+fi.files.length+' 張圖片');};fi.click();};
+      const pv=el('button','','套第 1 列看看');pv.onclick=async()=>{try{const{head,rows}=parseCSV(ta.value);await applyRow(head,rows[0]);commit();draw();toast('已套用第 1 列（可以 Ctrl+Z）');}catch(e){toast(e.message);}};
+      const go=el('button','pri','全部做成影片');go.id='tfGo';go.onclick=async()=>{go.disabled=true;try{const r=await exportData({csv:ta.value,onProgress:(j,n)=>{go.textContent=`做第 ${j+1}/${n} 支…`;}});toast(`做好 ${r.done} 支影片`+(r.zip?'，已打包 ZIP':''));d.close();}catch(e){toast(e.message);}go.disabled=false;go.textContent='全部做成影片';};
+      const cl=el('button','','關閉');cl.onclick=()=>d.close();r2.append(hd,im,pv,go,cl);d.append(r2);};
+    draw2();document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();}
+  window.aeTemplate.open=dlg;
+  const tb=el('button','','範本欄位');tb.id='bTf';tb.title='可以改的文字、顏色、圖片，和用資料一次做很多支影片';tb.onclick=dlg;const bx=$('#bExport');if(bx)bx.before(tb);
+})();
