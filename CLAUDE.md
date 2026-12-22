@@ -556,3 +556,10 @@
   - 圖層面板最上面 `#lhead`（`psHead()`）：混合模式、不透明、鎖定，是把屬性面板那幾列搬過去，不是另一份。
   - 工具列：仿製印章自己一格；前景／背景色 `#swatch` 在最下面（原本的 #oColor、#oColor2）。被選單用到的上方按鈕放在看不見的 `#menuBox`。
   - 測試 /home/user/t/v418/leaf.mjs（image／sel／text × 選單）：每個選單項目真的按一次，看錯誤和圖層數；注意按 Esc 會先取消選取、再取消圖層。
+- PS v421 照 RA 桌面上的 Photoshop 再對齊一輪（原則：功能照她的習慣，圖示和名稱自己的）：
+  - 圖層面板 `psLayerUI()`：效果、濾鏡一行一行列在圖層下面，各有眼睛（關掉記在 `l.fxOff`，不是刪掉）、點兩下改、fx 箭頭收合；最上面 `#lfind` 照種類或名字找圖層；填滿 `l.fillO`（0-1，只有內容變透明，效果留著）；下面 fx 圖示＝`psFxMenu`。
+  - 選項列 `psOptBar()`：筆刷＝圓點＋大小（按了才出現硬度、樣式），移動＝對齊，文字＝字型／粗細／大小／對齊／顏色，框選和套索＝新的／增加／減去／重疊（`S.selMode`），縮放＝100%／符合視窗。要留在彈出框裡操作的用 `C.mkPop(true)`（按裡面的按鈕不會關）。
+  - 剪貼簿：`copyClip(merged)`、`cutClip`、`pasteClip`（有選取範圍只拿裡面、原位貼上），`mergeVisible`（藏起來的圖層留著），`psAuto`（自動色調／對比／色彩）。快捷鍵在 v421 區塊的 `M` 表：Ctrl+B 改成色彩平衡（以前是色溫）、Ctrl+Alt+Shift+B 黑白、Ctrl+Shift+G 解散群組（以前是 AI 生圖）、Ctrl+, 隱藏、Ctrl+/ 鎖定、Ctrl+Shift+L、Ctrl+Alt+Shift+L、Ctrl+Shift+B、Ctrl+Alt+A、Ctrl+Alt+R、Ctrl+Alt+Shift+F、Ctrl+Shift+C。匯出是 Ctrl+Alt+Shift+S。
+  - 指令：`layer.fillOpacity`、`layer.effectVisible`、`layer.filter`、`layer.mergeVisible`、`image.auto`、`edit.copy/paste`、`select.mode`。
+  - 還沒有：變形選取範圍、筆刷的流量／平滑化放在選項列、文件分頁、面板拉出來浮動、任意變形的傾斜。
+  - 教訓：v420 的第二層選單用滑鼠點沒反應（按下時選單先被關掉），因為測試是用程式 `.click()`。選單、彈出框的測試一定要用真的滑鼠移過去按（/home/user/t/v418/sub.mjs）。
