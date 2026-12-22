@@ -1053,7 +1053,7 @@ Object.assign(LABEL,{brush:'筆刷',eraser:'橡皮擦',scissors:'剪刀',builder
 Object.assign(HINTS,{brush:'按住拖曳畫出有粗細變化的筆畫（上方選樣式、大小；顏色用「預設外框」）',eraser:'拖過形狀把那裡擦掉；有選取時只擦選取的',scissors:'在路徑的線上點一下就剪開',builder:'先選 2 個以上重疊的形狀；拖過要合併的區塊，按住 Alt 點一下刪掉那塊'});
 (function addTools(){const after={brush:'pencil',eraser:'line',scissors:'eraser',builder:'poly'};[['brush','筆刷 (B)'],['eraser','橡皮擦 (E)'],['scissors','剪刀 (C)'],['builder','形狀組合 (Shift+M)']].forEach(([t,tip])=>{const i=TOOLS.findIndex(x=>x[0]===after[t]);TOOLS.splice(i<0?TOOLS.length:i+1,0,[t,'',tip]);});
   const opt=$('#opt'),sp=el('span','sep');const lb=(t,i)=>{const l=el('label');l.append(t,i);return l;};
-  const bk=el('select');[['taper','尖頭'],['uniform','均勻'],['callig','書法']].forEach(([v,t])=>bk.append(new Option(t,v)));bk.onchange=()=>{S.bkind=bk.value;bk.blur();};S.bkind='taper';
+  const bk=el('select');[['taper','尖頭'],['uniform','均勻'],['callig','書法'],['blob','點滴（同色會合併成一塊）']].forEach(([v,t])=>bk.append(new Option(t,v)));bk.onchange=()=>{S.bkind=bk.value;bk.blur();};S.bkind='taper';
   const bs=el('input');bs.type='number';bs.min=1;bs.max=400;bs.value=12;bs.oninput=()=>S.bsize=clamp(+bs.value||12,1,400);S.bsize=12;
   const es=el('input');es.type='number';es.min=2;es.max=800;es.value=20;es.oninput=()=>S.esize=clamp(+es.value||20,2,800);S.esize=20;
   opt.append(sp,lb('筆刷',bk),lb('大小',bs),lb('橡皮擦',es));})();
@@ -1093,7 +1093,7 @@ reg('fill.gradient','多色漸層','object, type（lin、rad）, angle, stops（
 reg('text.outline','文字轉外框','object',a=>{outlineText(cmdObj(a));});
 reg('text.onPath','文字沿路徑','object（文字 id）, path（路徑或形狀 id）, offset（起點 0-100）',a=>{const t=cmdObj(a);textOnPath(t,byId(+a.path));if(a.offset!=null)t.po=numv(a.offset,0,100,0);});
 reg('text.offPath','文字脫離路徑','object',a=>{textOffPath(cmdObj(a));});
-reg('brush.stroke','用筆刷畫一筆','points（[[x,y],…] 畫板像素）, size, kind（taper 尖頭、uniform 均勻、callig 書法）, color',a=>{if(!Array.isArray(a.points)||a.points.length<2)throw new Error('points 至少 2 點');const s0=[S.bsize,S.bkind,S.style.stroke,S.zoom];S.bsize=numv(a.size,1,400,12);S.bkind=['taper','uniform','callig'].includes(a.kind)?a.kind:'taper';S.style.stroke=hexOk(a.color,S.style.stroke);S.zoom=1;try{makeBrush(a.points.map(p=>({x:+p[0],y:+p[1],p:0})));}finally{[S.bsize,S.bkind,S.style.stroke,S.zoom]=s0;}});
+reg('brush.stroke','用筆刷畫一筆','points（[[x,y],…] 畫板像素）, size, kind（taper 尖頭、uniform 均勻、callig 書法、blob 點滴：碰到同色的形狀會合併成一塊）, color',a=>{if(!Array.isArray(a.points)||a.points.length<2)throw new Error('points 至少 2 點');const s0=[S.bsize,S.bkind,S.style.stroke,S.zoom];S.bsize=numv(a.size,1,400,12);S.bkind=['taper','uniform','callig','blob'].includes(a.kind)?a.kind:'taper';S.style.stroke=hexOk(a.color,S.style.stroke);S.zoom=1;try{makeBrush(a.points.map(p=>({x:+p[0],y:+p[1],p:0})));}finally{[S.bsize,S.bkind,S.style.stroke,S.zoom]=s0;}});
 reg('eraser.stroke','用橡皮擦擦一筆','points（[[x,y],…]）, size, objects（只擦這些，不給就擦碰到的）',a=>{if(!Array.isArray(a.points)||!a.points.length)throw new Error('沒有 points');const s0=[S.esize,S.zoom];S.esize=numv(a.size,2,800,20);S.zoom=1;try{eraseWith(a.points.map(p=>({x:+p[0],y:+p[1]})),Array.isArray(a.objects)?a.objects.map(Number).map(byId).filter(Boolean):null);}finally{[S.esize,S.zoom]=s0;}});
 reg('path.cut','剪刀：在路徑上某一點剪開','x, y（畫板像素，要在線上）',a=>{const n=hi;scissorsAt({x:+a.x,y:+a.y});if(hi===n)throw new Error('那個位置沒有路徑');});
 reg('shape.build','形狀組合：把重疊形狀的某幾塊合起來或刪掉','objects（重疊的形狀 id）, points（[[x,y],…] 要合併的區塊裡的點）, remove（true＝刪掉這些區塊）',a=>{selFrom(a);BR=buildRegions();if(BR.err)throw new Error(BR.err);const hit=[...new Set((a.points||[]).map(p=>regionAt({x:+p[0],y:+p[1]})).filter(i=>i>=0))];if(!hit.length)throw new Error('這些點不在任何區塊裡');builderApply(hit,!!a.remove);});
@@ -2264,4 +2264,18 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
       const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999)';t.textContent='遮色片白＝看得到、黑＝看不到、灰＝半透明。要改遮色片的形狀或漸層，在圖層面板點「遮」那一列。';box.append(t);}
     else if(list.length>=2&&!list.some(o=>o.isMask||o.clipBy)&&list[list.length-1].type!=='text'){box.append(el('h4','','不透明度遮色片'));const b=el('div','btns');b.append(uiBtn('最上面的明暗變成透明度',run(()=>{make();toast('已建立：遮色片白的地方看得到、黑的地方看不到');}),'例如上面放白到黑的漸層＝慢慢淡出'));box.append(b);}
     else return;const h=[...P.querySelectorAll('h4')].find(x=>x.textContent==='剪裁遮色片');if(h){let n=h.nextSibling;while(n&&n.tagName!=='H4')n=n.nextSibling;P.insertBefore(box,n||null);}else P.append(box);};
+})();
+/* v188 點滴筆刷（像向量軟體的 Blob Brush）：筆刷種類選「點滴」＝均勻粗細的一筆，畫完跟「碰到的、同一個圖層、同顏色、只有填色沒有外框」的形狀自動合併成一個形狀
+   （所以塗好幾筆會變成一整塊，可以像畫圖一樣塗出 Logo、插畫的色塊），用形狀運算的聯集 polyBool＋fitNodes 變回曲線。合併出洞或分開的會變成複合路徑（之後就不再合併）。 */
+(function(){
+  const sameC=(a,b)=>String(a||'').toLowerCase()===String(b||'').toLowerCase();
+  const near=(A,B)=>!(A.x+A.w<B.x||B.x+B.w<A.x||A.y+A.h<B.y||B.y+B.h<A.y);
+  function merge(o){if(!o)return o;const c=o.fill&&o.fill.c,A0=aabb([o]);let P=flat(o);if(!P)return o;let used=[];
+    const cands=S.objs.filter(q=>q!==o&&q.type==='path'&&V(q)&&!Lk(q)&&(q.L||null)===(o.L||null)&&q.fill&&q.fill.t==='solid'&&sameC(q.fill.c,c)&&!(q.stroke&&q.stroke.on)&&!q.isMask&&!q.clipBy&&!q.g&&near(A0,aabb([q])));
+    let multi=null;for(const q of cands){const Q=flat(q);if(!Q)continue;/* 沒有碰到就不合併（交集是空的） */const x=polyBool(P,Q,'and');if(!x.length||x.every(z=>z.length<3))continue;const r=polyBool(P,Q,'or');if(!r.length)continue;
+      if(r.length===1&&r[0].length>=3){P=r[0];used.push(q);}else{multi=r;used.push(q);break;}}
+    if(!used.length)return o;const n=polysToObj(o,multi||[P],'點滴');n.name='點滴 '+n.id;const ids=new Set([o.id,...used.map(q=>q.id)]);const at=Math.min(...S.objs.map((q,i)=>ids.has(q.id)?i:1e9));
+    S.objs=S.objs.filter(q=>!ids.has(q.id));S.objs.splice(Math.min(at,S.objs.length),0,n);S.sel=[n.id];return n;}
+  const _mb=makeBrush;makeBrush=function(pts){if(S.bkind!=='blob')return _mb.apply(this,arguments);S.bkind='uniform';let o;try{o=_mb.apply(this,arguments);}finally{S.bkind='blob';}if(o)o.name='點滴 '+o.id;return merge(o);};
+  window.aiBlobMerge=merge;
 })();
