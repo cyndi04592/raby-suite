@@ -2480,3 +2480,82 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
     setStops(o,st);S._lbl='漸層色標';commit();render();buildProps();return stops(o);});
   window.aiGradTool={toU,toW,stops,geo};
 })();
+
+/* v218 AI 個別變形（像 Illustrator 的「個別變形」Ctrl+Alt+Shift+D）＋尋找與取代文字
+   個別變形：每個單位（群組算一個）各自照自己的基準點（九宮格）縮放、旋轉、移動，可以「隨機」（每個單位拿 0～設定值之間的亂數，固定亂數＝每次一樣，可以換一組）、可以複製一份。
+   順序跟 Illustrator 一樣：先縮放、再旋轉、最後移動。文字只能等比例縮放（寬高不一樣時用幾何平均，會提示）。
+   尋找與取代：整份文件或只在選取的文字裡找（可分大小寫、整個字），換完一步復原。 */
+(function(){
+  const REF={tl:[0,0],t:[.5,0],tr:[1,0],l:[0,.5],c:[.5,.5],r:[1,.5],bl:[0,1],b:[.5,1],br:[1,1]};
+  const rng=seed=>{let s=(seed>>>0)||1;return()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};};
+  function eachTf(objs,P){P={sx:100,sy:100,dx:0,dy:0,deg:0,ref:'c',rand:false,seed:1,...P};const units=alignUnits(objs.filter(o=>!Lk(o)));if(!units.length)throw new Error('先選要變形的東西');
+    const R=rng(P.seed);let textNU=0;
+    for(const u of units){const r1=P.rand?R():1,r2=P.rand?R():1,r3=P.rand?R():1,r4=P.rand?R():1,r5=P.rand?R():1;
+      const sx=(100+(P.sx-100)*r1)/100,sy=(100+(P.sy-100)*(P.rand&&P.sx===P.sy?r1:r2))/100,deg=P.deg*r3,dx=P.dx*(P.rand?(r4*2-1):1),dy=P.dy*(P.rand?(r5*2-1):1);
+      const b=aabb(u),f=REF[P.ref]||REF.c,p={x:b.x+b.w*f[0],y:b.y+b.h*f[1]};
+      for(const o of u){if(Math.abs(sx-1)>1e-9||Math.abs(sy-1)>1e-9){const src=clone(o),b0=boxOf(src);
+          if(Math.abs(sx-sy)<1e-9)scaleAbout(o,src,b0,p.x,p.y,sx);
+          else if(o.type==='text'||(o.rot&&o.type!=='path')){textNU++;scaleAbout(o,src,b0,p.x,p.y,Math.sqrt(Math.abs(sx*sy)));}
+          else setBox(o,src,b0,{cx:p.x+(b0.cx-p.x)*sx,cy:p.y+(b0.cy-p.y)*sy,w:Math.abs(b0.w*sx),h:Math.abs(b0.h*sy)});}
+        if(Math.abs(deg)>1e-9){const src=clone(o),b0=boxOf(src);rotateAbout(o,src,b0,p.x,p.y,-deg);}
+        if(dx||dy){const src=clone(o),b0=boxOf(src);setBox(o,src,b0,{cx:b0.cx+dx,cy:b0.cy+dy,w:b0.w,h:b0.h});}}}
+    return{units:units.length,textUniform:textNU};}
+  function copySel(objs){const cp=objs.map(o=>{const c=clone(o);c.id=uid++;return c;}),gm=new Map();cp.forEach(c=>{if(c.g){if(!gm.has(c.g))gm.set(c.g,uid++);c.g=gm.get(c.g);}});
+    const top=Math.max(...objs.map(o=>S.objs.indexOf(o)));S.objs.splice(top+1,0,...cp);if(typeof fixClips==='function')try{fixClips(objs,cp);}catch(_){}return cp;}
+  reg('object.transformEach','個別變形：每個物件（群組算一個）各自照自己的基準點縮放、旋轉、移動，可隨機','sx, sy（%）, dx, dy（畫布單位）, deg（度，正＝逆時針）, ref（tl t tr l c r bl b br）, random, seed, copy, objects',a=>{
+    let objs=Array.isArray(a.objects)?a.objects.map(id=>byId(+id)).filter(Boolean):selObjs();if(!objs.length)throw new Error('先選要變形的東西');if(a.copy){objs=copySel(objs);}
+    const sx=+(a.sx??a.percent??100),r=eachTf(objs,{sx,sy:+(a.sy??a.percent??sx),dx:+a.dx||0,dy:+a.dy||0,deg:+a.deg||0,ref:a.ref||'c',rand:!!a.random,seed:a.seed!=null?+a.seed:1});
+    S.sel=objs.map(o=>o.id);S._lbl='個別變形';commit();return r;});
+  function eachUI(){const t=selObjs().filter(o=>!Lk(o));if(!t.length)return toast('先選要變形的東西（可以選很多個）');const before=S.objs.map(clone),selB=[...S.sel];
+    const st=JSON.parse(localStorage.getItem('raby_ai_each')||'null')||{sx:100,sy:100,dx:0,dy:0,deg:0,ref:'c',rand:false,copy:false,lock:true};let seed=1;
+    document.querySelector('.teDlg')?.remove();const pan=document.createElement('div');pan.className='teDlg';
+    pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:300px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    const n=alignUnits(t).length;pan.innerHTML=`<b style="display:block;margin-bottom:4px">個別變形</b><div style="font-size:11px;color:var(--mut,#999);margin-bottom:8px">${n} 個物件各自照自己的基準點變（群組算一個）</div>`;
+    const rows=document.createElement('div');pan.append(rows);
+    const num=(lb,key,step,suf)=>{const r=document.createElement('div');r.style.cssText='display:flex;align-items:center;gap:8px;margin:4px 0';const s=document.createElement('span');s.textContent=lb;s.style.width='70px';const i=document.createElement('input');i.type='number';i.step=step;i.value=st[key];i.style.cssText='width:80px';i.dataset.k=key;
+      const u=document.createElement('span');u.textContent=suf;u.style.color='var(--mut,#999)';i.oninput=()=>{st[key]=+i.value||0;if(st.lock&&(key==='sx'||key==='sy')){st[key==='sx'?'sy':'sx']=st[key];const o=rows.querySelector(`[data-k=${key==='sx'?'sy':'sx'}]`);if(o)o.value=st[key];}later();};r.append(s,i,u);rows.append(r);return i;};
+    num('寬','sx',1,'%');num('高','sy',1,'%');
+    const lk=document.createElement('label');lk.style.cssText='display:flex;gap:6px;align-items:center;margin:2px 0 6px 78px;font-size:12px';const lc=document.createElement('input');lc.type='checkbox';lc.checked=st.lock;lc.onchange=()=>{st.lock=lc.checked;};lk.append(lc,'寬高一起改');rows.append(lk);
+    num('左右移','dx',1,'');num('上下移','dy',1,'');num('旋轉','deg',1,'°（正＝逆時針）');
+    const g=document.createElement('div');g.style.cssText='display:flex;align-items:center;gap:8px;margin:8px 0';const gl=document.createElement('span');gl.textContent='基準點';gl.style.width='70px';const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:repeat(3,16px);gap:3px';
+    Object.keys(REF).forEach(k=>{const b=document.createElement('button');b.title=k;b.style.cssText='width:16px;height:16px;padding:0;border-radius:3px;min-width:0';b.dataset.ref=k;const on=()=>grid.querySelectorAll('button').forEach(x=>x.style.background=x.dataset.ref===st.ref?'var(--acc,#2f7bff)':'');b.onclick=()=>{st.ref=k;on();later();};grid.append(b);});
+    g.append(gl,grid);rows.append(g);grid.querySelectorAll('button').forEach(x=>x.style.background=x.dataset.ref===st.ref?'var(--acc,#2f7bff)':'');
+    const chk=(lb,key,tip)=>{const l=document.createElement('label');l.style.cssText='display:flex;gap:6px;align-items:center;margin:3px 0';l.title=tip||'';const c=document.createElement('input');c.type='checkbox';c.checked=!!st[key];c.dataset.k=key;c.onchange=()=>{st[key]=c.checked;later();};l.append(c,lb);rows.append(l);return c;};
+    chk('隨機（每個拿 0～設定值之間的亂數）','rand','縮放在 100% 到設定值之間、旋轉 0 到設定角度、移動在 ±設定值之間');chk('複製一份（原本的留著）','copy');
+    const re=document.createElement('button');re.textContent='換一組亂數';re.onclick=()=>{seed=(seed*7919+13)%1000003||1;later();};rows.append(re);
+    const info=document.createElement('div');info.style.cssText='font-size:11px;color:var(--mut,#999);margin-top:6px';rows.append(info);
+    let raf=0;const later=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;show();});};
+    const show=()=>{S.objs=before.map(clone);S.sel=[...selB];let objs=selObjs().filter(o=>!Lk(o));if(st.copy)objs=copySel(objs);try{const r=eachTf(objs,{...st,seed});S.sel=objs.map(o=>o.id);info.textContent=r.textUniform?'文字只能等比例縮放（寬高不一樣時用平均）':'';}catch(e){info.textContent=e.message;}render();};
+    const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:10px';const ok=document.createElement('button');ok.textContent='套用';ok.className='pri';const no=document.createElement('button');no.textContent='取消';
+    no.onclick=()=>{S.objs=before;S.sel=selB;render();pan.remove();};ok.onclick=()=>{localStorage.setItem('raby_ai_each',JSON.stringify(st));S._lbl='個別變形';commit();pan.remove();toast('已個別變形');};bt.append(no,ok);pan.append(bt);
+    pan.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')no.click();if(e.key==='Enter'){e.preventDefault();ok.click();}});document.body.append(pan);show();}
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if((e.ctrlKey||e.metaKey)&&e.altKey&&e.shiftKey&&(e.key||'').toLowerCase()==='d'||((e.ctrlKey||e.metaKey)&&e.altKey&&e.shiftKey&&e.code==='KeyD')){e.preventDefault();e.stopImmediatePropagation();eachUI();}},true);
+  /* ---------- 尋找與取代 ---------- */
+  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  function reOf(a){if(!a.find)throw new Error('要找什麼字？');const w=a.whole?(/^[\w]/.test(a.find)?'(?<![\\w])':'')+esc(a.find)+(/[\w]$/.test(a.find)?'(?![\\w])':''):esc(a.find);return new RegExp(w,a.matchCase?'g':'gi');}
+  function scope(a){const all=S.objs.filter(o=>o.type==='text'&&typeof o.text==='string'&&!Lk(o));if(a.scope==='selection'){const ids=new Set(selObjs().map(o=>o.id));return all.filter(o=>ids.has(o.id));}return all;}
+  function findText(a){const re=reOf(a),hits=[];for(const o of scope(a)){const m=o.text.match(re);if(m)hits.push({id:o.id,count:m.length,text:o.text.slice(0,40)});}return hits;}
+  function replaceText(a){const re=reOf(a),rep=String(a.replace??'');let n=0,objs=0;for(const o of scope(a)){const m=o.text.match(re);if(!m)continue;o.text=o.text.replace(re,()=>rep);n+=m.length;objs++;}if(typeof tMeasureReset==='function')try{tMeasureReset();}catch(_){}return{replaced:n,objects:objs};}
+  reg('text.find','在文件的文字裡找字（不改）','find, matchCase, whole, scope（all／selection）',a=>findText(a));
+  reg('text.findReplace','尋找與取代文字（整份文件或只在選取的文字）','find, replace, matchCase, whole, scope（all／selection）',a=>{const r=replaceText(a);if(!r.replaced)throw new Error('找不到「'+a.find+'」');S._lbl='取代文字';commit();return r;});
+  function frUI(){document.querySelector('.frDlg')?.remove();const pan=document.createElement('div');pan.className='frDlg';const st=JSON.parse(localStorage.getItem('raby_ai_fr')||'{}');
+    pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:300px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    pan.innerHTML=`<b style="display:block;margin-bottom:8px">尋找與取代</b>
+      <div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="width:44px">找</span><input class="frF" style="flex:1"></div>
+      <div style="display:flex;gap:8px;align-items:center;margin:4px 0"><span style="width:44px">換成</span><input class="frR" style="flex:1"></div>
+      <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" class="frC">分大小寫</label>
+      <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" class="frW">整個字（英文）</label>
+      <label style="display:flex;gap:6px;align-items:center;margin:4px 0"><input type="checkbox" class="frS">只在選取的文字裡</label>
+      <div class="frI" style="font-size:12px;color:var(--mut,#999);min-height:16px;margin:6px 0"></div>
+      <div style="display:flex;gap:6px;justify-content:flex-end"><button class="frX">關閉</button><button class="frN">找下一個</button><button class="frA pri">全部取代</button></div>`;
+    const q=s=>pan.querySelector(s),args=()=>({find:q('.frF').value,replace:q('.frR').value,matchCase:q('.frC').checked,whole:q('.frW').checked,scope:q('.frS').checked?'selection':'all'});
+    q('.frF').value=st.find||'';q('.frR').value=st.replace||'';q('.frC').checked=!!st.matchCase;q('.frW').checked=!!st.whole;q('.frS').checked=selObjs().some(o=>o.type==='text')&&selObjs().length>1;
+    const save=()=>localStorage.setItem('raby_ai_fr',JSON.stringify(args()));let idx=-1;
+    const count=()=>{try{const h=findText(args());q('.frI').textContent=h.length?`找到 ${h.reduce((s,x)=>s+x.count,0)} 處（${h.length} 個文字物件）`:'找不到';return h;}catch(e){q('.frI').textContent='';return[];}};
+    q('.frF').oninput=()=>{idx=-1;count();};[q('.frC'),q('.frW'),q('.frS')].forEach(c=>c.onchange=()=>{idx=-1;count();});
+    q('.frN').onclick=()=>{const h=count();if(!h.length)return;idx=(idx+1)%h.length;S.sel=[h[idx].id];render();if(typeof fitSel==='function')try{fitSel();}catch(_){}};
+    q('.frA').onclick=()=>{save();try{const r=CMDS['text.findReplace'].run(args());toast(`已取代 ${r.replaced} 處（${r.objects} 個文字物件），可以 Ctrl+Z 復原`);count();}catch(e){toast(e.message);}};
+    q('.frX').onclick=()=>{save();pan.remove();};pan.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')q('.frX').click();if(e.key==='Enter'){e.preventDefault();q('.frA').click();}});document.body.append(pan);count();q('.frF').focus();}
+  try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['個別變形（每個各自縮放旋轉移動，可隨機）…','Ctrl+Alt+Shift+D',eachUI]);const tm=MENUS.find(m=>m[0]==='文字');if(tm)tm[1].push(null,['尋找與取代…','',frUI]);}catch(e){}
+  window.aiEach={eachTf,eachUI,frUI,findText,replaceText};
+})();
