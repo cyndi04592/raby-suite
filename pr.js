@@ -1774,3 +1774,54 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
       catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t;}};
     const body=sec.querySelector('.pbody')||sec;body.append(b);}catch(e){}};
 })();
+
+/* v141 綠幕／藍幕去背（像專業剪輯軟體的「超級鍵」做法，自己寫）：片段 c.key={col 背景色,tol 範圍,soft 邊緣柔和,spill 去掉色邊,choke 收邊,view 'mask' 看黑白遮罩}（換新物件）。
+   每格把來源畫到暫存畫布（預覽長邊最多 1280，匯出整張），轉 YCbCr，跟背景色在色度（CbCr）上的距離決定透明度（tol～tol+soft 之間柔和），
+   太暗或太亮的地方色度不可靠，距離按亮度差補一點；去色邊＝把顏色在「背景色色度方向」上的分量拿掉（主體邊上反射的綠光），收邊＝透明度整體往內縮。
+   在 renderClip 最外層換掉 src，所以位置、縮放、調色、轉場、穩定畫面照常。舊的特效「綠幕去背」還在（只認綠色）。 */
+(function(){
+  const pool=new Map();
+  const ycc=(r,g,b)=>[.299*r+.587*g+.114*b,-.168736*r-.331264*g+.5*b,.5*r-.418688*g-.081312*b];
+  function hexRgb(h){const m=/^#?([0-9a-f]{6})$/i.exec(h||'');if(!m)return[0,177,64];const v=parseInt(m[1],16);return[v>>16,(v>>8)&255,v&255];}
+  function keyFrame(d,n,K){const [kr,kg,kb]=hexRgb(K.col),[ky,kcb,kcr]=ycc(kr,kg,kb),kc=Math.hypot(kcb,kcr)||1,ux=kcb/kc,uy=kcr/kc;
+    const t0=(K.tol??40)/100*kc,t1=t0+Math.max(1,(K.soft??30)/100*kc),sp=(K.spill??50)/100,ch=(K.choke??0)/100,mask=K.view==='mask';
+    for(let i=0;i<n*4;i+=4){const r=d[i],g=d[i+1],b=d[i+2],y=.299*r+.587*g+.114*b,cb=-.168736*r-.331264*g+.5*b,cr=.5*r-.418688*g-.081312*b;
+      const dc=Math.hypot(cb-kcb,cr-kcr)+Math.abs(y-ky)*.25;let a=dc<=t0?0:dc>=t1?1:(dc-t0)/(t1-t0);a=a*a*(3-2*a);if(ch)a=Math.max(0,Math.min(1,(a-ch)/(1-ch)));
+      if(sp&&a>0){/* 去色邊：色度往背景色方向的分量拿掉 */const pr=cb*ux+cr*uy;if(pr>0){const k=pr*Math.min(1.4,sp*2),ncb=cb-ux*k,ncr=cr-uy*k;d[i]=y+1.402*ncr;d[i+1]=y-.344136*ncb-.714136*ncr;d[i+2]=y+1.772*ncb;}}
+      if(mask){const v=a*255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}else d[i+3]=d[i+3]*a;}}
+  /* 自動找背景色：畫面四邊一圈的點，挑彩度高的那群取中位數 */
+  function autoColor(src,sw,sh){const w=160,h=Math.max(8,Math.round(160*sh/sw)),k=document.createElement('canvas');k.width=w;k.height=h;const x=k.getContext('2d');x.drawImage(src,0,0,w,h);const d=x.getImageData(0,0,w,h).data,S=[];
+    for(let y=0;y<h;y++)for(let X=0;X<w;X++){if(y>h*.12&&y<h*.88&&X>w*.12&&X<w*.88)continue;const i=(y*w+X)*4,[,cb,cr]=ycc(d[i],d[i+1],d[i+2]);const c=Math.hypot(cb,cr);if(c>25)S.push([d[i],d[i+1],d[i+2],Math.atan2(cr,cb)]);}
+    if(S.length<20)return null;const bins=new Array(12).fill(0);S.forEach(s=>bins[Math.floor(((s[3]+Math.PI)/(2*Math.PI))*12)%12]++);const bi=bins.indexOf(Math.max(...bins));const Q=S.filter(s=>Math.floor(((s[3]+Math.PI)/(2*Math.PI))*12)%12===bi);
+    const med=j=>Q.map(q=>q[j]).sort((a,b)=>a-b)[Q.length>>1];return'#'+[med(0),med(1),med(2)].map(v=>v.toString(16).padStart(2,'0')).join('');}
+  window.prKeyAuto=autoColor;
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.key&&c.key.on!==false&&src&&sw>0&&sh>0&&c.kind!=='text'){
+      const full=!!exporting||fullDraw.on,k=full?1:Math.min(1,1280/Math.max(sw,sh)),w=Math.max(2,Math.round(sw*k)),h=Math.max(2,Math.round(sh*k));
+      const key=c.id+':'+w+'x'+h;let cv=pool.get(key);if(!cv){if(pool.size>12)pool.clear();cv=document.createElement('canvas');cv.width=w;cv.height=h;pool.set(key,cv);}
+      const g=cv.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,w,h);g.drawImage(src,0,0,w,h);const id=g.getImageData(0,0,w,h);keyFrame(id.data,w*h,c.key);g.putImageData(id,0,0);
+      return _rc.call(this,x,W,H,c,cv,sw,sh,t,sp);}
+    return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  async function frameOf(c){const m=mediaOf(c);if(!m)throw new Error('找不到素材');if(m.kind==='image'){const im=new Image();im.src=m.url;await im.decode();return{src:im,w:im.naturalWidth,h:im.naturalHeight};}
+    const v=document.createElement('video');v.muted=true;v.preload='auto';v.src=m.url;await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到影片'));setTimeout(res,8000);});
+    const lt=clamp(P.t,c.start,c.start+c.dur-.01);await new Promise(res=>{v.onseeked=res;v.currentTime=clamp(c.in+(lt-c.start)*(c.speed||1),0,(m.dur||1e9)-.05);setTimeout(res,3000);});
+    const k=document.createElement('canvas');k.width=v.videoWidth;k.height=v.videoHeight;k.getContext('2d').drawImage(v,0,0);v.removeAttribute('src');v.load();return{src:k,w:k.width,h:k.height};}
+  async function setKey(c,o={}){if(!c||c.kind==='text'||c.kind==='nest')throw new Error('先選一段影片或圖片');if(o.off){c.key=null;return{off:true};}
+    const K={...(c.key||{col:'#00b140',tol:40,soft:30,spill:50,choke:0,view:'result'})};
+    if(o.color&&o.color!=='auto')K.col=/^#?[0-9a-f]{6}$/i.test(o.color)?('#'+o.color.replace('#','')):({green:'#00b140',綠:'#00b140',blue:'#0047bb',藍:'#0047bb'})[o.color]||K.col;
+    if(o.color==='auto'||(!c.key&&!o.color)){const f=await frameOf(c),a=autoColor(f.src,f.w,f.h);if(a)K.col=a;else if(o.color==='auto')throw new Error('畫面邊上找不到明顯的綠色或藍色背景');}
+    if(o.tolerance!=null)K.tol=clamp(+o.tolerance,0,100);if(o.softness!=null)K.soft=clamp(+o.softness,1,100);if(o.spill!=null)K.spill=clamp(+o.spill,0,100);if(o.choke!=null)K.choke=clamp(+o.choke,0,90);if(o.view)K.view=o.view==='mask'?'mask':'result';
+    c.key=K;return{...K};}
+  window.prSetKey=setKey;
+  reg('clip.key','綠幕／藍幕去背：把影片或圖片裡的背景色變透明（可調範圍、邊緣、去掉色邊）','clip（不給＝選取的）, color（"auto" 自動找、"green"、"blue" 或 #色碼）, tolerance（範圍 0-100，預設 40）, softness（邊緣柔和 1-100）, spill（去掉色邊 0-100）, choke（收邊 0-90）, view（"mask" 看黑白遮罩／"result"）, off（true＝取消）',
+    async a=>{const c=a&&a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();return await setKey(c,a||{});});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=sel(),B=$('#props');if(!c||!B||c.kind==='text'||c.kind==='nest'||(window.isAdjClip&&isAdjClip(c)))return;const m=mediaOf(c);if(!m||(m.kind!=='video'&&m.kind!=='image'))return;
+    const sec=el('div','psec'),h=el('h4','','綠幕／藍幕去背');sec.dataset.sec=h.textContent;if(secClosed.has(h.textContent))sec.classList.add('shut');h.title='點一下收起來／打開';h.onclick=()=>{if(sec.classList.toggle('shut'))secClosed.add(h.textContent);else secClosed.delete(h.textContent);};sec.append(h);
+    if(!c.key){const b=uiBtn('開始去背（自動找背景色）',async()=>{b.disabled=true;try{const r=await setKey(c,{});commit();buildProps();toast('已去掉背景色 '+r.col+'。邊上還有一圈就拉「範圍」，主體被吃掉就調小');}catch(e){toast(e.message);b.disabled=false;}});b.id='bKey';
+      sec.append(el('p','hint','拍在綠色或藍色背景前的影片：把背景變透明，下面軌道的畫面就會露出來。'),uiRow('',b));}
+    else{const K=()=>c.key,setk=(k,v)=>{c.key={...c.key,[k]:v};};
+      sec.append(uiRow('背景色',uiColor(()=>K().col,v=>setk('col',v)),uiBtn('自動找',async()=>{try{await setKey(c,{color:'auto'});commit();buildProps();}catch(e){toast(e.message);}})),
+        uiRow('範圍',uiRange(()=>K().tol,v=>setk('tol',v),0,100)),uiRow('邊緣柔和',uiRange(()=>K().soft,v=>setk('soft',v),1,100)),uiRow('去掉色邊',uiRange(()=>K().spill,v=>setk('spill',v),0,100)),uiRow('收邊',uiRange(()=>K().choke,v=>setk('choke',v),0,90)),
+        uiRow('看',uiSelect(()=>K().view||'result',v=>setk('view',v),[['result','結果'],['mask','黑白遮罩（白＝留下）']])),uiRow('',uiBtn('取消去背',()=>{c.key=null;commit();buildProps();})));
+      sec.append(el('p','hint','不是 AI 去背：背景要是一片接近的顏色。主體穿綠色、頭髮細的地方可能要調「範圍」「邊緣柔和」。'));}
+    const after=[...B.querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面');if(after)after.after(sec);else B.append(sec);refreshProps();}catch(e){}};
+})();
