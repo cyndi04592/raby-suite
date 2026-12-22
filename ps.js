@@ -3826,3 +3826,72 @@ var drawCrop;
     d.querySelector('#dsGo').onclick=async()=>{const pg=d.querySelector('#dsProg');try{const r=await run({format:d.querySelector('#dsFmt').value,scale:+d.querySelector('#dsSc').value},(i,n)=>{pg.textContent='做第 '+i+'／'+n+' 張…';});pg.textContent='完成：'+r.count+' 張'+(r.notes.length?'。'+r.notes.slice(0,2).join('；'):'');toast('已匯出 '+r.count+' 張');}catch(e){pg.textContent=e.message;}};}
   window.psDataUI=ui;const ref=$('#eMulti');if(ref){const b=document.createElement('button');b.id='eData';b.textContent='資料組（一列一張）…';b.title='用 CSV／Excel 資料批次換字換圖，一列做一張（例如 50 個商品的價格卡）';b.onclick=ui;ref.after(b);}
 })();
+/* v269 逐格動畫（像影像軟體的「時間軸」影格動畫，做 GIF 橫幅、閃爍標語、輪播小動畫）：
+   S.doc.anim={frames:[{id,d（秒）,L:{圖層id:{visible,x,y,opacity}}}],loop（0＝一直重播）}（換新物件，跟著復原、專案檔、自動存檔）。
+   點一格＝圖層變成那一格的樣子；之後改圖層（顯示、位置、不透明度）會自動記進目前這一格（跟原本軟體一樣），沒記到的圖層（之後才加的）切換時不動。
+   「過渡」＝在兩格之間補 N 格，位置和不透明度慢慢變（一邊隱藏＝從透明淡入）。播放只是預覽（不記步驟），停下來回到目前這一格。匯出 GIF（每格自己的秒數，shared/gif.js）。 */
+(function(){
+  const A0=()=>S.doc.anim||{frames:[],loop:0};let cur=-1,inAnim=false,play=null,P=null;
+  const snap=()=>{const L={};S.layers.forEach(l=>{L[l.id]={visible:l.visible!==false,x:l.x,y:l.y,opacity:l.opacity==null?1:l.opacity};});return L;};
+  const put=L=>{S.layers.forEach(l=>{const o=L[l.id]||L[String(l.id)];if(!o)return;l.visible=o.visible;l.x=o.x;l.y=o.y;l.opacity=o.opacity;});};
+  const setA=a=>{S.doc={...S.doc,anim:a};};
+  const nid=()=>A0().frames.reduce((m,f)=>Math.max(m,f.id),0)+1;
+  const doCommit=lbl=>{inAnim=true;try{S._lbl=lbl;commit();}finally{inAnim=false;}};
+  /* 改圖層時自動記進目前這一格 */
+  const _cm=commit;commit=function(){const a=S.doc.anim;if(!inAnim&&!play&&a&&a.frames[cur]){const L=snap(),f=a.frames[cur];if(JSON.stringify(L)!==JSON.stringify(f.L))S.doc={...S.doc,anim:{...a,frames:a.frames.map((x,i)=>i===cur?{...x,L}:x)}};}const r=_cm.apply(this,arguments);if(P&&!play)draw();return r;};
+  const _rs=window.restore;if(typeof restore==='function'){restore=function(){const r=_rs.apply(this,arguments);const n=A0().frames.length;if(cur>=n)cur=n-1;if(P)draw();return r;};}
+  function addFrame(after,dl){const a=A0(),fr=a.frames.slice(),i=after==null?(cur>=0?cur:fr.length-1):after;const f={id:nid(),d:dl||(fr[i]&&fr[i].d)||.5,L:snap()};fr.splice(i+1,0,f);setA({...a,frames:fr});cur=i+1;doCommit('新增影格');return cur;}
+  function select(i,noCommit){const a=A0(),f=a.frames[i];if(!f)throw new Error('沒有第 '+(i+1)+' 格');put(f.L);cur=i;if(noCommit){dirty();return;}doCommit('切換到第 '+(i+1)+' 格');buildLayers&&buildLayers();buildProps&&buildProps();}
+  function setDelay(i,d){const a=A0();if(!a.frames[i])throw new Error('沒有這一格');d=Math.max(.02,Math.min(60,+d||.5));setA({...a,frames:a.frames.map((x,j)=>(i==='all'||j===i)?{...x,d}:x)});doCommit('影格秒數');}
+  function setAll(d){const a=A0();d=Math.max(.02,Math.min(60,+d||.5));setA({...a,frames:a.frames.map(x=>({...x,d}))});doCommit('影格秒數');}
+  function del(i){const a=A0();if(!a.frames[i])throw new Error('沒有這一格');const fr=a.frames.filter((x,j)=>j!==i);setA({...a,frames:fr});cur=Math.min(cur,fr.length-1);if(cur>=0)put(fr[cur].L);doCommit('刪除影格');}
+  function move(i,to){const a=A0(),fr=a.frames.slice();if(!fr[i])throw new Error('沒有這一格');to=Math.max(0,Math.min(fr.length-1,to));const [f]=fr.splice(i,1);fr.splice(to,0,f);setA({...a,frames:fr});cur=to;doCommit('移動影格');}
+  function tween(i,n){const a=A0(),A=a.frames[i],B=a.frames[i+1];if(!A||!B)throw new Error('過渡要在兩格之間：選前面那一格（後面還要有一格）');n=Math.max(1,Math.min(30,Math.round(+n||3)));const add=[];
+    for(let k=1;k<=n;k++){const t=k/(n+1),L={};const ids=new Set([...Object.keys(A.L),...Object.keys(B.L)]);
+      ids.forEach(id=>{const p=A.L[id],q=B.L[id];if(!p||!q){L[id]=(p||q);return;}const pv=p.visible?p.opacity:0,qv=q.visible?q.opacity:0;const vis=p.visible||q.visible;
+        const px=p.visible||!q.visible?p.x:q.x,py=p.visible||!q.visible?p.y:q.y,qx=q.visible||!p.visible?q.x:p.x,qy=q.visible||!p.visible?q.y:p.y;
+        L[id]={visible:vis,x:px+(qx-px)*t,y:py+(qy-py)*t,opacity:vis?pv+(qv-pv)*t:p.opacity};});
+      add.push({id:nid()+k-1,d:A.d,L});}
+    const fr=a.frames.slice();fr.splice(i+1,0,...add);setA({...a,frames:fr});doCommit('過渡 '+n+' 格');return n;}
+  function setLoop(n){const a=A0();setA({...a,loop:Math.max(0,Math.round(+n||0))});doCommit('重播次數');}
+  async function renderFrames(scale,cb){const a=A0();if(!a.frames.length)throw new Error('還沒有影格');const keep=snap(),k=Math.max(.05,Math.min(2,+scale||1)),w=Math.max(1,Math.round(S.doc.w*k)),h=Math.max(1,Math.round(S.doc.h*k));
+    try{for(let i=0;i<a.frames.length;i++){put(a.frames[i].L);const cv=mk(w,h),x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);const t=mk(w,h);renderDoc(t,k);x.drawImage(t,0,0);await cb(cv,a.frames[i],i);if(i%3===2)await new Promise(r=>setTimeout(r,0));}}
+    finally{put(keep);dirty();}return{w,h};}
+  async function exportGif(o){o=o||{};if(!window.rabyGif)throw new Error('GIF 工具沒有載入，請重新整理');const a=A0();let k=o.scale;if(!k){const L=Math.max(S.doc.w,S.doc.h);k=L>1080?1080/L:1;}
+    let g=null;const r=await renderFrames(k,(cv,f)=>{if(!g)g=rabyGif.create(cv.width,cv.height,{loop:a.loop||0});g.addFrame(cv.getContext('2d').getImageData(0,0,cv.width,cv.height),Math.max(2,Math.round(f.d*100)));o.onProgress&&o.onProgress();});
+    const b=g.finish();if(!o.noDownload)download(b,(o.name||(S.doc.name||'動畫'))+'.gif');return{frames:a.frames.length,w:r.w,h:r.h,size:b.size,seconds:+a.frames.reduce((s,f)=>s+f.d,0).toFixed(2),blob:o.noDownload?b:undefined};}
+  function startPlay(){if(play)return stopPlay();const a=A0();if(a.frames.length<2)return toast('至少要 2 格才能播放');const keep=cur;let i=0,loops=0;
+    const step=()=>{const fr=A0().frames;if(!play)return;if(i>=fr.length){i=0;loops++;if(a.loop&&loops>=a.loop){stopPlay();return;}}select(i,true);if(P)P.querySelectorAll('.faF').forEach((d,j)=>d.classList.toggle('on',j===i));play.t=setTimeout(step,fr[i].d*1000);i++;};
+    play={t:0,keep};if(P)P.querySelector('.faPlay').textContent='■ 停止';step();}
+  function stopPlay(){if(!play)return;clearTimeout(play.t);const k=play.keep;play=null;const f=A0().frames[k];if(f){put(f.L);cur=k;}dirty();if(P){P.querySelector('.faPlay').textContent='▶ 播放';draw();}}
+  /* 面板 */
+  const thumbs=new Map();
+  function thumbOf(f){const key=JSON.stringify(f.L)+'|'+S.doc.w+'x'+S.doc.h+'|'+(window.cvId?S.layers.map(l=>l.bmp?cvId(l.bmp):0).join(','):'');const t=thumbs.get(f.id);if(t&&t.key===key)return t.url;
+    const keep=snap(),k=Math.min(96/S.doc.w,64/S.doc.h),cv=mk(Math.max(1,Math.round(S.doc.w*k)),Math.max(1,Math.round(S.doc.h*k)));put(f.L);try{renderDoc(cv,k);}finally{put(keep);}const url=cv.toDataURL('image/jpeg',.7);thumbs.set(f.id,{key,url});return url;}
+  function draw(){if(!P)return;const a=A0(),row=P.querySelector('.faRow');row.textContent='';
+    a.frames.forEach((f,i)=>{const d=document.createElement('div');d.className='faF'+(i===cur?' on':'');d.style.cssText='flex:none;width:104px;border-radius:10px;padding:4px;background:var(--panel2,#2a2a2e);cursor:pointer;text-align:center;font-size:11px;border:2px solid '+(i===cur?'var(--acc,#31a8ff)':'transparent');
+      const im=new Image();im.src=thumbOf(f);im.style.cssText='width:96px;height:64px;object-fit:contain;background:#fff;border-radius:6px;display:block';const lb=document.createElement('div');lb.style.cssText='display:flex;gap:2px;align-items:center;justify-content:space-between;margin-top:2px';
+      const n=document.createElement('span');n.textContent=(i+1);const s=document.createElement('select');s.style.cssText='font-size:10px;max-width:64px';[.05,.1,.2,.3,.5,.75,1,1.5,2,3,5].forEach(v=>s.append(new Option(v+' 秒',v)));if(![...s.options].some(o=>+o.value===f.d))s.append(new Option(f.d+' 秒',f.d));s.value=f.d;s.title='這一格停多久';
+      s.onclick=e=>e.stopPropagation();s.onchange=()=>{s.blur();setDelay(i,+s.value);};lb.append(n,s);d.append(im,lb);d.onclick=()=>{if(play)stopPlay();select(i);};d.draggable=true;
+      d.ondragstart=e=>{e.dataTransfer.setData('text/fa',String(i));};d.ondragover=e=>e.preventDefault();d.ondrop=e=>{e.preventDefault();const j=+e.dataTransfer.getData('text/fa');if(!isNaN(j)&&j!==i)move(j,i);};row.append(d);});
+    const add=document.createElement('button');add.textContent='＋';add.title='新增一格（複製目前圖層的樣子）';add.style.cssText='flex:none;width:48px;height:84px;font-size:20px';add.onclick=()=>{addFrame();};row.append(add);
+    P.querySelector('.faInfo').textContent=a.frames.length?`${a.frames.length} 格，共 ${a.frames.reduce((s,f)=>s+f.d,0).toFixed(2)} 秒`:'按「＋」把現在的樣子存成第 1 格';P.querySelector('.faLoop').value=String(a.loop||0);}
+  function ui(){if(P){stopPlay();P.remove();P=null;return;}P=document.createElement('div');P.className='faPan';P.style.cssText='position:fixed;left:84px;right:340px;bottom:12px;z-index:55;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.45);padding:8px 10px;font-size:12px';
+    P.innerHTML='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:13px">逐格動畫</b><span class="faInfo" style="color:var(--mut,#999);flex:1"></span><button class="faPlay">▶ 播放</button><button class="faTw" title="在目前這格和下一格之間補幾格，位置和不透明度慢慢變">過渡…</button><button class="faDel">刪這格</button><button class="faAll">全部秒數…</button><select class="faLoop" title="匯出的 GIF 重播幾次"><option value="0">一直重播</option><option value="1">播 1 次</option><option value="3">播 3 次</option></select><button class="faGif" style="background:var(--acc,#31a8ff);color:#fff">匯出 GIF</button><button class="faX">✕</button></div><div class="faRow" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px"></div><div style="color:var(--mut,#999);font-size:11px;margin-top:2px">點一格＝圖層變成那格的樣子；之後改圖層的顯示、位置、不透明度會記進目前這格。拖格子可以換順序。</div>';
+    document.body.append(P);const q=s=>P.querySelector(s);q('.faX').onclick=ui;q('.faPlay').onclick=startPlay;q('.faDel').onclick=()=>{if(cur<0)return toast('先點一格');del(cur);};
+    q('.faTw').onclick=async()=>{if(cur<0||cur>=A0().frames.length-1)return toast('選前面那一格（後面還要有一格）');const v=await rabyAsk('中間補幾格？（位置和不透明度會慢慢變）','5');if(v){try{tween(cur,+v);}catch(e){toast(e.message);}}};
+    q('.faAll').onclick=async()=>{const v=await rabyAsk('每一格都停幾秒？','0.5');if(v)setAll(+v);};q('.faLoop').onchange=()=>{q('.faLoop').blur();setLoop(+q('.faLoop').value);};
+    q('.faGif').onclick=async()=>{try{toast('正在做 GIF…');const r=await exportGif({});toast(`已匯出 GIF：${r.frames} 格、${r.seconds} 秒、${Math.round(r.size/1024)}KB`);}catch(e){toast(e.message);}};
+    if(cur<0&&A0().frames.length)cur=0;draw();}
+  window.psAnim={addFrame,select,setDelay,del,move,tween,exportGif,startPlay,stopPlay,ui,cur:()=>cur};
+  const box=$('#lbtns');if(box){const b=document.createElement('button');b.id='lAnim';b.textContent='動畫';b.title='逐格動畫：一格一格排圖層的樣子，做成會動的 GIF（像橫幅廣告、閃爍標語）';b.onclick=ui;box.append(b);}
+  const ix=i=>{const n=Math.round(+i);if(!(n>=1))throw new Error('格數從 1 開始');return n-1;};
+  reg('animation.addFrame','逐格動畫：把現在圖層的樣子存成新的一格（放在目前這格後面）','after（放在第幾格後面）, delay（秒）',a=>addFrame(a.after!=null?ix(a.after):null,+a.delay||null)+1);
+  reg('animation.select','逐格動畫：切到第幾格（圖層變成那格的樣子）','index（從 1）',a=>{select(ix(a.index));return true;});
+  reg('animation.set','逐格動畫：改某一格（或全部）停幾秒、重播次數','index（從 1，"all"＝全部）, delay（秒）, loop（0＝一直重播）',a=>{if(a.delay!=null){if(a.index==='all')setAll(a.delay);else setDelay(ix(a.index??(cur+1)),a.delay);}if(a.loop!=null)setLoop(a.loop);return A0().frames.map(f=>f.d);});
+  reg('animation.tween','逐格動畫：在第 index 格和下一格之間補幾格（位置、不透明度慢慢變）','index（從 1）, frames（1-30）',a=>tween(ix(a.index??(cur+1)),a.frames));
+  reg('animation.delete','逐格動畫：刪掉第幾格','index',a=>{del(ix(a.index??(cur+1)));return A0().frames.length;});
+  reg('animation.move','逐格動畫：把第 index 格移到第 to 格','index, to',a=>{move(ix(a.index),ix(a.to));return true;});
+  reg('animation.list','逐格動畫：列出每一格','',()=>({frames:A0().frames.map((f,i)=>({index:i+1,delay:f.d,visible:S.layers.filter(l=>{const o=f.L[l.id];return o&&o.visible;}).map(l=>l.name)})),loop:A0().loop||0,current:cur+1}));
+  reg('animation.exportGif','逐格動畫：匯出 GIF','scale（大小倍數，預設長邊最多 1080）, name, noDownload',async a=>{const r=await exportGif({scale:+a.scale||0,name:a.name,noDownload:a.noDownload});return r;});
+})();

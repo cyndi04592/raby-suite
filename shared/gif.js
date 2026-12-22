@@ -54,7 +54,7 @@
     out.str('GIF89a');out.word(w);out.word(h);out.byte(0);out.byte(0);out.byte(0);
     out.byte(0x21);out.byte(0xff);out.byte(11);out.str('NETSCAPE2.0');out.byte(3);out.byte(1);out.word(o.loop==null?0:o.loop);out.byte(0);
     const prev=new Uint8Array(w*h*3);let frames=0,first=true;const TH=o.still==null?6:o.still;
-    function addFrame(src){
+    function addFrame(src,dl){
       const px=src.data||src;if(px.length<w*h*4)throw new Error('影格大小不對');
       /* 找出跟上一格不一樣的方框 */
       let x0=0,y0=0,x1=w-1,y1=h-1;
@@ -67,7 +67,7 @@
       for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const i=(y*bw+x)*4,gx=x0+x,gy=y0+y,j=(gy*w+gx)*3,r=sub[i],g=sub[i+1],b=sub[i+2];
         if(T>=0&&Math.abs(r-prev[j])<=TH&&Math.abs(g-prev[j+1])<=TH&&Math.abs(b-prev[j+2])<=TH){idx[y*bw+x]=T;continue;}
         let c=map[((r>>3)<<10)|((g>>3)<<5)|(b>>3)];if(c<0)c=nearest(pal,r,g,b);idx[y*bw+x]=c;const p=pal[c];prev[j]=p[0];prev[j+1]=p[1];prev[j+2]=p[2];}
-      const delay=Math.round((frames+1)*100/fps)-Math.round(frames*100/fps);
+      const delay=dl!=null?Math.round(dl):Math.round((frames+1)*100/fps)-Math.round(frames*100/fps);
       out.byte(0x21);out.byte(0xf9);out.byte(4);out.byte((1<<2)|(T>=0?1:0));out.word(Math.max(2,delay));out.byte(T>=0?T:0);out.byte(0);
       out.byte(0x2c);out.word(x0);out.word(y0);out.word(bw);out.word(bh);out.byte(0x80|7);
       const ct=new Uint8Array(768);pal.forEach((p,i)=>{ct[i*3]=p[0];ct[i*3+1]=p[1];ct[i*3+2]=p[2];});out.arr(ct);
