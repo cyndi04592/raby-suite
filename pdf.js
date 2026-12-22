@@ -1676,10 +1676,10 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,orep:i.orep&&i.orep.length?i.orep:undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,a11y:A.a11y||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,orep:i.orep&&i.orep.length?i.orep:undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],olt:window.pdfOlSave?pdfOlSave():undefined,meta:A.meta||undefined,a11y:A.a11y||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
   load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.toc?{toc:x.toc}:{}),...(x.orep?{orep:x.orep}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
-    if(s.data.meta)A.meta={...s.data.meta};if(s.data.a11y)A.a11y={...s.data.a11y};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
+    if(s.data.meta)A.meta={...s.data.meta};if(s.data.a11y)A.a11y={...s.data.a11y};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);if(s.data.olt&&window.pdfOlLoad)pdfOlLoad(s.data.olt);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
 /* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
@@ -2710,8 +2710,8 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       top=top.concat(user.filter(u=>!runs.some((r,k)=>u.page>=r.page&&u.page<=(k<runs.length-1?runs[k+1].page-1:items.length-1)))).sort(byPage);}
     else{docPages.forEach((m,d)=>top=top.concat(origFor(d,0,items.length-1)));top=top.concat(user).sort(byPage);}
     return top;}
-  window.pdfOutlineTree=tree;
-  outlineObjs=function(W,items,nums,opt){const top=tree(items,opt||{});if(!top.length)return '';const root=W.alloc();
+  window.pdfOutlineTree=(items,opt)=>(window.pdfOlOverride&&window.pdfOlOverride(items))||tree(items,opt||{});window.pdfOutlineAuto=tree;
+  outlineObjs=function(W,items,nums,opt){const top=((window.pdfOlOverride&&window.pdfOlOverride(items))||tree(items,opt||{}));if(!top.length)return '';const root=W.alloc();
     const write=(list,parent)=>{const ids=list.map(()=>W.alloc());let total=0;list.forEach((b,i)=>{const c=b.kids.length?write(b.kids,ids[i]):null;total+=1;
         W.set(ids[i],[`<< /Title ${pdfHexStr(b.title)} /Parent ${parent} 0 R${i?` /Prev ${ids[i-1]} 0 R`:''}${i<list.length-1?` /Next ${ids[i+1]} 0 R`:''}${c?` /First ${c.first} 0 R /Last ${c.last} 0 R /Count -${c.n}`:''} /Dest [${nums[b.page]} 0 R /Fit] >>`]);});
       return{first:ids[0],last:ids[ids.length-1],n:list.length};};
@@ -2719,7 +2719,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   if(A.keepOl===undefined)A.keepOl=true;
   const flat=(l,d,o)=>{l.forEach(b=>{o.push({title:b.title,page:b.page+1,level:d,mine:!!b.u});flat(b.kids,d+1,o);});return o;};
   const pagesArg=v=>{if(v==null||v==='selected')return A.items.map((it,i)=>A.sel.has(it.id)?i:-1).filter(i=>i>=0);if(typeof v==='number')return[v-1];return String(v).split(/[,，]/).flatMap(p=>{const q=p.split('-').map(x=>+x);return q.length>1?Array.from({length:q[1]-q[0]+1},(_,k)=>q[0]+k-1):[q[0]-1];}).filter(i=>i>=0&&i<A.items.length);};
-  reg('bookmarks.list','列出匯出時會有的書籤','',()=>({nocommit:true,result:flat(tree(A.items,A),0,[])}));
+  reg('bookmarks.list','列出匯出時會有的書籤','',()=>({nocommit:true,result:flat(((window.pdfOlOverride&&window.pdfOlOverride(A.items))||tree(A.items,A)),0,[])}));
   reg('bookmark.add','在某一頁加書籤（名字）','page（第幾頁，預設勾選的第一頁）、title',a=>{const ix=a.page!=null?pagesArg(a.page):pagesArg('selected');const i=ix[0];if(i==null)throw new Error('要指定第幾頁（或先勾選一頁）');A.items[i]={...A.items[i],bm:String(a.title||('第 '+(i+1)+' 頁')).slice(0,120)};return{page:i+1};});
   reg('bookmark.remove','拿掉自己加的書籤','page',a=>{const ix=pagesArg(a.page);let n=0;ix.forEach(i=>{if(A.items[i].bm){const it={...A.items[i]};delete it.bm;A.items[i]=it;n++;}});return{removed:n};});
   reg('bookmarks.keepOriginal','保留原本 PDF 的書籤（開／關）','on',a=>{A.keepOl=a.on!==false;const c=document.getElementById('olKeep');if(c)c.checked=A.keepOl;return{on:A.keepOl};});
@@ -2730,7 +2730,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       if(getComputedStyle(t).position==='static')t.style.position='relative';t.append(g);});};
   async function addUI(){if(!A.items.length)return toast('還沒有加入任何檔案');let ix=pagesArg('selected');if(!ix.length)return toast('先勾選要加書籤的那一頁');if(ix.length>1)toast('勾了好幾頁，書籤加在第一頁（第 '+(ix[0]+1)+' 頁）');
     const v=await rabyAsk('書籤名字（之後在閱讀器的書籤欄點它就會跳到這一頁）',A.items[ix[0]].bm||('第 '+(ix[0]+1)+' 頁'));if(v==null||!String(v).trim())return;await runCmd('bookmark.add',{page:ix[0]+1,title:String(v).trim()});commit();toast('已加書籤，匯出後在閱讀器左邊的書籤欄看得到');}
-  async function viewUI(){const l=flat(tree(A.items,A),0,[]);if(!l.length)return toast('目前沒有書籤：勾選一頁按「加書籤」');const v=await rabyChoose('匯出時的書籤（點一個跳到那一頁）',l.slice(0,60).map((b,i)=>[String(i),'\u3000'.repeat(b.level)+(b.mine?'🔖 ':'')+b.title,'第 '+b.page+' 頁'+(b.mine?'（自己加的）':'')]));
+  async function viewUI(){const l=flat(((window.pdfOlOverride&&window.pdfOlOverride(A.items))||tree(A.items,A)),0,[]);if(!l.length)return toast('目前沒有書籤：勾選一頁按「加書籤」');const v=await rabyChoose('匯出時的書籤（點一個跳到那一頁）',l.slice(0,60).map((b,i)=>[String(i),'\u3000'.repeat(b.level)+(b.mine?'🔖 ':'')+b.title,'第 '+b.page+' 頁'+(b.mine?'（自己加的）':'')]));
     if(v==null)return;const b=l[+v];const t=document.querySelectorAll('#grid .tile')[b.page-1];if(t){t.scrollIntoView({block:'center'});t.animate([{outline:'3px solid #2fa36b'},{outline:'3px solid transparent'}],{duration:1200});}}
   const bmRow=document.getElementById('bmOn');if(bmRow){const row=bmRow.closest('.row');const r2=el('div','row');r2.innerHTML='<label class="chk" title="原本 PDF 裡的書籤（目錄）照新的頁序留下來，刪掉的頁不留"><input type="checkbox" id="olKeep" checked> 保留原本 PDF 的書籤</label>';row.after(r2);
     const c=r2.querySelector('input');c.checked=A.keepOl!==false;c.onchange=()=>{A.keepOl=c.checked;};const b=el('button',null,'看書籤…');b.id='bBmView';b.title='列出匯出時會有的書籤';b.onclick=viewUI;const ad=el('button',null,'＋ 在勾選的頁加書籤');ad.id='bBmAdd';ad.title='在勾選的頁加一個書籤（匯出後閱讀器的書籤欄點了會跳過去）';ad.onclick=addUI;const r3=el('div','row');r3.append(ad,b);r2.after(r3);}
@@ -5039,4 +5039,81 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   const _rd=renderMarksDom;renderMarksDom=function(){const r=_rd.apply(this,arguments);try{const it=A.items[E.i];document.querySelectorAll('#edOv .mk.fld').forEach(d=>{const m=it&&it.marks&&it.marks[+d.dataset.i];if(!m)return;const tn=[...d.childNodes].find(x=>x.nodeType===3);const setT=t=>{if(tn)tn.nodeValue=t;else d.prepend(t);};if(m.ft==='sig'){setT('✍ '+m.name);d.style.background='#fde68a66';d.style.borderColor='#d97706';d.style.color='#92400e';d.title='簽名欄位「'+m.name+'」：匯出後別人可以在 Acrobat 等閱讀器點這格簽名';}else if(m.fmt&&m.fmt.t==='date'&&tn&&!tn.nodeValue.startsWith('📅'))setT('📅 '+tn.nodeValue);});}catch(e){}return r;};
   reg('form.sigFields','列出自己做的簽名欄位','',()=>({nocommit:true,result:A.items.flatMap((it,i)=>(it.marks||[]).filter(m=>m.k==='fld'&&m.ft==='sig').map(m=>({page:i+1,name:m.name,w:m.w,h:m.h})))}));
   window.pdfSigField={add:a=>addField({...a,type:'sig'}).result};
+})();
+/* v386 書籤編輯器：A.olTree=[{t 名字,id 頁面 item id,k 子書籤}]（null＝自動：原檔書籤＋合併每檔一層＋自己加的）。
+   第一次編輯時把目前自動的書籤樹複製成 olTree，之後拖曳排順序、升降層級、改名、改頁、刪除、加。頁被刪掉時：有子書籤就跳到第一個還在的子書籤，沒有就不匯出。
+   跟著復原（hist 項目 .ol）、自動存檔（olt＝用頁序存）。 */
+(function(){
+  if(A.olTree===undefined)A.olTree=null;
+  const cp=l=>l.map(n=>({t:n.t,id:n.id,k:cp(n.k||[]),...(n.u?{u:1}:{})}));
+  function fromAuto(){const top=window.pdfOutlineAuto?pdfOutlineAuto(A.items,{...A,files:A.files}):[];const f=l=>l.filter(b=>A.items[b.page]).map(b=>({t:String(b.title).slice(0,200),id:A.items[b.page].id,k:f(b.kids||[]),...(b.u?{u:1}:{})}));return f(top);}
+  window.pdfOlOverride=function(items){if(!A.olTree)return null;const ix=new Map();items.forEach((it,i)=>{if(it&&it.id!=null&&!ix.has(it.id))ix.set(it.id,i);});
+    const map=l=>{const o=[];for(const n of l){const kids=map(n.k||[]);let page=ix.get(n.id);if(page==null&&kids.length)page=kids[0].page;if(page==null)continue;o.push({title:n.t,page,kids});}return o;};return map(A.olTree);};
+  window.pdfOlSave=()=>{if(!A.olTree)return undefined;const ix=new Map(A.items.map((it,i)=>[it.id,i]));const f=l=>l.map(n=>({t:n.t,p:ix.has(n.id)?ix.get(n.id):-1,k:f(n.k||[]),...(n.u?{u:1}:{})}));return f(A.olTree);};
+  window.pdfOlLoad=t=>{const f=l=>l.map(n=>({t:n.t,id:n.p>=0&&A.items[n.p]?A.items[n.p].id:-1,k:f(n.k||[]),...(n.u?{u:1}:{})}));try{A.olTree=f(t);}catch(e){A.olTree=null;}};
+  {const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(hist[hi])hist[hi].ol=A.olTree;if(P)draw();return r;};
+   const _r=restore;restore=function(i){const v=_r.apply(this,arguments);const h=hist[i];A.olTree=h&&h.ol!==undefined?h.ol:null;if(P)draw();return v;};
+   if(hist[hi]&&hist[hi].ol===undefined)hist[hi].ol=A.olTree;}
+  // 攤平：每個書籤的路徑（陣列索引）＋層級
+  function flat(){const o=[];const w=(l,d,path)=>l.forEach((n,i)=>{o.push({n,level:d,path:path.concat(i)});w(n.k||[],d+1,path.concat(i));});w(A.olTree||[],0,[]);return o;}
+  function listAt(path){let l=A.olTree;for(let j=0;j<path.length-1;j++)l=l[path[j]].k;return l;}
+  function ensure(){if(!A.olTree)A.olTree=fromAuto();A.olTree=cp(A.olTree);}
+  function get(ix){const f=flat();const e=f[ix-1];if(!e)throw new Error('沒有第 '+ix+' 個書籤（共 '+f.length+' 個）');return e;}
+  const pageIx=id=>A.items.findIndex(it=>it.id===id);
+  const info=()=>flat().map((e,i)=>({index:i+1,title:e.n.t,page:pageIx(e.n.id)+1||null,level:e.level}));
+  function idxArg(a){const v=a.index!=null?a.index:a.bookmark;if(v==null)throw new Error('要指定第幾個書籤（index，從 1 開始，看 bookmarks.list）');if(typeof v==='string'&&isNaN(+v)){const f=flat(),k=f.findIndex(e=>e.n.t===v);if(k<0)throw new Error('找不到書籤「'+v+'」');return k+1;}return +v;}
+  function pageId(p){const i=(+p)-1;if(!A.items[i])throw new Error('沒有第 '+p+' 頁');return A.items[i].id;}
+  const ops={
+    rename(a){const e=get(idxArg(a));const t=String(a.title??'').trim();if(!t)throw new Error('名字不能空白');e.n.t=t.slice(0,200);},
+    setPage(a){const e=get(idxArg(a));e.n.id=pageId(a.page);},
+    delete(a){const e=get(idxArg(a));const l=listAt(e.path),i=e.path[e.path.length-1];if(a.keepKids){l.splice(i,1,...(e.n.k||[]));}else l.splice(i,1);},
+    indent(a){const e=get(idxArg(a));const l=listAt(e.path),i=e.path[e.path.length-1];if(i===0)throw new Error('第一個書籤（同一層最上面）不能再往內縮：上面要有一個書籤當它的上一層');const p=l[i-1];l.splice(i,1);p.k=(p.k||[]).concat([e.n]);},
+    outdent(a){const e=get(idxArg(a));if(e.path.length<2)throw new Error('已經在最外層');const l=listAt(e.path),i=e.path[e.path.length-1];const pp=e.path.slice(0,-1),pl=listAt(pp),pi=pp[pp.length-1];const after=l.splice(i);const n=after.shift();n.k=(n.k||[]).concat(after);pl.splice(pi+1,0,n);},
+    move(a){const from=idxArg(a);const f=flat();const e=f[from-1];if(!e)throw new Error('沒有第 '+from+' 個書籤');const pos=a.pos||'before';if(!['before','after','inside'].includes(pos))throw new Error('pos 要是 before、after 或 inside');
+      if(a.to==null)throw new Error('要給 to（移到第幾個書籤的前面／後面／裡面）');const t=f[(+a.to)-1];if(!t)throw new Error('沒有第 '+a.to+' 個書籤');
+      if(t.n===e.n)return;const inSelf=t.path.length>e.path.length&&e.path.every((v,j)=>t.path[j]===v);if(inSelf)throw new Error('不能放進自己裡面');
+      const tn=t.n;listAt(e.path).splice(e.path[e.path.length-1],1);
+      const loc=()=>{const g=flat().find(x=>x.n===tn);return g;};const g=loc();
+      if(pos==='inside'){tn.k=(tn.k||[]).concat([e.n]);}else{const l=listAt(g.path),i=g.path[g.path.length-1];l.splice(pos==='after'?i+1:i,0,e.n);}},
+    up(a){const e=get(idxArg(a));const l=listAt(e.path),i=e.path[e.path.length-1];if(i===0)throw new Error('已經在這一層最上面');[l[i-1],l[i]]=[l[i],l[i-1]];},
+    down(a){const e=get(idxArg(a));const l=listAt(e.path),i=e.path[e.path.length-1];if(i>=l.length-1)throw new Error('已經在這一層最下面');[l[i+1],l[i]]=[l[i],l[i+1]];},
+    add(a){const id=pageId(a.page);const n={t:String(a.title||('第 '+a.page+' 頁')).trim().slice(0,200)||'書籤',id,k:[]};
+      if(a.after!=null||a.inside!=null){const f=flat(),t=f[(+(a.after??a.inside))-1];if(!t)throw new Error('沒有第 '+(a.after??a.inside)+' 個書籤');if(a.inside!=null)t.n.k=(t.n.k||[]).concat([n]);else{const l=listAt(t.path);l.splice(t.path[t.path.length-1]+1,0,n);}}
+      else{const pg=(+a.page)-1;const l=A.olTree;let k=l.findIndex(x=>{const p=pageIx(x.id);return p>pg;});if(k<0)k=l.length;l.splice(k,0,n);}
+      return flat().findIndex(e=>e.n===n)+1;}};
+  const LBL={rename:'書籤改名',setPage:'書籤改頁',delete:'刪除書籤',indent:'書籤往內縮',outdent:'書籤往外移',move:'移動書籤',up:'移動書籤',down:'移動書籤',add:'加書籤'};
+  function edit(act,a){if(!ops[act])throw new Error('action 要是 '+Object.keys(ops).join('、'));const old=A.olTree;ensure();try{const r=ops[act](a||{});A._lbl=LBL[act];return{index:typeof r==='number'?r:undefined,bookmarks:info()};}catch(e){A.olTree=old;throw e;}}
+  reg('bookmarks.edit','編輯書籤（改名、改頁、刪除、往內縮、往外移、移動、上下、加）：第一次編輯會把目前自動的書籤變成可以自由改的書籤','action（rename、setPage、delete、indent、outdent、move、up、down、add）, index（第幾個，看 bookmarks.list；也可以打名字）, title, page, to＋pos（before、after、inside）, after／inside（加在第幾個後面／裡面）, keepKids（刪除時子書籤留著）',a=>edit(a.action,a));
+  reg('bookmarks.reset','書籤回到自動（原檔書籤＋合併每檔一層＋自己加在頁上的書籤），自己排過的拿掉','',()=>{if(!A.olTree)return{nocommit:true,result:{custom:false}};A.olTree=null;A._lbl='書籤回到自動';return{custom:false,bookmarks:info()};});
+  reg('bookmarks.custom','把目前自動的書籤變成可以自由編輯的（之後加頁、合併不會再自動加書籤）','',()=>{if(A.olTree)return{nocommit:true,result:{custom:true}};ensure();A._lbl='開始編輯書籤';return{custom:true,bookmarks:info()};});
+  reg('bookmarks.tree','列出目前的書籤（含層級、第幾頁、是不是自己排過的）','',()=>({nocommit:true,result:{custom:!!A.olTree,bookmarks:A.olTree?info():(window.pdfOutlineTree?(()=>{const o=[];const w=(l,d)=>l.forEach(b=>{o.push({index:o.length+1,title:b.title,page:b.page+1,level:d});w(b.kids,d+1);});w(pdfOutlineTree(A.items,{...A,files:A.files}),0);return o;})():[])}}));
+  // 舊指令：自己排過時，加／拿掉頁上的書籤也改到樹
+  {const _a=CMDS['bookmark.add'].run;CMDS['bookmark.add'].run=a=>{const r=_a(a);if(A.olTree){const i=r.page-1,id=A.items[i].id,t=A.items[i].bm;const ex=flat().find(e=>e.n.id===id&&e.n.u);if(ex)ex.n.t=t;else{A.olTree=cp(A.olTree);const n={t,id,k:[],u:1};const l=A.olTree;let k=l.findIndex(x=>pageIx(x.id)>i);if(k<0)k=l.length;l.splice(k,0,n);}}return r;};
+   const _d=CMDS['bookmark.remove'].run;CMDS['bookmark.remove'].run=a=>{const r=_d(a);if(A.olTree){const ids=new Set(A.items.filter(it=>!it.bm).map(it=>it.id));A.olTree=cp(A.olTree);const rm=l=>l.filter(n=>!(n.u&&ids.has(n.id))).map(n=>({...n,k:rm(n.k||[])}));A.olTree=rm(A.olTree);}return r;};}
+  // 面板
+  let P=null,drag=null;
+  function draw(){if(!P)return;const box=P.querySelector('.beList');box.textContent='';const f=A.olTree?flat():[];P.querySelector('.beMode').textContent=A.olTree?'自己排的書籤（加頁、合併不會再自動加）':'目前是自動書籤：動任何一個就會變成自己排的';
+    const rows=A.olTree?f.map((e,i)=>({t:e.n.t,page:pageIx(e.n.id)+1,level:e.level,i:i+1})):(()=>{const o=[];const w=(l,d)=>l.forEach(b=>{o.push({t:b.title,page:b.page+1,level:d,i:o.length+1});w(b.kids,d+1);});w(window.pdfOutlineTree?pdfOutlineTree(A.items,{...A,files:A.files}):[],0);return o;})();
+    if(!rows.length)box.append(el('div','beEmpty','還沒有書籤：勾選一頁按「＋ 加書籤」'));
+    rows.forEach(r=>{const d=el('div','beRow');d.dataset.i=r.i;d.style.paddingLeft=(6+r.level*18)+'px';const h=el('span','beGrip','⋮⋮');h.title='按住拖曳：放在別的書籤上半＝放前面、下半＝放後面、靠右＝放進去當子書籤';
+      const t=el('span','beT',r.t);t.title='點一下跳到那一頁，點兩下改名';const pg=el('input','bePg');pg.type='number';pg.min=1;pg.max=A.items.length;pg.value=r.page>0?r.page:'';pg.title='跳到第幾頁';
+      const bt=(x,tip,act)=>{const b=el('button','beB',x);b.title=tip;b.onclick=e=>{e.stopPropagation();go(act,{index:r.i});};return b;};
+      d.append(h,t,pg,bt('↑','往上','up'),bt('↓','往下','down'),bt('←','往外移一層','outdent'),bt('→','往內縮（變成上一個的子書籤）','indent'),bt('✕','刪除（子書籤一起刪；按住 Shift＝子書籤留著）','delete'));
+      d.querySelector('.beB:last-child').onclick=e=>{e.stopPropagation();go('delete',{index:r.i,keepKids:e.shiftKey});};
+      pg.onchange=()=>go('setPage',{index:r.i,page:+pg.value});
+      t.onclick=()=>{if(t._cl&&Date.now()-t._cl<450){t._cl=0;ren(r.i,r.t);return;}t._cl=Date.now();const tile=document.querySelectorAll('#grid .tile')[r.page-1];if(tile){tile.scrollIntoView({block:'center'});tile.animate([{outline:'3px solid #2fa36b'},{outline:'3px solid transparent'}],{duration:1000});}};
+      h.onpointerdown=e=>{e.preventDefault();drag={from:r.i,el:d};d.classList.add('beDrag');};box.append(d);});}
+  async function ren(i,t){const v=await rabyAsk('書籤名字',t);if(v==null||!String(v).trim())return;go('rename',{index:i,title:String(v).trim()});}
+  async function go(act,a){try{await runCmd('bookmarks.edit',{action:act,...a});commit();draw();}catch(e){toast(e.message);}}
+  window.addEventListener('pointermove',e=>{if(!drag||!P)return;P.querySelectorAll('.beRow').forEach(x=>x.classList.remove('beBefore','beAfter','beIn'));const r=document.elementFromPoint(e.clientX,e.clientY);const row=r&&r.closest&&r.closest('.beRow');if(!row||row===drag.el){drag.to=null;return;}
+    const b=row.getBoundingClientRect(),y=(e.clientY-b.top)/b.height,x=e.clientX-b.left;const pos=x>b.width*.55&&y>.25&&y<.75?'inside':y<.5?'before':'after';drag.to=+row.dataset.i;drag.pos=pos;row.classList.add(pos==='inside'?'beIn':pos==='before'?'beBefore':'beAfter');});
+  window.addEventListener('pointerup',()=>{if(!drag)return;const d=drag;drag=null;if(P)P.querySelectorAll('.beRow').forEach(x=>x.classList.remove('beBefore','beAfter','beIn','beDrag'));if(d.to)go('move',{index:d.from,to:d.to,pos:d.pos});});
+  function open(){if(P){P.remove();P=null;return;}P=el('div','bePan');P.innerHTML='<div class="beHd"><b>編輯書籤</b><span class="beMode"></span><button class="beX" title="關閉">✕</button></div><div class="beList"></div><div class="beFt"><button class="beAdd">＋ 加書籤（勾選的頁）</button><button class="beReset">回到自動</button></div><div class="beTip">拖 ⋮⋮ 排順序（放在書籤右半邊＝變成它的子書籤），← → 改層級，點兩下名字改名，數字＝跳到第幾頁。可以 Ctrl+Z。</div>';
+    document.body.append(P);P.querySelector('.beX').onclick=open;
+    P.querySelector('.beAdd').onclick=async()=>{const ix=A.items.map((it,i)=>A.sel.has(it.id)?i:-1).filter(i=>i>=0);if(!ix.length)return toast('先勾選要加書籤的那一頁');const v=await rabyAsk('書籤名字',('第 '+(ix[0]+1)+' 頁'));if(v==null||!String(v).trim())return;go('add',{page:ix[0]+1,title:String(v).trim()});};
+    P.querySelector('.beReset').onclick=async()=>{if(!A.olTree)return toast('已經是自動書籤');if(!await rabyConfirm('拿掉自己排的書籤，回到自動（原檔書籤＋合併每檔一層＋頁上的書籤）？可以 Ctrl+Z'))return;try{await runCmd('bookmarks.reset',{});commit();draw();}catch(e){toast(e.message);}};draw();}
+  const st=document.createElement('style');st.textContent='.bePan{position:fixed;right:18px;top:80px;width:420px;max-height:70vh;display:flex;flex-direction:column;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:12px;box-shadow:0 12px 40px #0008;z-index:60;font-size:13px}.beHd{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line,#444)}.beMode{flex:1;font-size:11px;color:var(--mut,#999)}.beX{background:none;border:0;color:inherit;cursor:pointer}.beList{overflow:auto;padding:6px 0;flex:1}.beRow{display:flex;align-items:center;gap:4px;padding:3px 6px;border-top:2px solid transparent;border-bottom:2px solid transparent}.beRow:hover{background:#ffffff0d}.beGrip{cursor:grab;color:var(--mut,#888);user-select:none;padding:0 3px}.beT{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.bePg{width:46px}.beB{padding:1px 5px;font-size:11px}.beBefore{border-top-color:#2fa36b}.beAfter{border-bottom-color:#2fa36b}.beIn{background:#2fa36b33}.beDrag{opacity:.5}.beFt{display:flex;gap:6px;padding:8px 12px;border-top:1px solid var(--line,#444)}.beTip{font-size:11px;color:var(--mut,#999);padding:0 12px 10px}.beEmpty{padding:14px;color:var(--mut,#999)}';document.head.append(st);
+  const ref=document.getElementById('bBmView');if(ref){const b=el('button',null,'編輯書籤…');b.id='bBmEdit';b.title='拖曳排書籤順序、改層級、改名、刪除（像 Acrobat 的書籤面板）';b.onclick=open;ref.after(b);}
+  reg('bookmarks.panel','打開／關掉書籤編輯面板','',()=>{open();return{nocommit:true,result:{open:!!P}};});
+  window.pdfBookmarks={edit,flat:info,open};
 })();
