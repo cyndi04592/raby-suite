@@ -284,7 +284,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
     P.append(uiRow('',uiBtn('轉成外框',()=>{try{outlineText(o);commit();toast('已轉成外框，可以用錨點工具改字形');}catch(e){toast(e.message);}},'Ctrl+Shift+O：變成可以改形狀的路徑')));}
   if(paintable.length){const p=paintable[0],ap=f=>paintable.forEach(f);
     P.append(el('h4','','填色'));
-    P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無'],...(p.fill.t==='pat'?[['pat','花紋（在下面「花紋填色」調）']]:[])])));
+    P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無'],['free','自由漸層（拖圓點）'],...(p.fill.t==='pat'?[['pat','花紋（在下面「花紋填色」調）']]:[])])));
     if(p.fill.t!=='none'&&!(p.fill.t!=='solid'&&p.fill.st&&p.fill.st.length>2))P.append(uiRow('顏色',uiColor(()=>p.fill.c,v=>{ap(x=>x.fill.c=v);S.style.fill=v;$('#oFill').value=v;}),...(p.fill.t!=='solid'?[uiColor(()=>p.fill.c2,v=>ap(x=>x.fill.c2=v))]:[])));
     if(p.fill.t==='lin')P.append(uiRow('角度',uiRange(()=>p.fill.a,v=>ap(x=>x.fill.a=v),0,360,1)));
     if(p.fill.t==='lin'||p.fill.t==='rad')stopsUI(P,paintable);
@@ -2333,4 +2333,52 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
     const x=a.x!=null?+a.x:b.x+b.w*.25,y=a.y!=null?+a.y:b.y+b.h*.25,w=a.w!=null?+a.w:b.w*.5,h=a.h!=null?+a.h:k==='spiral'?0:w;
     const objs=k==='spiral'?build(k,x,y,x+w,y,a):build(k,x,y,x+w,y+h,a);place(objs);S._lbl=KN[k];return objs.map(o=>o.id);});
   window.aiLineGroup={build};
+})();
+/* v200 自由漸層（像向量軟體的「任意形狀漸層」，做法自己寫）：fill={t:'free',fp:[[u,v,'#色碼']…],fs 擴散 0.15-1.2,c}（u,v＝物件外框裡 0-1 的位置）。
+   畫法：每一點的顏色用高斯權重 exp(-(d/σ)²) 平均（σ＝fs，距離照外框長寬比修正），在 160 格的小畫布算好當 PNG，gradDefs 包一層輸出
+   <pattern patternContentUnits="objectBoundingBox">＋<image>，所以畫面、SVG、PNG 都一樣；匯出 PDF 時跟其他漸層一樣變圖片。
+   操作：選取工具選到自由漸層物件時，畫面上有圓點：拖＝移動、點＝選這點（右邊改顏色）、Alt 點形狀裡面＝加一點（取那裡目前的顏色）、選了點按 Delete＝刪點。 */
+(function(){
+  const CACHE=new Map();
+  const hsl=(hex,dh,dl)=>{let[r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0,l=(mx+mn)/2,sa=0;if(mx!==mn){const d=mx-mn;sa=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;}
+    h=(h+dh+360)%360;l=Math.max(.08,Math.min(.92,l+dl));sa=Math.max(sa,.45);const f=n=>{const k=(n+h/30)%12,a=sa*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1))));};return'#'+[f(0),f(8),f(4)].map(v=>v.toString(16).padStart(2,'0')).join('');};
+  function defPts(o){const c=/^#[0-9a-f]{6}$/i.test(o.fill.c)?o.fill.c:'#ff5a8a';return[[.18,.2,c],[.85,.18,hsl(c,40,.1)],[.2,.85,hsl(c,-50,-.05)],[.82,.82,hsl(c,110,.15)]];}
+  const pts=o=>o.fill.fp&&o.fill.fp.length?o.fill.fp:(o.fill.fp=defPts(o));
+  const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  function colorAt(P,sg,ar,u,v){let W=0,r=0,g=0,b=0;for(const p of P){const du=(u-p[0])*ar[0],dv=(v-p[1])*ar[1],w=Math.exp(-(du*du+dv*dv)/(sg*sg))+1e-9;const c=rgb(p[2]);r+=w*c[0];g+=w*c[1];b+=w*c[2];W+=w;}return[r/W,g/W,b/W];}
+  function raster(o,bw,bh){const P=pts(o),sg=Math.max(.15,Math.min(1.2,o.fill.fs||.45)),M=Math.max(bw,bh)||1,ar=[(bw||1)/M,(bh||1)/M],k=JSON.stringify([P,sg,ar.map(v=>+v.toFixed(2))]);
+    if(CACHE.has(k))return CACHE.get(k);const N=160,w=Math.max(8,Math.round(N*ar[0])),h=Math.max(8,Math.round(N*ar[1])),cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d'),id=x.createImageData(w,h),d=id.data;
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){const c=colorAt(P,sg,ar,(i+.5)/w,(j+.5)/h),q=(j*w+i)*4;d[q]=c[0];d[q+1]=c[1];d[q+2]=c[2];d[q+3]=255;}x.putImageData(id,0,0);const u=cv.toDataURL('image/png');if(CACHE.size>200)CACHE.clear();CACHE.set(k,u);return u;}
+  const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){if(!V(o)||o.type==='image'||!o.fill||o.fill.t!=='free')continue;const b=boxOf(o);
+      s+=`<pattern id="g${o.id}" patternUnits="objectBoundingBox" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="${raster(o,b.w,b.h)}" x="0" y="0" width="1" height="1" preserveAspectRatio="none"/></pattern>`;}return s;};
+  const elOf=o=>content.querySelector(`[data-id="${o.id}"]`);
+  function toDoc(o,u,v){const e=elOf(o);if(!e)return null;const bb=e.getBBox(),p=svg.createSVGPoint();p.x=bb.x+u*bb.width;p.y=bb.y+v*bb.height;const m=overlay.getScreenCTM().inverse().multiply(e.getScreenCTM());return p.matrixTransform(m);}
+  function toUV(o,cx,cy){const e=elOf(o);if(!e)return null;const bb=e.getBBox(),p=svg.createSVGPoint();p.x=cx;p.y=cy;const q=p.matrixTransform(e.getScreenCTM().inverse());return[(q.x-bb.x)/(bb.width||1),(q.y-bb.y)/(bb.height||1)];}
+  const target=()=>{const l=selObjs();return l.length===1&&l[0].fill&&l[0].fill.t==='free'&&(S.tool==='select'||S.tool==='direct')?l[0]:null;};
+  S.fpSel=-1;
+  const _ov=drawOverlay;drawOverlay=function(){const r=_ov.apply(this,arguments);const o=target();if(!o)return r;const u=1/S.zoom;pts(o).forEach((p,i)=>{const q=toDoc(o,p[0],p[1]);if(!q)return;
+      overlay.append(sv('circle',{cx:q.x,cy:q.y,r:7*u,fill:p[2],stroke:i===S.fpSel?'#4da3ff':'#ffffff','stroke-width':(i===S.fpSel?3:2)*u,'pointer-events':'none'}));overlay.append(sv('circle',{cx:q.x,cy:q.y,r:8.5*u,fill:'none',stroke:'#0006','stroke-width':u,'pointer-events':'none'}));});return r;};
+  function hitPt(o,e){const P=pts(o);for(let i=P.length-1;i>=0;i--){const q=toDoc(o,P[i][0],P[i][1]);if(!q)continue;const p=svg.createSVGPoint();p.x=q.x;p.y=q.y;const s=p.matrixTransform(overlay.getScreenCTM());if(Math.hypot(s.x-e.clientX,s.y-e.clientY)<11)return i;}return -1;}
+  svg.addEventListener('pointerdown',e=>{const o=target();if(!o||e.button!==0)return;const i=hitPt(o,e);
+    if(i<0){if(e.altKey&&e.target.closest&&e.target.closest(`[data-id="${o.id}"]`)){const uv=toUV(o,e.clientX,e.clientY);if(!uv)return;const b=boxOf(o),M=Math.max(b.w,b.h)||1,c=colorAt(pts(o),o.fill.fs||.45,[b.w/M,b.h/M],uv[0],uv[1]);
+        const hx='#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');o.fill={...o.fill,fp:[...pts(o),[uv[0],uv[1],hx]]};S.fpSel=o.fill.fp.length-1;S._lbl='自由漸層加一點';commit();render();buildProps();e.stopPropagation();e.preventDefault();}return;}
+    e.stopPropagation();e.preventDefault();S.fpSel=i;let moved=false;const mv=ev=>{const uv=toUV(o,ev.clientX,ev.clientY);if(!uv)return;moved=true;const P=pts(o).map(p=>p.slice());P[i][0]=Math.max(0,Math.min(1,uv[0]));P[i][1]=Math.max(0,Math.min(1,uv[1]));o.fill={...o.fill,fp:P};render();};
+    const up=()=>{window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);if(moved){S._lbl='移動自由漸層的點';commit();}render();buildProps();};
+    window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);render();buildProps();},true);
+  document.addEventListener('keydown',e=>{if((e.key==='Delete'||e.key==='Backspace')&&S.fpSel>=0){const o=target();if(!o||/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||''))return;const P=pts(o);if(P.length<=2){toast('自由漸層至少要 2 個點');e.stopPropagation();e.preventDefault();return;}
+      o.fill={...o.fill,fp:P.filter((_,k)=>k!==S.fpSel)};S.fpSel=-1;S._lbl='刪除自由漸層的點';commit();render();buildProps();e.stopPropagation();e.preventDefault();}},true);
+  function setFree(objs,a){let n=0;for(const o of objs){if(o.type==='image'||o.type==='text'&&false)continue;if(a.off){if(o.fill.t==='free'){o.fill={...o.fill,t:'solid',c:pts(o)[0][2]};n++;}continue;}
+      const P=Array.isArray(a.points)?a.points.map(p=>[Math.max(0,Math.min(1,+p[0])),Math.max(0,Math.min(1,+p[1])),/^#[0-9a-f]{6}$/i.test(p[2])?p[2]:'#000000']):null;if(P&&P.length<2)throw new Error('至少要 2 個點');
+      o.fill={...o.fill,t:'free',fp:P||(o.fill.t==='free'?pts(o):defPts(o)),fs:a.spread!=null?Math.max(.15,Math.min(1.2,+a.spread)):(o.fill.fs||.45)};n++;}return n;}
+  reg('fill.freeform','自由漸層：用幾個顏色點在形狀裡自由混色','points（[[u,v,"#色碼"]…]，u v 是外框裡 0-1 的位置，不給＝自動配 4 個）, spread（擴散 0.15-1.2，預設 0.45）, off（true＝改回單色）, objects（id 陣列，預設選取）',a=>{const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):selObjs();
+    const n=setFree(objs,a);if(!n)throw new Error('沒有選到可以填色的物件');S._lbl=a.off?'拿掉自由漸層':'自由漸層';commit();render();buildProps();return objs.map(o=>({id:o.id,points:o.fill.fp,spread:o.fill.fs}));});
+  window.aiFree={raster,colorAt,pts};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs().filter(o=>o.type!=='image');if(!l.length)return;const o=l[0],P0=$('#props');if(o.fill.t!=='free'){S.fpSel=-1;return;}pts(o);
+    const box=el('div');box.append(el('h4','','自由漸層'));const row=el('div');row.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:4px 0';
+    pts(o).forEach((p,i)=>{const c=el('input');c.type='color';c.value=p[2];c.title='第 '+(i+1)+' 點（畫面上拖圓點移動）';c.style.cssText='width:30px;height:24px;border-radius:6px;'+(i===S.fpSel?'outline:2px solid #4da3ff':'');
+      c.addEventListener('pointerdown',()=>{S.fpSel=i;drawOverlay();});c.oninput=()=>{const P=pts(o).map(q=>q.slice());P[i][2]=c.value;o.fill={...o.fill,fp:P};render();};c.onchange=()=>{S._lbl='改自由漸層顏色';commit();};row.append(c);});
+    box.append(row);const r=el('input');r.type='range';r.min=15;r.max=120;r.value=Math.round((o.fill.fs||.45)*100);r.oninput=()=>{l.forEach(x=>{if(x.fill.t==='free')x.fill={...x.fill,fs:+r.value/100};});render();};r.onchange=()=>{S._lbl='自由漸層擴散';commit();r.blur();};box.append(uiRow('擴散',r));
+    const t=el('div','',S.tool==='select'||S.tool==='direct'?'拖畫面上的圓點移動；Alt 點形狀裡面加一點；選了點按 Delete 刪掉':'切到選取工具（V）就能拖圓點');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';box.append(t);
+    const bb=el('div','btns');bb.append(uiBtn('改回單色',()=>runCmd('fill.freeform',{off:true})));if(S.fpSel>=0&&pts(o).length>2)bb.append(uiBtn('刪掉選的點',()=>{o.fill={...o.fill,fp:pts(o).filter((_,k)=>k!==S.fpSel)};S.fpSel=-1;S._lbl='刪除自由漸層的點';commit();render();buildProps();}));box.append(bb);
+    const h=[...P0.querySelectorAll('h4')].find(x=>/^填色/.test(x.textContent));const nxt=h&&[...P0.children].slice([...P0.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P0.append(box);};
 })();
