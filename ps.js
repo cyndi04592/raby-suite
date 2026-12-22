@@ -2963,3 +2963,48 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
   const orig=selTools;selTools=function(P){orig(P);const s=S.selA;if(!s||!(s.kind==='rect'||s.kind==='ellipse')||s.inv||(S.doc&&s.w>=S.doc.w-1&&s.h>=S.doc.h-1))return;const b=P.querySelector('.btns');if(!b)return;
     const x=uiBtn('框裡的物件',()=>{toast('正在框裡找…');setTimeout(()=>{try{runCmd('select.object',{});}catch(e){toast(e.message);}},30);},'先用選取框大概框住一個東西（框鬆一點沒關係），按這裡就只選出框裡的那個東西');x.classList.add('pri');b.prepend(x);};
 })();
+/* v176 圖層構圖（像 Photoshop 的「圖層構圖」，做法自己寫）：一份檔案存好幾個版本（例如 A／B 方案、中英文版、有沒有價錢），
+   每個構圖記住每一層的「顯示／隱藏」「位置」「外觀（不透明度、混合模式、陰影描邊樣式）」，點一下就切換，可以一次匯出全部構圖。
+   S.doc.comps=[{id,name,use:{v,p,a},L:{圖層id:{visible,x,y,opacity,blend,sh,ol,fx}}}]（每次換新陣列，跟著復原、專案檔、自動存檔）。之後才加的圖層不在構圖裡＝切換時不動它。 */
+(function(){
+  const list=()=>S.doc.comps||[];let cur=null;
+  const snap=(use)=>{const L={};S.layers.forEach(l=>{const o={};if(use.v)o.visible=l.visible;if(use.p){o.x=l.x;o.y=l.y;}if(use.a){o.opacity=l.opacity;o.blend=l.blend;o.sh=JSON.parse(JSON.stringify(l.sh||{}));o.ol=JSON.parse(JSON.stringify(l.ol||{}));o.fx=JSON.parse(JSON.stringify(l.fx||{}));}L[l.id]=o;});return L;};
+  function save(name,use){use={v:true,p:true,a:true,...(use||{})};const id=(list().reduce((m,c)=>Math.max(m,c.id),0))+1;const c={id,name:String(name||('構圖 '+id)).slice(0,40),use,L:snap(use)};S.doc={...S.doc,comps:[...list(),c]};cur=id;S._lbl='新增圖層構圖';commit();return c;}
+  function update(id){const c=list().find(x=>x.id===id);if(!c)throw new Error('沒有這個構圖');S.doc={...S.doc,comps:list().map(x=>x.id===id?{...x,L:snap(x.use)}:x)};cur=id;S._lbl='更新圖層構圖';commit();}
+  function put(c){let n=0;S.layers.forEach(l=>{const o=c.L[l.id]||c.L[String(l.id)];if(!o)return;for(const k in o){const v=o[k];if(k==='sh'||k==='ol'||k==='fx')l[k]=JSON.parse(JSON.stringify(v));else l[k]=v;}n++;});return n;}
+  function apply(id,noCommit){const c=list().find(x=>x.id===id||x.name===id);if(!c)throw new Error('沒有這個構圖：'+id);const n=put(c);cur=c.id;if(!noCommit){S._lbl='切換構圖：'+c.name;commit();buildProps&&buildProps();}return n;}
+  function del(id){S.doc={...S.doc,comps:list().filter(x=>x.id!==id)};if(cur===id)cur=null;S._lbl='刪除圖層構圖';commit();}
+  async function exportAll(o){o=o||{};const cs=list();if(!cs.length)throw new Error('還沒有圖層構圖');const fmt=(o.format||'png').toLowerCase(),mime=fmt==='jpg'||fmt==='jpeg'?'image/jpeg':fmt==='webp'?'image/webp':'image/png',ext=mime==='image/jpeg'?'jpg':mime==='image/webp'?'webp':'png';
+    const keep=S.layers.map(l=>({l,v:{visible:l.visible,x:l.x,y:l.y,opacity:l.opacity,blend:l.blend,sh:l.sh,ol:l.ol,fx:l.fx}}));const files=[];
+    try{for(const c of cs){put(c);const cv=mk(S.doc.w,S.doc.h);if(mime==='image/jpeg'){const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);}const tmp=mk(S.doc.w,S.doc.h);renderDoc(tmp,1);cv.getContext('2d').drawImage(tmp,0,0);
+        const b=await new Promise(r=>cv.toBlob(r,mime,.92));files.push({name:(o.name||'構圖')+'-'+c.name.replace(/[\\/:*?"<>|]/g,'_')+'.'+ext,blob:b});}}
+    finally{keep.forEach(({l,v})=>Object.assign(l,v));dirty();}
+    if(o.noDownload)return files;if(files.length===1)download(files[0].blob,files[0].name);else download(await rabyZip(files),(o.name||'構圖')+'.zip');toast('已匯出 '+files.length+' 個構圖');return files.length;}
+  window.psComps={list,save,update,apply,del,exportAll,cur:()=>cur};
+  reg('comp.save','把目前的樣子存成圖層構圖（記住每層顯示、位置、外觀）','name, visibility, position, appearance（false＝不記這一項）',a=>save(a.name,{v:a.visibility!==false,p:a.position!==false,a:a.appearance!==false}).id);
+  reg('comp.apply','切換到某個圖層構圖','comp（名字或 id）',a=>apply(a.comp));
+  reg('comp.update','用目前的樣子更新某個構圖','comp（名字或 id，不給＝目前這個）',a=>{const c=list().find(x=>x.id===a.comp||x.name===a.comp)||list().find(x=>x.id===cur);if(!c)throw new Error('沒有這個構圖');update(c.id);return true;});
+  reg('comp.delete','刪除圖層構圖','comp（名字或 id）',a=>{const c=list().find(x=>x.id===a.comp||x.name===a.comp);if(!c)throw new Error('沒有這個構圖');del(c.id);return true;});
+  reg('comp.list','列出圖層構圖','',()=>list().map(c=>({id:c.id,name:c.name,current:c.id===cur})));
+  reg('comp.export','每個構圖匯出一張（多張打包 ZIP）','format（png、jpg、webp）, name, noDownload',a=>exportAll(a));
+  /* 面板 */
+  let pan=null;
+  function ui(){if(pan){pan.remove();pan=null;return;}pan=el('div','lcPan');pan.style.cssText='position:fixed;right:300px;top:120px;width:260px;max-height:70vh;overflow:auto;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;box-shadow:var(--sh3,0 8px 30px #0008);padding:10px;z-index:60;font-size:13px';document.body.append(pan);draw();}
+  function draw(){if(!pan)return;pan.textContent='';const h=el('div');h.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:700';h.append(document.createTextNode('圖層構圖'));const x=el('button','','✕');x.onclick=ui;h.append(x);pan.append(h);
+    const tip=el('div');tip.style.cssText='font-size:11px;opacity:.7;margin-bottom:6px';tip.textContent='一份檔案存好幾個版本：記住每層的顯示、位置、外觀。點一下切換，點兩下改名，右鍵刪除。';pan.append(tip);
+    if(!list().length){const e=el('div');e.style.cssText='opacity:.6;padding:8px 0';e.textContent='還沒有構圖。先把畫面排好，按「＋ 存成構圖」。';pan.append(e);}
+    list().forEach(c=>{const r=el('div');r.style.cssText=`padding:6px 8px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:6px;${c.id===cur?'background:var(--acc,#2f6fed);color:#fff':'background:var(--panel2,#2a2a2a)'};margin-bottom:4px`;r.title='點一下切換、點兩下改名、右鍵刪除';
+      const n=el('span');n.textContent=c.name;const u=el('span');u.style.cssText='font-size:11px;opacity:.75';u.textContent=[c.use.v?'顯示':'',c.use.p?'位置':'',c.use.a?'外觀':''].filter(Boolean).join('／');r.append(n,u);
+      r.onclick=e=>{if(e.detail>1)return;try{apply(c.id);draw();}catch(er){toast(er.message);}};
+      r.ondblclick=async()=>{const v=await rabyAsk('構圖名字',c.name);if(v==null||!String(v).trim())return;S.doc={...S.doc,comps:list().map(x=>x.id===c.id?{...x,name:String(v).trim().slice(0,40)}:x)};S._lbl='構圖改名';commit();draw();};
+      r.oncontextmenu=async e=>{e.preventDefault();if(await rabyConfirm('刪除構圖「'+c.name+'」？（圖層不會被刪）')){del(c.id);draw();}};pan.append(r);});
+    const bs=el('div');bs.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin-top:8px';const B=(t,ti,fn)=>{const b=el('button','',t);b.title=ti;b.onclick=fn;bs.append(b);return b;};
+    B('＋ 存成構圖','把目前的樣子存成一個新構圖',async()=>{const v=await rabyChoose('要記住哪些？',[['all','顯示＋位置＋外觀','最常用'],['v','只記顯示／隱藏','同一個排版切換不同元素'],['vp','顯示＋位置','不記透明度和樣式']]);if(!v)return;const nm=await rabyAsk('構圖名字','構圖 '+(list().length+1));if(nm==null)return;save(nm,{v:true,p:v!=='v',a:v==='all'});draw();});
+    B('更新','用目前的樣子更新選中的構圖',()=>{if(cur==null)return toast('先點一個構圖');update(cur);draw();toast('已更新');});
+    B('◀','上一個構圖',()=>{const l=list();if(!l.length)return;const i=l.findIndex(x=>x.id===cur);apply(l[(i-1+l.length)%l.length].id);draw();});
+    B('▶','下一個構圖',()=>{const l=list();if(!l.length)return;const i=l.findIndex(x=>x.id===cur);apply(l[(i+1)%l.length].id);draw();});
+    B('全部匯出…','每個構圖匯出一張圖（多張打包 ZIP）',async()=>{const f=await rabyChoose('匯出格式',[['png','PNG','保留透明'],['jpg','JPG','檔案小'],['webp','WebP','網頁用']]);if(!f)return;toast('匯出中…');try{await exportAll({format:f});}catch(e){toast(e.message);}});pan.append(bs);}
+  window.psCompsUI=ui;
+  const box=$('#lbtns');if(box){const b=document.createElement('button');b.id='lComps';b.textContent='構圖';b.title='圖層構圖：一份檔案存好幾個版本（A／B 方案、中英文版），點一下切換、一次匯出';b.onclick=ui;box.append(b);}
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(pan)draw();return r;};
+})();
