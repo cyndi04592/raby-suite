@@ -2414,3 +2414,69 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   reg('object.splitGrid','分割為網格：照物件外框切成列×欄個矩形','object（id）, rows, cols, gutter（間距）, gx, gy',a=>splitGrid(a&&a.object!=null?byId(+a.object):null,a||{}));
   window.aiDivide={divideBelow,splitGrid,gridUI};
 })();
+
+/* v212 AI 漸層工具（G，學 Illustrator 漸層工具的做法）：在物件上拖一下＝漸層從哪裡開始到哪裡結束（線性），放射＝中心到邊緣。
+   資料 `o.fill.gl={x1,y1,x2,y2}`（物件外框 boxOf 的 0-1 位置，沒轉之前），gradDefs 包一層把那個物件的漸層換成 userSpaceOnUse 的實際座標（所以角度不會被長寬比拉歪）。
+   選了漸層物件時畫面上有漸層線：拖兩端、拖色標（沿線改位置，往外拖 40px 刪掉，至少留 2 個），點線上空的地方＝加色標（顏色取那裡的混色），點兩下色標改顏色。
+   Shift 拖＝鎖 45°。純色物件拖下去會變成「原本顏色→白」的線性漸層。 */
+(function(){
+  const gl=o=>o.fill&&o.fill.gl;
+  const B=o=>{const b=boxOf(o);return{x:b.cx-b.w/2,y:b.cy-b.h/2,w:b.w||1,h:b.h||1,cx:b.cx,cy:b.cy,rot:b.rot||0};};
+  const toU=(o,x,y)=>{const b=B(o),p=b.rot?rotP(x,y,b.cx,b.cy,-rad(b.rot)):[x,y];return[(p[0]-b.x)/b.w,(p[1]-b.y)/b.h];};
+  const toW=(o,u,v)=>{const b=B(o),x=b.x+u*b.w,y=b.y+v*b.h;return b.rot?rotP(x,y,b.cx,b.cy,rad(b.rot)):[x,y];};
+  const loc=(o,u,v)=>{const b=B(o);return[b.x+u*b.w,b.y+v*b.h];};
+  const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){const g=gl(o);if(!g||!V(o)||o.type==='image')continue;const[x1,y1]=loc(o,g.x1,g.y1),[x2,y2]=loc(o,g.x2,g.y2);
+      if(o.fill.t==='lin')s=s.replace(new RegExp(`<linearGradient id="g${o.id}"[^>]*>`),`<linearGradient id="g${o.id}" gradientUnits="userSpaceOnUse" x1="${R(x1)}" y1="${R(y1)}" x2="${R(x2)}" y2="${R(y2)}">`);
+      else if(o.fill.t==='rad')s=s.replace(new RegExp(`<radialGradient id="g${o.id}"[^>]*>`),`<radialGradient id="g${o.id}" gradientUnits="userSpaceOnUse" cx="${R(x1)}" cy="${R(y1)}" r="${R(Math.max(.5,Math.hypot(x2-x1,y2-y1)))}">`);}return s;};
+  const stops=o=>o.fill.st&&o.fill.st.length>1?o.fill.st.map(q=>[q[0],q[1],q[2]==null?1:q[2]]):[[0,o.fill.c,1],[1,o.fill.c2||'#ffffff',1]];
+  const setStops=(o,st)=>{st=st.slice().sort((a,b)=>a[0]-b[0]);o.fill={...o.fill,st,c:st[0][1],c2:st[st.length-1][1]};};
+  const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),toHex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+  const colorAtPos=(st,t)=>{if(t<=st[0][0])return st[0][1];for(let i=1;i<st.length;i++)if(t<=st[i][0]){const a=st[i-1],b=st[i],k=(t-a[0])/((b[0]-a[0])||1),A=hx(a[1]),Bc=hx(b[1]);return toHex(A.map((v,j)=>v+(Bc[j]-v)*k));}return st[st.length-1][1];};
+  const isG=o=>o&&o.type!=='image'&&o.fill&&(o.fill.t==='lin'||o.fill.t==='rad');
+  const target=()=>{const l=selObjs();return S.tool==='grad'&&l.length===1&&isG(l[0])?l[0]:null;};
+  const defGl=o=>{if(gl(o))return gl(o);if(o.fill.t==='rad')return{x1:.5,y1:.5,x2:1,y2:.5};const a=rad(o.fill.a||0),c=Math.cos(a)/2,s=Math.sin(a)/2;return{x1:.5-c,y1:.5-s,x2:.5+c,y2:.5+s};};
+  function geo(o){const g=defGl(o),p1=toW(o,g.x1,g.y1),p2=toW(o,g.x2,g.y2);return{g,p1,p2};}
+  const scr=(x,y)=>{const p=svg.createSVGPoint();p.x=x;p.y=y;return p.matrixTransform(overlay.getScreenCTM());};
+  const _ov=drawOverlay;drawOverlay=function(){const r=_ov.apply(this,arguments);const o=target();if(!o)return r;const u=1/S.zoom,{p1,p2}=geo(o),st=stops(o);
+    overlay.append(sv('line',{x1:p1[0],y1:p1[1],x2:p2[0],y2:p2[1],stroke:'#0008','stroke-width':4*u,'pointer-events':'none'}));overlay.append(sv('line',{x1:p1[0],y1:p1[1],x2:p2[0],y2:p2[1],stroke:'#fff','stroke-width':2*u,'pointer-events':'none'}));
+    overlay.append(sv('circle',{cx:p1[0],cy:p1[1],r:5*u,fill:'#fff',stroke:'#000','stroke-width':u,'pointer-events':'none'}));overlay.append(sv('rect',{x:p2[0]-4.5*u,y:p2[1]-4.5*u,width:9*u,height:9*u,fill:'#fff',stroke:'#000','stroke-width':u,'pointer-events':'none'}));
+    st.forEach((q,i)=>{const x=p1[0]+(p2[0]-p1[0])*q[0],y=p1[1]+(p2[1]-p1[1])*q[0],dx=p2[0]-p1[0],dy=p2[1]-p1[1],L=Math.hypot(dx,dy)||1,nx=-dy/L*13*u,ny=dx/L*13*u;
+      overlay.append(sv('circle',{cx:x+nx,cy:y+ny,r:6*u,fill:q[1],stroke:i===S.gsSel?'#4da3ff':'#fff','stroke-width':(i===S.gsSel?3:2)*u,'pointer-events':'none'}));});return r;};
+  S.gsSel=-1;
+  function hit(o,e){const{p1,p2}=geo(o),st=stops(o),a=scr(...p1),b=scr(...p2),dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1,nx=-dy/L*13,ny=dx/L*13;
+    for(let i=st.length-1;i>=0;i--){const x=a.x+dx*st[i][0]+nx,y=a.y+dy*st[i][0]+ny;if(Math.hypot(x-e.clientX,y-e.clientY)<9)return{k:'s',i};}
+    if(Math.hypot(a.x-e.clientX,a.y-e.clientY)<9)return{k:'a'};if(Math.hypot(b.x-e.clientX,b.y-e.clientY)<9)return{k:'b'};
+    const t=((e.clientX-a.x)*dx+(e.clientY-a.y)*dy)/(L*L),d=Math.abs((e.clientX-a.x)*dy-(e.clientY-a.y)*dx)/L;if(t>0&&t<1&&d<7)return{k:'line',t};return null;}
+  const snap=(x0,y0,x,y)=>{const a=Math.atan2(y-y0,x-x0),s=Math.round(a/(Math.PI/4))*Math.PI/4,L=Math.hypot(x-x0,y-y0);return[x0+Math.cos(s)*L,y0+Math.sin(s)*L];};
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='grad'||e.button!==0)return;e.stopPropagation();e.preventDefault();const o0=target(),h=o0&&hit(o0,e);
+    const done=(lbl,moved)=>{window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);if(moved){S._lbl=lbl;commit();}render();buildProps();};let mv,up;
+    if(h&&h.k==='line'){const st=stops(o0);setStops(o0,[...st,[h.t,colorAtPos(st,h.t),1]]);S.gsSel=stops(o0).findIndex(q=>q[0]===h.t);S._lbl='漸層加色標';commit();render();buildProps();return;}
+    if(h&&h.k==='s'){const now=performance.now();if(S._gsT&&now-S._gsT<400&&S._gsI===h.i){S._gsT=0;editColor(o0,h.i);return;}S._gsT=now;S._gsI=h.i;S.gsSel=h.i;const{p1,p2}=geo(o0),st0=stops(o0),a=scr(...p1),b=scr(...p2),dx=b.x-a.x,dy=b.y-a.y,L2=dx*dx+dy*dy||1;let moved=false,gone=false;
+      mv=ev=>{moved=true;const t=Math.max(0,Math.min(1,((ev.clientX-a.x)*dx+(ev.clientY-a.y)*dy)/L2)),d=Math.abs((ev.clientX-a.x)*dy-(ev.clientY-a.y)*dx)/Math.sqrt(L2);const st=st0.map(q=>q.slice());gone=d>40&&st.length>2;
+        if(gone)st.splice(h.i,1);else st[h.i][0]=t;o0.fill={...o0.fill,st:st.slice().sort((x,y)=>x[0]-y[0])};o0.fill.c=o0.fill.st[0][1];o0.fill.c2=o0.fill.st[o0.fill.st.length-1][1];render();};
+      up=()=>{if(gone)S.gsSel=-1;done(gone?'刪除漸層色標':'移動漸層色標',moved);};window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);render();return;}
+    if(h&&(h.k==='a'||h.k==='b')){const g0={...defGl(o0)};let moved=false;mv=ev=>{moved=true;let p=toDoc(ev);const oth=h.k==='a'?toW(o0,g0.x2,g0.y2):toW(o0,g0.x1,g0.y1);let q=[p.x,p.y];if(ev.shiftKey)q=snap(oth[0],oth[1],q[0],q[1]);const uv=toU(o0,q[0],q[1]);
+        o0.fill={...o0.fill,gl:h.k==='a'?{...g0,x1:uv[0],y1:uv[1]}:{...g0,x2:uv[0],y2:uv[1]}};render();};up=()=>done('調整漸層方向',moved);window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);return;}
+    // 新拉一條
+    const id=e.target.closest&&e.target.closest('[data-id]')&&+e.target.closest('[data-id]').dataset.id;let o=o0;if(id!=null&&!isNaN(id)){const x=S.objs.find(q=>q.id===id);if(x&&x.type!=='image'&&!Lk(x))o=x;}
+    if(!o){const l=selObjs();o=l.length===1&&l[0].type!=='image'?l[0]:null;}if(!o){toast('先點一個形狀（圖片不能填漸層）');return;}
+    if(!selObjs().includes(o)){S.sel=[o.id];}const p0=toDoc(e),f0={...o.fill};let moved=false;
+    mv=ev=>{const p=toDoc(ev);if(!moved&&Math.hypot(p.x-p0.x,p.y-p0.y)*S.zoom<4)return;moved=true;let q=[p.x,p.y];if(ev.shiftKey)q=snap(p0.x,p0.y,q[0],q[1]);const a=toU(o,p0.x,p0.y),b=toU(o,q[0],q[1]);
+      const t=f0.t==='rad'?'rad':'lin';o.fill={...f0,t,c2:f0.t==='lin'||f0.t==='rad'?f0.c2:'#ffffff',gl:{x1:a[0],y1:a[1],x2:b[0],y2:b[1]}};if(f0.t!=='lin'&&f0.t!=='rad')delete o.fill.st;render();};
+    up=()=>{if(!moved&&!isG(o)){o.fill={...f0,t:'lin',c2:'#ffffff'};delete o.fill.st;moved=true;}done('漸層',moved);};window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);render();buildProps();},true);
+  function editColor(o,i){const inp=document.createElement('input');inp.type='color';inp.value=stops(o)[i][1];inp.style.cssText='position:fixed;left:-99px;top:0';document.body.append(inp);
+    inp.addEventListener('input',()=>{const st=stops(o);st[i][1]=inp.value;setStops(o,st);render();});inp.addEventListener('change',()=>{S._lbl='改漸層色標顏色';commit();render();buildProps();inp.remove();});inp.click();}
+  document.addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(document.querySelector('dialog[open]'))return;
+    if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&(e.key==='g'||e.key==='G')){e.preventDefault();e.stopImmediatePropagation();setTool('grad');return;}
+    if((e.key==='Delete'||e.key==='Backspace')&&S.tool==='grad'&&S.gsSel>=0){const o=target();if(!o)return;const st=stops(o);e.preventDefault();e.stopImmediatePropagation();if(st.length<=2){toast('漸層至少要 2 個色標');return;}st.splice(S.gsSel,1);setStops(o,st);S.gsSel=-1;S._lbl='刪除漸層色標';commit();render();buildProps();}},true);
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="pick"]'));if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5"><defs><linearGradient id="icoG" x1="0" x2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".1"/><stop offset="1" stop-color="currentColor"/></linearGradient></defs><rect x="3" y="4" width="14" height="12" rx="2" fill="url(#icoG)"/></svg><span>漸層</span>';
+    b.dataset.t='grad';b.title='漸層 (G)：在形狀上拖一下設定方向';b.setAttribute('aria-label','漸層 (G)');b.append(el('i','kb','G'));b.onclick=()=>setTool('grad');after?after.before(b):tb.append(b);}
+  const _st=setTool;setTool=function(t){const r=_st.apply(this,arguments);if(t==='grad'){svg.style.cursor='crosshair';document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t==='grad'));toast('漸層：在形狀上拖一下設定方向；拖線上的圓點改位置、點兩下改顏色、點線加色標');}S.gsSel=-1;drawOverlay();return r;};
+  reg('gradient.drag','漸層方向：從哪裡到哪裡（像漸層工具拖一下）','object, from [x,y], to [x,y]（畫布座標；放射＝中心到邊緣）, type（lin、rad，不給＝原本的或線性）, reset（true＝回到用角度）',a=>{const o=cmdObj(a);if(!o||o.type==='image')throw new Error('要選形狀或文字');
+    if(a.reset){const f={...o.fill};delete f.gl;o.fill=f;S._lbl='漸層方向重設';commit();render();return null;}const f=a.from,t=a.to;if(!Array.isArray(f)||!Array.isArray(t))throw new Error('要給 from、to');const A=toU(o,+f[0],+f[1]),Bp=toU(o,+t[0],+t[1]);
+    const ty=a.type==='rad'||a.type==='lin'?a.type:(o.fill.t==='rad'?'rad':'lin');o.fill={...o.fill,t:ty,c2:isG(o)?o.fill.c2:(o.fill.c2||'#ffffff'),gl:{x1:A[0],y1:A[1],x2:Bp[0],y2:Bp[1]}};S._lbl='漸層';commit();render();buildProps();return o.fill.gl;});
+  reg('gradient.stop','漸層色標：加、改、刪','object, action（add、set、remove、list）, index, at（0-1）, color',a=>{const o=cmdObj(a);if(!isG(o))throw new Error('這個物件不是漸層');const st=stops(o),act=a.action||'list';if(act==='list')return st;
+    if(act==='add'){const t=Math.max(0,Math.min(1,+a.at||0));st.push([t,/^#[0-9a-f]{6}$/i.test(a.color||'')?a.color:colorAtPos(st,t),1]);}else{const i=+a.index;if(!st[i])throw new Error('沒有第 '+i+' 個色標');if(act==='remove'){if(st.length<=2)throw new Error('漸層至少要 2 個色標');st.splice(i,1);}else{if(a.at!=null)st[i][0]=Math.max(0,Math.min(1,+a.at));if(/^#[0-9a-f]{6}$/i.test(a.color||''))st[i][1]=a.color;}}
+    setStops(o,st);S._lbl='漸層色標';commit();render();buildProps();return stops(o);});
+  window.aiGradTool={toU,toW,stops,geo};
+})();
