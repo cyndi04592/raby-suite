@@ -3055,3 +3055,58 @@ window.lrRedEye=(function(){
   reg('crop.straightenTool','打開或關掉「畫線拉正」','on',a=>{const on=a&&a.on!=null?!!a.on:!mode;on?start():stop();return{on:mode};});
   window.lrStraightenLine={apply,start,stop,devOf};
 })();
+
+/* v409 重複的照片（像相片管理軟體匯入時「不要匯入可能重複的照片」＋找重複）：
+   加入照片時，檔名、大小、修改時間都一樣的（同一張卡讀兩次）自動略過（可以關，localStorage raby_lr_dupskip）；
+   「找重複照片」：完全一樣的檔案＋畫面幾乎一樣的（另存過、縮小過、轉檔過的：9×8 差異雜湊差 3 以內、比例差 2% 以內），
+   每組留解析度最大的（一樣大就留星等高、先加的），其他的可以選出來、移除或收成堆疊。複本（虛擬複本）不算重複。 */
+(function(){
+  const keyOf=f=>f?[f.name,f.size,f.lastModified].join('|'):'';
+  let skip=localStorage.getItem('raby_lr_dupskip')!=='0';
+  const _af=addFiles;addFiles=async function(files){if(!skip||!files)return _af.apply(this,arguments);const have=new Set(L.photos.filter(p=>!p.vc&&p.file).map(p=>keyOf(p.file)));const keep=[],seen=new Set();let n=0;
+    for(const f of Array.from(files)){const k=keyOf(f);if(f&&f.name&&(have.has(k)||seen.has(k))){n++;continue;}seen.add(k);keep.push(f);}
+    if(n)setTimeout(()=>toast('已略過 '+n+' 張重複的照片（檔名、大小、時間都一樣）'),keep.length?1600:0);if(!keep.length)return;return _af.call(this,keep);};
+  const HC=new WeakMap();
+  function dhash(p){if(HC.has(p))return HC.get(p);const c=document.createElement('canvas');c.width=9;c.height=8;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(p.bm,0,0,9,8);const d=g.getImageData(0,0,9,8).data,bits=[];
+    for(let y=0;y<8;y++)for(let x=0;x<8;x++){const i=(y*9+x)*4,j=i+4;bits.push((.299*d[i]+.587*d[i+1]+.114*d[i+2])>(.299*d[j]+.587*d[j+1]+.114*d[j+2])?1:0);}
+    /* 再加平均顏色（黑白版和彩色版不要當成重複）*/let r=0,gg=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];gg+=d[i+1];b+=d[i+2];}const n=d.length/4,h={bits,col:[r/n,gg/n,b/n]};HC.set(p,h);return h;}
+  const ham=(a,b)=>{let s=0;for(let i=0;i<64;i++)s+=a[i]!==b[i];return s;};
+  const rate=p=>{try{const m=JSON.parse(localStorage.getItem('raby-lr-rate')||'{}')[p.name+'|'+(p.file?p.file.size:0)];return m&&m.st||0;}catch(_){return 0;}};
+  function find(o={}){const tol=o.tolerance==null?3:Math.max(0,Math.min(12,+o.tolerance)),sim=o.similar!==false;const ps=L.photos.filter(p=>!p.vc&&p.bm);if(ps.length<2)return{groups:[],extra:0};
+    const par=ps.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i])),U=(a,b)=>{a=f(a);b=f(b);if(a!==b)par[b]=a;},why=new Map();
+    for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){const a=ps[i],b=ps[j];if(a.file&&b.file&&keyOf(a.file)===keyOf(b.file)&&a.file.size){U(i,j);why.set(f(i),'same');continue;}
+      if(!sim)continue;const ra=a.ow/a.oh,rb=b.ow/b.oh;if(Math.abs(ra-rb)/Math.max(ra,rb)>.02)continue;const ha=dhash(a),hb=dhash(b);if(ham(ha.bits,hb.bits)>tol)continue;
+      if(Math.hypot(ha.col[0]-hb.col[0],ha.col[1]-hb.col[1],ha.col[2]-hb.col[2])>25)continue;U(i,j);}
+    const G=new Map();ps.forEach((p,i)=>{const r=f(i);if(!G.has(r))G.set(r,[]);G.get(r).push(p);});const groups=[];let extra=0;
+    for(const[,list]of G){if(list.length<2)continue;const sorted=list.slice().sort((a,b)=>(b.ow*b.oh)-(a.ow*a.oh)||rate(b)-rate(a)||L.photos.indexOf(a)-L.photos.indexOf(b));
+      const same=list.every(p=>p.file&&keyOf(p.file)===keyOf(list[0].file));groups.push({keep:sorted[0].id,ids:sorted.map(p=>p.id),names:sorted.map(p=>p.name),sizes:sorted.map(p=>p.ow+'×'+p.oh),kind:same?'same':'similar'});extra+=list.length-1;}
+    return{groups,extra};}
+  let last=null;
+  /* 移除的照片留著，Ctrl+Z 可以放回來（原本的復原只記調整，不記照片本身）*/
+  const GRAVE=new Map();const _rs=restore;restore=function(i){const h=hist[i];if(h&&GRAVE.size){const ids=new Set(h.ids);const list=h.ids.map(id=>L.photos.find(p=>p.id===id)||GRAVE.get(id)).filter(Boolean);
+      L.photos.forEach(p=>{if(!ids.has(p.id)&&!GRAVE.has(p.id))list.push(p);});L.photos.forEach(p=>{if(!ids.has(p.id)&&GRAVE.has(p.id)&&L.sel)L.sel.delete(p.id);});L.photos=list;geoKey='';}return _rs.apply(this,arguments);};
+  function apply(how,res){if(!['select','remove','stack'].includes(how))throw new Error('how 要是 select、remove、stack');res=res||last||find();const extras=res.groups.flatMap(g=>g.ids.filter(id=>id!==g.keep));if(!res.groups.length)throw new Error('沒有找到重複的照片');
+    if(how==='select'){L.sel=new Set(extras);if(extras.length)L.cur=extras[0];buildStrip();syncUI();render();return{selected:extras.length};}
+    if(how==='remove'){const rm=new Set(extras);L.photos.forEach(p=>{if(rm.has(p.id))GRAVE.set(p.id,p);});L.photos=L.photos.filter(p=>!rm.has(p.id));if(L.sel)extras.forEach(id=>L.sel.delete(id));if(!L.photos.some(p=>p.id===L.cur))L.cur=L.photos[0]?L.photos[0].id:null;geoKey='';commit();buildStrip();syncUI();render();last=null;return{removed:extras.length};}
+    if(how==='stack'){if(!window.lrStack)throw new Error('這個版本沒有堆疊功能');let n=0;for(const g of res.groups){try{CMDS['photo.stack'].run({ids:g.ids,cover:g.keep});n++;}catch(_){}}buildStrip();return{stacks:n};}
+    throw new Error('how 要是 select、remove、stack');}
+  function ui(){const res=last=find();let d=document.querySelector('dialog.dupDlg');if(!d){d=document.createElement('dialog');d.className='dupDlg';d.style.cssText='width:min(640px,94vw);max-height:86vh;overflow:auto';document.body.append(d);}
+    const thumb=id=>{const p=L.photos.find(x=>x.id===id);return p?'<img src="'+p.thumb+'" style="height:54px;border-radius:4px;vertical-align:middle">':'';},esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    d.innerHTML='<h3 style="margin:0 0 6px">重複的照片</h3><label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-bottom:8px"><input type="checkbox" class="dupSkip"'+(skip?' checked':'')+'>加入照片時略過重複的（檔名、大小、時間都一樣）</label>'+
+      (res.groups.length?'<div style="font-size:13px;margin-bottom:6px">找到 '+res.groups.length+' 組、多出來 '+res.extra+' 張（綠框＝留下：解析度最大的）</div>'+res.groups.map(g=>'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:6px;border:1px solid var(--line,#333);border-radius:8px"><span style="font-size:11px;width:64px;opacity:.7">'+(g.kind==='same'?'同一個檔':'幾乎一樣')+'</span>'+
+        g.ids.map((id,i)=>'<span style="display:inline-flex;flex-direction:column;align-items:center;font-size:10px;padding:2px;border-radius:6px;border:2px solid '+(id===g.keep?'#40c057':'transparent')+'">'+thumb(id)+'<span>'+esc(g.names[i]).slice(0,18)+'</span><span style="opacity:.6">'+g.sizes[i]+'</span></span>').join('')+'</div>').join('')
+        :'<div style="font-size:13px;opacity:.8">沒有找到重複的照片。</div>')+
+      '<div style="font-size:11px;opacity:.6;margin-top:6px">「幾乎一樣」是比畫面縮小後的樣子：另存、縮小、轉檔過的同一張會找到；連拍的相似照片請用「智慧挑片」。</div>'+
+      '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap">'+(res.groups.length?'<button class="dS">選出多的</button><button class="dK">收成堆疊</button><button class="dR">移除多的</button>':'')+'<button class="dX pri">關閉</button></div>';
+    d.querySelector('.dupSkip').onchange=e=>{skip=e.target.checked;localStorage.setItem('raby_lr_dupskip',skip?'1':'0');};
+    const b=(c,f)=>{const x=d.querySelector(c);if(x)x.onclick=f;};b('.dX',()=>d.close());
+    b('.dS',()=>{const r=apply('select',res);d.close();toast('已選出 '+r.selected+' 張多出來的照片');});
+    b('.dK',()=>{const r=apply('stack',res);d.close();toast('已收成 '+r.stacks+' 疊（封面＝留下的那張）');});
+    b('.dR',async()=>{if(!(await rabyConfirm('從底片條移除 '+res.extra+' 張多出來的照片？（不會刪電腦裡的檔案，可以 Ctrl+Z）')))return;const r=apply('remove',res);d.close();toast('已移除 '+r.removed+' 張');});
+    if(!d.open)d.showModal();}
+  window.lrDup={find,apply,ui,keyOf};
+  reg('photo.findDuplicates','找重複的照片（同一個檔，或另存、縮小過的同一張）','similar（false＝只找同一個檔）, tolerance（相似門檻 0-12，預設 3）, show',a=>{a=a||{};const r=last=find(a);if(a.show)ui();return{nocommit:true,result:r};});
+  reg('photo.duplicatesApply','處理找到的重複照片','how（select 選出多的、remove 移除多的、stack 收成堆疊）',a=>{const r=apply((a&&a.how)||'select');return a&&a.how==='remove'?{nocommit:true,result:r}:{nocommit:true,result:r};});
+  reg('import.skipDuplicates','加入照片時略過重複的（檔名、大小、時間都一樣）','on',a=>{skip=!(a&&a.on===false);localStorage.setItem('raby_lr_dupskip',skip?'1':'0');return{on:skip};});
+  const ref=document.getElementById('bCull')||document.getElementById('bSurvey');if(ref){const b=document.createElement('button');b.id='bDup';b.textContent='找重複照片';b.title='同一張卡讀兩次、另存過、縮小過的同一張照片';b.onclick=()=>{try{ui();}catch(e){toast(e.message);}};ref.after(b);}
+})();
