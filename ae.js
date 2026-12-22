@@ -776,3 +776,79 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
       const fl=el('button','','反方向');fl.onclick=()=>{l.tp={...l.tp,flip:!l.tp.flip};commit();};const st=el('button','','停止跑');st.onclick=()=>{delete l.kf.tpo;commit();buildProps();};b.append(run,fl,st);box.append(b);}
     const ref=P.querySelector('.srow');P.insertBefore(box,P.children[2]||null);syncProps();};
 })();
+/* v161 表達式（用公式讓數值自己動，像 AE 的 expression）：l.ex={屬性:'公式'}，屬性：x y scale rot op rx ry z ls tpo。
+   安全：不用 eval／new Function，自己寫的小解析器 `exParse()` 只認數字、字串、白名單變數和函式、+ - * / % ^ 比較 ?:，所以別人的專案檔不能塞程式。
+   變數：time（t）、value（原本的值，含關鍵影格）、inPoint、outPoint、dur、index、width、height、fps、PI、E。
+   函式：sin cos tan asin acos atan atan2 abs floor ceil round sqrt pow min max exp log sign clamp mod degrees radians、
+   linear(t,a,b,v1,v2)／linear(t,v1,v2)、ease(同上，慢進慢出)、wiggle(每秒次數,幅度[,速度倍數])（＝原本的值加上晃動，固定亂數，匯出每次一樣）、
+   noise(x)、random(a,b)（每一格不同，但固定）、loop('cycle'|'pingpong'|'continue')（關鍵影格結束後重複）。 */
+(function(){
+  const EXP=['x','y','scale','rot','op','rx','ry','z','ls','tpo'];
+  function lex(s){const T=[];let i=0;while(i<s.length){const c=s[i];if(/\s/.test(c)){i++;continue;}
+    if(/[0-9.]/.test(c)){let j=i;while(j<s.length&&/[0-9.eE]/.test(s[j])){if((s[j]==='e'||s[j]==='E')&&/[+-]/.test(s[j+1]))j++;j++;}const v=+s.slice(i,j);if(!isFinite(v))throw new Error('數字看不懂：'+s.slice(i,j));T.push({k:'n',v});i=j;continue;}
+    if(/[A-Za-z_\u4e00-\u9fff]/.test(c)){let j=i;while(j<s.length&&/[A-Za-z0-9_\u4e00-\u9fff]/.test(s[j]))j++;T.push({k:'id',v:s.slice(i,j)});i=j;continue;}
+    if(c==='"'||c==="'"){const j=s.indexOf(c,i+1);if(j<0)throw new Error('字串少了結尾引號');T.push({k:'s',v:s.slice(i+1,j)});i=j+1;continue;}
+    const two=s.slice(i,i+2);if(['<=','>=','==','!=','**','&&','||'].includes(two)){T.push({k:'op',v:two==='**'?'^':two});i+=2;continue;}
+    if('+-*/%^()<>,?:!'.includes(c)){T.push({k:'op',v:c});i++;continue;}if(c===';'&&i===s.length-1){i++;continue;}throw new Error('看不懂的符號：'+c);}return T;}
+  const VARS=['time','t','value','inPoint','outPoint','dur','index','width','height','fps','PI','E'];
+  const FN={sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,abs:Math.abs,floor:Math.floor,ceil:Math.ceil,round:Math.round,sqrt:Math.sqrt,pow:Math.pow,min:Math.min,max:Math.max,exp:Math.exp,log:Math.log,sign:Math.sign,
+    clamp:(v,a,b)=>Math.min(Math.max(v,Math.min(a,b)),Math.max(a,b)),mod:(a,b)=>((a%b)+b)%b,degrees:r=>r*180/Math.PI,radians:d=>d*Math.PI/180};
+  function exParse(src){const T=lex(String(src));let p=0;const peek=()=>T[p],eat=v=>{const t=T[p];if(!t||t.v!==v)throw new Error('這裡應該是「'+v+'」');p++;};
+    const isOp=v=>T[p]&&T[p].k==='op'&&T[p].v===v;
+    function expr(){return tern();}
+    function tern(){const c=or();if(isOp('?')){p++;const a=expr();eat(':');const b=expr();return e=>c(e)?a(e):b(e);}return c;}
+    function or(){let a=and();while(isOp('||')){p++;const l=a,r=and();a=e=>l(e)||r(e);}return a;}
+    function and(){let a=cmp();while(isOp('&&')){p++;const l=a,r=cmp();a=e=>l(e)&&r(e);}return a;}
+    function cmp(){let a=add();const t=peek();if(t&&t.k==='op'&&['<','>','<=','>=','==','!='].includes(t.v)){p++;const b=add(),o=t.v;const l=a;a=e=>{const x=l(e),y=b(e);return(o==='<'?x<y:o==='>'?x>y:o==='<='?x<=y:o==='>='?x>=y:o==='=='?x===y:x!==y)?1:0;};}return a;}
+    function add(){let a=mul();while(isOp('+')||isOp('-')){const o=T[p++].v,l=a,r=mul();a=o==='+'?e=>l(e)+r(e):e=>l(e)-r(e);}return a;}
+    function mul(){let a=un();while(isOp('*')||isOp('/')||isOp('%')){const o=T[p++].v,l=a,r=un();a=o==='*'?e=>l(e)*r(e):o==='/'?e=>l(e)/r(e):e=>l(e)%r(e);}return a;}
+    function un(){if(isOp('-')){p++;const a=un();return e=>-a(e);}if(isOp('+')){p++;return un();}if(isOp('!')){p++;const a=un();return e=>a(e)?0:1;}return pw();}
+    function pw(){const a=prim();if(isOp('^')){p++;const b=un();return e=>Math.pow(a(e),b(e));}return a;}
+    function prim(){const t=T[p++];if(!t)throw new Error('公式沒寫完');if(t.k==='n'){const v=t.v;return()=>v;}if(t.k==='s'){const v=t.v;return()=>v;}
+      if(t.k==='op'&&t.v==='('){const a=expr();eat(')');return a;}
+      if(t.k==='id'){if(isOp('(')){p++;const args=[];if(!isOp(')')){args.push(expr());while(isOp(',')){p++;args.push(expr());}}eat(')');const n=t.v;
+          if(FN[n]){const f=FN[n];return e=>f(...args.map(a=>a(e)));}
+          if(['linear','ease','wiggle','noise','random','loop','loopOut'].includes(n))return e=>e.fn[n==='loopOut'?'loop':n](...args.map(a=>a(e)));
+          throw new Error('沒有這個函式：'+n);}
+        const n=t.v==='t'?'time':t.v;if(n==='PI')return()=>Math.PI;if(n==='E')return()=>Math.E;if(!VARS.includes(t.v))throw new Error('沒有這個名稱：'+t.v);return e=>e[n];}
+      throw new Error('這裡看不懂：'+t.v);}
+    const f=expr();if(p<T.length)throw new Error('多了：'+T[p].v);return f;}
+  window.exParse=exParse;
+  // 平滑雜訊（固定亂數）
+  const hash=(n)=>{n|=0;n=(n<<13)^n;return 1-((Math.imul(n,(Math.imul(Math.imul(n,n),15731)+789221)|0)+1376312589)&0x7fffffff)/1073741824;};
+  const vnoise=(x,seed)=>{const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return hash(i+seed*7919)*(1-u)+hash(i+1+seed*7919)*u;};
+  const seedOf=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))|0;return Math.abs(h)%100000;};
+  const CACHE=new Map();function comp(src){let c=CACHE.get(src);if(!c){try{c={f:exParse(src)};}catch(e){c={err:e.message};}CACHE.set(src,c);if(CACHE.size>500)CACHE.delete(CACHE.keys().next().value);}return c;}
+  const _val=val;let depth=0;
+  val=function(l,k,t){if(!l.ex||!l.ex[k]||depth>2)return _val(l,k,t);const c=comp(l.ex[k]);const v=_val(l,k,t);if(c.err)return v;
+    const seed=seedOf(l.id+'|'+k),kfs=l.kf[k]||[];
+    const lin=(sm)=>(...a)=>{let [x,t0,t1,v0,v1]=a.length>=5?a:[a[0],0,1,a[1],a[2]];if(t1===t0)return x<t0?v0:v1;let q=Math.min(1,Math.max(0,(x-t0)/(t1-t0)));if(sm)q=q*q*(3-2*q);return v0+(v1-v0)*q;};
+    const env={time:t,value:v,inPoint:l.in,outPoint:l.out,dur:C.dur,index:C.layers.length-C.layers.indexOf(l),width:C.w,height:C.h,fps:C.fps,
+      fn:{linear:lin(false),ease:lin(true),
+        wiggle:(f,a,sp)=>{const x=t*(+f||1)*(sp||1);return v+(a||0)*(vnoise(x,seed)*.7+vnoise(x*2.1+13,seed+1)*.3);},
+        noise:x=>vnoise(+x||0,seed),random:(a,b)=>{const r=(hash(Math.floor(t*C.fps)+seed*131)+1)/2;if(b==null){b=a==null?1:a;a=0;}return a+(b-a)*r;},
+        loop:(type)=>{if(kfs.length<2)return v;const t0=kfs[0].t,t1=kfs[kfs.length-1].t,L=t1-t0;if(t<=t1||L<=0)return v;let tt;
+          if(type==='pingpong'){const n=Math.floor((t-t0)/L),f=(t-t0)%L;tt=n%2?t1-f:t0+f;}else if(type==='continue'){const a=kfs[kfs.length-2],z=kfs[kfs.length-1],sl=(z.v-a.v)/((z.t-a.t)||1);return z.v+sl*(t-t1);}else tt=t0+((t-t0)%L);
+          depth++;try{return _val(l,k,tt);}finally{depth--;}}}};
+    let r;depth++;try{r=c.f(env);}catch(e){r=v;}finally{depth--;}return typeof r==='number'&&isFinite(r)?r:v;};
+  function exErr(src){return comp(src).err||'';}
+  reg('layer.expression','用公式讓屬性自己動（表達式）','layer, prop（x y scale rot op rx ry z ls tpo）, expr（公式；空白＝拿掉）。例：wiggle(2,3)、value+time*90、loop("cycle")',a=>{
+    const l=cmdLayer(a),k=String(a.prop||'');if(!EXP.includes(k))throw new Error('prop 可用：'+EXP.join('、'));const s=String(a.expr==null?'':a.expr).trim().slice(0,400);
+    if(!s){if(l.ex){const e={...l.ex};delete e[k];l.ex=Object.keys(e).length?e:undefined;if(!l.ex)delete l.ex;}return{removed:k};}
+    const er=exErr(s);if(er)throw new Error('公式有問題：'+er);l.ex={...(l.ex||{}),[k]:s};return{prop:k,expr:s,now:val(l,k,C.t)};});
+  reg('layer.expressions','列出圖層的表達式','layer',a=>{const l=cmdLayer(a);return l.ex?{...l.ex}:{};});
+  const NAMES={x:'左右位置',y:'上下位置',scale:'大小',rot:'旋轉',op:'不透明',rx:'上下翻轉',ry:'左右翻轉',z:'前後距離',ls:'字距',tpo:'沿路徑位移'};
+  const PRE=[['輕輕晃動（手持感）',{x:'wiggle(1.5,1.2)',y:'wiggle(1.5,1.2)'}],['一直轉',{rot:'value+time*90'}],['左右擺動',{rot:'value+10*sin(time*2*PI)'}],['呼吸（變大變小）',{scale:'value*(1+0.06*sin(time*2*PI*0.6))'}],['上下飄',{y:'value+1.5*sin(time*2*PI*0.5)'}],['閃爍',{op:'value*(0.55+0.45*abs(sin(time*PI*3)))'}],['彈跳落下',{y:'value-30*abs(cos(time*PI*1.6))*exp(-2*(time-inPoint))'}]];
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='audio'||l.type==='camera')return;const P=$('#props');
+    const box=el('div','exBox');box.append(el('h4','','表達式（用公式讓它自己動）'));
+    const pre=el('div','btns');PRE.forEach(([n,m])=>{const b=el('button','',n);b.title=Object.entries(m).map(([k,v])=>NAMES[k]+'：'+v).join('\n');b.onclick=()=>{try{for(const[k,v]of Object.entries(m))runCmd('layer.expression',{layer:l.id,prop:k,expr:v});commit();buildProps();}catch(e){toast(e.message);}};pre.append(b);});box.append(pre);
+    const ps=el('select');EXP.filter(k=>k!=='ls'&&k!=='tpo'||l.type==='text').forEach(k=>ps.append(new Option(NAMES[k]+((l.ex||{})[k]?' ●':''),k)));ps.value=box._k||'x';
+    const inp=el('input');inp.type='text';inp.placeholder='例：wiggle(2,3) 或 value+time*90';inp.style.cssText='width:100%;font-family:ui-monospace,monospace;font-size:12px';const msg=el('div','');msg.style.cssText='font-size:11px;color:var(--mut,#999);min-height:14px';
+    const show=()=>{inp.value=(l.ex||{})[ps.value]||'';msg.textContent='';msg.style.color='';};ps.onchange=()=>{show();ps.blur();};show();
+    const ok=el('button','pri','套用');ok.onclick=()=>{try{const r=runCmd('layer.expression',{layer:l.id,prop:ps.value,expr:inp.value});commit();const k=ps.value;buildProps();}catch(e){msg.textContent=e.message;msg.style.color='#ff6b6b';}};
+    inp.addEventListener('keydown',e=>{if(e.key==='Enter'){ok.click();}e.stopPropagation();});
+    const rm=el('button','','拿掉');rm.onclick=()=>{runCmd('layer.expression',{layer:l.id,prop:ps.value,expr:''});commit();buildProps();};
+    box.append(row('屬性',ps),inp,msg);const bt=el('div','btns');bt.append(ok,rm);box.append(bt);
+    const list=el('div','');list.style.cssText='font-size:11px;color:var(--mut,#999)';if(l.ex)for(const[k,v]of Object.entries(l.ex)){const d=el('div','',NAMES[k]+'：'+v);if(exErr(v)){d.style.color='#ff6b6b';}list.append(d);}
+    const help=el('div','');help.style.cssText='font-size:11px;color:var(--mut,#999)';help.textContent='可用：time、value、wiggle(次數,幅度)、sin、cos、linear、ease、loop("cycle")、random。位置的單位是畫面 %，旋轉是度。';box.append(list,help);P.append(box);};
+})();
