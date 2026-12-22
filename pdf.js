@@ -892,12 +892,15 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
       const g=imgGeom(im,opt.img);box=[0,0,g.PW,g.PH];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()],['ExtGState',new Map()]]);
       contents=[new NewRef(W.stream('',enc(`q ${fx(g.dw)} 0 0 ${fx(g.dh)} ${fx((g.PW-g.dw)/2)} ${fx((g.PH-g.dh)/2)} cm /RabyIm Do Q\n`)))];}
     if(it.crop&&window.cropCalc){box=cropCalc(box,rot,it.crop);dict.set('CropBox',box);}
-    let fflat='';if(doc&&opt.formFlat&&formOf(doc)){const r=await flattenWidgets(W,doc,it.src.page,cp,resources,dict,S);fflat=r;}
+    let fitT=null;if(it.fit&&window.fitCalc){fitT=fitCalc(box,rot,it.fit);dict.delete('CropBox');dict.set('MediaBox',fitT.box);dict.delete('Annots');}
+    let fflat='';if(doc&&(opt.formFlat||fitT)&&formOf(doc)){const r=await flattenWidgets(W,doc,it.src.page,cp,resources,dict,S);fflat=r;}
     const mk=(!noMarks&&it.marks&&it.marks.length?await marksOps(W,it,resources,S,doc):'')+fflat;
-    const ov=mk+overlay(box,rot,i,items.length,opt,wm);
+    if(fitT){const[x0,y0,x1,y1]=box,ov2=overlay(fitT.box,rot,i,items.length,opt,wm);if(ov2){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));}
+      contents=[new NewRef(W.stream('',enc(`q ${fitT.m.map(fx).join(' ')} cm ${fx(x0)} ${fx(y0)} ${fx(x1-x0)} ${fx(y1-y0)} re W n\nq\n`))),...contents,new NewRef(await zStream(W,'\nQ\n'+mk+'\nQ\n'+ov2))];box=fitT.box;}
+    const ov=fitT?'':mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk')){W._nums=nums;const nw=await annotObjs(W,it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -1171,7 +1174,7 @@ function queueThumb(it,paper){thQ.push([it,paper]);if(!thRun){thRun=true;setTime
 async function runThumbs(){thRun=true;while(thQ.length){const[it,paper]=thQ.shift();if(!paper.isConnected)continue;const src=it.src.type==='pdf'?it.src.page:it.src,c=src._th||(src._th=new Map()),k=thumbKey(it);let url=c.get(k);
     if(!url){try{const pg=await itemPage(it),pb=pageBase(pg,1,it.rot),s=Math.min(240/pb.W,300/pb.H);await Promise.all([...(it.marks||[])].filter(m=>m.k==='img').map(m=>{const im=assetImg(m.asset);return im&&!im.complete?new Promise(r=>{im.onload=im.onerror=r;}):0;}));
         const r=await renderItem(it,s,true);url=r.canvas.toDataURL('image/jpeg',.8);c.set(k,url);}catch(e){url='';}}
-    if(url&&paper.isConnected){paper.textContent='';const im=el('img');im.src=url;im.draggable=false;paper.append(im);}}thRun=false;}
+    if(url&&paper.isConnected){const keep=[...paper.querySelectorAll('.cropOv')];paper.textContent='';const im=el('img');im.src=url;im.draggable=false;paper.append(im,...keep);}}thRun=false;}
 /* ---------- 編輯畫面 ---------- */
 function openEditor(i){if(!A.items.length)return toast('請先加入 PDF 或圖片');E.i=clamp(i|0,0,A.items.length-1);E.on=true;E.sel=-1;closePop();$('#editor').hidden=false;$('#gridWrap').hidden=true;$('#bar2').hidden=true;setMode(E.mode);drawEditor(true);}
 function closeEditor(){E.on=false;closePop();$('#editor').hidden=true;$('#gridWrap').hidden=false;$('#bar2').hidden=false;refresh();}
@@ -1667,8 +1670,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
-  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{})}:null;}).filter(Boolean);
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{})}:null;}).filter(Boolean);
     Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
@@ -2484,4 +2487,33 @@ reg('pages.crop','裁切頁面（四邊裁掉幾公釐，或自動裁掉白邊�
   if($('#hfOn')){$('#hfOn').onchange=()=>{if($('#hfOn').checked&&!HF_POS.some(k=>$(ids[k]).value)){$('#hfTR').value='{日期}';$('#hfBC').value='第 {頁} 頁，共 {總頁} 頁';}fromUI();};
     for(const k of HF_POS)$(ids[k]).addEventListener('input',fromUI);['#hfSize','#hfColor','#hfSkip'].forEach(s=>$(s).addEventListener('change',fromUI));
     const _sf=syncForm;syncForm=function(){_sf.apply(this,arguments);toUI();};toUI();}
+})();
+/* v115 調整頁面大小（像 Acrobat 列印的「調整成紙張大小」，但存成真的頁面）：item.fit={w,h（pt，畫面看到的方向）,m 留白,orient 'auto'|'keep',up 可放大}。
+   不破壞原檔：匯出時 MediaBox 換成新紙張，原本內容（含改字、簽名等記號）用 cm 縮放置中、剪在原本範圍內；註解記號座標一起換算；
+   原檔自己的連結／註解拿掉（位置對不上），表單欄位壓平成內容。頁碼、浮水印照新紙張放。 */
+const PAPER={a4:[595.28,841.89,'A4'],a3:[841.89,1190.55,'A3'],a5:[419.53,595.28,'A5'],b5:[498.9,708.66,'B5'],letter:[612,792,'Letter'],legal:[612,1008,'Legal']};
+function fitCalc(box,rot,f){const[x0,y0,x1,y1]=box,bw=x1-x0,bh=y1-y0,sw=((rot%180)+180)%180!==0,vw=sw?bh:bw,vh=sw?bw:bh;let TW=+f.w,TH=+f.h;
+  if(f.orient!=='keep'&&(vw>vh)!==(TW>TH))[TW,TH]=[TH,TW];const m=Math.max(0,+f.m||0);let s=Math.min((TW-2*m)/vw,(TH-2*m)/vh);if(!f.up&&f.up!==undefined&&s>1)s=1;
+  const tw=sw?TH:TW,th=sw?TW:TH,ox=(tw-s*bw)/2-s*x0,oy=(th-s*bh)/2-s*y0;return{box:[0,0,tw,th],m:[s,0,0,s,ox,oy],s};}
+function fitMarks(marks,M){const[s,,,,ox,oy]=M,f=m=>{const o={...m};if(o.cx!=null)o.cx=o.cx*s+ox;if(o.cy!=null)o.cy=o.cy*s+oy;if(o.x!=null)o.x=o.x*s+ox;if(o.y!=null)o.y=o.y*s+oy;
+    for(const k of['w','h','size'])if(typeof o[k]==='number')o[k]*=s;if(Array.isArray(o.rs))o.rs=o.rs.map(f);return o;};return(marks||[]).map(f);}
+reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等比例縮放置中）','pages（"all"、"selected"、"1-3"）, size（a4、a3、a5、b5、letter、legal）或 w、h（公釐）, margin（四邊留白公釐，預設 0）, orient（auto＝直橫跟著頁面、keep＝照給的方向）, up（false＝比紙小的不放大）, clear（true＝回到原本大小）',a=>{
+  const list=pagesOf(a.pages||(A.sel.size?'selected':'all'));if(!list.length)throw new Error('沒有選到頁面');let n=0,ann=0;
+  let w,h;if(!a.clear){if(a.size){const P=PAPER[String(a.size).toLowerCase()];if(!P)throw new Error('沒有這種紙張：'+a.size+'（可用 a4、a3、a5、b5、letter、legal）');[w,h]=P;}else{w=(+a.w||0)*MM;h=(+a.h||0)*MM;}
+    if(!(w>=36&&h>=36))throw new Error('紙張太小了');}
+  for(const i of list){const it=A.items[i];if(a.clear){if(it.fit){A.items[i]={...it};delete A.items[i].fit;n++;}continue;}
+    if(it.src.type==='pdf'){const an=it.src.page.doc.res(it.src.page.dict.get('Annots'));if(Array.isArray(an)&&an.length)ann++;}
+    A.items[i]={...it,fit:{w,h,m:(+a.margin||0)*MM,orient:a.orient==='keep'?'keep':'auto',up:a.up!==false,name:a.size?PAPER[String(a.size).toLowerCase()][2]:Math.round(w/MM)+'×'+Math.round(h/MM)}};n++;}
+  return{pages:n,droppedAnnots:ann};});
+(function(){
+  const _rf=refresh;refresh=function(){_rf.apply(this,arguments);document.querySelectorAll('#grid .tile').forEach(t=>{const it=A.items[+t.dataset.i];if(!it||!it.fit)return;const p=t;if(p.querySelector('.fitTag'))return;
+    const g=el('div','fitTag',it.fit.name||'新尺寸');g.title='匯出時會變成這個紙張大小（內容等比例縮放置中）';g.style.cssText='position:absolute;right:4px;top:4px;z-index:3;background:#31a8ff;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;pointer-events:none';
+    if(getComputedStyle(p).position==='static')p.style.position='relative';p.append(g);});};
+  async function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');const scope=A.sel.size?'selected':'all',what=A.sel.size?'選取的 '+A.sel.size+' 頁':'全部頁面';
+    const sz=await rabyChoose('把'+what+'統一成哪種紙張？（內容等比例縮放置中，直橫跟著每一頁）',[['a4','A4','210×297 公釐'],['a3','A3','297×420 公釐'],['a5','A5','148×210 公釐'],['b5','B5','176×250 公釐'],['letter','Letter','美規信紙 8.5×11 吋'],['custom','自己輸入','寬×高 公釐'],['clear','回到原本大小','取消調整']]);
+    if(!sz)return;try{if(sz==='clear'){await runCmd('pages.resize',{pages:scope,clear:true});commit();return toast('已回到原本大小');}
+      const a={pages:scope};if(sz==='custom'){const v=await rabyAsk('紙張寬×高（公釐），例如 210 297','210 297');if(v==null)return;const q=String(v).split(/[\s,，x×*]+/).map(Number).filter(x=>x>0);if(q.length<2)return toast('要填寬和高');a.w=q[0];a.h=q[1];}else a.size=sz;
+      const mg=await rabyAsk('四邊留白幾公釐？（0＝盡量撐滿）','0');if(mg==null)return;a.margin=+mg||0;
+      const r=await runCmd('pages.resize',a);commit();toast('已設定 '+r.pages+' 頁，匯出時變成新紙張大小'+(r.droppedAnnots?'；其中 '+r.droppedAnnots+' 頁原本的連結／註解會拿掉（位置對不上）':''));}catch(e){toast(e.message);}}
+  const ref=document.getElementById('bCrop');if(ref){const b=document.createElement('button');b.id='bResize';b.textContent='頁面大小';b.title='全部（或勾選的）頁面統一成 A4 等紙張大小，內容等比例縮放置中';b.onclick=ui;ref.after(b);}
 })();
