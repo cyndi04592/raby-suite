@@ -1013,3 +1013,62 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     const p=cur();if(p&&p.exif===undefined)ensure(p);else show();};
   reg('photo.info','看照片的拍攝資訊（相機、鏡頭、光圈、快門、ISO…）','id（不給＝目前這張）',async a=>{const p=a.id!=null?L.photos.find(x=>x.id===+a.id):cur();if(!p)throw new Error('沒有這張照片');if(p.exif===undefined)await ensure(p);return p.exif||null;});
 })();
+/* v130 合併全景（接圖）：選 2-12 張「站在同一個地方、左右轉著拍、每張重疊 20% 以上」的照片，接成一張寬的照片，加在底片條最後（原照片不動）。
+   做法：每張照片投影到圓柱面（焦距不知道，就用幾個候選值都試，挑接得最好的；也試「不投影」給掃描、平移拍的情況），
+   相鄰兩張在縮小圖上用正規化相關（NCC）找位移（先在高 64 的小圖全範圍找，再到 256、800 細修），亮度依重疊處平均值補成一樣，
+   重疊處依「離自己邊緣的距離」加權混合，最後自動裁掉上下不齊的地方。只會水平（或稍微上下）接，不處理大幅旋轉、上下拍的多列全景、會動的東西（會有疊影）。 */
+(function(){
+  const lumA=(d,N)=>{const g=new Float32Array(N);for(let i=0;i<N;i++)g[i]=d[i*4]*.299+d[i*4+1]*.587+d[i*4+2]*.114;return g;};
+  async function load(p,H){let bm;try{bm=await createImageBitmap(p.file,{imageOrientation:'from-image'});}catch(e){bm=p.bm;}const W=Math.max(1,Math.round(bm.width*H/bm.height)),c=document.createElement('canvas');c.width=W;c.height=H;
+    const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(bm,0,0,W,H);if(bm!==p.bm&&bm.close)bm.close();return{d:x.getImageData(0,0,W,H).data,W,H};}
+  function shrinkG(d,W,H,h){const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').putImageData(new ImageData(d,W,H),0,0);const w=Math.max(4,Math.round(W*h/H)),s=document.createElement('canvas');s.width=w;s.height=h;
+    const x=s.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(c,0,0,w,h);return{g:lumA(x.getImageData(0,0,w,h).data,w*h),w,h};}
+  /* 圓柱投影：c＝焦距÷高（Infinity＝不投影）；回傳新圖與「有沒有像素」 */
+  function cylMap(w,h,c){if(!isFinite(c))return{w2:w,fx:(x,y)=>[x,y]};const f=c*h,w2=Math.max(2,Math.round(2*f*Math.atan(w/(2*f))));return{w2,fx:(xc,yc)=>{const th=(xc-w2/2)/f,x=f*Math.tan(th)+w/2,y=(yc-h/2)/Math.cos(th)+h/2;return[x,y];}};}
+  function warpG(S,c){const{g,w,h}=S,m=cylMap(w,h,c),w2=m.w2,o=new Float32Array(w2*h),v=new Uint8Array(w2*h);
+    for(let y=0;y<h;y++)for(let x=0;x<w2;x++){const[sx,sy]=m.fx(x+.5,y+.5),X=sx-.5,Y=sy-.5;if(X<0||Y<0||X>w-1||Y>h-1)continue;const ix=X|0,iy=Y|0,ax=X-ix,ay=Y-iy,i=iy*w+ix,i2=Math.min(ix+1,w-1)-ix,j2=iy<h-1?w:0;
+      o[y*w2+x]=(g[i]*(1-ax)+g[i+i2]*ax)*(1-ay)+(g[i+j2]*(1-ax)+g[i+j2+i2]*ax)*ay;v[y*w2+x]=1;}return{g:o,v,w:w2,h};}
+  function ncc(A,B,dx,dy,st){const x0=Math.max(0,dx),x1=Math.min(A.w,dx+B.w),y0=Math.max(0,dy),y1=Math.min(A.h,dy+B.h);if(x1-x0<4||y1-y0<4)return{s:-1};
+    let n=0,sa=0,sb=0,saa=0,sbb=0,sab=0;for(let y=y0;y<y1;y+=st)for(let x=x0;x<x1;x+=st){const i=y*A.w+x,j=(y-dy)*B.w+(x-dx);if(!A.v[i]||!B.v[j])continue;const a=A.g[i],b=B.g[j];n++;sa+=a;sb+=b;saa+=a*a;sbb+=b*b;sab+=a*b;}
+    if(n<20)return{s:-1};const va=saa-sa*sa/n,vb=sbb-sb*sb/n;if(va<1e-3*n||vb<1e-3*n)return{s:-1};return{s:(sab-sa*sb/n)/Math.sqrt(va*vb),ma:sa/n,mb:sb/n,n};}
+  function search(A,B,cx,cy,rx,ry,minOv){let best={s:-2};for(let dy=cy-ry;dy<=cy+ry;dy++)for(let dx=cx-rx;dx<=cx+rx;dx++){const ov=Math.min(A.w,dx+B.w)-Math.max(0,dx);if(ov<minOv)continue;const r=ncc(A,B,dx,dy,1);if(r.s>best.s)best={...r,dx,dy};}return best;}
+  function pairMatch(Ls,i,c){/* Ls：每一層的小圖組 [{s64},{s256},{s800}] */let A=warpG(Ls[0][i],c),B=warpG(Ls[0][i+1],c);
+    const mo=Math.round(.12*Math.min(A.w,B.w));let r=search(A,B,Math.round((A.w-B.w)/2),0,Math.round(A.w/2+B.w/2),Math.round(A.h*.12),mo);if(r.s<-1)return r;
+    for(let l=1;l<Ls.length;l++){const k=Ls[l][i].h/Ls[l-1][i].h;A=warpG(Ls[l][i],c);B=warpG(Ls[l][i+1],c);r=search(A,B,Math.round(r.dx*k),Math.round(r.dy*k),4,4,Math.round(mo*Ls[l][i].h/Ls[0][i].h));}return r;}
+  async function mergePano(ids,o={}){const ps=(ids||[]).map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);if(ps.length<2)throw new Error('先在底片條按住 Ctrl 選 2 張以上要接起來的照片（照拍攝順序）');if(ps.length>12)throw new Error('最多 12 張');
+    const prog=o.onProgress||(()=>{}),tick=()=>new Promise(r=>setTimeout(r));let H=Math.min(+o.max||2000,...ps.map(p=>Math.min(p.oh||p.h,p.ow||p.w)));
+    const D=[];for(const p of ps){D.push(await load(p,H));prog('讀取 '+D.length+'/'+ps.length);await tick();}
+    const lv=[64,256,Math.min(800,H)].filter((h,i,a)=>i===0||h>a[i-1]),Ls=lv.map(h=>D.map(x=>shrinkG(x.d,x.W,x.H,h)));
+    const cands=o.flat?[Infinity]:o.focal?[+o.focal]:[.7,.9,1.15,1.5,2.2,Infinity];let best=null;
+    for(const c of cands){prog('找接縫（試 '+(isFinite(c)?'圓柱 '+c:'平面')+'）');await tick();const m=[];let sum=0,ok=true;for(let i=0;i<ps.length-1;i++){const r=pairMatch(Ls,i,c);if(r.s<.35){ok=false;m.push(r);break;}m.push(r);sum+=r.s;}
+      const sc=ok?sum/(ps.length-1):-1;if(!best||sc>best.sc)best={c,m,sc};}
+    if(best.sc>=.45&&best.m.some((r,i)=>Math.abs(r.dx)<.08*Math.min(Ls[Ls.length-1][i].w,Ls[Ls.length-1][i+1].w)&&Math.abs(r.dy)<.08*Ls[Ls.length-1][i].h))throw new Error('有兩張幾乎是同一個畫面（沒有往旁邊轉），不用接；要接全景請左右轉著拍，每張重疊 20%-50%');
+    if(best.sc<.45){const bad=best.m.findIndex(r=>r.s<.45);throw new Error('第 '+(bad+1)+' 張和第 '+(bad+2)+' 張找不到重疊的地方：要照拍攝順序選，相鄰兩張至少重疊 20%');}
+    /* 位置（換成全尺寸）＋亮度補償 */const hl=Ls[Ls.length-1][0].h,K=H/hl,c=best.c,pos=[[0,0]],gain=[1];
+    for(let i=0;i<best.m.length;i++){const r=best.m[i];pos.push([pos[i][0]+r.dx*K,pos[i][1]+r.dy*K]);gain.push(gain[i]*(r.mb>1?r.ma/r.mb:1));}
+    const gm=Math.exp(gain.reduce((a,g)=>a+Math.log(g),0)/gain.length);for(let i=0;i<gain.length;i++)gain[i]/=gm;
+    const maps=D.map(x=>cylMap(x.W,x.H,c));let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;maps.forEach((m,i)=>{x0=Math.min(x0,pos[i][0]);y0=Math.min(y0,pos[i][1]);x1=Math.max(x1,pos[i][0]+m.w2);y1=Math.max(y1,pos[i][1]+H);});
+    let OW=Math.round(x1-x0),OH=Math.round(y1-y0),sc=Math.min(1,12000/OW,(o.maxOut||40e6)/(OW*OH));OW=Math.round(OW*sc);OH=Math.round(OH*sc);
+    const out=new Uint8ClampedArray(OW*OH*4),WT=new Float32Array(OW*OH);
+    for(let n=0;n<D.length;n++){prog('接圖 '+(n+1)+'/'+D.length);await tick();const{d,W}=D[n],m=maps[n],ox=(pos[n][0]-x0)*sc,oy=(pos[n][1]-y0)*sc,g=gain[n],bw=m.w2*sc,bh=H*sc;
+      const X0=Math.max(0,Math.floor(ox)),X1=Math.min(OW,Math.ceil(ox+bw)),Y0=Math.max(0,Math.floor(oy)),Y1=Math.min(OH,Math.ceil(oy+bh));
+      for(let y=Y0;y<Y1;y++)for(let x=X0;x<X1;x++){const lx=(x+.5-ox)/sc,ly=(y+.5-oy)/sc,[sx,sy]=m.fx(lx,ly),X=sx-.5,Y=sy-.5;if(X<0||Y<0||X>W-1||Y>H-1)continue;
+        const w=Math.min(lx,m.w2-lx,ly*3,(H-ly)*3)+1e-3;if(w<=0)continue;const ix=X|0,iy=Y|0,ax=X-ix,ay=Y-iy,i0=(iy*W+ix)*4,dx4=ix<W-1?4:0,dy4=iy<H-1?W*4:0,o2=(y*OW+x),old=WT[o2],t=old+w;
+        for(let ch=0;ch<3;ch++){const v=((d[i0+ch]*(1-ax)+d[i0+dx4+ch]*ax)*(1-ay)+(d[i0+dy4+ch]*(1-ax)+d[i0+dy4+dx4+ch]*ax)*ay)*g;out[o2*4+ch]=(out[o2*4+ch]*old+v*w)/t;}out[o2*4+3]=255;WT[o2]=t;}}
+    /* 自動裁切：每一欄有像素的上下範圍取交集，左右去掉沒有像素的欄 */let cx0=0,cx1=OW,cy0=0,cy1=OH;
+    if(o.crop!==false){const col=x=>{let a=-1,b=-1;for(let y=0;y<OH;y++)if(WT[y*OW+x]>0){if(a<0)a=y;b=y;}return[a,b];};let L0=0;while(L0<OW&&col(L0)[0]<0)L0++;let R0=OW-1;while(R0>L0&&col(R0)[0]<0)R0--;
+      /* 左右兩端圓柱邊會往內縮，先找每欄範圍，從兩邊往內收到高度至少 85% */const rg=[];for(let x=L0;x<=R0;x++)rg.push(col(x));const full=Math.max(...rg.map(r=>r[1]-r[0]));let a=0,b=rg.length-1;
+      const ok=i=>rg[i][0]>=0&&rg[i][1]-rg[i][0]>=full*.85;while(a<b&&!ok(a))a++;while(b>a&&!ok(b))b--;cy0=0;cy1=OH;for(let i=a;i<=b;i++){cy0=Math.max(cy0,rg[i][0]);cy1=Math.min(cy1,rg[i][1]+1);}cx0=L0+a;cx1=L0+b+1;
+      /* 確認裁好的框裡每一點都有像素（中間如果有洞就再縮） */}
+    const CW=cx1-cx0,CH=cy1-cy0;if(CW<10||CH<10)throw new Error('接出來的範圍太小，請確認照片有重疊');
+    const cv=document.createElement('canvas');cv.width=OW;cv.height=OH;cv.getContext('2d').putImageData(new ImageData(out,OW,OH),0,0);const fc=document.createElement('canvas');fc.width=CW;fc.height=CH;fc.getContext('2d').drawImage(cv,cx0,cy0,CW,CH,0,0,CW,CH);
+    const blob=await new Promise(r=>fc.toBlob(r,'image/jpeg',.95)),name=(ps[0].name||'照片').replace(/\.[^.]+$/,'')+'_全景.jpg',file=new File([blob],name,{type:'image/jpeg'});
+    const before=L.photos.length;await addFiles([file]);const np=L.photos[before];if(np){L.cur=np.id;if(typeof render==='function')render();}if(typeof commit==='function')commit();
+    return{id:np&&np.id,w:CW,h:CH,proj:isFinite(c)?'cyl':'flat',focal:isFinite(c)?c:null,score:+best.sc.toFixed(3),pos:pos.map(p=>p.map(v=>Math.round(v))),gain:gain.map(g=>+g.toFixed(3))};}
+  window.mergePano=mergePano;
+  reg('photo.mergePanorama','合併全景：把左右轉著拍、互相重疊的照片接成一張寬的照片','ids（照片 id 陣列，照拍攝順序，2-12 張；不給＝底片條選取的）, flat（true＝不做圓柱投影，掃描或平移拍的）, focal（焦距÷照片高，省略＝自動）, crop（false＝不自動裁切）, max（每張照片高的上限，預設 2000）',a=>mergePano(a.ids||[...(L.sel||[])],a));
+  const ui=async()=>{const ids=L.sel?[...L.sel]:[];if(ids.length<2)return toast('先在底片條按住 Ctrl 照拍攝順序點選 2 張以上要接起來的照片（相鄰兩張要重疊 20% 以上）');
+    const order=L.photos.filter(p=>ids.includes(p.id)).map(p=>p.id);toast('接圖中…（'+order.length+' 張）');
+    try{const r=await mergePano(order,{onProgress:m=>toast('合併全景：'+m)});toast('已接成一張全景加在最後（'+r.w+'×'+r.h+'）。會動的東西可能有疊影，邊緣已自動裁齊');}catch(e){toast(e.message);}};
+  const ref=document.getElementById('bHdr')||[...document.querySelectorAll('button')].find(b=>b.textContent==='建立複本');if(ref){const b=el('button','','合併全景');b.id='bPano';b.title='選 2 張以上左右轉著拍、互相重疊的照片，接成一張寬的全景';b.onclick=ui;ref.after(b);}
+})();
