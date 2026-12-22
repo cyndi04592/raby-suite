@@ -2350,3 +2350,44 @@ var aePcReset;
     const ref=P.querySelector('.cntBox,.kcBox,.apBox');ref?ref.before(box):P.append(box);};
   window.aePathFx={set:setPfx,outline,modify,PRE,PN};
 })();
+/* v342 擦出／擦去轉場（像「線性擦除、放射擦除、百葉窗、塊狀溶解」的做法，名字畫法自己的）：
+   進場、出場多 9 種，選在原本的「進場動畫／出場動畫」下拉。用圖層自己的外框（跟著旋轉）做遮罩，
+   進場＝慢慢露出來，出場＝倒過來收回去。邊緣柔和 l.wpF（外框短邊的 %，預設 6）。 */
+(function(){
+  const WP=[['wL','往右擦出（線性）'],['wR','往左擦出（線性）'],['wU','往上擦出（線性）'],['wD','往下擦出（線性）'],['clock','時鐘轉一圈擦出'],['iris','圓形從中間打開'],['split','從中間往兩邊打開'],['blinds','百葉窗'],['blocks','方塊溶解']];
+  const OUTN={wL:'往右擦掉（線性）',wR:'往左擦掉（線性）',wU:'往上擦掉（線性）',wD:'往下擦掉（線性）',clock:'時鐘轉一圈擦掉',iris:'圓形往中間收起',split:'從兩邊往中間合起',blinds:'百葉窗關起',blocks:'方塊溶解消失'};
+  WP.forEach(([k,n])=>{IN_T.push([k,n]);OUT_T.push([k,OUTN[k]]);});const KS=new Set(WP.map(x=>x[0]));
+  const M=document.createElement('canvas'),K=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const hash=(a,b)=>{let h=Math.imul(a*374761393+b*668265263,1274126177);h^=h>>>13;h=Math.imul(h,1103515245);return((h^h>>>16)>>>0)/4294967296;};
+  function prog(l,t){let r=null;if(KS.has(l.anIn)&&l.inDur>0&&t<l.in+l.inDur)r={k:l.anIn,p:(t-l.in)/l.inDur};
+    if(KS.has(l.anOut)&&l.outDur>0&&t>l.out-l.outDur){const p=(l.out-t)/l.outDur;if(!r||p<r.p)r={k:({wL:'wR',wR:'wL',wU:'wD',wD:'wU'})[l.anOut]||l.anOut,p};}if(r)r.p=ez('inout',Math.max(0,Math.min(1,r.p)));return r;}
+  function paintMask(m,bb,k,p,f,id){const w=bb.w,h=bb.h,BIG=Math.hypot(cv.width,cv.height)*2,fe=Math.max(1,f*Math.min(w,h));m.save();m.setTransform(1,0,0,1,0,0);m.clearRect(0,0,M.width,M.height);m.translate(bb.x,bb.y);m.rotate((bb.rot||0)*Math.PI/180);
+    if(k[0]==='w'){/* 線性：u 從 -半寬-柔邊 走到 +半寬+柔邊 */const hor=k==='wL'||k==='wR',L=(hor?w:h)/2+fe,dir=(k==='wL'||k==='wD')?1:-1;if(!hor){/* 上下方向：轉 90 度用同一套 */m.rotate(Math.PI/2);}
+      const u=-L+2*L*p;const g=m.createLinearGradient((u-fe)*dir,0,(u+fe)*dir,0);g.addColorStop(0,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');m.fillStyle=g;m.fillRect(-BIG,-BIG,2*BIG,2*BIG);}
+    else if(k==='clock'){if(p>=.999){m.fillStyle='#fff';m.fillRect(-BIG,-BIG,2*BIG,2*BIG);}else if(p>0){m.fillStyle='#fff';m.beginPath();m.moveTo(0,0);m.arc(0,0,BIG,-Math.PI/2,-Math.PI/2+p*Math.PI*2);m.closePath();m.fill();}}
+    else if(k==='iris'){const R=Math.hypot(w,h)/2+fe,r=R*p;if(r>0){const g=m.createRadialGradient(0,0,Math.max(0,r-fe),0,0,r+.01);g.addColorStop(0,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');m.fillStyle=g;m.beginPath();m.arc(0,0,r+1,0,7);m.fill();}}
+    else if(k==='split'){const r=(w/2+fe)*p;if(r>0){const g=m.createLinearGradient(-r,0,r,0),a=Math.min(.49,fe/(2*r));g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(a,'#fff');g.addColorStop(1-a,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');m.fillStyle=g;m.fillRect(-r,-BIG,2*r,2*BIG);}}
+    else if(k==='blinds'){const n=Math.max(3,Math.round(l_n)),sh=h/n,y0=-h/2;m.fillStyle='#fff';for(let i=-n;i<2*n;i++){const y=y0+i*sh;m.fillRect(-BIG,y,2*BIG,sh*p+.5);}}
+    else if(k==='blocks'){const nx=16,ny=Math.max(4,Math.round(16*h/Math.max(1,w))),bw=w*1.2/nx,bh=h*1.2/ny;m.fillStyle='#fff';if(p>.999){m.fillRect(-BIG,-BIG,2*BIG,2*BIG);}else{
+      for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)if(hash(id*31+i,j)<p)m.fillRect(-w*.6+i*bw-.5,-h*.6+j*bh-.5,bw+1,bh+1);}}
+    m.restore();}
+  let l_n=8;
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||t0<l.in||t0>=l.out||l.type==='camera'||l.type==='audio')return _dl.apply(this,arguments);const g=prog(l,t0);if(!g)return _dl.apply(this,arguments);
+    if(g.p<=0){/* 完全看不到：照樣算外框（點得到），但不留畫面 */fit(K);const kx=K.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);const r=_dl.apply(this,arguments);const bb=l._bb;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='copy';ctx.drawImage(K,0,0);ctx.restore();l._bb=bb;return r;}
+    fit(K);fit(M);const kx=K.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    if(bb&&bb.w>0&&bb.h>0){l_n=l.wpN||8;paintMask(M.getContext('2d'),bb,g.k,g.p,(l.wpF??6)/100,l.id);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-in';ctx.drawImage(M,0,0);ctx.restore();}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-over';ctx.drawImage(K,0,0);ctx.restore();l._bb=bb;return r;};
+  function set(a){const l=C.layers.find(x=>x.id===+a.layer)||C.layers.find(x=>x.id===C.sel);if(!l)throw new Error('請先選一個圖層');
+    const nm=v=>{if(v==null)return null;if(v==='none'||v==='')return 'none';const k=WP.find(x=>x[0]===v||x[1]===v||OUTN[x[0]]===v);if(!k)throw new Error('沒有這種擦出方式：'+v+'（可用 '+WP.map(x=>x[0]).join('、')+'）');return k[0];};
+    const i=nm(a.in),o=nm(a.out);if(i){l.anIn=i;if(i!=='none'&&!(l.inDur>0))l.inDur=.8;}if(o){l.anOut=o;if(o!=='none'&&!(l.outDur>0))l.outDur=.8;}
+    if(a.inDur!=null)l.inDur=Math.max(.05,Math.min(5,+a.inDur));if(a.outDur!=null)l.outDur=Math.max(.05,Math.min(5,+a.outDur));
+    if(a.feather!=null)l.wpF=Math.max(0,Math.min(40,+a.feather));if(a.blinds!=null)l.wpN=Math.max(3,Math.min(40,Math.round(+a.blinds)));return {in:l.anIn,out:l.anOut,inDur:l.inDur,outDur:l.outDur,feather:l.wpF??6,blinds:l.wpN||8};}
+  reg('layer.wipe','擦出／擦去轉場（線性、時鐘、圓形、從中間、百葉窗、方塊溶解）','layer, in（'+WP.map(x=>x[0]).join('/')+'/none）, out, inDur, outDur（秒）, feather（邊緣柔和 0-40）, blinds（百葉窗片數 3-40）',a=>set(a));
+  /* 屬性面板：選了擦出類時多柔和／片數兩個滑桿 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=C.layers.find(x=>x.id===C.sel);if(!l||!(KS.has(l.anIn)||KS.has(l.anOut)))return;const P=$('#props');if(!P)return;
+    const box=el('div','wpBox');box.innerHTML='<h4>擦出轉場細調</h4>';const rw=(lab,k,mn,mx,def,id)=>{const r=el('div','row');const L=el('label');L.textContent=lab;const i=el('input');i.type='range';i.min=mn;i.max=mx;i.value=l[k]??def;i.id=id;i.oninput=()=>{l[k]=+i.value;draw();};i.onchange=()=>commit();r.append(L,i);return r;};
+    box.append(rw('邊緣柔和','wpF',0,40,6,'aeWpF'));if(l.anIn==='blinds'||l.anOut==='blinds')box.append(rw('百葉窗片數','wpN',3,40,8,'aeWpN'));
+    const ref=P.querySelector('.cntBox,.kcBox,.apBox');ref?ref.before(box):P.append(box);};
+  window.aeWipe={set,WP,prog};
+})();
