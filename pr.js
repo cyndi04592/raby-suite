@@ -1157,7 +1157,7 @@ window.duckK=duckK;
   /* 快捷鍵：M 加標記、Shift+M 下一個、Alt+M 上一個；Shift+K 關鍵影格；Shift+F 定格 */
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||exporting||e.ctrlKey||e.metaKey)return;
     const k=rabyKey(e);
-    if(k==='m'){e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey)return jumpMarker(1);if(e.altKey)return jumpMarker(-1);try{addMarker(P.t);commit();toast('已在 '+tcStr(P.t)+' 加標記（Shift+M 跳到下一個，在尺上點兩下改名）');}catch(er){toast(er.message);}return;}
+    if(k==='m'&&!(e.altKey&&e.shiftKey)){e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey)return jumpMarker(1);if(e.altKey)return jumpMarker(-1);try{addMarker(P.t);commit();toast('已在 '+tcStr(P.t)+' 加標記（Shift+M 跳到下一個，在尺上點兩下改名）');}catch(er){toast(er.message);}return;}
     if(k==='k'&&e.shiftKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();try{const c=sel();kfCmd(c,'add');commit();toast('已記下關鍵影格');}catch(er){toast(er.message);}return;}
     if(k==='f'&&e.shiftKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();freeze({}).catch(er=>toast(er.message));return;}},true);
 })();
@@ -1326,7 +1326,7 @@ reg('audio.normalize','音量統一：把聲音片段調到差不多一樣大聲
   const KEYS=[[c=>c.text,'改字'],[c=>[c.start,c.track],'移動'],[c=>[c.in,c.dur,c.speed,c.trimL,c.trimR],'剪輯長度'],[c=>JSON.stringify(c.kf||null),'關鍵影格'],[c=>[c.x,c.y,c.scale,c.rot,c.fit,c.cropL,c.cropR,c.cropT,c.cropB],'位置大小'],
     [c=>[c.vol,c.mute,JSON.stringify(c.vk||null),JSON.stringify(c.duck||null),c.dlg,c.fadeIn,c.fadeOut],'聲音'],[c=>[c.br,c.ct,c.sa,c.tp,c.tn,c.hi,c.sh,JSON.stringify(c.lut||null),JSON.stringify(c.f||null),JSON.stringify(c.hsl||null)],'調色'],[c=>[c.inT,c.outT,c.tr,c.trD],'轉場'],[c=>JSON.stringify(c),'修改']];
   function label(a,b){if(!a)return'開始';let t=window.rabyHist?rabyHist.diff(a.clips,b.clips,c=>c.id,nm,KEYS):'編輯';if(t)return t;
-    if(a.w!==b.w||a.h!==b.h)return'改畫面比例';if(JSON.stringify(a.tracks)!==JSON.stringify(b.tracks))return'改軌道';return null;}
+    if(a.w!==b.w||a.h!==b.h)return'改畫面比例';if(JSON.stringify(a.tracks)!==JSON.stringify(b.tracks))return'改軌道';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}if(P._lbl){if(lab!==null)lab=P._lbl;P._lbl=null;}
     /* 標記、入出點等不在記錄裡的東西改了也算一步，所以只在連 sel 以外都一樣時才丟掉 */
     if(lab===null&&prev&&h!==prev&&h.sel===prev.sel){hist.pop();hi=hist.length-1;}else h.label=lab||'選取';window.rabyHist&&rabyHist.refresh();};
@@ -3495,4 +3495,61 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   reg('subclip.delete','刪掉子片段（時間軸上已經放的不受影響）','subclip',a=>{const s=findS(a.subclip);P.subs=P.subs.filter(x=>x!==s);touch();buildBin();return nr(true);});
   reg('bin.list','列出素材庫（資料夾、素材、子片段）','',()=>nr({bins:P.bins.slice(),media:P.media.filter(m=>!/^ts/.test(String(m.id))).map(m=>({id:m.id,name:nameOf(m),file:m.name,kind:m.kind,bin:m.bin||'',used:used(m.id)})),subs:P.subs.map(s=>({...s}))}));
   try{buildBin();}catch(e){}
+})();
+/* v353 標記面板＋標記顏色、範圍、備註（像剪輯軟體的「標記」面板）＋ Alt+← → 一格一格挪片段。
+   標記多 col（顏色）、d（長度秒，範圍標記）、note（備註）；尺上照顏色畫，有長度時畫一條色帶。面板 .mkPanPR：清單（點＝跳過去，點兩下名字改名）、顏色、長度、備註、刪除、篩選顏色、在播放頭加、全部複製成文字。
+   Alt+← / Alt+→＝選取的片段往前／往後挪一格（Shift 五格），不能蓋到同軌的片段；影片 1 會自動靠攏，所以不挪（提示）。 */
+(function(){
+  const COLS=[['','橘（預設）'],['#e5484d','紅'],['#e6c84a','黃'],['#46a758','綠'],['#3fc1c9','青'],['#3e7bfa','藍'],['#8e5cf7','紫'],['#e24fb6','粉紅'],['#ffffff','白']];
+  const colOf=v=>{if(v==null||v==='')return '';v=String(v);const f=COLS.find(c=>c[1]===v||c[1].startsWith(v)||c[0]===v.toLowerCase());if(f)return f[0];if(/^#[0-9a-f]{6}$/i.test(v))return v.toLowerCase();throw new Error('沒有這個顏色：'+v);};
+  const tol=()=>.5/P.fps;
+  const _dr=drawRuler;drawRuler=function(){_dr.apply(this,arguments);if(!P.markers||!P.markers.length)return;const sc=$('#tlScroll'),W=sc.clientWidth,x0=sc.scrollLeft,c=ruler.getContext('2d');
+    for(const m of P.markers){if(!m.col&&!(m.d>0)&&!m.note)continue;const x=m.t*P.pps-x0,x1=x+(m.d||0)*P.pps;if(x1<-60||x>W+4)continue;const col=m.col||'#ff9f2e';
+      if(m.d>0){c.fillStyle=col;c.globalAlpha=.45;c.fillRect(x,9,Math.max(2,x1-x),5);c.globalAlpha=1;c.fillRect(x1-1,4,2,10);}
+      if(m.col){c.fillStyle=col;c.beginPath();c.moveTo(x-5,0);c.lineTo(x+5,0);c.lineTo(x+5,8);c.lineTo(x,13);c.lineTo(x-5,8);c.closePath();c.fill();}
+      if(m.note){c.fillStyle='#fff';c.beginPath();c.arc(x,4,1.6,0,7);c.fill();}}};
+  function idxOf(a){const L=P.markers||[];if(a.index!=null){const m=L[(+a.index||1)-1];if(!m)throw new Error('沒有第 '+a.index+' 個標記');return m;}const t=a.at!=null?+a.at:P.t;const m=L.find(x=>Math.abs(x.t-t)<=Math.max(tol(),.05));if(!m)throw new Error('那裡沒有標記（用 index 或 at）');return m;}
+  function setMarker(m,a){const o={...m};if(a.name!=null)o.name=String(a.name).slice(0,40)||m.name;if(a.color!==undefined)o.col=colOf(a.color);if(a.dur!=null)o.d=Math.max(0,Math.min(3600,Math.round((+a.dur||0)*1000)/1000));if(a.note!=null)o.note=String(a.note).slice(0,500);if(a.to!=null)o.t=Math.round(clamp(+a.to,0,7200)*1000)/1000;
+    ['col','d','note'].forEach(k=>{if(!o[k])delete o[k];});P.markers=P.markers.map(x=>x===m?o:x).sort((p,q)=>p.t-q.t);return o;}
+  let pan=null,filt='';
+  function list(){if(!pan||pan.hidden)return;const box=pan.querySelector('.mkL');box.textContent='';const L=(P.markers||[]).map((m,i)=>[m,i]).filter(([m])=>!filt||(filt==='-'?!m.col:m.col===filt));
+    pan.querySelector('.mkN').textContent=`${(P.markers||[]).length} 個標記`+(filt?`（顯示 ${L.length} 個）`:'');
+    if(!L.length){const t=el('div','hint','還沒有標記。按 M 或下面的「在播放頭加」。');box.append(t);return;}
+    for(const[m,i]of L){const r=el('div','mkR');r.style.cssText='display:grid;grid-template-columns:16px 64px 1fr auto;gap:6px;align-items:center;padding:5px 4px;border-radius:6px;cursor:pointer;'+(Math.abs(m.t-P.t)<tol()?'background:var(--panel3,#333)':'');
+      const dot=el('span');dot.style.cssText=`width:12px;height:12px;border-radius:50%;background:${m.col||'#ff9f2e'}`;const tm=el('span','',tcStr(m.t)+(m.d>0?' +'+(Math.round(m.d*10)/10)+'s':''));tm.style.cssText='font-size:11px;opacity:.8;font-variant-numeric:tabular-nums';
+      const nm=el('span','',m.name);nm.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap';nm.title='點兩下改名';const x=el('button','','✕');x.title='刪掉';x.style.cssText='padding:0 6px';
+      r.append(dot,tm,nm,x);r.onclick=e=>{if(e.target===x)return;pause();seek(m.t);list();};nm.ondblclick=async()=>{const v=await rabyAsk('標記名稱',m.name);if(v==null||!v.trim())return;setMarker(m,{name:v.trim()});P._lbl='改標記';commit();list();};
+      x.onclick=()=>{P.markers=P.markers.filter(k=>k!==m);P._lbl='刪標記';commit();list();};
+      const det=el('div');det.style.cssText='grid-column:2/5;display:'+(m.note||i===openI?'flex':'none')+';gap:4px;flex-wrap:wrap;font-size:12px';
+      if(i===openI){const cs=el('select');COLS.forEach(([v,t])=>{const o=el('option','',t);o.value=v;if((m.col||'')===v)o.selected=true;cs.append(o);});cs.onchange=()=>{setMarker(m,{color:cs.value});P._lbl='改標記';commit();list();};
+        const du=el('input');du.type='number';du.min=0;du.step=.1;du.value=m.d||0;du.style.width='64px';du.title='長度（秒，0＝一個點）';du.onchange=()=>{setMarker(m,{dur:du.value});P._lbl='改標記';commit();list();};
+        const toPh=el('button','','長度到播放頭');toPh.onclick=()=>{if(P.t<=m.t)return toast('播放頭要在標記後面');setMarker(m,{dur:P.t-m.t});P._lbl='改標記';commit();list();};
+        const nt=el('textarea');nt.rows=2;nt.value=m.note||'';nt.placeholder='備註（給剪輯或客戶看）';nt.style.cssText='flex-basis:100%;resize:vertical';nt.addEventListener('keydown',e=>e.stopPropagation());nt.onchange=()=>{setMarker(m,{note:nt.value});P._lbl='改標記';commit();list();};
+        det.append(cs,du,el('span','','秒'),toPh,nt);}else if(m.note){const n=el('span','',m.note);n.style.cssText='opacity:.75;white-space:pre-wrap';det.append(n);}
+      const more=el('span','',i===openI?'▴':'▾');more.style.cssText='font-size:10px;opacity:.6;margin-left:4px';nm.append(more);more.onclick=e=>{e.stopPropagation();openI=openI===i?-1:i;list();};
+      box.append(r,det);}}
+  let openI=-1;
+  function ui(){if(!pan){pan=el('div','mkPanPR');pan.style.cssText='position:fixed;right:16px;top:90px;width:340px;max-height:72vh;display:flex;flex-direction:column;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;box-shadow:var(--sh3,0 8px 30px #0008);padding:10px;z-index:90;font-size:13px';
+      pan.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;font-weight:700">標記<button class="mkX">✕</button></div><div style="display:flex;gap:6px;align-items:center;margin:6px 0"><span class="mkN hint" style="flex:1;font-size:12px"></span><select class="mkF"></select></div><div class="mkL" style="overflow:auto;flex:1;min-height:40px"></div><div style="display:flex;gap:4px;margin-top:6px"><button class="mkAdd" style="flex:1">在播放頭加（M）</button><button class="mkCopy" style="flex:1">全部複製成文字</button></div>';
+      document.body.append(pan);const f=pan.querySelector('.mkF');[['','全部顏色'],['-','橘（沒設顏色）'],...COLS.slice(1)].forEach(([v,t])=>{const o=el('option','',t);o.value=v;f.append(o);});f.onchange=()=>{filt=f.value;list();};
+      pan.querySelector('.mkX').onclick=()=>{pan.hidden=true;};pan.querySelector('.mkAdd').onclick=()=>{try{runCmd('marker.add',{});commit();openI=P.markers.findIndex(m=>Math.abs(m.t-P.t)<tol());list();}catch(e){toast(e.message);}};
+      pan.querySelector('.mkCopy').onclick=async()=>{const s=text();try{await navigator.clipboard.writeText(s);toast('已複製 '+P.markers.length+' 個標記');}catch(e){await rabyAsk('複製這些文字',s,{multi:true});}};}
+    pan.hidden=false;list();}
+  function text(){return(P.markers||[]).map(m=>tcStr(m.t)+(m.d>0?'–'+tcStr(m.t+m.d):'')+'  '+m.name+(m.note?'：'+m.note.replace(/\n/g,' '):'')).join('\n');}
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(pan&&!pan.hidden)list();return r;};
+  const _rs=restore;restore=function(){const r=_rs.apply(this,arguments);if(pan&&!pan.hidden)list();return r;};
+  {const bm=$('#bMarker');if(bm){bm.oncontextmenu=e=>{e.preventDefault();ui();};const bp=el('button',bm.className,'標記清單');bp.id='bMarkers';bp.title='標記清單：顏色、範圍、備註（Shift+Alt+M）';bp.onclick=ui;bm.after(bp);}}
+  /* 片段一格一格挪 */
+  function nudge(n,ids){const L=(ids&&ids.length?ids.map(id=>P.clips.find(c=>c.id===id)):[sel()]).filter(Boolean);if(!L.length)throw new Error('先點選一段片段');const d=n/P.fps;let moved=0;
+    for(const c of L){if(c.track==='V1'&&!c.nest){toast('影片 1 會自動靠攏，不能單獨挪（要錯開請放到影片 2）');continue;}if(trackLocked(c))continue;const ns=Math.max(0,c.start+d);
+      const t={...c,start:ns},others=P.clips.filter(k=>k.id!==c.id&&k.track===c.track&&(k.nest||0)===(c.nest||0)&&!L.includes(k));if(overlaps(t,others)){toast('會蓋到同一條軌道的片段，挪不過去');continue;}c.start=Math.round(ns*1e6)/1e6;moved++;}
+    return moved;}
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||exporting)return;
+    if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();e.stopImmediatePropagation();try{const n=nudge((e.key==='ArrowLeft'?-1:1)*(e.shiftKey?5:1));if(n){P._lbl='挪動片段';commit();}}catch(er){toast(er.message);}return;}
+    if(e.altKey&&e.shiftKey&&!e.ctrlKey&&e.code==='KeyM'){e.preventDefault();e.stopImmediatePropagation();ui();}},true);
+  reg('marker.set','改標記：名稱、顏色、長度（範圍標記）、備註、時間','index（從 1）或 at（秒）, name, color（紅黃綠青藍紫粉紅白或色碼，空白＝預設橘）, dur（秒，0＝一個點）, note, to（搬到幾秒）',a=>{const m=idxOf(a);const o=setMarker(m,a);P._lbl='改標記';return{...o};});
+  reg('marker.panel','打開標記清單','',()=>{ui();return{nocommit:true,result:(P.markers||[]).length};});
+  reg('marker.text','標記清單變成文字（時間碼＋名稱＋備註）','',()=>({nocommit:true,result:text()}));
+  reg('clip.nudge','片段一格一格往前／往後挪（Alt+← →）','frames（負＝往前）, clips（id 陣列，預設選取的）',a=>{const n=nudge(Math.round(+a.frames||1),a.clips);if(!n)throw new Error('沒有挪到任何片段');P._lbl='挪動片段';return{moved:n};});
+  window.prMarkers={ui,setMarker,nudge,text};
 })();
