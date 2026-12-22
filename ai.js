@@ -498,7 +498,7 @@ function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(
     if(o.type==='text'&&tpOf(o))return(`<text ${at}><textPath href="#tp${tpOf(o).id}" startOffset="${o.po||0}%">${esc(o.text.replace(/\n/g,' '))}</textPath></text>`);
     if(o.type==='text')return(`<text ${at}>${tSpanList(o).map(q=>`<tspan ${Object.entries(q.a).map(([k,v])=>k+'="'+v+'"').join(' ')}>${esc(q.s||' ')}</tspan>`).join('')}</text>`);
     return(`<${tag} ${at}/>`);};
-    return W((o.ap||[]).map(q=>mk1(apAttrs(a,q))).join('')+mk1(a)+(hasWp(o)?`<path d="${wpD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:'')+(typeof hasArrow==='function'&&hasArrow(o)?`<path d="${arrowD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:''));}).join('\n  ');
+    return W((o.ap||[]).map(q=>mk1(apAttrs(a,q))).join('')+mk1(a)+(hasWp(o)?`<path d="${wpD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:'')+(window.aiDashSVG?aiDashSVG(o,a):'')+(typeof hasArrow==='function'&&hasArrow(o)?`<path d="${arrowD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:''));}).join('\n  ');
   const g=gradDefs();return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bd.w+bl*2}" height="${bd.h+bl*2}" viewBox="${bd.x-bl} ${bd.y-bl} ${bd.w+bl*2} ${bd.h+bl*2}">\n${g?'  <defs>'+g+'</defs>\n':''}${S.doc.bgOn?`  <rect x="${bd.x-bl}" y="${bd.y-bl}" width="${bd.w+bl*2}" height="${bd.h+bl*2}" fill="${S.doc.bg}"/>\n`:''}  ${body}\n</svg>\n`;}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
@@ -3888,4 +3888,50 @@ var aiThread=(function(){
   reg('object.envelope','用最上面的形狀當外框，把下面選的形狀、文字塞進去彎成那個形狀（文字會先轉外框）','objects（id 陣列，預設選取）、envelope（外框物件 id，預設＝選取裡最上面的封閉形狀）、keep（true＝外框形狀留著）、fidelity（每段曲線切幾份 1-12，預設自動）',a=>apply(a));
   window.aiEnvelope={apply,coons};
   const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('網格封套'));m[1].splice(i>=0?i+1:m[1].length,0,['封套：用最上面的形狀（塞進圓形、拱形…）','',()=>{try{const r=apply({});toast('已塞進外框形狀（'+r.objects+' 個物件），錨點可以再用直接選取調');}catch(e){toast(e.message);}}]);}
+})();
+/* v378 虛線對齊轉角和路徑結尾＋自訂虛線（像 Illustrator 線條面板的虛線：虛線、間隔最多三組，「對齊轉角和路徑結尾」）
+   o.stroke.dash 照舊是「線寬的倍數」逗號字串；o.stroke.dal＝對齊：把線照轉角（不平滑的錨點）和路徑兩端切成一段一段，
+   每段把虛線圖樣等比例伸縮成整數個，頭尾都是完整的虛線（轉角兩邊的虛線接成 L 形），沒有轉角的封閉路徑（圓）照整圈平均。
+   做法：spec 包一層把本體的線拿掉，另外畫一條「只有虛線那些小段」的線（toSVG 的 aiDashSVG、畫面 syncAp 包一層），所以 PDF 也是向量。 */
+(function(){
+  const pat=o=>{const st=o.stroke;if(!st||!st.dash)return null;const w=Math.max(.1,st.w||1),v=String(st.dash).split(',').map(Number).filter(x=>x>=0);if(v.length<2||!v.some(x=>x>0))return null;return(v.length%2?v.concat(v):v).map(x=>Math.max(x*w,.01));};
+  const on=o=>o&&o.stroke&&o.stroke.on&&o.stroke.dal&&pat(o)&&!o.stroke.al&&(o.type==='path'||o.type==='rect'||o.type==='ellipse')&&!(typeof hasWp==='function'&&hasWp(o));
+  const B=(a,b,t)=>{const m=1-t;return{x:m*m*m*a.x+3*m*m*t*a.ox+3*m*t*t*b.ix+t*t*t*b.x,y:m*m*m*a.y+3*m*m*t*a.oy+3*m*t*t*b.iy+t*t*t*b.y};};
+  const smooth=n=>{const ax=n.ix-n.x,ay=n.iy-n.y,bx=n.ox-n.x,by=n.oy-n.y,la=Math.hypot(ax,ay),lb=Math.hypot(bx,by);if(la<1e-6||lb<1e-6)return false;return (ax*bx+ay*by)/(la*lb)<-.996;};
+  function runs(s){/* 回傳每一段（轉角之間）的取樣點；closedRing＝整圈都平滑 */const n=s.nodes,N=n.length;if(N<2)return[];const seg=[];for(let i=0;i<N-1;i++)seg.push([i,i+1]);if(s.closed)seg.push([N-1,0]);
+    const samp=([a,b])=>{const A=n[a],C=n[b];const L=[];for(let k=0;k<=24;k++)L.push(B(A,C,k/24));return L;};
+    const cut=i=>!smooth(n[i]);/* 錨點 i 是轉角 */let start=0;if(s.closed){const c=seg.findIndex(([a])=>cut(a));if(c<0){const pts=[];seg.forEach((g,j)=>{const q=samp(g);pts.push(...(j?q.slice(1):q));});return[{pts,ring:true}];}start=c;}
+    const R=[];let cur=null;for(let j=0;j<seg.length;j++){const g=seg[(start+j)%seg.length];if(!cur||cut(g[0])&&(j>0||s.closed)){if(cur)R.push(cur);cur={pts:samp(g)};}else cur.pts.push(...samp(g).slice(1));}if(cur)R.push(cur);return R;}
+  function dashRun(r,P){const pts=r.pts,cl=[0];for(let i=1;i<pts.length;i++)cl.push(cl[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y));const L=cl[cl.length-1];if(L<1e-6)return'';
+    const T=P.reduce((x,y)=>x+y,0);let k,off=0;if(r.ring){const n=Math.max(1,Math.round(L/T));k=L/(n*T);off=-P[0]*k/2;}else{const n=Math.max(0,Math.round((L-P[0])/T));k=L/(n*T+P[0]);}
+    const at=d=>{d=Math.max(0,Math.min(L,d));let lo=0,hi=cl.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(cl[m]<=d)lo=m;else hi=m;}const t=(d-cl[lo])/((cl[hi]-cl[lo])||1);return{x:pts[lo].x+(pts[hi].x-pts[lo].x)*t,y:pts[lo].y+(pts[hi].y-pts[lo].y)*t,i:lo};};
+    const piece=(d0,d1)=>{if(d1-d0<1e-6)return'';const a=at(d0),b=at(d1);let s=`M${R1(a.x)} ${R1(a.y)}`;for(let i=a.i+1;i<=b.i;i++)if(cl[i]>d0&&cl[i]<d1)s+=`L${R1(pts[i].x)} ${R1(pts[i].y)}`;return s+`L${R1(b.x)} ${R1(b.y)}`;};
+    let d='',pos=off,i=0,guard=0;while(pos<L-1e-6&&guard++<20000){const len=P[i%P.length]*k;if(i%2===0){const a=Math.max(0,pos),b=Math.min(L,pos+len);if(b>a)d+=piece(a,b);}
+      pos+=len;i++;}
+    if(r.ring&&off<0){/* 最後一段接回開頭那半段 */}
+    return d;}
+  const R1=v=>Math.round(v*100)/100;
+  function dashD(o){const P=pat(o);if(!P)return'';const p=o.type==='path'?o:toPath(Object.assign({},o,{rot:0}));let d='';for(const s of p.subs||[])for(const r of runs(s))d+=dashRun(r,P);return d;}
+  const _spec=spec;spec=function(o){const r=_spec.apply(this,arguments);try{if(on(o)&&r&&r.a){Object.defineProperty(r.a,'__ds',{value:{stroke:r.a.stroke,w:r.a['stroke-width'],cap:r.a['stroke-linecap'],join:r.a['stroke-linejoin']},enumerable:false,configurable:true});r.a.stroke='none';delete r.a['stroke-dasharray'];}}catch(e){}return r;};
+  const esc2=v=>String(v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  window.aiDashSVG=function(o,a){if(!a||!a.__ds||!on(o))return'';const q=a.__ds;return `<path d="${dashD(o)}" fill="none" stroke="${esc2(q.stroke)}" stroke-width="${q.w}" stroke-linecap="${q.cap||'butt'}" stroke-linejoin="${q.join||'miter'}"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`;};
+  const _sa=syncAp;syncAp=function(o,e){_sa.apply(this,arguments);try{if(!on(o)||!V(o)||o.isMask||!e.parentNode)return;const{a}=spec(o),q=a.__ds;if(!q)return;
+    const c=sv('path',{d:dashD(o),fill:'none',stroke:q.stroke,'stroke-width':q.w,'stroke-linecap':q.cap||'butt','stroke-linejoin':q.join||'miter','data-id':o.id});if(o.opacity<1)c.setAttribute('opacity',o.opacity);if(a.transform)c.setAttribute('transform',a.transform);if(a.style)c.setAttribute('style',a.style);if(a.filter)c.setAttribute('filter',a.filter);
+    e.parentNode.insertBefore(c,e.nextSibling);const L=apEls.get(o.id)||[];L.push(c);apEls.set(o.id,L);}catch(er){}};
+  function setDash(a){const ids=a.objects||S.sel;const list=ids.map(byId).filter(o=>o&&o.stroke);if(!list.length)throw new Error('先選有線條的物件');
+    let dash=null;if(a.pattern!=null){const v=(Array.isArray(a.pattern)?a.pattern:String(a.pattern).split(/[,，\s]+/)).filter(x=>x!=='').map(Number);if(!v.length)dash='';else{if(v.some(x=>!(x>=0))||v.length>6)throw new Error('虛線用「虛線, 間隔」最多三組（6 個數字），單位是畫布像素');if(!v.some(x=>x>0))throw new Error('虛線長度不能全部是 0');dash=v;}}
+    list.forEach(o=>{if(dash!=null){const w=Math.max(.1,o.stroke.w||1);o.stroke.dash=dash===''?'':dash.map(x=>Math.round(x/w*1000)/1000).join(',');if(dash!=='')o.stroke.on=true;}
+      if(a.align!=null){if(a.align)o.stroke.dal=1;else delete o.stroke.dal;}
+      if(a.cap!=null){if(!['butt','round','square'].includes(a.cap))throw new Error('端點用 butt／round／square');o.stroke.cap=a.cap;}});
+    S._lbl='虛線';return list.map(o=>({id:o.id,dash:o.stroke.dash,align:!!o.stroke.dal,px:o.stroke.dash?o.stroke.dash.split(',').map(x=>Math.round(x*o.stroke.w*100)/100):[]}));}
+  reg('stroke.dash','虛線：自訂虛線和間隔（畫布像素，最多三組），對齊轉角和路徑結尾','pattern（"12, 6" 或 [12,6,2,6]；空白＝實線）, align（true＝對齊轉角和路徑結尾）, cap（butt/round/square）, objects',a=>{const r=setDash(a);commit();return r;});
+  /* 介面：外框段落「粗細」那列後面加一列 */
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);try{const P=$('#props')||document.getElementById('props');const o=S.sel.length===1&&byId(S.sel[0]);if(!P||!o||!o.stroke||P.querySelector('.dashBox'))return r;
+    const rows=[...P.querySelectorAll('.row,div')].filter(d=>d.firstChild&&d.firstChild.textContent==='粗細');const host=rows[0];if(!host)return r;
+    const b=document.createElement('div');b.className='dashBox';b.style.cssText='display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;margin:4px 0';
+    const w=Math.max(.1,o.stroke.w||1),cur=o.stroke.dash?o.stroke.dash.split(',').map(x=>Math.round(x*w*100)/100).join(', '):'';
+    b.innerHTML=`<span>自訂虛線</span><input id="aiDashPat" placeholder="虛線, 間隔（像素）" style="width:118px" value="${cur}"><label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="aiDashAl"${o.stroke.dal?' checked':''}>對齊轉角和路徑結尾</label>`;
+    host.after(b);const ip=b.querySelector('#aiDashPat');const go=()=>{try{setDash({pattern:ip.value});commit();buildProps();}catch(e){toast(e.message);}};ip.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go();}};ip.onchange=go;
+    b.querySelector('#aiDashAl').onchange=e=>{try{if(e.target.checked&&!o.stroke.dash)setDash({pattern:[Math.round(w*4),Math.round(w*2)]});setDash({align:e.target.checked});commit();buildProps();}catch(er){toast(er.message);}};}catch(e){}return r;};
+  window.aiDash={dashD,on,set:setDash};
 })();
