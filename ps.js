@@ -3944,3 +3944,62 @@ var drawCrop;
       if(l.tp&&l.tp.k==='path')P.append(uiRow('位置 %',uiRange(l,()=>(l.tp||{}).off??50,v=>{if(l.tp)l.tp={...l.tp,off:v};},0,100,1)));}
     return _at.apply(this,arguments);};
 })();
+/* v280：框架工具（K）。拖一個矩形或橢圓的「照片框」，把照片放進去會自動填滿裁進框裡；拖框＝框和照片一起動；
+   點兩下框裡的照片＝只移照片（調整裁切位置）；把照片檔拖到框上＝直接放進那個框。框＝形狀圖層 ph:true，照片＝剪裁在它上面的圖片圖層。 */
+(function(){
+  const FR={shape:'rect'};let pre=null,mk=null;
+  const isFrame=l=>l&&l.type==='shape'&&l.ph;
+  function contents(f){const out=[];let i=idxOf(f)+1;while(i<S.layers.length&&S.layers[i].clip&&S.layers[i].type!=='group'){out.push(S.layers[i]);i++;}return out;}
+  function frameOf(l){if(!l||!l.clip)return null;let i=idxOf(l)-1;while(i>=0&&S.layers[i].clip&&S.layers[i].type!=='group')i--;const b=S.layers[i];return isFrame(b)?b:null;}
+  function natSize(l){const b=l.bmp||(l.so&&l.so.src);return b?{w:b.width,h:b.height}:{w:l.w,h:l.h};}
+  function fitIn(f,mode){contents(f).filter(c=>c.type==='image').forEach(c=>{const n=natSize(c);if(mode!=='center'){const s=(mode==='fit'?Math.min:Math.max)(f.w/n.w,f.h/n.h);c.w=n.w*s;c.h=n.h*s;}c.x=f.x;c.y=f.y;c.rot=f.rot;});}
+  function clear(f){contents(f).forEach(c=>{S.layers.splice(idxOf(c),1);if(typeof cache!=='undefined'&&cache.delete)cache.delete(c.id);});}
+  function makeFrame(x,y,w,h,shape){const n=S.layers.filter(isFrame).length+1;const l=newLayer('shape',{kind:shape==='ellipse'?'ellipse':'rect',fill:'#d5d6dc',fillOn:true,stroke:'#000000',strokeW:0,radius:0,x,y,w:Math.max(2,w),h:Math.max(2,h)});l.ph=true;l.name='框 '+n;addAbove(l);return l;}
+  /* 放照片：選到框裡的照片也算選到框；框裡原本的照片先拿掉（換照片） */
+  const _ai=addImage;addImage=function(img,name){let s=sel();const f=isFrame(s)?s:frameOf(s);if(f){if(S.sel!==f.id){S.sel=f.id;S.multi=[];}clear(f);}const r=_ai.apply(this,arguments);if(f){const c=contents(f);fitIn(f,'fill');if(c.length){buildLayers();dirty();}}return r;};
+  async function imgFrom(a){if(a.file)return{im:await decodeFile(a.file),name:a.file.name.replace(/\.[^.]+$/,'')};if(!a.url)throw new Error('要給 url 或 file');const b=await (await fetch(a.url)).blob();const im=await createImageBitmap(b);return{im,name:String(a.name||a.url.split('/').pop().replace(/\.[^.]+$/,''))};}
+  function findFrame(v){if(v==null||v==='selected'){const s=sel();const f=isFrame(s)?s:frameOf(s);if(!f)throw new Error('沒有選到照片框');return f;}const f=S.layers.find(x=>isFrame(x)&&(x.id===+v||x.name===v));if(!f)throw new Error('找不到照片框：'+v);return f;}
+  function frameAt(p){for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if(!isFrame(l)||!l.visible||l.locked)continue;const q=rot({x:p.x-l.x,y:p.y-l.y},-l.rot);if(l.kind==='ellipse'?(q.x*q.x)/(l.w*l.w/4)+(q.y*q.y)/(l.h*l.h/4)<=1:Math.abs(q.x)<=l.w/2&&Math.abs(q.y)<=l.h/2)return l;}return null;}
+  /* 畫面：拖曳中的框、空框的叉叉 */
+  const _dp=drawPatch;drawPatch=function(c){const r=_dp.apply(this,arguments);try{c.save();c.setTransform(1,0,0,1,0,0);
+      if(mk){const a=toScr({x:mk.x0,y:mk.y0}),b=toScr({x:mk.x1,y:mk.y1});c.strokeStyle='#4da3ff';c.lineWidth=1.5;c.setLineDash([5,4]);c.beginPath();if(FR.shape==='ellipse')c.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.abs(b.x-a.x)/2,Math.abs(b.y-a.y)/2,0,0,7);else c.rect(a.x,a.y,b.x-a.x,b.y-a.y);c.stroke();}
+      S.layers.forEach(l=>{if(!isFrame(l)||!l.visible||contents(l).length)return;const P=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{const q=rot({x:u*l.w/2,y:v*l.h/2},l.rot);return toScr({x:l.x+q.x,y:l.y+q.y});});c.strokeStyle='#8a8d99';c.lineWidth=1;c.setLineDash([]);c.beginPath();c.moveTo(P[0].x,P[0].y);c.lineTo(P[2].x,P[2].y);c.moveTo(P[1].x,P[1].y);c.lineTo(P[3].x,P[3].y);c.stroke();});
+      c.restore();}catch(e){}return r;};
+  const tip='照片框 (K)',hint='拖曳畫一個照片框（Shift＝正方／正圓），再把照片拖進框裡或點兩下框選照片';
+  const ic='<rect x="3.5" y="3.5" width="13" height="13" rx="1"/><path d="M3.5 3.5l13 13M16.5 3.5l-13 13" stroke-width="1"/>';
+  TOOLS.push(['frame','',tip]);ICON.frame=ic;LABEL.frame='照片框';if(typeof HINTS!=='undefined')HINTS.frame=hint;
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="line"]')||tb.querySelector('button[data-t="ellipse"]'));if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>照片框</span>';b.dataset.t='frame';b.title=tip+'：'+hint;b.append(el('i','kb','K'));b.onclick=()=>{setTool('frame');toast(hint);};after?after.after(b):tb.append(b);}
+  const opt=$('#opt'),box=el('span');box.id='frOpt';box.style.cssText='display:none;gap:8px;align-items:center';box.innerHTML='<label>形狀 <select id="frShape"><option value="rect">矩形</option><option value="ellipse">橢圓</option></select></label>';if(opt){const g=opt.querySelector('.grow');opt.insertBefore(box,g||null);}
+  box.querySelector('#frShape').onchange=e=>{FR.shape=e.target.value;e.target.blur();};
+  const _st=setTool;setTool=function(t){_st.apply(this,arguments);box.style.display=t==='frame'?'inline-flex':'none';if(t==='frame'){view.style.cursor='crosshair';$('#sHint')&&($('#sHint').textContent=hint);}};
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='frame'||e.button||(typeof spaceDown!=='undefined'&&spaceDown))return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);mk={x0:p.x,y0:p.y,x1:p.x,y1:p.y};
+    const mv=ev=>{const q=toDoc(ev);let dx=q.x-mk.x0,dy=q.y-mk.y0;if(ev.shiftKey){const m=Math.max(Math.abs(dx),Math.abs(dy));dx=Math.sign(dx||1)*m;dy=Math.sign(dy||1)*m;}mk.x1=mk.x0+dx;mk.y1=mk.y0+dy;dirty();};
+    const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);const m=mk;mk=null;let w=Math.abs(m.x1-m.x0),h=Math.abs(m.y1-m.y0);let cx=(m.x0+m.x1)/2,cy=(m.y0+m.y1)/2;
+      if(w*S.zoom<6||h*S.zoom<6){w=Math.min(S.doc.w,S.doc.h)*.3;h=w;cx=m.x0;cy=m.y0;}const f=makeFrame(cx,cy,w,h,FR.shape);S._lbl='新增照片框';commit();buildProps();dirty();};
+    addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;if(e.key.toLowerCase()!=='k')return;e.preventDefault();e.stopImmediatePropagation();setTool('frame');toast(hint);},true);
+  /* 移動工具：點框裡的照片＝框和照片一起移（除非已經點兩下選到那張照片）；點框也一樣帶著照片 */
+  let before=null;view.addEventListener('pointerdown',()=>{before=S.sel;},true);
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='move'||!drag||drag.mode!=='move')return;const l=sel();if(!l)return;let f=isFrame(l)?l:null;
+    if(!f){const ff=frameOf(l);if(ff&&before!==l.id&&!ff.locked){f=ff;S.sel=f.id;S.multi=[];buildLayers();buildProps();}}if(!f)return;
+    const have=new Set((drag.others||[]).map(r=>r.o));drag.l0={x:f.x,y:f.y};drag.others=(drag.others||[]).concat(contents(f).filter(c=>!have.has(c)&&!c.locked).map(o=>({o,x:o.x,y:o.y})));drag.dup=false;});
+  view.addEventListener('dblclick',e=>{if(S.tool!=='move')return;const s=sel();const f=frameAt(toDoc(e));if(!f)return;const c=contents(f).filter(x=>x.type==='image');if(!c.length)return;e.stopImmediatePropagation();select(c[c.length-1].id);toast('現在拖曳只會移動框裡的照片（調整裁切位置），點框外面回到整個框');},true);
+  /* 把照片檔拖到框上 */
+  addEventListener('drop',e=>{const fs=e.dataTransfer&&[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name));if(!fs||!fs.length)return;const r=view.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
+    const f=frameAt(toDoc(e));if(!f)return;e.preventDefault();e.stopImmediatePropagation();if(typeof dragN!=='undefined')dragN=0;const d=$('#drop');if(d)d.style.display='none';S.sel=f.id;S.multi=[];loadImageFile(fs[0]);},true);
+  /* 屬性面板 */
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);try{const l=sel();const f=isFrame(l)?l:frameOf(l);if(!f)return r;const P=$('#props');if(!P)return r;const c=contents(f);
+      const h=el('h4','','照片框');const b=el('div','btns');const go=(m,lab)=>{fitIn(f,m);S._lbl=lab;commit();};
+      if(c.length){b.append(uiBtn('填滿框',()=>go('fill','照片填滿框'),'照片放大到蓋滿框，多的裁掉'),uiBtn('整張放進框',()=>go('fit','照片整張放進框'),'整張照片都看得到，旁邊可能留空'),uiBtn('置中',()=>go('center','照片置中'),'照片大小不變，移到框的中間'));
+        b.append(uiBtn(isFrame(l)?'只移照片':'選整個框',()=>{select(isFrame(l)?c[c.length-1].id:f.id);},'切換：拖曳時只移照片，或框和照片一起移'),uiBtn('拿掉照片',()=>{clear(f);S.sel=f.id;S._lbl='拿掉框裡的照片';commit();buildProps();},'框留著，照片拿掉'));}
+      if(!isFrame(l)){const pb=uiBtn('換照片…',()=>$('#fImg').click(),'選一張照片換掉框裡這張');b.prepend(pb);}
+      const hint=el('div','hint',c.length?'拖曳＝框和照片一起移；點兩下照片＝只移照片。':'把照片檔拖到框上，或點兩下框選照片。');hint.style.cssText='font-size:12px;opacity:.7;margin:4px 0';
+      const first=P.querySelector('h4');if(isFrame(l)){const old=[...P.querySelectorAll('h4')].find(x=>x.textContent==='照片位置');if(old){old.after(b,hint);old.textContent='照片框';}else P.prepend(h,b,hint);}else{first?first.before(h,b,hint):P.append(h,b,hint);}}catch(e){console.warn(e);}return r;};
+  reg('frame.add','新增照片框','x, y, w, h（畫布像素，x y 是中心；不給＝畫面中間 30%）, shape（rect／ellipse）, url（順便放照片）, fit（fill／fit）',async a=>{const W=S.doc.w,H=S.doc.h,w=+a.w||Math.min(W,H)*.3,h=+a.h||w;const f=makeFrame(a.x!=null?+a.x:W/2,a.y!=null?+a.y:H/2,w,h,a.shape);S.sel=f.id;S.multi=[];
+    if(a.url||a.file){const {im,name}=await imgFrom(a);addImage(im,name);if(a.fit)fitIn(f,a.fit);}S._lbl='新增照片框';commit();buildProps();return{id:f.id,name:f.name};});
+  reg('frame.place','把照片放進框','frame（id 或名字，不給＝選取的）, url 或 file, fit（fill 預設／fit）',async a=>{const f=findFrame(a.frame);S.sel=f.id;S.multi=[];const {im,name}=await imgFrom(a);addImage(im,name);if(a.fit&&a.fit!=='fill'){fitIn(f,a.fit);}S._lbl='放照片進框';commit();buildProps();return{frame:f.id,content:contents(f).map(c=>c.id)};});
+  reg('frame.fit','照片在框裡的大小','frame, mode（fill 填滿／fit 整張放進／center 置中）',a=>{const f=findFrame(a.frame);if(!contents(f).length)throw new Error('這個框還沒有照片');fitIn(f,a.mode||'fill');S._lbl='調整框裡的照片';});
+  reg('frame.clear','拿掉框裡的照片','frame',a=>{const f=findFrame(a.frame);clear(f);S.sel=f.id;S._lbl='拿掉框裡的照片';});
+  reg('frame.list','列出照片框','',()=>({nocommit:true,result:S.layers.filter(isFrame).map(f=>({id:f.id,name:f.name,shape:f.kind,x:Math.round(f.x),y:Math.round(f.y),w:Math.round(f.w),h:Math.round(f.h),content:contents(f).map(c=>c.id)}))}));
+  window.psFrame={contents,frameOf,fitIn,frameAt,makeFrame};
+})();
