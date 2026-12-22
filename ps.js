@@ -3895,3 +3895,52 @@ var drawCrop;
   reg('animation.list','逐格動畫：列出每一格','',()=>({frames:A0().frames.map((f,i)=>({index:i+1,delay:f.d,visible:S.layers.filter(l=>{const o=f.L[l.id];return o&&o.visible;}).map(l=>l.name)})),loop:A0().loop||0,current:cur+1}));
   reg('animation.exportGif','逐格動畫：匯出 GIF','scale（大小倍數，預設長邊最多 1080）, name, noDownload',async a=>{const r=await exportGif({scale:+a.scale||0,name:a.name,noDownload:a.noDownload});return r;});
 })();
+/* v275 文字沿路徑（圓形徽章字、沿著鋼筆畫的線排字）：文字圖層 l.tp={k:'circle'|'path',r（圓半徑，畫布像素）,flip（圓的下半圈、由左往右讀）,off（圓：角度位移度數；路徑：位置 %）,pts（路徑點，相對圖層中心）,closed}（每次換新物件）。
+   measureText 包一層：l.w／l.h＝圓或路徑的外框（中心 l.x,l.y 不動）；source 包一層：每個字量寬度，沿著路徑（取樣成折線）放在對應長度、轉到切線方向，字距 ls 加在每個字後面。
+   字還能改（屬性面板打字）；畫面上直接打字改成在右邊文字框打。 */
+(function(){
+  const TC=new Map();
+  function bez(a,b,t){const c1=a.o||a,c2=b.i||b,u=1-t;return{x:u*u*u*a.x+3*u*u*t*c1.x+3*u*t*t*c2.x+t*t*t*b.x,y:u*u*u*a.y+3*u*u*t*c1.y+3*u*t*t*c2.y+t*t*t*b.y};}
+  function polyOf(l){const T=l.tp,P=[];if(T.k==='circle'){const fl=!!T.flip,r=T.r+(fl?l.size*.75:0),c=((fl?90:-90)+(T.off||0))*Math.PI/180,N=240;
+      for(let i=0;i<=N;i++){const a=fl?c+Math.PI-i/N*2*Math.PI:c-Math.PI+i/N*2*Math.PI;P.push({x:Math.cos(a)*r,y:Math.sin(a)*r});}return{P,closed:true};}
+    const pts=T.pts||[];for(let i=1;i<pts.length;i++)for(let k=0;k<=24;k++){if(k===0&&i>1)continue;P.push(bez(pts[i-1],pts[i],k/24));}
+    if(T.closed&&pts.length>2)for(let k=1;k<=24;k++)P.push(bez(pts[pts.length-1],pts[0],k/24));return{P,closed:!!T.closed};}
+  function cum(P){const L=[0];for(let i=1;i<P.length;i++)L.push(L[i-1]+Math.hypot(P[i].x-P[i-1].x,P[i].y-P[i-1].y));return L;}
+  function at(P,L,s,closed){const tot=L[L.length-1];if(closed){s=((s%tot)+tot)%tot;}
+    if(s<0){const a=Math.atan2(P[1].y-P[0].y,P[1].x-P[0].x);return{x:P[0].x+Math.cos(a)*s,y:P[0].y+Math.sin(a)*s,a};}
+    if(s>tot){const n=P.length,a=Math.atan2(P[n-1].y-P[n-2].y,P[n-1].x-P[n-2].x);return{x:P[n-1].x+Math.cos(a)*(s-tot),y:P[n-1].y+Math.sin(a)*(s-tot),a};}
+    let lo=0,hi=L.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(L[m]<=s)lo=m;else hi=m;}const seg=L[hi]-L[lo]||1,t=(s-L[lo])/seg,a=Math.atan2(P[hi].y-P[lo].y,P[hi].x-P[lo].x);return{x:P[lo].x+(P[hi].x-P[lo].x)*t,y:P[lo].y+(P[hi].y-P[lo].y)*t,a};}
+  function box(l){const T=l.tp;if(T.k==='circle'){const R=T.r+l.size*1.05;return{w:R*2,h:R*2};}const{P}=polyOf(l);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;P.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+    return{w:Math.max(2,2*Math.max(Math.abs(x0),Math.abs(x1))+l.size*2),h:Math.max(2,2*Math.max(Math.abs(y0),Math.abs(y1))+l.size*2)};}
+  /* 每個字的位置（相對圖層中心）：[{ch,x,y,a}] */
+  function glyphs(l){mctx.font=fontStr(l);try{mctx.letterSpacing='0px';}catch(e){}const chars=[...String(l.text||'').replace(/\n/g,' ')],ws=chars.map(c=>mctx.measureText(c).width),ls=l.ls||0;
+    const tot=ws.reduce((a,b)=>a+b,0)+ls*Math.max(0,chars.length-1);const{P,closed}=polyOf(l),L=cum(P),len=L[L.length-1];if(len<1)return[];
+    let s0;if(l.tp.k==='circle')s0=len/2-tot/2;else{const c=len*((l.tp.off??50)/100);s0=l.align==='left'?c:l.align==='right'?c-tot:c-tot/2;}
+    const out=[];let acc=0;chars.forEach((ch,i)=>{const m=s0+acc+ws[i]/2,p=at(P,L,m,closed);out.push({ch,x:p.x,y:p.y,a:p.a,w:ws[i]});acc+=ws[i]+ls;});return out;}
+  const _mt=measureText;measureText=function(l){if(!l||l.type!=='text'||!l.tp)return _mt.apply(this,arguments);const b=box(l);l.w=Math.ceil(b.w);l.h=Math.ceil(b.h);};
+  const _src=source;source=function(l){if(!l||l.type!=='text'||!l.tp)return _src.apply(this,arguments);const pad=Math.ceil(l.strokeW+l.size*.3),key=JSON.stringify([l.text,l.font,l.size,l.weight,l.italic,l.color,l.stroke,l.strokeW,l.align,l.ls,l.tp,l.w,l.h,RS]);
+    let c=TC.get(l.id);if(!c||c.key!==key){const q=RS,cv=mk((l.w+pad*2)*q,(l.h+pad*2)*q),x=cv.getContext('2d');x.scale(q,q);x.translate(pad+l.w/2,pad+l.h/2);x.font=fontStr(l);x.textAlign='center';x.textBaseline='alphabetic';x.lineJoin='round';
+      const G=glyphs(l);const put=f=>G.forEach(g=>{x.save();x.translate(g.x,g.y);x.rotate(g.a);f(g.ch);x.restore();});
+      if(l.strokeW>0){x.lineWidth=l.strokeW*2;x.strokeStyle=l.stroke;put(ch=>x.strokeText(ch,0,0));}x.fillStyle=l.color;put(ch=>x.fillText(ch,0,0));c={key,cv,pad};TC.set(l.id,c);if(TC.size>60)TC.delete(TC.keys().next().value);}
+    return{cv:c.cv,dw:l.w+c.pad*2,dh:l.h+c.pad*2};};
+  LKEYS.unshift([l=>l.tp?JSON.stringify(l.tp):'','文字沿路徑']);
+  const _ie=inlineEdit;inlineEdit=function(l){if(l&&l.tp){const p=$('#pText');if(p){p.focus();p.setSelectionRange(p.value.length,p.value.length);}toast('沿路徑的文字請在右邊的文字框打字');return;}return _ie.apply(this,arguments);};
+  function setTP(l,a){if(!l||l.type!=='text')throw new Error('請先選文字圖層');if(a.path==='none'||a.off===true){l.tp=null;delete l.tp;measureText(l);dirty();return{off:true};}
+    if(l.vt)throw new Error('直排文字不能沿路徑');if(l.tw)l.tw=null;
+    let T=l.tp?{...l.tp}:null;const kind=a.path||(T?T.k:'circle');
+    if(kind==='circle'||kind==='top'||kind==='bottom'){const r0=T&&T.k==='circle'?T.r:Math.max(l.size*1.5,Math.round(Math.max(l.w,l.size*4)/2));T={k:'circle',r:a.radius!=null?Math.max(4,+a.radius):r0,flip:a.flip!=null?!!a.flip:kind==='bottom'?true:kind==='top'?false:!!(T&&T.flip),off:a.offset!=null?+a.offset:(T&&T.k==='circle'?T.off||0:0)};}
+    else if(kind==='path'||kind==='pen'){let src=null;const ps=S.doc.paths||[];if(a.points){src={pts:a.points.map(p=>Array.isArray(p)?{x:+p[0],y:+p[1]}:p),closed:!!a.closed};}
+      else if(a.pathId!=null||a.pathName){src=ps.find(p=>p.id===+a.pathId||p.name===a.pathName);}else if(S.pen&&S.pen.pts&&S.pen.pts.length>1)src={pts:S.pen.pts,closed:!!S.pen.closed};else src=ps[ps.length-1];
+      if(!src&&T&&T.k==='path'){T={...T,off:a.offset!=null?+a.offset:T.off};}
+      else{if(!src||!src.pts||src.pts.length<2)throw new Error('先用鋼筆（P）畫一條路徑');let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const all=[];src.pts.forEach(p=>{all.push(p);if(p.i)all.push(p.i);if(p.o)all.push(p.o);});all.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+        const cx=(x0+x1)/2,cy=(y0+y1)/2,rel=p=>p?{x:p.x-cx,y:p.y-cy}:null;T={k:'path',pts:src.pts.map(p=>({x:p.x-cx,y:p.y-cy,i:rel(p.i),o:rel(p.o)})),closed:!!src.closed,off:a.offset!=null?+a.offset:50};l.x=cx;l.y=cy;l.rot=0;}}
+    else throw new Error('沒有這種路徑：circle、top、bottom、path');
+    l.tp=T;measureText(l);dirty();return{kind:T.k,w:l.w,h:l.h};}
+  window.psTextPath={setTP,glyphs};
+  reg('text.path','文字沿路徑：排成圓形（徽章字）或沿著鋼筆畫的路徑','layer, path（top 圓的上半圈／bottom 下半圈由左往右讀／circle／path 沿鋼筆路徑／none 取消）, radius（圓半徑，畫布像素）, offset（圓：轉幾度；路徑：位置 %）, flip, pathId 或 pathName（不給＝目前鋼筆畫的或最後一條路徑）, points（[[x,y]…] 畫布座標，直接給點）, closed',a=>{const l=a.layer!=null?S.layers.find(k=>k.id===+a.layer||k.name===a.layer):sel();S._lbl='文字沿路徑';return setTP(l,a);});
+  const _at=aiTextRow;aiTextRow=function(P,l){if(l&&l.type==='text'&&!l.vt){const cur=()=>!l.tp?'none':l.tp.k==='circle'?(l.tp.flip?'bottom':'top'):'path';
+      const s=uiSelect(l,cur,v=>{try{setTP(l,{path:v});}catch(e){toast(e.message);}buildProps();},[['none','不要（一般排法）'],['top','圓形上半圈（徽章）'],['bottom','圓形下半圈（由左往右讀）'],['path','沿著鋼筆畫的路徑']]);s.id='psTp';P.append(uiRow('沿路徑',s));
+      if(l.tp&&l.tp.k==='circle'){P.append(uiRow('半徑',uiRange(l,()=>(l.tp||{}).r||0,v=>{if(l.tp){l.tp={...l.tp,r:v};measureText(l);}},10,Math.max(800,Math.round(Math.max(S.doc.w,S.doc.h)/2)),1)));P.append(uiRow('轉動',uiRange(l,()=>(l.tp||{}).off||0,v=>{if(l.tp)l.tp={...l.tp,off:v};},-180,180,1)));}
+      if(l.tp&&l.tp.k==='path')P.append(uiRow('位置 %',uiRange(l,()=>(l.tp||{}).off??50,v=>{if(l.tp)l.tp={...l.tp,off:v};},0,100,1)));}
+    return _at.apply(this,arguments);};
+})();
