@@ -4873,3 +4873,67 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   reg('export.text','轉成純文字、Markdown 或網頁（照字級猜標題、清單）','format（txt／md／html）, pages（可省略＝全部）, pageBreaks（false＝不標頁）, name, noDownload（回傳 text）',async a=>({nocommit:true,result:await pdfToText(a||{})}));
   window.pdfToText=pdfToText;
 })();
+
+/* v368 填寫與簽署的快速符號（像填寫與簽署工具列的 ✓ ✗ ● ─ ◯ 和日期、縮寫）：給沒有表單欄位的 PDF（掃描的申請表、合約）直接在格子上打勾、畫圈、寫日期。
+   記號 {k:'fsym',t:'check'|'cross'|'dot'|'line'|'ring',cx,cy,w,h,a,color,lr（線粗＝短邊×lr）}，匯出成頁面裡的向量（不是留言，印出來、每種閱讀器都一樣）；
+   日期、縮寫用一般文字記號（缺的字照原本補字）。點一下放、拖動、拉右下角改大小、Delete 刪，跟其他記號一樣。 */
+(function(){
+  const KEY='raby_pdf_fsym';const D={t:'check',color:'#000000',fmt:'ymd',ini:''};
+  const cfg=()=>{try{return Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return Object.assign({},D);}};let C=cfg();const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(C));}catch(e){}};
+  const TYPES={check:'✓ 打勾',cross:'✗ 打叉',dot:'● 圓點',line:'─ 橫線',ring:'◯ 圈起來'};
+  /* 符號的形狀：單位框 [-.5,.5]，y 往上（PDF 方向） */
+  function geo(m){const w=m.w,h=m.h,lw=Math.max(.4,Math.min(w,h)*(m.lr||.14));
+    if(m.t==='check')return{lw,lines:[[[-.40*w,.02*h],[-.12*w,-.30*h],[.42*w,.38*h]]]};
+    if(m.t==='cross')return{lw,lines:[[[-.36*w,-.36*h],[.36*w,.36*h]],[[-.36*w,.36*h],[.36*w,-.36*h]]]};
+    if(m.t==='line')return{lw,lines:[[[-.5*w+lw/2,0],[.5*w-lw/2,0]]]};
+    if(m.t==='dot')return{lw,dot:Math.min(w,h)*.32};
+    return{lw,ring:{rx:w/2-lw/2,ry:h/2-lw/2}};}
+  /* 橢圓用四段貝茲 */
+  const K=.5523;function ellOps(rx,ry,f){return`${f(rx)} 0 m ${f(rx)} ${f(ry*K)} ${f(rx*K)} ${f(ry)} 0 ${f(ry)} c ${f(-rx*K)} ${f(ry)} ${f(-rx)} ${f(ry*K)} ${f(-rx)} 0 c ${f(-rx)} ${f(-ry*K)} ${f(-rx*K)} ${f(-ry)} 0 ${f(-ry)} c ${f(rx*K)} ${f(-ry)} ${f(rx)} ${f(-ry*K)} ${f(rx)} 0 c h`;}
+  function pdfOps(m){const g=geo(m),col=cssRgb(m.color||'#000').map(fx).join(' ');let s=`q ${mtx(markM(m))} cm ${col} RG ${col} rg ${fx(g.lw)} w 1 J 1 j\n`;
+    if(g.lines)for(const l of g.lines)s+=l.map((p,i)=>`${fx(p[0])} ${fx(p[1])} ${i?'l':'m'}`).join(' ')+' S\n';
+    if(g.dot)s+=ellOps(g.dot,g.dot,fx)+' f\n';if(g.ring)s+=ellOps(g.ring.rx,g.ring.ry,fx)+' S\n';return s+'Q\n';}
+  function cvDraw(x,m){const g=geo(m);x.strokeStyle=x.fillStyle=m.color||'#000';x.lineWidth=g.lw;x.lineCap='round';x.lineJoin='round';
+    if(g.lines)for(const l of g.lines){x.beginPath();l.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.stroke();}
+    if(g.dot){x.beginPath();x.ellipse(0,0,g.dot,g.dot,0,0,Math.PI*2);x.fill();}if(g.ring){x.beginPath();x.ellipse(0,0,Math.max(.1,g.ring.rx),Math.max(.1,g.ring.ry),0,0,Math.PI*2);x.stroke();}}
+  const _mo=marksOps;marksOps=async function(W,it){let s=await _mo.apply(this,arguments);for(const m of it.marks||[])if(m.k==='fsym')s+=pdfOps(m);return s;};
+  const _dm=drawMarkCanvas;drawMarkCanvas=function(ctx,base,m){if(m.k!=='fsym')return _dm.apply(this,arguments);const M=mmul(markM(m),base);ctx.save();ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);cvDraw(ctx,m);ctx.restore();};
+  /* 編輯畫面：記號框裡放畫好的符號 */
+  const _rm=renderMarksDom;renderMarksDom=function(){const r=_rm.apply(this,arguments);try{const ov=document.getElementById('edOv'),it=A.items[E.i];if(ov&&it)ov.querySelectorAll('.mk-fsym').forEach(d=>{const m=(it.marks||[])[+d.dataset.i];if(!m||m.k!=='fsym')return;
+      const s=E.scale,c=mkCanvas(Math.max(4,Math.round(m.w*s*2)),Math.max(4,Math.round(m.h*s*2))),x=c.getContext('2d');x.setTransform(c.width/m.w,0,0,-c.height/m.h,c.width/2,c.height/2);cvDraw(x,m);
+      c.style.cssText='width:100%;height:100%;display:block;pointer-events:none';d.prepend(c);d.title=TYPES[m.t]+'（拖曳移動、拉右下角改大小、Delete 刪）';});}catch(e){}return r;};
+  /* 新增 */
+  function add(i,m,lbl){const it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');if(E.on&&i===E.i){setMarks([...(it.marks||[]),m]);E.sel=it.marks.length-1;}else it.marks=[...(it.marks||[]),m];A._lbl=lbl;commit();if(E.on&&E.i===i){compose();renderMarksDom();}return m;}
+  function symMark(t,p,size,color,a){if(!TYPES[t])throw new Error('沒有這種符號（check／cross／dot／line／ring）');const s=Math.max(3,Math.min(200,+size||12));
+    const wh=t==='line'?[s*5,s*.5]:t==='ring'?[s*4,s*1.6]:t==='dot'?[s*.6,s*.6]:[s,s];return{k:'fsym',t,cx:p[0],cy:p[1],w:wh[0],h:wh[1],a:a||0,color:color||'#000000',lr:t==='line'?.26:t==='ring'?.07:.14};}
+  const pad=n=>String(n).padStart(2,'0');
+  function dateStr(fmt,d){d=d||new Date();const y=d.getFullYear(),M=d.getMonth()+1,dd=d.getDate();
+    return({ymd:`${y}/${pad(M)}/${pad(dd)}`,dash:`${y}-${pad(M)}-${pad(dd)}`,zh:`${y}年${M}月${dd}日`,roc:`民國${y-1911}年${M}月${dd}日`,rocs:`${y-1911}/${pad(M)}/${pad(dd)}`,us:`${pad(M)}/${pad(dd)}/${y}`})[fmt]||`${y}/${pad(M)}/${pad(dd)}`;}
+  function textMark(p,text,size,color,a){const fz=Math.max(4,Math.min(144,+size||11));return{k:'text',x:p[0],y:p[1]-fz*.35,size:fz,color:color||'#000000',text:String(text),font:'sans',bold:false,a:a||0};}
+  /* 編輯畫面：模式 fsym，點頁面放符號 */
+  const inPage=e=>{const pg=$('#edPage');return pg&&e.target instanceof Node&&pg.contains(e.target)&&E.on;};
+  window.addEventListener('pointerdown',e=>{if(E.mode!=='fsym'||e.button!==0||!inPage(e)||!E.cssBase)return;if(e.target.closest('.mk,#edPop,.mkm,[data-si],[data-ri]'))return;e.preventDefault();e.stopImmediatePropagation();
+    const p=toPage(e),nb=window.pdfNearStyle?pdfNearStyle(p):null,sz=nb?Math.max(8,Math.min(20,nb.size)):12,a=(-(E.rot||0))%360;
+    if(C.t==='date'){add(E.i,textMark(p,dateStr(C.fmt),nb?nb.size:11,C.color,a),'填日期');return;}
+    if(C.t==='ini'){if(!C.ini){toast('先設定縮寫');return;}add(E.i,textMark(p,C.ini,nb?nb.size:11,C.color,a),'填縮寫');return;}
+    add(E.i,symMark(C.t,p,sz,C.color,a),'填寫符號');},true);
+  async function pick(){const opts=Object.keys(TYPES).map(k=>[k,TYPES[k],'']).concat([['date','📅 今天日期',dateStr(C.fmt)],['ini','縮寫',C.ini?'目前：'+C.ini:'例如 RA、王'],['color','顏色…',C.color==='#000000'?'黑':C.color],['fmt','日期格式…','']]);
+    const v=await rabyChoose('要放哪個符號？（點頁面放上去，可以一直點；拖動、拉右下角改大小、Delete 刪）',opts);if(!v)return false;
+    if(v==='color'){const c=await rabyChoose('顏色',[['#000000','黑'],['#1d4ed8','藍'],['#dc2626','紅'],['#15803d','綠']]);if(c){C.color=c;save();}return pick();}
+    if(v==='fmt'){const f=await rabyChoose('日期格式',['ymd','dash','zh','roc','rocs','us'].map(k=>[k,dateStr(k)]));if(f){C.fmt=f;save();}return pick();}
+    if(v==='ini'){const n=await rabyAsk('縮寫（只存在這台電腦）',C.ini||'');if(n==null)return false;C.ini=String(n).trim().slice(0,12);if(!C.ini)return false;}
+    C.t=v;save();setMode('fsym');return true;}
+  const tools=$('#edTools');if(tools){const ref=tools.querySelector('[data-mode="pen"]')||tools.querySelector('[data-mode="shp"]')||tools.lastElementChild;const b=document.createElement('button');b.dataset.mode='fsym';b.id='edFsym';b.title='在格子上打勾、打叉、畫圈、寫今天日期、縮寫（填沒有欄位的表格）';b.textContent='填寫符號';b.onclick=()=>pick();ref.after(b);}
+  const _sm=setMode;setMode=async function(m){const r=await _sm.apply(this,arguments);if(m==='fsym'&&$('#edHint'))$('#edHint').textContent='點頁面放「'+(TYPES[C.t]||(C.t==='date'?'日期':'縮寫'))+'」，可以一直點。放好的可以拖動、拉右下角改大小、Delete 刪除。';return r;};
+  /* 指令 */
+  const posOf=(it,a)=>{const[PW,PH]=itemSize(it);const x=+a.x,y=+a.y;if(!isFinite(x)||!isFinite(y))throw new Error('要給 x、y（pt，從左上角算，符號的中心）');return[x,PH-y];};
+  reg('fill.symbol','在頁面上放填寫符號（打勾、打叉、圓點、橫線、圈起來），變成頁面內容','page, type（check／cross／dot／line／ring）, x, y（pt 從左上角，中心）, size（pt，預設 12）, color, width、height（可直接給大小）',a=>{
+    const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');const m=symMark(a.type||'check',posOf(it,a),a.size,a.color);if(a.width)m.w=+a.width;if(a.height)m.h=+a.height;add(i,m,'填寫符號');return{nocommit:true,result:{page:i+1,type:m.t,w:m.w,h:m.h}};});
+  reg('fill.date','在頁面上寫今天（或指定）的日期','page, x, y（pt 從左上角，字的左邊中間）, format（ymd／dash／zh／roc／rocs／us）, date（YYYY-MM-DD，不給＝今天）, size, color',a=>{
+    const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');let d=new Date();if(a.date){const q=String(a.date).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);if(!q)throw new Error('date 要像 2026-12-22');d=new Date(+q[1],+q[2]-1,+q[3]);}
+    const fmt=a.format||C.fmt;if(!['ymd','dash','zh','roc','rocs','us'].includes(fmt))throw new Error('沒有這種日期格式');const t=dateStr(fmt,d);add(i,textMark(posOf(it,a),t,a.size,a.color),'填日期');return{nocommit:true,result:{page:i+1,text:t}};});
+  reg('fill.initials','在頁面上寫縮寫（名字開頭）','page, x, y, text（不給＝上次存的）, size, color',a=>{const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');
+    const t=String(a.text||C.ini||'').trim().slice(0,12);if(!t)throw new Error('要給縮寫 text');if(a.text){C.ini=t;save();}add(i,textMark(posOf(it,a),t,a.size,a.color),'填縮寫');return{nocommit:true,result:{page:i+1,text:t}};});
+  reg('fill.list','列出頁面上的填寫符號','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach(m=>{if(m.k==='fsym')out.push({page:i+1,type:m.t,x:+m.cx.toFixed(1),y:+(PH-m.cy).toFixed(1),w:+m.w.toFixed(1),h:+m.h.toFixed(1),color:m.color});});});return{nocommit:true,result:out};});
+  window.pdfFillSign={geo,dateStr,symMark,pick};
+})();
