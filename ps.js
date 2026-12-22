@@ -3654,3 +3654,110 @@ var drawCrop;
   const _rf=runFilter;runFilter=function(src,k,p,res){if(k==='lcor')return lcor(src,p);if(k==='offset')return offset(src,p);if(k==='polar')return polar(src,p);return _rf.apply(this,arguments);};
   window.psLens={lensMap,autoScale};
 })();
+
+/* ---------- v257 筆刷樣式（筆尖形狀、間距、散佈、大小角度抖動、顏色抖動、流量、筆壓） ---------- */
+(function(){
+  const BD={on:false,tip:'round',sp:25,sj:0,aj:0,ang:0,dir:false,rnd:100,sc:0,cnt:1,oj:0,flow:100,cj:0,pr:'size',name:'round'};
+  const PRE={round:['一般圓頭',null],
+    air:['噴槍柔邊',{tip:'round',hard:0,sp:8,flow:12,pr:'op'}],
+    ink:['沾水筆（筆壓粗細）',{tip:'round',hard:.9,sp:4,pr:'size',flow:100}],
+    flat:['扁筆（書法）',{tip:'flat',sp:4,ang:40,rnd:28,pr:'size'}],
+    marker:['麥克筆（同一筆不會越疊越深）',{tip:'square',rnd:45,sp:4,flow:35,hard:.8,ang:30}],
+    chalk:['粉筆',{tip:'chalk',sp:14,aj:180,sj:8,flow:90}],
+    spray:['噴漆',{tip:'spray',sp:25,aj:180,sc:15,flow:80}],
+    dots:['圓點散佈',{tip:'round',hard:1,sp:170,sj:55,sc:110,flow:100}],
+    star:['星星散佈',{tip:'star',sp:150,sj:60,aj:180,sc:180,oj:50}],
+    leaf:['葉子散佈（前景↔第二色）',{tip:'leaf',sp:110,sj:45,aj:180,sc:140,cnt:2,cj:60}],
+    grass:['草',{tip:'grass',sp:30,sj:40,aj:18,dir:false,sc:70,cnt:3,cj:45}],
+    rough:['乾筆（毛邊）',{tip:'bristle',sp:6,dir:true,ang:90,rnd:100,aj:4,pr:'size'}]};
+  const TIPS={round:'圓形',square:'方形',flat:'扁圓',chalk:'粉筆顆粒',spray:'噴點',star:'星星',leaf:'葉子',grass:'草葉',bristle:'毛刷'};
+  window.psBrushDyn={BD,PRE,TIPS};
+  const hsh=(i,s)=>{let h=Math.imul(i^0x9e3779b9,0x85ebca6b)^Math.imul(s+1,0xc2b2ae35);h^=h>>>15;h=Math.imul(h,0x27d4eb2f);h^=h>>>13;return(h>>>0)/4294967296;};
+  /* 筆尖（白色＋透明度），R×R */
+  const TC=new Map();
+  function tipCv(tip,hard){const key=tip+'|'+(tip==='round'?Math.round(hard*20):0);if(TC.has(key))return TC.get(key);const R=128,c=mk(R,R),x=c.getContext('2d'),h=R/2;x.fillStyle='#fff';
+    if(tip==='round'){const g=x.createRadialGradient(h,h,0,h,h,h),hd=Math.min(.98,hard);g.addColorStop(0,'#fff');g.addColorStop(hd,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.beginPath();x.arc(h,h,h,0,7);x.fill();}
+    else if(tip==='square')x.fillRect(4,4,R-8,R-8);
+    else if(tip==='flat'){x.beginPath();x.ellipse(h,h,h-2,h-2,0,0,7);x.fill();}
+    else if(tip==='chalk'||tip==='spray'||tip==='bristle'){const id=x.createImageData(R,R),d=id.data;for(let y=0;y<R;y++)for(let X=0;X<R;X++){const dx=(X-h)/h,dy=(y-h)/h,r=Math.hypot(dx,dy);if(r>=1)continue;let a=0;
+        if(tip==='chalk'){const n=hsh(y*R+X,7),n2=hsh((y>>2)*R+(X>>2),11);a=(n*.55+n2*.45)>(.35+r*.45)?255:0;}
+        else if(tip==='spray'){a=hsh(y*R+X,3)>.86+r*.1?255:0;}
+        else{const lane=hsh(X>>1,5),lane2=hsh((X>>3),9);a=(lane*.7+lane2*.3)>.32?Math.round(255*(1-Math.pow(Math.abs(dy),6))):0;if(Math.abs(dx)>.92)a=0;}
+        const o=(y*R+X)*4;d[o]=d[o+1]=d[o+2]=255;d[o+3]=a;}x.putImageData(id,0,0);}
+    else if(tip==='star'){x.beginPath();for(let i=0;i<10;i++){const r=i%2?h*.42:h-2,a=-Math.PI/2+i*Math.PI/5;x.lineTo(h+r*Math.cos(a),h+r*Math.sin(a));}x.closePath();x.fill();}
+    else if(tip==='leaf'){x.beginPath();x.moveTo(h,4);x.quadraticCurveTo(R-14,h,h,R-4);x.quadraticCurveTo(14,h,h,4);x.fill();x.globalCompositeOperation='destination-out';x.strokeStyle='#000';x.lineWidth=3;x.beginPath();x.moveTo(h,14);x.lineTo(h,R-10);x.stroke();}
+    else if(tip==='grass'){x.beginPath();x.moveTo(h-9,R-2);x.quadraticCurveTo(h-4,h,h+3,2);x.quadraticCurveTo(h+1,h,h+9,R-2);x.closePath();x.fill();}
+    TC.set(key,c);return c;}
+  const TT=new Map();
+  function tinted(tip,hard,col){const key=tip+'|'+Math.round(hard*20)+'|'+col;let c=TT.get(key);if(c)return c;const t=tipCv(tip,hard);c=mk(t.width,t.height);const x=c.getContext('2d');x.drawImage(t,0,0);x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,c.width,c.height);
+    if(TT.size>120)TT.delete(TT.keys().next().value);TT.set(key,c);return c;}
+  const mixHex=(a,b,t)=>{const A=parseInt(a.slice(1),16),B=parseInt(b.slice(1),16),f=s=>Math.round(((A>>s)&255)*(1-t)+((B>>s)&255)*t);return'#'+((1<<24)|(f(16)<<16)|(f(8)<<8)|f(0)).toString(16).slice(1);};
+  /* 筆壓：記住最近一次的壓力 */
+  let lastPr=.5,hasPen=false;
+  addEventListener('pointermove',e=>{if(e.pointerType==='pen'){hasPen=true;lastPr=e.pressure||lastPr;}},true);addEventListener('pointerdown',e=>{hasPen=e.pointerType==='pen';if(hasPen)lastPr=e.pressure||.5;},true);
+  function genDabs(st){const l=st.l,k=l.bmp.width/l.w,b=S.brush,P=st.pts,D0=Math.max(1,b.size*k),step=Math.max(.5,D0*BD.sp/100);
+    st.dabs=st.dabs||[];let j=st.dj||0,acc=st.dacc==null?step:st.dacc;const col=st.key==='mask'?'#ffffff':b.color,col2=b.color2||'#ffffff',hard=BD.hard!=null?BD.hard:b.hard;
+    for(const q of P)if(q.pr==null)q.pr=st.pen?lastPr:1;
+    const emit=(x,y,pr,seg)=>{const i=st.dabs.length;for(let c=0;c<BD.cnt;c++){const n=i*7+c*131,r1=hsh(n,1),r2=hsh(n,2),r3=hsh(n,3),r4=hsh(n,4),r5=hsh(n,5),r6=hsh(n,6);
+        let D=D0*(1-BD.sj/100*r1);if(BD.pr==='size')D*=Math.max(.05,pr);let al=BD.flow/100*(1-BD.oj/100*r2);if(BD.pr==='op')al*=pr;
+        const a=(BD.ang+(BD.dir?seg*180/Math.PI:0)+BD.aj*(r3*2-1))*Math.PI/180,sc=BD.sc/100*D0;const xx=x+sc*(r4*2-1),yy=y+sc*(r5*2-1);
+        const cc=st.erase?'#000000':BD.cj>0?mixHex(col,col2,Math.round(BD.cj/100*r6*8)/8):col;
+        st.dabs.push({x:xx,y:yy,D,a,al,col:cc,r:D/2*1.42+2});}};
+    if(j===0&&!st.dabs.length){emit(P[0].x,P[0].y,P[0].pr,0);j=1;acc=0;}
+    for(;j<P.length;j++){const A=P[j-1],B=P[j],dx=B.x-A.x,dy=B.y-A.y,L=Math.hypot(dx,dy),seg=Math.atan2(dy,dx);if(L<1e-6)continue;let t=step-acc;
+      while(t<=L){const u=t/L;emit(A.x+dx*u,A.y+dy*u,A.pr+(B.pr-A.pr)*u,seg);t+=step;}acc=L-(t-step);}
+    st.dj=j;st.dacc=acc;return hard;}
+  function dabStroke(st){const l=st.l,cv=l[st.key||'bmp'],c=cv.getContext('2d'),b=S.brush,W=cv.width,H=cv.height,first=st.dabs==null;const n0=st.dabs?st.dabs.length:0,hard=genDabs(st),ds=st.dabs;
+    if(ds.length===n0&&!first)return;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=n0;i<ds.length;i++){const d=ds[i];x0=Math.min(x0,d.x-d.r);y0=Math.min(y0,d.y-d.r);x1=Math.max(x1,d.x+d.r);y1=Math.max(y1,d.y+d.r);}
+    x0=clamp(Math.floor(x0),0,W);y0=clamp(Math.floor(y0),0,H);x1=clamp(Math.ceil(x1),0,W);y1=clamp(Math.ceil(y1),0,H);if(x1<=x0||y1<=y0)return;
+    if(!st.key||st.key==='bmp')markBox(cv,st.base,x0,y0,x1,y1);
+    const w=x1-x0,h=y1-y0,T=mk(w,h),tx=T.getContext('2d');tx.translate(-x0,-y0);const tip=BD.tip;
+    for(const d of ds){if(d.x+d.r<x0||d.x-d.r>x1||d.y+d.r<y0||d.y-d.r>y1)continue;const im=tinted(tip,hard,d.col);tx.save();tx.globalAlpha=Math.max(0,Math.min(1,d.al));tx.translate(d.x,d.y);tx.rotate(d.a);tx.scale(d.D/im.width,d.D/im.width*BD.rnd/100);tx.drawImage(im,-im.width/2,-im.height/2);tx.restore();}
+    c.save();c.setTransform(1,0,0,1,0,0);c.beginPath();c.rect(x0,y0,w,h);c.clip();c.clearRect(x0,y0,w,h);c.drawImage(st.base,x0,y0,w,h,x0,y0,w,h);clipSel(c,l);
+    c.globalCompositeOperation=st.erase?'destination-out':'source-over';c.globalAlpha=b.op;c.drawImage(T,x0,y0);c.restore();
+    if(first&&((l.sf&&l.sf.some(f=>f.on!==false))||(l.ol&&l.ol.on)||fxSig(l).length))dirty();else layerDirty(l,x0,y0,x1,y1);}
+  const _ps=paintStroke;paintStroke=function(st){if(BD.on&&(S.tool==='brush'||S.tool==='eraser'||st.dyn)){if(st.pen==null)st.pen=hasPen;return dabStroke(st);}return _ps(st);};
+  function setPre(name){const p=PRE[name];if(!p)throw new Error('沒有這個筆刷樣式：'+name+'（可用：'+Object.keys(PRE).join('、')+'）');
+    Object.assign(BD,{on:false,tip:'round',sp:25,sj:0,aj:0,ang:0,dir:false,rnd:100,sc:0,cnt:1,oj:0,flow:100,cj:0,pr:'size',hard:undefined,name});if(p[1]){Object.assign(BD,p[1]);BD.on=true;if(p[1].hard!=null){S.brush.hard=p[1].hard;const h=$('#oHard');if(h){h.value=Math.round(S.brush.hard*100);$('#oHardV').textContent=h.value;}}}delete BD.hard;
+    save();syncUI();}
+  function save(){try{localStorage.setItem('raby_ps_brushdyn',JSON.stringify(BD));}catch(e){}}
+  try{const s=JSON.parse(localStorage.getItem('raby_ps_brushdyn')||'null');if(s)Object.assign(BD,s);}catch(e){}
+  /* 介面 */
+  const opt=$('#opt'),box=el('span');box.id='bdOpt';box.style.cssText='display:none;gap:6px;align-items:center';
+  box.innerHTML='<label>筆刷樣式 <select id="bdPre">'+Object.entries(PRE).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')+'<option value="custom">自訂</option></select></label><button id="bdMore" title="筆尖形狀、間距、散佈、抖動、筆壓">設定…</button>';
+  if(opt){const hd=$('#oHard');const lab=hd&&hd.closest('label');(lab?lab.after(box):opt.append(box));}
+  function syncUI(){const s=$('#bdPre');if(s)s.value=BD.on?(PRE[BD.name]?BD.name:'custom'):'round';const p=document.querySelector('.bdPan');if(p)fill(p);}
+  const showFor=t=>t==='brush'||t==='eraser';
+  const _st=setTool;setTool=function(t){_st(t);box.style.display=showFor(t)?'inline-flex':'none';if(!showFor(t)){const p=document.querySelector('.bdPan');if(p)p.remove();}};
+  if(box.isConnected){$('#bdPre').onchange=e=>{setPre(e.target.value==='custom'?'round':e.target.value);e.target.blur();toast(BD.on?'筆刷樣式：'+PRE[BD.name][0]:'一般圓頭筆刷');};$('#bdMore').onclick=()=>panel();}
+  const ROWS=[['sp','間距（筆刷大小的 %）',1,300],['sj','大小抖動 %',0,100],['ang','角度',-180,180],['aj','角度抖動 ±',0,180],['rnd','圓度 %',5,100],['sc','散佈 %',0,400],['cnt','每次幾個',1,8],['oj','透明抖動 %',0,100],['flow','流量（每一點的濃度）%',1,100],['cj','前景↔第二色 混色 %',0,100]];
+  function fill(p){p.querySelector('#bdTip').value=BD.tip;p.querySelector('#bdPr').value=BD.pr;p.querySelector('#bdDir').checked=!!BD.dir;p.querySelector('#bdOn').checked=!!BD.on;ROWS.forEach(([k])=>{const i=p.querySelector('[data-k="'+k+'"]');i.value=BD[k];i.nextElementSibling.textContent=BD[k];});prev(p);}
+  function prev(p){const cv=p.querySelector('canvas'),x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);x.fillStyle='#2a2a2e';x.fillRect(0,0,cv.width,cv.height);
+    const fake={l:{bmp:{width:1},w:1},key:'bmp',pts:[],erase:false,pen:true};for(let i=0;i<=60;i++){const u=i/60;fake.pts.push({x:20+u*(cv.width-40),y:cv.height/2+Math.sin(u*Math.PI*2)*cv.height*.22,pr:Math.sin(u*Math.PI)*.9+.1});}
+    const sz=S.brush.size;S.brush.size=Math.min(28,Math.max(10,sz));try{genDabs(fake);}finally{S.brush.size=sz;}
+    for(const d of fake.dabs){const im=tinted(BD.tip,S.brush.hard,d.col);x.save();x.globalAlpha=Math.max(0,Math.min(1,d.al))*S.brush.op;x.translate(d.x,d.y);x.rotate(d.a);x.scale(d.D/im.width,d.D/im.width*BD.rnd/100);x.drawImage(im,-im.width/2,-im.height/2);x.restore();}}
+  function panel(){let p=document.querySelector('.bdPan');if(p){p.remove();return;}p=el('div','bdPan');p.style.cssText='position:fixed;right:330px;top:96px;z-index:60;width:300px;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:14px;padding:12px;box-shadow:0 10px 30px #0008;font-size:12px';
+    p.innerHTML='<b>筆刷設定</b><label style="float:right"><input type="checkbox" id="bdOn"> 使用</label><canvas width="276" height="70" style="display:block;margin:8px 0;border-radius:8px"></canvas>'+
+      '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center"><span>筆尖</span><select id="bdTip">'+Object.entries(TIPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')+'</select>'+
+      '<span>筆壓控制</span><select id="bdPr"><option value="size">粗細</option><option value="op">濃淡</option><option value="none">不用</option></select></div>'+
+      ROWS.map(([k,n,a,b])=>`<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><span style="flex:0 0 118px">${n}</span><input type="range" min="${a}" max="${b}" data-k="${k}" style="flex:1"><span style="width:30px;text-align:right"></span></label>`).join('')+
+      '<label style="display:block;margin-top:6px"><input type="checkbox" id="bdDir"> 角度跟著筆畫方向</label><div style="color:var(--mut);margin-top:6px">沒有繪圖板時「筆壓」不作用。</div><div style="text-align:right;margin-top:8px"><button id="bdClose">關閉</button></div>';
+    document.body.append(p);const ch=()=>{BD.on=true;BD.name='custom';p.querySelector('#bdOn').checked=true;save();const s=$('#bdPre');if(s)s.value='custom';prev(p);};
+    p.querySelector('#bdTip').onchange=e=>{BD.tip=e.target.value;ch();};p.querySelector('#bdPr').onchange=e=>{BD.pr=e.target.value;ch();};p.querySelector('#bdDir').onchange=e=>{BD.dir=e.target.checked;ch();};
+    p.querySelector('#bdOn').onchange=e=>{BD.on=e.target.checked;save();syncUI();};
+    p.querySelectorAll('input[type=range]').forEach(i=>i.oninput=()=>{BD[i.dataset.k]=+i.value;i.nextElementSibling.textContent=i.value;ch();});
+    p.querySelector('#bdClose').onclick=()=>p.remove();fill(p);}
+  syncUI();
+  /* 指令 */
+  reg('brush.style','筆刷樣式（筆尖、間距、散佈、抖動、筆壓）','preset（'+Object.keys(PRE).join('/')+'）或 tip（'+Object.keys(TIPS).join('/')+'）、spacing、sizeJitter、angle、angleJitter、roundness、scatter、count、opacityJitter、flow、colorJitter、follow、pressure size/op/none、off',a=>{
+    if(a.off){BD.on=false;save();syncUI();return{nocommit:true,result:{on:false}};}if(a.preset)setPre(a.preset);
+    const M={tip:'tip',spacing:'sp',sizeJitter:'sj',angle:'ang',angleJitter:'aj',roundness:'rnd',scatter:'sc',count:'cnt',opacityJitter:'oj',flow:'flow',colorJitter:'cj',follow:'dir',pressure:'pr'};let any=false;
+    for(const[k,v]of Object.entries(M))if(a[k]!=null){BD[v]=v==='tip'||v==='pr'?String(a[k]):v==='dir'?!!a[k]:+a[k];any=true;}if(BD.tip&&!TIPS[BD.tip])throw new Error('沒有這種筆尖：'+BD.tip);
+    if(any){BD.on=true;if(!a.preset)BD.name='custom';}save();syncUI();return{nocommit:true,result:{...BD}};});
+  reg('brush.paint','用目前的筆刷在圖片圖層上畫一筆','layer, points:[[x,y]…] 或 [[x,y,筆壓]…]（畫布像素）, size, color, opacity（0-1）, erase',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');if(l.locked)throw new Error('這層鎖住了');
+    const pts=(a.points||[]).map(p=>Array.isArray(p)?{x:+p[0],y:+p[1],pr:p[2]}:{x:+p.x,y:+p.y,pr:p.pressure});if(!pts.length)throw new Error('要給 points');
+    const s0=S.brush.size,c0=S.brush.color,o0=S.brush.op;if(a.size)S.brush.size=+a.size;if(a.color)S.brush.color=a.color;if(a.opacity!=null)S.brush.op=+a.opacity;
+    try{const key=(S.maskEdit&&l.mask)?'mask':'bmp',base=l[key];l[key]=cloneCv(base);const st={l,key,base,erase:!!a.erase,dyn:true,pen:pts.some(q=>q.pr!=null),pts:[]};
+      for(const q of pts){const b=docToBmp(l,q);b.pr=q.pr==null?1:+q.pr;st.pts.push(b);(BD.on?dabStroke:_ps)(st);}}
+    finally{S.brush.size=s0;S.brush.color=c0;S.brush.op=o0;}S._lbl='筆刷';return true;});
+})();
