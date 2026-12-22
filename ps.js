@@ -4546,3 +4546,48 @@ var drawCrop;
   reg('image.size','影像尺寸：改像素或解析度（像 Photoshop 的影像尺寸）','width 或 height（配 unit px／pct／cm／mm／in）、long、short、percent, ppi, resample（false＝像素不變只改解析度）',a=>({nocommit:true,result:apply(a||{})}));
   window.psImageSize={apply,dlg,toPx};
 })();
+
+/* ---------- v340 風格化濾鏡：彩色網點、油畫、浮雕、曝光過度 ---------- */
+/* 都是智慧型濾鏡（FILTERS「風格化」組），可改可關。
+   halftone 網點：size＝網點格子大小（畫布像素，照 res 換算），mode color＝四色網點（青洋紅黃黑各自角度 15／75／0／45 度，每格照那一色的油墨量畫圓，色彩增值疊在白紙上）、
+   mono＝黑白網點（角度 ang）、dot＝原色網點（每格用那裡的平均顏色畫圓，背景 bg 白或黑）；取樣用縮成「一格一點」的小圖。
+   oil 油畫：Kuwahara 四塊取變異最小那塊的平均（積分圖，O(N)），r 筆觸大小，超過 600 萬像素先縮小算再放大；shine＝照亮度梯度加一點筆觸光澤。
+   emboss 浮雕：沿角度取 h 像素外的亮度差，amt 強度；keep＝保留顏色（差值加在原圖上），否則灰底。solarize 曝光過度：亮度超過門檻的反相（th）。 */
+(function(){
+  FILTERS.halftone={n:'彩色網點（印刷網點感）',g:'風格化',p:[['mode','種類','sel','color',[['color','四色網點（青洋紅黃黑）'],['mono','黑白網點'],['dot','原色圓點']]],['size','網點大小（像素）',3,80,10],['ang','角度（黑白／原色）',0,90,45],['bg','原色圓點的底色','sel','white',[['white','白色'],['black','黑色']]]]};
+  FILTERS.oil={n:'油畫',g:'風格化',p:[['r','筆觸大小（像素）',1,30,5],['shine','筆觸光澤',0,100,30]]};
+  FILTERS.emboss={n:'浮雕',g:'風格化',p:[['ang','光線角度',0,360,135],['h','高度（像素）',1,20,3],['amt','強度',10,500,100],['keep','保留顏色','chk',false]]};
+  FILTERS.solarize={n:'曝光過度（亮的反過來）',g:'風格化',p:[['th','從多亮開始反過來',0,255,128]]};
+  function halftone(src,p,res){const W=src.width,H=src.height,s=Math.max(2,(p.size||10)*res),mode=p.mode||'color';
+    const out=mk(W,H),x=out.getContext('2d');const sm=mk(Math.max(1,Math.ceil(W/s*2)),Math.max(1,Math.ceil(H/s*2))),sx=sm.getContext('2d',{willReadFrequently:true});sx.imageSmoothingQuality='high';sx.drawImage(src,0,0,sm.width,sm.height);const D=sx.getImageData(0,0,sm.width,sm.height).data,kx=sm.width/W,ky=sm.height/H;
+    const at=(px,py)=>{const ix=Math.max(0,Math.min(sm.width-1,Math.floor(px*kx))),iy=Math.max(0,Math.min(sm.height-1,Math.floor(py*ky))),o=(iy*sm.width+ix)*4,a=D[o+3]/255;return[D[o]*a+255*(1-a),D[o+1]*a+255*(1-a),D[o+2]*a+255*(1-a)];};
+    const grid=(deg,val,color)=>{const t=deg*Math.PI/180,c=Math.cos(t),si=Math.sin(t),R=Math.hypot(W,H)/2+s,cx=W/2,cy=H/2;x.fillStyle=color;x.beginPath();
+      for(let v=-R;v<=R;v+=s)for(let u=-R;u<=R;u+=s){const px=cx+u*c-v*si,py=cy+u*si+v*c;if(px<-s||py<-s||px>W+s||py>H+s)continue;const k=val(at(px,py));if(k<=.01)continue;const r=Math.min(s*.75,s*Math.sqrt(k/Math.PI)*1.05);x.moveTo(px+r,py);x.arc(px,py,r,0,7);}x.fill();};
+    if(mode==='dot'){x.fillStyle=p.bg==='black'?'#000':'#fff';x.fillRect(0,0,W,H);const t=(p.ang||0)*Math.PI/180,c=Math.cos(t),si=Math.sin(t),R=Math.hypot(W,H)/2+s,cx=W/2,cy=H/2;
+      for(let v=-R;v<=R;v+=s)for(let u=-R;u<=R;u+=s){const px=cx+u*c-v*si,py=cy+u*si+v*c;if(px<-s||py<-s||px>W+s||py>H+s)continue;const q=at(px,py),L=(.299*q[0]+.587*q[1]+.114*q[2])/255,k=p.bg==='black'?L:1-L*.85;x.fillStyle=`rgb(${q[0]|0},${q[1]|0},${q[2]|0})`;x.beginPath();x.arc(px,py,Math.max(.3,s*.5*Math.sqrt(Math.max(.05,k))*1.1),0,7);x.fill();}}
+    else{x.fillStyle='#fff';x.fillRect(0,0,W,H);x.globalCompositeOperation='multiply';
+      if(mode==='mono')grid(p.ang==null?45:p.ang,q=>1-(.299*q[0]+.587*q[1]+.114*q[2])/255,'#000');
+      else{const cmyk=q=>{const r=q[0]/255,g=q[1]/255,b=q[2]/255,k=1-Math.max(r,g,b);if(k>=.999)return[0,0,0,1];return[(1-r-k)/(1-k),(1-g-k)/(1-k),(1-b-k)/(1-k),k];};
+        grid(15,q=>cmyk(q)[0],'#00aeef');grid(75,q=>cmyk(q)[1],'#ec008c');grid(0,q=>cmyk(q)[2],'#fff200');grid(45,q=>cmyk(q)[3]*.9,'#231f20');}
+      x.globalCompositeOperation='source-over';}
+    x.globalCompositeOperation='destination-in';x.drawImage(src,0,0);x.globalCompositeOperation='source-over';return out;}
+  function oil(src,p,res){let W=src.width,H=src.height,r=Math.max(1,Math.round((p.r||5)*res));const big=W*H>6e6,k=big?Math.sqrt(6e6/(W*H)):1;let s=src;
+    if(big){s=mk(W*k,H*k);s.getContext('2d').drawImage(src,0,0,s.width,s.height);r=Math.max(1,Math.round(r*k));}
+    const w=s.width,h=s.height,A=s.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data,W1=w+1;
+    const I=[0,1,2,3].map(()=>new Float64Array(W1*(h+1)));for(let y=0;y<h;y++){let a=0,b=0,c=0,d=0;for(let x=0;x<w;x++){const o=(y*w+x)*4,L=.299*A[o]+.587*A[o+1]+.114*A[o+2];a+=A[o];b+=A[o+1];c+=A[o+2];d+=L*L;const j=(y+1)*W1+x+1,j0=y*W1+x+1;I[0][j]=I[0][j0]+a;I[1][j]=I[1][j0]+b;I[2][j]=I[2][j0]+c;I[3][j]=I[3][j0]+d;}}
+    const sum=(T,x0,y0,x1,y1)=>T[y1*W1+x1]-T[y0*W1+x1]-T[y1*W1+x0]+T[y0*W1+x0];
+    const o2=mk(w,h),oc=o2.getContext('2d'),B=oc.createImageData(w,h),Bd=B.data;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let best=1e18,br=0,bg=0,bb=0;
+      for(const [qx,qy] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const x0=Math.max(0,qx<0?x-r:x),x1=Math.min(w,qx<0?x+1:x+r+1),y0=Math.max(0,qy<0?y-r:y),y1=Math.min(h,qy<0?y+1:y+r+1),n=(x1-x0)*(y1-y0);
+        const R0=sum(I[0],x0,y0,x1,y1)/n,G0=sum(I[1],x0,y0,x1,y1)/n,B0=sum(I[2],x0,y0,x1,y1)/n,L=.299*R0+.587*G0+.114*B0,v=sum(I[3],x0,y0,x1,y1)/n-L*L;if(v<best){best=v;br=R0;bg=G0;bb=B0;}}
+      const o=(y*w+x)*4;Bd[o]=br;Bd[o+1]=bg;Bd[o+2]=bb;Bd[o+3]=A[o+3];}
+    const sh=(p.shine==null?30:p.shine)/100;if(sh>0){const Lm=new Float32Array(w*h);for(let i=0;i<w*h;i++)Lm[i]=.299*Bd[i*4]+.587*Bd[i*4+1]+.114*Bd[i*4+2];
+      for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,g=(Lm[i-w-1]-Lm[i+w+1])*.5,o=i*4,d=Math.max(-40,Math.min(40,g*sh*.8));Bd[o]+=d;Bd[o+1]+=d;Bd[o+2]+=d;}}
+    oc.putImageData(B,0,0);if(!big)return o2;const out=mk(W,H),ox=out.getContext('2d');ox.imageSmoothingQuality='high';ox.drawImage(o2,0,0,W,H);return out;}
+  function emboss(src,p,res){const a=(p.ang==null?135:p.ang)*Math.PI/180,hh=Math.max(.5,(p.h||3)*res),dx=Math.round(Math.cos(a)*hh),dy=Math.round(-Math.sin(a)*hh),amt=(p.amt||100)/100,keep=!!p.keep;
+    return pix(src,(A,B,W,H)=>{const L=i=>.299*A[i]+.587*A[i+1]+.114*A[i+2];for(let y=0;y<H;y++)for(let x=0;x<W;x++){const o=(y*W+x)*4,x1=Math.max(0,Math.min(W-1,x+dx)),y1=Math.max(0,Math.min(H-1,y+dy)),x2=Math.max(0,Math.min(W-1,x-dx)),y2=Math.max(0,Math.min(H-1,y-dy));
+      const d=(L((y1*W+x1)*4)-L((y2*W+x2)*4))*amt*.5;if(keep){B[o]=A[o]+d;B[o+1]=A[o+1]+d;B[o+2]=A[o+2]+d;}else{B[o]=B[o+1]=B[o+2]=128+d;}B[o+3]=A[o+3];}});}
+  function solarize(src,p){const th=p.th==null?128:p.th;return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){const L=.299*A[i]+.587*A[i+1]+.114*A[i+2];const inv=L>th;for(let c=0;c<3;c++)B[i+c]=inv?255-A[i+c]:A[i+c];B[i+3]=A[i+3];}});}
+  const _rf=runFilter;runFilter=function(src,k,p,res){res=res||1;if(k==='halftone')return halftone(src,p,res);if(k==='oil')return oil(src,p,res);if(k==='emboss')return emboss(src,p,res);if(k==='solarize')return solarize(src,p);return _rf.apply(this,arguments);};
+  window.psStylize={halftone,oil,emboss,solarize};
+})();
