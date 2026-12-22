@@ -3881,3 +3881,44 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       const r=interleave({mode:v.value,reverse:v.checked});commit();refresh();toast(`已排好：正面 ${r.fronts} 頁、反面 ${r.backs} 頁，共 ${r.pages} 頁`);}catch(e){toast(e.message);}}
   const ref=document.getElementById('bScan');if(ref){const b=document.createElement('button');b.id='bTidy';b.textContent='掃描整理';b.title='正反面交錯排序、找出並刪除空白頁';b.onclick=ui;ref.before(b);}
 })();
+/* v279 PDF 圖層（選用內容，像閱讀器的「圖層」面板）：讀 Catalog 的 OCProperties（OCGs、D 的 ON／OFF、Order 的順序），
+   面板 `.ocPan`（上方第二列「圖層」`#bLayers`）每個檔案列出圖層、打勾＝看得到。使用者的選擇存在 doc._ocUser（Map 物件編號→true/false，這次編輯期間有效），
+   ocOffOf() 照它重算（畫面、縮圖、改字畫面、轉圖片／Word 都照現在的顯示）。
+   匯出：以前輸出的 Catalog 沒有 OCProperties，結果原本藏起來的圖層全部會出現；現在 makeCopier 包一層記住每個檔案的複製器，
+   Catalog 加回 /OCProperties（OCGs 換成新的物件編號、D 的 OFF＝現在藏起來的、Order 照原本順序），所以別的閱讀器打開也是同樣的顯示，而且圖層還在可以再打開。 */
+(function(){
+  const CP=new WeakMap();const _mc=makeCopier;makeCopier=function(W,doc){const c=_mc.apply(this,arguments);let L=CP.get(W);if(!L){L=[];CP.set(W,L);}L.push([doc,c]);return c;};
+  function ocgsOf(doc){if(doc._ocList)return doc._ocList;const out=[];try{const root=doc.res(doc.trailer.get('Root')),ocp=root instanceof Map?doc.res(root.get('OCProperties')):null;if(ocp instanceof Map){const arr=doc.res(ocp.get('OCGs')),d=doc.res(ocp.get('D')),off=new Set(),order=[];
+      if(d instanceof Map){const o=doc.res(d.get('OFF'));if(Array.isArray(o))o.forEach(r=>r instanceof Ref&&off.add(r.n));if(nameIs(d.get('BaseState'),'OFF')){const on=doc.res(d.get('ON'));const onS=new Set();if(Array.isArray(on))on.forEach(r=>r instanceof Ref&&onS.add(r.n));(Array.isArray(arr)?arr:[]).forEach(r=>{if(r instanceof Ref&&!onS.has(r.n))off.add(r.n);});}
+        const walk=a=>{if(!Array.isArray(a))return;a.forEach(x=>{if(x instanceof Ref){const v=doc.res(x);if(Array.isArray(v))walk(v);else order.push(x.n);}else if(Array.isArray(x))walk(x);});};walk(doc.res(d.get('Order')));}
+      const seen=new Set(),add=r=>{if(!(r instanceof Ref)||seen.has(r.n))return;const g=doc.res(r);if(!(g instanceof Map))return;seen.add(r.n);const nm=txtOf(doc.res(g.get('Name')))||'圖層 '+(out.length+1);out.push({n:r.n,ref:r,name:String(nm),def:!off.has(r.n)});};
+      order.forEach(n=>add(new Ref(n,0)));(Array.isArray(arr)?arr:[]).forEach(add);}}catch(e){}
+    return doc._ocList=out;}
+  const isOn=(doc,g)=>doc._ocUser&&doc._ocUser.has(g.n)?doc._ocUser.get(g.n):g.def;
+  const _oo=ocOffOf;ocOffOf=function(doc){if(!doc._ocUser||!doc._ocUser.size)return _oo.apply(this,arguments);if(doc._oc)return doc._oc;const s=new Set();ocgsOf(doc).forEach(g=>{if(!isOn(doc,g))s.add(g.n);});return doc._oc=s;};
+  function docs(){const m=new Map();A.items.forEach(it=>{if(it.src&&it.src.type==='pdf'){const d=it.src.page.doc;if(!m.has(d))m.set(d,it.src.name);}});return[...m].map(([doc,name])=>({doc,name,layers:ocgsOf(doc)})).filter(x=>x.layers.length);}
+  function clearPages(doc){doc._oc=null;(doc.pages||[]).forEach(pg=>{});}
+  function list(){return docs().map((d,fi)=>({file:d.name,layers:d.layers.map((g,i)=>({index:i+1,name:g.name,visible:isOn(d.doc,g),default:g.def}))}));}
+  function set(a){const D=docs();if(!D.length)throw new Error('這份 PDF 沒有圖層');const d=a.file!=null?(D.find(x=>x.name===a.file)||D[(+a.file||1)-1]):D[0];if(!d)throw new Error('找不到檔案');
+    if(a.reset){d.doc._ocUser=new Map();clearPages(d.doc);return list();}
+    const tg=a.layer!=null?(d.layers.find(g=>g.name===a.layer)||d.layers[(+a.layer)-1]):null;if(a.layer!=null&&!tg)throw new Error('找不到圖層：'+a.layer);
+    if(!d.doc._ocUser)d.doc._ocUser=new Map();const L=tg?[tg]:d.layers;const v=a.all!=null?!!a.all:a.visible!=null?!!a.visible:null;
+    if(a.only){d.layers.forEach(g=>d.doc._ocUser.set(g.n,g===tg));}else L.forEach(g=>d.doc._ocUser.set(g.n,v==null?!isOn(d.doc,g):v));clearPages(d.doc);return list();}
+  /* 匯出：Catalog 加回 OCProperties */
+  const _ac=window.pdfAttachCat;window.pdfAttachCat=async function(W,items,opt,hasOl){const a=_ac?await _ac.apply(this,arguments):'';const L=CP.get(W)||[];const ocgs=[],off=[];
+    for(const[doc,cp]of L){const G=ocgsOf(doc);if(!G.length)continue;for(const g of G){const r=cp.mapRef(g.ref);if(r==='null')continue;ocgs.push(r);if(!isOn(doc,g))off.push(r);}await cp.flush();}
+    if(!ocgs.length)return a;return a+` /OCProperties << /OCGs [${ocgs.join(' ')}] /D << /Order [${ocgs.join(' ')}] /ON [${ocgs.filter(r=>!off.includes(r)).join(' ')}] /OFF [${off.join(' ')}] >> >>`;};
+  reg('layers.list','列出 PDF 裡的圖層（選用內容）和現在看不看得到','',()=>({nocommit:true,result:list()}));
+  reg('layers.set','打開／關掉 PDF 的圖層（畫面和匯出都照這個）','file（檔名或第幾個檔案，從 1）, layer（名稱或第幾個，從 1；不給＝全部）, visible（true／false，不給＝切換）, only（true＝只看這一層）, reset（回到檔案原本的設定）',a=>{const r=set(a||{});refresh();if(window.__ocUI)__ocUI();return{nocommit:true,result:r};});
+  function ui(){let pan=document.querySelector('.ocPan');if(pan){pan.remove();window.__ocUI=null;return;}const D=docs();if(!D.length)return toast('這份 PDF 沒有圖層（只有 Illustrator、AutoCAD 等軟體存的 PDF 常會有圖層）');
+    pan=document.createElement('div');pan.className='ocPan';pan.style.cssText='position:fixed;right:20px;top:110px;z-index:60;width:300px;max-height:70vh;overflow:auto;background:var(--panel,#1d1f24);border:1px solid var(--line,#333);border-radius:12px;padding:12px;box-shadow:0 10px 30px #0008;font-size:13px';
+    const draw=()=>{pan.textContent='';const hd=document.createElement('div');hd.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px';const t=document.createElement('b');t.textContent='圖層';const x=document.createElement('button');x.textContent='✕';x.onclick=()=>{pan.remove();window.__ocUI=null;};hd.append(t,x);pan.append(hd);
+      docs().forEach((d,fi)=>{const h=document.createElement('div');h.style.cssText='opacity:.75;margin:8px 0 4px';h.textContent=d.name;pan.append(h);
+        d.layers.forEach((g,i)=>{const r=document.createElement('label');r.style.cssText='display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer';const c=document.createElement('input');c.type='checkbox';c.checked=isOn(d.doc,g);c.className='ocCb';c.onchange=()=>{set({file:fi+1,layer:i+1,visible:c.checked});refresh();};
+          const s=document.createElement('span');s.textContent=g.name+(g.def?'':'（原本藏起來）');s.title='Alt 點＝只看這一層';r.addEventListener('click',e=>{if(e.altKey){e.preventDefault();set({file:fi+1,layer:i+1,only:true});refresh();draw();}});r.append(c,s);pan.append(r);});
+        const rs=document.createElement('button');rs.textContent='回到原本的設定';rs.style.marginTop='4px';rs.onclick=()=>{set({file:fi+1,reset:true});refresh();draw();};pan.append(rs);});
+      const tip=document.createElement('div');tip.style.cssText='font-size:11px;opacity:.65;margin-top:8px;line-height:1.5';tip.textContent='打勾＝看得到。匯出的 PDF 會記住現在的顯示，圖層還在，別人用閱讀器也能再打開（不是刪掉）。';pan.append(tip);};
+    window.__ocUI=draw;draw();document.body.append(pan);}
+  const host=$('#bar2');if(host){const b=document.createElement('button');b.id='bLayers';b.textContent='圖層';b.title='PDF 裡的圖層（Illustrator、CAD 存的 PDF 常有）：打開或關掉';b.onclick=ui;const c=$('#bComments');if(c&&c.parentNode)c.after(b);else host.append(b);}
+  window.pdfLayers={list,set,ocgsOf};
+})();
