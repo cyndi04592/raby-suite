@@ -515,7 +515,7 @@ async function getMask(R,sm){const doc=R.doc,key=sm;R._mk=R._mk||new Map();if(R.
   R._mk.set(key,out);return out;}
 function maskInto(R,draw,mk){const t=mkCanvas(R.W,R.H),x=t.getContext('2d');draw(x);x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='destination-in';x.drawImage(mk,0,0);
   const c=R.ctx;c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.drawImage(t,0,0);c.restore();}
-function drawImg(R,im,mk){const{ctx,gs}=R;if(!im)return;if(R.collect&&R.imgs)R.imgs.push([[0,0],[1,0],[0,1],[1,1]].map(q=>mapp(gs.ctm,q[0],q[1])));const M=mmul([1/im.w,0,0,-1/im.h,0,1],mmul(gs.ctm,R.base));let src=im.img;
+function drawImg(R,im,mk){const{ctx,gs}=R;if(!im)return;if(R.collect&&R.imgs){const q=[[0,0],[1,0],[0,1],[1,1]].map(q=>mapp(gs.ctm,q[0],q[1]));q.oi=R._oi==null?-1:R._oi;q.ctm=gs.ctm.slice();q.iw=im.w;q.ih=im.h;R.imgs.push(q);}const M=mmul([1/im.w,0,0,-1/im.h,0,1],mmul(gs.ctm,R.base));let src=im.img;
   if(im.mask){const key=gs.fcss;im.col=im.col||new Map();src=im.col.get(key);if(!src){src=mkCanvas(im.w,im.h);const x=src.getContext('2d');x.fillStyle=gs.fcss||'#000';x.fillRect(0,0,im.w,im.h);x.globalCompositeOperation='destination-in';x.drawImage(im.img,0,0);if(im.col.size<8)im.col.set(key,src);}}
   const put=x=>{x.save();x.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);x.globalAlpha=gs.fa*(R.gm||1);x.globalCompositeOperation=mk?'source-over':gs.bm;const sx=Math.hypot(M[0],M[1]);x.imageSmoothingEnabled=!(sx>4&&im.w<=64);x.imageSmoothingQuality='high';x.drawImage(src,0,0);x.restore();};
   if(mk)maskInto(R,put,mk);else put(ctx);}
@@ -609,7 +609,7 @@ async function runOps(R,ops,res,ctm0,isTop){const{doc,ctx}=R;R.res=res;R.gs.ctm=
       case'cs':gs.fcs=await getCS(doc,a[0],res);gs.fcss=rgbCss(initCol(gs.fcs));gs.pat=null;break;
       case'SC':case'SCN':case'G':case'RG':case'K':await setColor(R,true,a,op);break;case'sc':case'scn':case'g':case'rg':case'k':await setColor(R,false,a,op);break;
       case'sh':if(!R.hide&&a[0]instanceof Name){const sd=doc.res(res&&doc.res(res.get('Shading'))),sh=sd instanceof Map?sd.get(a[0].s):null;if(sh){const st=await shadeStyle(R,sh);if(st){ctx.save();ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=st;const M=mmul(gs.ctm,R.base);const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);ctx.restore();}}}break;
-      case'Do':if(a[0]instanceof Name&&!R.hide)await doXObject(R,a[0].s,res);break;
+      case'Do':if(a[0]instanceof Name&&!R.hide){const top=isTop&&!R.depth,ix=top&&R.imgx?R.imgx.get(oi):undefined;if(ix==='del')break;R._oi=top?oi:-1;let sv=null;if(Array.isArray(ix)){sv=R.gs.ctm;R.gs.ctm=mmul(ix,R.gs.ctm);}try{await doXObject(R,a[0].s,res);}finally{if(sv)R.gs.ctm=sv;R._oi=-1;}}break;
       case'BI':if(!R.hide){const im=await decodeImage(R,null,res,a).catch(()=>null);drawImg(R,im,gs.smask?await getMask(R,gs.smask):null);}break;
       case'BT':R.tm=MID;R.tlm=MID;R.cur=isTop?R.runs:R.collect?R.runs:null;break;case'ET':setCT(R);break;
       case'Tc':gs.tc=+a[0]||0;break;case'Tw':gs.tw=+a[0]||0;break;case'Tz':gs.th=(+a[0]||0)/100;break;case'TL':gs.tl=+a[0]||0;break;case'Tr':gs.tmode=a[0]|0;break;case'Ts':gs.rise=+a[0]||0;break;
@@ -640,7 +640,7 @@ function pageBase(pg,scale,extraRot){const b=pg.doc.box(pg),bx=b.cb?[Math.max(Ma
 /* 畫一頁：回傳畫布和每段文字的位置 */
 async function renderPage(pg,scale,opt={}){const doc=pg.doc,pb=pageBase(pg,scale,opt.rot),cv=opt.canvas||mkCanvas(pb.W,pb.H);cv.width=pb.W;cv.height=pb.H;const ctx=cv.getContext('2d');
   ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,pb.W,pb.H);
-  const R={doc,ctx,base:pb.base,W:pb.W,H:pb.H,runs:[],imgs:[],notes:new Set(),skip:opt.skip||null,depth:0,hide:0,collect:opt.collect!==false,ocOff:ocOffOf(doc),gs:gs0(),stack:[],patBase:MID,deadline:performance.now()+(opt.timeout||20000)};
+  const R={doc,ctx,base:pb.base,W:pb.W,H:pb.H,runs:[],imgs:[],notes:new Set(),skip:opt.skip||null,imgx:opt.imgx||null,_oi:-1,depth:0,hide:0,collect:opt.collect!==false,ocOff:ocOffOf(doc),gs:gs0(),stack:[],patBase:MID,deadline:performance.now()+(opt.timeout||20000)};
   const res=doc.res(pg.inh.Resources);let ops=[];try{ops=(await pageOps(pg)).ops;}catch(e){R.notes.add('這頁的內容讀取失敗');}
   ctx.save();try{await runOps(R,ops,res instanceof Map?res:new Map(),MID,true);}catch(e){R.notes.add('這頁有部分內容畫不出來');console.warn(e);}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();
   if(opt.annots!==false){const an=doc.res(pg.dict.get('Annots'));if(Array.isArray(an))for(const ar of an){const ad=doc.res(ar);if(!(ad instanceof Map))continue;const fl=nnum(doc.res(ad.get('F')),0),st=doc.res(ad.get('Subtype'));if(fl&2||fl&32||(st&&st.s==='Popup'))continue;
@@ -866,7 +866,7 @@ async function redactPlan(pg,marks,rot){const B=redactBoxes(marks);if(!B.length)
   for(const run of r.runs){const kill=run.g.map(g=>{const c=glyphCenter(run,g);return B.some(b=>inBox(b,c[0],c[1]));});if(!kill.some(Boolean))continue;count+=kill.filter(Boolean).length;
     if(!run.top||run.form||run.F.vert||run.inT3){flat=true;continue;}rep.set(run.id,op=>redactOp(op,run,kill)||blankOp(op,run));}
   if(r.imgs.some(q=>B.some(b=>quadHitsBox(b,q))))flat=true;return{rep,flat,count,B};}
-async function rewriteContent(pg,marks,extra){const po=await pageOps(pg),rep=new Map();for(const m of marks)if(m.k==='edit'&&m.top)for(const o of m.ids){const op=po.ops[o.id];if(op&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(o.id,blankOp(op,o));}
+async function rewriteContent(pg,marks,extra){const po=await pageOps(pg),rep=new Map();for(const m of marks)if(m.k==='imgx'){const op=po.ops[m.oi];if(op&&op.op==='Do'){const orig=String.fromCharCode(...po.bytes.subarray(op.s,op.e));rep.set(m.oi,m.del?' ':'q '+m.T.map(v=>fx(v)).join(' ')+' cm '+orig+' Q ');}}for(const m of marks)if(m.k==='edit'&&m.top)for(const o of m.ids){const op=po.ops[o.id];if(op&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(o.id,blankOp(op,o));}
   if(extra)for(const[id,f]of extra){const op=po.ops[id];if(op&&!rep.has(id)&&/^(Tj|TJ|'|")$/.test(op.op))rep.set(id,f(op));}
   if(!rep.size)return null;const parts=[];let p=0;const ids=[...rep.keys()].sort((a,b)=>po.ops[a].s-po.ops[b].s);for(const id of ids){const op=po.ops[id];parts.push(po.bytes.subarray(p,op.s),enc(rep.get(id)));p=op.e;}parts.push(po.bytes.subarray(p));
   const n=parts.reduce((a,b)=>a+b.length,0),out=new Uint8Array(n);let q=0;for(const x of parts){out.set(x,q);q+=x.length;}return out;}
@@ -885,7 +885,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
       dict.set('MediaBox',b.mb);if(b.cb)dict.set('CropBox',b.cb);const r=doc.res(pg.inh.Resources);resources=r instanceof Map?new Map(r):new Map();
       const c=pg.dict.get('Contents'),cr=doc.res(c);contents=Array.isArray(cr)?cr.slice():(c!=null&&cr!=null?[c]:[]);
       if(plan&&plan.B){const an=doc.res(dict.get('Annots'));if(Array.isArray(an))dict.set('Annots',an.filter(ar=>{const ad=doc.res(ar),rc=ad instanceof Map?narr(doc,ad.get('Rect')):null;return!(rc&&plan.B.some(b=>quadHitsBox(b,[[rc[0],rc[1]],[rc[2],rc[1]],[rc[0],rc[3]],[rc[2],rc[3]]])));}));}
-      if(it.marks&&(it.marks.some(m=>m.k==='edit'&&m.top)||(plan&&plan.rep.size))){const nb=await rewriteContent(pg,it.marks,plan&&plan.rep);if(nb)contents=[new NewRef(W.stream('/Filter /FlateDecode',await deflate(nb)))];}
+      if(it.marks&&(it.marks.some(m=>(m.k==='edit'&&m.top)||m.k==='imgx')||(plan&&plan.rep.size))){const nb=await rewriteContent(pg,it.marks,plan&&plan.rep);if(nb)contents=[new NewRef(W.stream('/Filter /FlateDecode',await deflate(nb)))];}
       for(const k of['XObject','Font','ExtGState']){const sub=doc.res(resources.get(k));resources.set(k,sub instanceof Map?new Map(sub):new Map());}
     }else if(it.src.blank){box=[0,0,it.src.w,it.src.h];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map()],['Font',new Map()],['ExtGState',new Map()]]);contents=[];
     }else{const im=it.src;let num=imgObj.get(im);if(!num){let jd=im.jpeg,jw=im.w,jh=im.h;if(cmp){try{const bm=await createImageBitmap(new Blob([im.jpeg],{type:'image/jpeg'})),j=await jpegOf(bm,im.w,im.h,cmp);if(j.data.length<jd.length*.9){jd=j.data;jw=j.w;jh=j.h;}}catch(e){}}num=W.stream(`/Type /XObject /Subtype /Image /Width ${jw} /Height ${jh} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,jd);imgObj.set(im,num);}
@@ -1167,8 +1167,9 @@ function drawMarkCanvas(ctx,base,m){if(m.k==='edit'||m.k==='text'||m.k==='ocr')r
   else if(m.k==='ink'){ctx.strokeStyle=m.color||'#000';ctx.lineWidth=m.lw||1.6;ctx.lineCap='round';ctx.lineJoin='round';for(const st of m.strokes||[]){ctx.beginPath();for(let i=0;i<st.length;i+=2){const x=st[i]*m.w-m.w/2,y=m.h/2-st[i+1]*m.h;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}if(st.length===2)ctx.lineTo(st[0]*m.w-m.w/2+.3,m.h/2-st[1]*m.h);ctx.stroke();}}
   ctx.restore();}
 async function drawTextMarks(R,ctx,base,it,pg,kinds){for(const m of it.marks||[]){if(!kinds.includes(m.k))continue;await drawTextMark(R,ctx,m,await markFonts(m,pg&&pg.doc),base);}}
+function imgxOf(it){const ms=(it.marks||[]).filter(m=>m.k==='imgx');if(!ms.length)return null;const M=new Map();for(const m of ms)M.set(m.oi,m.del?'del':m.T);return M;}
 const editSkip=it=>{const s=new Set();for(const m of it.marks||[])if(m.k==='edit'&&m.top)m.ids.forEach(o=>s.add(o.id));return s;};
-async function renderItem(it,scale,full){const pg=await itemPage(it);return renderPage(pg,scale,{rot:it.rot,skip:editSkip(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,full?['edit','text']:['edit']);if(full)for(const m of it.marks||[])drawMarkCanvas(ctx,R.base,m);}});}
+async function renderItem(it,scale,full){const pg=await itemPage(it);return renderPage(pg,scale,{rot:it.rot,skip:editSkip(it),imgx:imgxOf(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,full?['edit','text']:['edit']);if(full)for(const m of it.marks||[])drawMarkCanvas(ctx,R.base,m);}});}
 /* ---------- 縮圖 ---------- */
 const TH=new WeakMap();let thQ=[],thRun=false;
 function thumbKey(it){return it.rot+'|'+(it.marks?it.marks.length+':'+(TH.get(it.marks)||(TH.set(it.marks,Math.random()),TH.get(it.marks))):'0');}
@@ -1184,8 +1185,8 @@ function setMode(m){E.mode=m;document.querySelectorAll('#edTools [data-mode]').f
   const H={move:'拖曳放上去的簽名、印章、文字；拉右下角改大小；按 Delete 刪除。',edit:'把滑鼠移到原本的字上，點一下就能直接改。新字會放在原來的位置、用原來的字型。',text:'在頁面上點一下，就在那裡加一行字。',box:'在頁面上拖一個框，蓋掉不要的地方（例如舊的字、塗改）。只是蓋住，底下的字還在檔案裡；要讓別人看不到請用「塗黑」。',redact:'拖一個框把要保密的地方塗黑。匯出時框裡的字會真的從檔案刪掉（不只是蓋住），別人複製、搜尋都找不到。',hl:'從字的開頭拖到結尾，就會畫上記號。可以跨好幾行。',note:'在頁面上點一下貼一張便利貼，寫留言給對方。',form:'直接在框框裡打字、勾選、選選項。匯出後別人用 Acrobat、Chrome 打開都看得到，也還能再改；要固定成不能改，匯出時勾「表單填完固定」。'};$('#edHint').textContent=H[m]||'';$('#edRedFind').hidden=m!=='redact';$('#edHlOpts').hidden=m!=='hl';hideHl();renderFormDom();}
 async function drawEditor(full){const it=A.items[E.i];if(!it)return closeEditor();const tok=++E.tok,pg=await itemPage(it),dpr=devicePixelRatio||1,pb1=pageBase(pg,1,it.rot),wrapW=Math.max(200,$('#edScroll').clientWidth-48),wrapH=Math.max(200,$('#edScroll').clientHeight-48);
   const fit=Math.min(wrapW/pb1.W,E.zoomFitH?wrapH/pb1.H:9),s=clamp(fit*E.zoom,.15,8);$('#edPno').textContent=`第 ${E.i+1} / ${A.items.length} 頁`;$('#edZoom').textContent=Math.round(s*100/ (96/72))+'%';
-  const sig=it.rot+'|'+JSON.stringify((it.marks||[]).filter(m=>m.k==='edit').map(m=>[m.key,m.text,m.align,m.color]));
-  if(full||!E.base||E.scale!==s||E.pg!==pg||E.sig!==sig){E.sig=sig;$('#edBusy').hidden=false;const r=await renderPage(pg,s*dpr,{rot:it.rot,skip:editSkip(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,['edit']);}});$('#edBusy').hidden=true;if(tok!==E.tok)return;
+  const sig=it.rot+'|'+JSON.stringify((it.marks||[]).filter(m=>m.k==='edit'||m.k==='imgx').map(m=>m.k==='imgx'?[m.oi,m.del,m.T]:[m.key,m.text,m.align,m.color]));
+  if(full||!E.base||E.scale!==s||E.pg!==pg||E.sig!==sig){E.sig=sig;$('#edBusy').hidden=false;const r=await renderPage(pg,s*dpr,{rot:it.rot,skip:editSkip(it),imgx:imgxOf(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,['edit']);}});$('#edBusy').hidden=true;if(tok!==E.tok)return;
     E.base=r.canvas;E.res=r;E.scale=s;E.pg=pg;E.cssBase=pageBase(pg,s,it.rot).base;E.rot=r.rot;E.lines=it.src.type==='pdf'?textLines(r.runs):[];E.notes=r.notes;}
   const cv=$('#edCv'),r=E.res;if(cv.width!==r.W||cv.height!==r.H){cv.width=r.W;cv.height=r.H;}cv.style.width=r.W/dpr+'px';cv.style.height=r.H/dpr+'px';$('#edPage').style.width=r.W/dpr+'px';$('#edPage').style.height=r.H/dpr+'px';
   await compose();renderMarksDom();renderFormDom(true);
@@ -2563,4 +2564,57 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     let f=a.file;if(!f&&a.url){const b=await (await fetch(a.url)).blob();f=new File([b],decodeURIComponent((a.url.split('/').pop()||'file.pdf').split('?')[0]),{type:b.type||'application/pdf'});}if(!f)throw new Error('要給 url 或 file');
     if(a.replace!=null){const ids=pagesOf(String(a.replace)).map(i=>A.items[i].id);if(!ids.length)throw new Error('找不到要取代的頁');await addFiles([f],{replace:ids});}
     else await addFiles([f],{at:a.at==null?A.items.length:+a.at});return{nocommit:true,result:{pages:A.items.length}};});
+})();
+
+/* v137 移動／縮放／刪除／換掉頁面上原本的圖片（學 Acrobat「編輯 PDF」的做法）。
+   畫頁面時記下每張圖片是內容裡第幾個指令（q.oi，只有頁面最上層的圖片；表單 XObject 裡的不行）和當時的座標矩陣 q.ctm。
+   記號 {k:'imgx',oi,c0（原本矩陣）,T（多套一層的矩陣）,del}：畫面和匯出都只是在那個 Do 指令前面多套一層 T（匯出時把「/Im1 Do」改寫成「q T cm /Im1 Do Q」），刪除＝拿掉那個指令。
+   圖片本身的資料完全不動，所以畫質不變。換圖片＝刪掉原本的，在同一個位置放新的圖片記號。 */
+(function(){
+  const qbox=q=>{const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);return{x0:Math.min(...xs),y0:Math.min(...ys),x1:Math.max(...xs),y1:Math.max(...ys)};};
+  async function pageImgs(it){const pg=await itemPage(it);const r=await renderPage(pg,.25,{rot:it.rot,imgx:imgxOf(it),skip:editSkip(it)});return{pg,imgs:r.imgs.filter(q=>q.oi>=0),base:pageBase(pg,1,it.rot).base};}
+  function setX(it,oi,fn){const ms=(it.marks||[]).slice(),i=ms.findIndex(m=>m.k==='imgx'&&m.oi===oi);const old=i>=0?ms[i]:null;const nm=fn(old);if(i>=0)ms.splice(i,1);if(nm)ms.push(nm);it.marks=ms;}
+  /* cur＝現在畫出來的矩陣；S＝在頁面座標再做的變換 */
+  function moveImg(it,q,S){setX(it,q.oi,old=>{const c0=old?old.c0:q.ctm.slice(),C2=mmul(q.ctm,S);return{k:'imgx',oi:q.oi,c0,T:mmul(C2,minv(c0))};});}
+  function delImg(it,q){setX(it,q.oi,old=>({k:'imgx',oi:q.oi,c0:old?old.c0:q.ctm.slice(),T:null,del:true}));}
+  async function replaceImg(it,q,url){const im=new Image();im.src=url;await im.decode();const b=qbox(q),bw=b.x1-b.x0,bh=b.y1-b.y0,k=Math.min(bw/im.naturalWidth,bh/im.naturalHeight);
+    delImg(it,q);const id='rep:'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);A.assets.set(id,{url,w:im.naturalWidth,h:im.naturalHeight,kind:'img'});
+    it.marks=[...it.marks,{k:'img',asset:id,cx:(b.x0+b.x1)/2,cy:(b.y0+b.y1)/2,w:im.naturalWidth*k,h:im.naturalHeight*k,a:0,blend:'normal'}];}
+  const fileUrl=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});
+  /* 指令（座標都是 pt、從頁面左上角算，往下為正） */
+  const itemOf=a=>{const i=a.page!=null?+a.page-1:(E.on?E.i:0);const it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');if(it.src.type!=='pdf')throw new Error('這頁不是 PDF（圖片頁直接用「轉成圖片」以外的方式改）');return it;};
+  reg('images.list','列出這頁原本的圖片（可以移動、縮放、刪除、換掉的）','page（第幾頁，不給＝目前編輯的頁）',async a=>{const it=itemOf(a),{imgs,base}=await pageImgs(it);
+    return{nocommit:true,result:imgs.map((q,i)=>{const b=qbox(q.map(p=>mapp(base,p[0],p[1])));return{index:i+1,x:+b.x0.toFixed(1),y:+b.y0.toFixed(1),w:+(b.x1-b.x0).toFixed(1),h:+(b.y1-b.y0).toFixed(1)};})};});
+  reg('image.edit','移動、縮放、刪除或換掉頁面上原本的圖片（畫質不變）','page, index（第幾張，見 images.list）, dx, dy（pt，往右／往下為正）, scale（倍數，以圖片中心縮放）, delete（true）, url（換成這張圖片）',async a=>{
+    const it=itemOf(a),{imgs,base}=await pageImgs(it),q=imgs[(+a.index||1)-1];if(!q)throw new Error('這頁沒有第 '+(a.index||1)+' 張圖片（共 '+imgs.length+' 張）');
+    if(a.delete){delImg(it,q);return'刪掉了';}if(a.url){await replaceImg(it,q,a.url);return'換好了';}
+    const b=qbox(q),cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,k=a.scale!=null?+a.scale:1,iv=minv(base),o=mapp(iv,0,0),d=mapp(iv,+a.dx||0,+a.dy||0);moveImg(it,q,[k,0,0,k,cx-k*cx+d[0]-o[0],cy-k*cy+d[1]-o[1]]);return'好了';});
+  /* 編輯畫面：「圖片」模式 */
+  const tools=$('#edTools');if(tools&&!tools.querySelector('[data-mode=imgx]')){const b=document.createElement('button');b.dataset.mode='imgx';b.textContent='圖片';b.title='移動、縮放、刪除、換掉頁面上原本的圖片（I）';const ed=tools.querySelector('[data-mode=edit]');ed.after(b);b.onclick=()=>{setMode('imgx');toast('點頁面上的圖片：拖曳移動、拖右下角縮放、Delete 刪除，或按「換圖片」');};}
+  const page=$('#edPage'),lay=document.createElement('div');lay.id='imgxLay';page.append(lay);
+  const st=document.createElement('style');st.textContent='#imgxLay{position:absolute;inset:0;pointer-events:none;display:none}#edPage[data-mode=imgx] #imgxLay{display:block}#imgxLay .ib{position:absolute;outline:1px dashed #31a8ff99;pointer-events:auto;cursor:move}#imgxLay .ib:hover{outline:2px solid #31a8ff}#imgxLay .ib.on{outline:2px solid #31a8ff;background:#31a8ff14}#imgxLay .ih{position:absolute;right:-7px;bottom:-7px;width:12px;height:12px;background:#fff;border:2px solid #31a8ff;border-radius:3px;cursor:nwse-resize}#imgxLay .ibar{position:absolute;display:flex;gap:4px;pointer-events:auto;white-space:nowrap}#imgxLay .ibar button{padding:3px 8px;font-size:12px}';document.head.append(st);
+  let sel=-1;
+  function build(){lay.textContent='';if(!E.on||E.mode!=='imgx'||!E.res)return;const it=A.items[E.i];if(!it||it.src.type!=='pdf'){return;}
+    const imgs=(E.res.imgs||[]).filter(q=>q.oi>=0);imgs.forEach(q=>{const pts=q.map(p=>toView(p[0],p[1])),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),L=Math.min(...xs),T=Math.min(...ys),Wd=Math.max(...xs)-L,Ht=Math.max(...ys)-T;
+      const d=document.createElement('div');d.className='ib'+(q.oi===sel?' on':'');d.style.cssText=`left:${L}px;top:${T}px;width:${Wd}px;height:${Ht}px`;d.title='拖曳移動，拖右下角縮放';const h=document.createElement('div');h.className='ih';d.append(h);lay.append(d);
+      d.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();sel=q.oi;[...lay.querySelectorAll('.ib')].forEach(x=>x.classList.toggle('on',x===d));
+        const rs=e.target===h,x0=e.clientX,y0=e.clientY;let dx=0,dy=0,k=1;d.setPointerCapture(e.pointerId);
+        const mv=ev=>{dx=ev.clientX-x0;dy=ev.clientY-y0;if(rs){k=Math.max(.05,Math.max((Wd+dx)/Wd,(Ht+dy)/Ht));d.style.width=Wd*k+'px';d.style.height=Ht*k+'px';}else{d.style.left=L+dx+'px';d.style.top=T+dy+'px';}};
+        const up=()=>{d.removeEventListener('pointermove',mv);d.removeEventListener('pointerup',up);if(Math.abs(dx)<2&&Math.abs(dy)<2){build();return;}
+          const s=E.scale;let S;if(rs){/* 以左上角（畫面上）為固定點縮放 */const a=mapp(minv(E.cssBase),L,T);S=[k,0,0,k,a[0]-k*a[0],a[1]-k*a[1]];}else{const p0=mapp(minv(E.cssBase),L,T),p1=mapp(minv(E.cssBase),L+dx,T+dy);S=[1,0,0,1,p1[0]-p0[0],p1[1]-p0[1]];}
+          moveImg(it,q,S);commit();drawEditor(true);};
+        d.addEventListener('pointermove',mv);d.addEventListener('pointerup',up);});
+      if(q.oi===sel){const bar=document.createElement('div');bar.className='ibar';bar.style.cssText=`left:${L}px;top:${Math.max(0,T-30)}px`;
+        const del=document.createElement('button');del.textContent='刪除';del.onclick=e=>{e.stopPropagation();delImg(it,q);sel=-1;commit();drawEditor(true);};
+        const rep=document.createElement('button');rep.textContent='換圖片…';rep.onclick=e=>{e.stopPropagation();const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=async()=>{if(!i.files[0])return;try{await replaceImg(it,q,await fileUrl(i.files[0]));sel=-1;commit();drawEditor(true);toast('已換成新圖片（放在原本的範圍裡，比例不變）');}catch(er){toast(er.message);}};i.click();};
+        bar.append(del,rep);bar.addEventListener('pointerdown',e=>e.stopPropagation());lay.append(bar);}});
+    if(!imgs.length&&(E.res.imgs||[]).length)toast('這頁的圖片在群組（表單物件）裡，目前不能單獨移動');}
+  const _de=drawEditor;drawEditor=async function(){const r=await _de.apply(this,arguments);build();return r;};
+  const _sm=setMode;setMode=function(m){_sm.apply(this,arguments);if(m!=='imgx')sel=-1;build();};
+  page.addEventListener('pointerdown',e=>{if(E.mode!=='imgx')return;if(e.target.closest('#imgxLay .ib,#imgxLay .ibar'))return;e.stopPropagation();e.preventDefault();if(sel>=0){sel=-1;build();}},true);
+  addEventListener('keydown',e=>{if(!E.on||E.mode!=='imgx'||sel<0)return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;
+    if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();e.stopImmediatePropagation();const it=A.items[E.i],q=(E.res.imgs||[]).find(x=>x.oi===sel);if(q){delImg(it,q);sel=-1;commit();drawEditor(true);}}
+    else if(e.key==='Escape'){sel=-1;build();}
+    else if(/^Arrow/.test(e.key)){e.preventDefault();e.stopImmediatePropagation();const it=A.items[E.i],q=(E.res.imgs||[]).find(x=>x.oi===sel);if(!q)return;const st=e.shiftKey?10:1;const dx=e.key==='ArrowLeft'?-st:e.key==='ArrowRight'?st:0,dy=e.key==='ArrowUp'?st:e.key==='ArrowDown'?-st:0;moveImg(it,q,[1,0,0,1,dx,dy]);commit();drawEditor(true);}},true);
+  addEventListener('keydown',e=>{if(!E.on||e.ctrlKey||e.metaKey||e.altKey)return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)||ae.isContentEditable)return;if((e.key==='i'||e.key==='I')&&E.mode!=='imgx'&&!E.pop){setMode('imgx');}});
 })();
