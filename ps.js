@@ -416,7 +416,7 @@ function frame(){
     c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';if(lowC&&lowC!==comp)c.drawImage(lowC,x0,y0,w,h);{const q=S.zoom/viewK;c.drawImage(comp,x0+comp.__ox*q,y0+comp.__oy*q,comp.width*q,comp.height*q);}c.restore();
     c.strokeStyle='#000';c.lineWidth=1;c.strokeRect(x0-.5,y0-.5,w+1,h+1);
     const l=sel();
-    if(S.warp||S.liq){}
+    if(S.warp||S.liq||S.pup){}
     else if(boxy(l)&&S.tool==='move'){const hp=handlePts(l);c.strokeStyle='#4da3ff';c.lineWidth=1.5;c.beginPath();[0,2,4,6].forEach((i,n)=>n?c.lineTo(hp[i].x,hp[i].y):c.moveTo(hp[i].x,hp[i].y));c.closePath();c.stroke();
       if(!l.locked){c.beginPath();c.moveTo(hp[1].x,hp[1].y);c.lineTo(hp[8].x,hp[8].y);c.stroke();c.fillStyle='#fff';
         hp.forEach(p=>{c.beginPath();if(p.rot)c.arc(p.x,p.y,6,0,7);else c.rect(p.x-4.5,p.y-4.5,9,9);c.fill();c.stroke();});}}
@@ -428,6 +428,7 @@ function frame(){
     if(S.liq)drawLiq(c);
     if(S.pen&&typeof drawPen==='function')drawPen(c);
     if(S.cmv&&typeof drawCmv==='function')drawCmv(c);
+    if(S.pup&&typeof drawPup==='function')drawPup(c);
     if(S.crop){const a=toScr({x:S.crop.x,y:S.crop.y}),cw=S.crop.w*S.zoom,ch=S.crop.h*S.zoom;c.fillStyle='#000a';c.beginPath();c.rect(0,0,W,H);c.rect(a.x,a.y,cw,ch);c.fill('evenodd');c.strokeStyle='#fff';c.lineWidth=1.5;c.strokeRect(a.x,a.y,cw,ch);
       c.fillStyle='#fff';c.font='12px sans-serif';c.fillText(`${Math.round(S.crop.w)} × ${Math.round(S.crop.h)}`,a.x+6,a.y-6);}
     if(S.selA&&S.selA.kind==='mask'){const ed=maskEdge(S.selA,Math.floor(performance.now()/250)%2);c.save();c.translate(S.panX,S.panY);c.scale(S.zoom,S.zoom);c.imageSmoothingEnabled=false;c.drawImage(ed,0,0);c.restore();dirtyView=true;}
@@ -633,7 +634,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
   P.append(uiRow('X / Y',uiNum(l,()=>l.x-l.w/2,v=>l.x=v+l.w/2),uiNum(l,()=>l.y-l.h/2,v=>l.y=v+l.h/2)));
   if(l.type!=='text')P.append(uiRow('寬 / 高',uiNum(l,()=>l.w,v=>l.w=Math.max(1,v),{min:1}),uiNum(l,()=>l.h,v=>l.h=Math.max(1,v),{min:1})));
   P.append(uiRow('旋轉',uiNum(l,()=>l.rot*180/Math.PI,v=>l.rot=v*Math.PI/180),uiBtn('水平翻轉',()=>{l.flipX=!l.flipX;commit();}),uiBtn('垂直翻轉',()=>{l.flipY=!l.flipY;commit();})));
-  if(!l.locked){const wb=el('div','btns');wb.append(uiBtn('扭曲（拖四個角）',()=>warpStart(false),'移動工具下按住 Ctrl 拖角落也可以'),uiBtn('透視',()=>warpStart(true),'對邊一起動，做出近大遠小'),uiBtn('液化',()=>liqStart(),'推、膨脹、縮攏，修臉型、身形、商品形狀（Ctrl+Shift+X）'));if(l.type==='image')wb.append(uiBtn('棚拍背景變乾淨',()=>bgCleanUI(),'淺色背景變均勻的白，去掉灰、不均勻和偏色，影子可保留'),uiBtn('選取棚拍背景',()=>{try{selectBackground(l);}catch(e){toast(e.message);}},'選取淺色牆或背景紙（影子算背景）；再按 Ctrl+Shift+I 反轉就是選人物'));P.append(wb);}
+  if(!l.locked){const wb=el('div','btns');wb.append(uiBtn('扭曲（拖四個角）',()=>warpStart(false),'移動工具下按住 Ctrl 拖角落也可以'),uiBtn('透視',()=>warpStart(true),'對邊一起動，做出近大遠小'),uiBtn('液化',()=>liqStart(),'推、膨脹、縮攏，修臉型、身形、商品形狀（Ctrl+Shift+X）'),uiBtn('操控彎曲（釘子）',()=>pupStart(),'在圖上點幾個釘子，拖其中一個，其他釘住的地方不動：彎手臂、改姿勢、彎商品'));if(l.type==='image')wb.append(uiBtn('棚拍背景變乾淨',()=>bgCleanUI(),'淺色背景變均勻的白，去掉灰、不均勻和偏色，影子可保留'),uiBtn('選取棚拍背景',()=>{try{selectBackground(l);}catch(e){toast(e.message);}},'選取淺色牆或背景紙（影子算背景）；再按 Ctrl+Shift+I 反轉就是選人物'));P.append(wb);}
   const al=el('div','btns');[['l','靠左'],['c','水平置中'],['r','靠右'],['t','靠上'],['m','垂直置中'],['b','靠下']].forEach(([m,t])=>al.append(uiBtn(t,()=>alignLayer(l,m))));P.append(uiRow('對齊畫布',al));
   if(l.type==='image')P.append(uiRow('',uiBtn('填滿畫布',()=>{const s=Math.max(S.doc.w/l.w,S.doc.h/l.h);l.w*=s;l.h*=s;l.x=S.doc.w/2;l.y=S.doc.h/2;l.rot=0;commit();}),uiBtn('畫布改成這張圖大小',()=>{S.doc.w=Math.round(l.w);S.doc.h=Math.round(l.h);l.x=l.w/2;l.y=l.h/2;l.rot=0;commit();fit();})));
   if(l.type==='image'||l.type==='text'||l.type==='shape')filterSection(P,l);
@@ -2547,4 +2548,83 @@ var drawCmv=null;
   addEventListener('keydown',e=>{if(S.cmv&&e.key==='Escape'){S.cmv=null;dg=null;dirty();toast('已取消內容感知移動');e.stopImmediatePropagation();}},true);
   reg('image.contentMove','內容感知移動：把選取範圍裡的東西搬到新位置，原本的地方自動補（不是 AI）','dx, dy（往右、往下移幾個畫布像素）, layer',a=>cmvApply(cmdLayer(a),+a.dx||0,+a.dy||0));
   const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b&&S.selA)b.append(uiBtn('內容感知移動',start,'把圈起來的東西拖到別的位置，原本的地方自動補（不是 AI）'));return v;};
+})();
+
+/* v127 操控彎曲（像 Photoshop 的操控變形，做法自己寫）：在圖層上點釘子，拖釘子時用「最小平方剛性變形」（MLS rigid，Schaefer 2006）算每個網格點的新位置：
+   離被拖的釘子近的跟著走、靠近其他釘子的不動，中間平滑彎過去，而且局部只轉不拉伸（看起來像真的彎）。預覽＝網格三角形貼圖，套用＝每個像素反算（雙線性）。 */
+var PUP_N=22;
+function bmpToDoc(l,u,v){let q={x:(u/l.bmp.width-.5)*l.w,y:(v/l.bmp.height-.5)*l.h};if(l.flipX)q.x=-q.x;if(l.flipY)q.y=-q.y;q=rot(q,l.rot);return{x:l.x+q.x,y:l.y+q.y};}
+function mlsRigid(P,Q,x,y,al){/* P 原本、Q 現在（{x,y}），回傳 (x,y) 的新位置 */
+  const n=P.length;if(!n)return{x,y};let sw=0,px=0,py=0,qx=0,qy=0;const w=new Float64Array(n);
+  for(let i=0;i<n;i++){const d2=(P[i].x-x)**2+(P[i].y-y)**2;if(d2<1e-9)return{x:Q[i].x,y:Q[i].y};w[i]=1/Math.pow(d2,al);sw+=w[i];px+=w[i]*P[i].x;py+=w[i]*P[i].y;qx+=w[i]*Q[i].x;qy+=w[i]*Q[i].y;}
+  px/=sw;py/=sw;qx/=sw;qy/=sw;if(n===1)return{x:x-px+qx,y:y-py+qy};
+  let a=0,b=0;for(let i=0;i<n;i++){const ax=P[i].x-px,ay=P[i].y-py,bx=Q[i].x-qx,by=Q[i].y-qy;a+=w[i]*(ax*bx+ay*by);b+=w[i]*(ax*by-ay*bx);}
+  const m=Math.hypot(a,b);if(m<1e-12)return{x:x-px+qx,y:y-py+qy};const c=a/m,s2=b/m,vx=x-px,vy=y-py;return{x:c*vx-s2*vy+qx,y:s2*vx+c*vy+qy};}
+function pupGrid(l,N){const W=l.bmp.width,H=l.bmp.height,nx=Math.max(2,Math.round(N*Math.min(1,W/H)*(W>=H?1:1))),ny=Math.max(2,Math.round(N*Math.min(1,H/W)));
+  const gx=W>=H?N:Math.max(2,Math.round(N*W/H)),gy=H>=W?N:Math.max(2,Math.round(N*H/W));return{gx,gy,W,H};}
+function pupDeform(l,pins,N){/* 回傳網格：每點原本的 bmp 座標 (u,v) 與變形後的畫布座標 */
+  const g=pupGrid(l,N),P=pins.map(p=>p.o),Q=pins.map(p=>p.p),al=(S.pup&&S.pup.al)||1,pts=[];
+  for(let j=0;j<=g.gy;j++)for(let i=0;i<=g.gx;i++){const u=i/g.gx*g.W,v=j/g.gy*g.H,d=bmpToDoc(l,u,v);pts.push({u,v,...mlsRigid(P,Q,d.x,d.y,al)});}
+  return{...g,pts};}
+function pupStart(){const l=sel();if(!boxy(l))return toast('先選一個圖片、文字或形狀圖層');if(l.locked)return toast('這層鎖住了');
+  if(S.warp)warpCancel();if(l.type!=='image'){const n=layerToImage(l);S.layers[idxOf(l)]=n;cache.delete(n.id);toast('文字／形狀已轉成圖片才能操控彎曲（Ctrl+Z 可還原）');}
+  const L=sel();const src=(L.mask&&L.mask.width===L.bmp.width)?source(L).cv:L.bmp;
+  const k=Math.min(1,1600/Math.max(src.width,src.height)),pv=mk(Math.max(1,Math.round(src.width*k)),Math.max(1,Math.round(src.height*k)));pv.getContext('2d').drawImage(src,0,0,pv.width,pv.height);
+  S.pup={id:L.id,pins:[],vis:L.visible,pv,src,al:1,mesh:true,sel:-1};L.visible=false;setTool('move');dirty();
+  if(!$('#pupBar')){const b=el('div','');b.id='pupBar';b.style.cssText='position:fixed;left:50%;top:120px;transform:translateX(-50%);z-index:55;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:12px;padding:6px 10px;display:flex;gap:8px;align-items:center;color:var(--tx,#eee);font-size:13px;box-shadow:0 6px 24px #0006;flex-wrap:wrap;max-width:92vw';
+    const t=el('span','');t.id='pupTxt';const ck=el('label','');ck.style.cssText='display:flex;gap:4px;align-items:center';const cb=el('input');cb.type='checkbox';cb.id='pupMesh';cb.checked=true;cb.onchange=()=>{if(S.pup)S.pup.mesh=cb.checked;cb.blur();dirtyView=true;};ck.append(cb,'顯示網格');
+    const rg=el('select','');rg.id='pupRig';[['1','一般'],['0.75','柔軟（影響比較遠）'],['1.5','硬（只動釘子附近）']].forEach(([v,t2])=>{const o=el('option','',t2);o.value=v;rg.append(o);});rg.onchange=()=>{if(S.pup)S.pup.al=+rg.value;rg.blur();dirtyView=true;};
+    const clr=el('button','','清掉釘子');clr.onclick=()=>{if(S.pup){S.pup.pins=[];S.pup.sel=-1;pupTip();dirtyView=true;}};
+    const ok=el('button','pri','套用 Enter');ok.onclick=()=>pupApply();const no=el('button','','取消 Esc');no.onclick=()=>pupCancel();b.append(t,ck,rg,clr,ok,no);document.body.append(b);}
+  $('#pupBar').style.display='flex';$('#pupMesh').checked=true;$('#pupRig').value='1';pupTip();dirtyView=true;}
+function pupTip(){if($('#pupTxt'))$('#pupTxt').textContent=!S.pup||!S.pup.pins.length?'在圖上點一下放釘子（關節、要固定的地方）':S.pup.pins.length<2?'再多放幾個釘子固定不想動的地方，然後拖釘子':'拖釘子彎曲；Alt 點釘子＝拿掉';}
+function pupEnd(){const w=S.pup;if(!w)return null;S.pup=null;const l=S.layers.find(x=>x.id===w.id);if(l)l.visible=w.vis;if($('#pupBar'))$('#pupBar').style.display='none';dirty();return{w,l};}
+function pupCancel(){const r=pupEnd();if(r){restore(hi);if(S.layers.some(x=>x.id===r.w.id)){S.sel=r.w.id;buildLayers();buildProps();dirtyView=true;}}}
+function pupApply(){const r=pupEnd();if(!r||!r.l)return;const{w,l}=r;if(!w.pins.some(p=>Math.hypot(p.p.x-p.o.x,p.p.y-p.o.y)>.01)){restore(hi);return;}
+  S.pup={al:w.al};const out=pupBitmap(l,w.pins,w.src);S.pup=null;l.bmp=out;S._lbl='操控彎曲';commit();buildProps();}
+function pupBitmap(l,pins,src){src=src||((l.mask&&l.mask.width===l.bmp.width)?source(l).cv:l.bmp);const SW=src.width,SH=src.height,res=Math.max(SW/l.w,SH/l.h);
+  const N=clamp(Math.round(Math.max(SW,SH)/50),24,90),g=pupDeform(l,pins,N);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;g.pts.forEach(p=>{x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);});
+  const W=Math.max(1,Math.min(8000,Math.round((x1-x0)*res))),H=Math.max(1,Math.min(8000,Math.round((y1-y0)*res))),kx=W/(x1-x0),ky=H/(y1-y0);
+  const sd=src.getContext('2d').getImageData(0,0,SW,SH).data,out=mk(W,H),oc=out.getContext('2d'),id=oc.createImageData(W,H),d=id.data,su=SW/g.W,sv=SH/g.H,cols=g.gx+1;
+  const tri=(A,B,C)=>{const ax=(A.x-x0)*kx,ay=(A.y-y0)*ky,bx=(B.x-x0)*kx,by=(B.y-y0)*ky,cx=(C.x-x0)*kx,cy=(C.y-y0)*ky,den=(by-cy)*(ax-cx)+(cx-bx)*(ay-cy);if(Math.abs(den)<1e-9)return;
+    const xa=Math.max(0,Math.floor(Math.min(ax,bx,cx))),xb=Math.min(W-1,Math.ceil(Math.max(ax,bx,cx))),ya=Math.max(0,Math.floor(Math.min(ay,by,cy))),yb=Math.min(H-1,Math.ceil(Math.max(ay,by,cy))),e=-1e-4;
+    for(let y=ya;y<=yb;y++){const Y=y+.5;for(let x=xa;x<=xb;x++){const X=x+.5,l1=((by-cy)*(X-cx)+(cx-bx)*(Y-cy))/den,l2=((cy-ay)*(X-cx)+(ax-cx)*(Y-cy))/den,l3=1-l1-l2;if(l1<e||l2<e||l3<e)continue;
+      const o=(y*W+x)*4;if(d[o+3])continue;const fx=(l1*A.u+l2*B.u+l3*C.u)*su-.5,fy=(l1*A.v+l2*B.v+l3*C.v)*sv-.5,ix=Math.floor(fx),iy=Math.floor(fy),tx=fx-ix,ty=fy-iy;
+      const x0i=clamp(ix,0,SW-1),x1i=clamp(ix+1,0,SW-1),y0i=clamp(iy,0,SH-1),y1i=clamp(iy+1,0,SH-1),p00=(y0i*SW+x0i)*4,p10=(y0i*SW+x1i)*4,p01=(y1i*SW+x0i)*4,p11=(y1i*SW+x1i)*4,w00=(1-tx)*(1-ty),w10=tx*(1-ty),w01=(1-tx)*ty,w11=tx*ty;
+      const al=sd[p00+3]*w00+sd[p10+3]*w10+sd[p01+3]*w01+sd[p11+3]*w11;if(al<.5){d[o+3]=0;continue;}
+      for(let ch=0;ch<3;ch++)d[o+ch]=(sd[p00+ch]*sd[p00+3]*w00+sd[p10+ch]*sd[p10+3]*w10+sd[p01+ch]*sd[p01+3]*w01+sd[p11+ch]*sd[p11+3]*w11)/al;d[o+3]=Math.max(1,al);}}};
+  for(let j=0;j<g.gy;j++)for(let i=0;i<g.gx;i++){const a=g.pts[j*cols+i],b=g.pts[j*cols+i+1],c=g.pts[(j+1)*cols+i+1],e2=g.pts[(j+1)*cols+i];tri(a,b,c);tri(a,c,e2);}
+  oc.putImageData(id,0,0);l.mask=null;l.x=(x0+x1)/2;l.y=(y0+y1)/2;l.w=x1-x0;l.h=y1-y0;l.rot=0;l.flipX=false;l.flipY=false;return out;}
+function drawPup(c){const w=S.pup;if(!w||!w.pv)return;const l=S.layers.find(x=>x.id===w.id);if(!l)return;const s0=w.pv,SW=s0.width,SH=s0.height,g=pupDeform(l,w.pins,PUP_N),cols=g.gx+1,ku=SW/g.W,kv=SH/g.H;
+  const sp=g.pts.map(p=>({...toScr(p),u:p.u*ku,v:p.v*kv}));c.save();c.globalAlpha=l.opacity;
+  const tri=(a,b,d2)=>{const den=(b.u-a.u)*(d2.v-a.v)-(d2.u-a.u)*(b.v-a.v);if(!den)return;
+    const m11=((b.x-a.x)*(d2.v-a.v)-(d2.x-a.x)*(b.v-a.v))/den,m12=((d2.x-a.x)*(b.u-a.u)-(b.x-a.x)*(d2.u-a.u))/den,m21=((b.y-a.y)*(d2.v-a.v)-(d2.y-a.y)*(b.v-a.v))/den,m22=((d2.y-a.y)*(b.u-a.u)-(b.y-a.y)*(d2.u-a.u))/den;
+    c.save();c.beginPath();const cx=(a.x+b.x+d2.x)/3,cy=(a.y+b.y+d2.y)/3,ex=p=>{const dl=Math.hypot(p.x-cx,p.y-cy)||1;return[p.x+(p.x-cx)/dl*.8,p.y+(p.y-cy)/dl*.8];};
+    c.moveTo(...ex(a));c.lineTo(...ex(b));c.lineTo(...ex(d2));c.closePath();c.clip();c.transform(m11,m21,m12,m22,a.x-m11*a.u-m12*a.v,a.y-m21*a.u-m22*a.v);c.drawImage(s0,0,0);c.restore();};
+  for(let j=0;j<g.gy;j++)for(let i=0;i<g.gx;i++){const a=sp[j*cols+i],b=sp[j*cols+i+1],cc=sp[(j+1)*cols+i+1],e=sp[(j+1)*cols+i];tri(a,b,cc);tri(a,cc,e);}
+  c.restore();
+  if(w.mesh){c.strokeStyle='#4da3ff55';c.lineWidth=1;c.beginPath();for(let j=0;j<=g.gy;j++)for(let i=0;i<=g.gx;i++){const p=sp[j*cols+i];if(i<g.gx){const q=sp[j*cols+i+1];c.moveTo(p.x,p.y);c.lineTo(q.x,q.y);}if(j<g.gy){const q=sp[(j+1)*cols+i];c.moveTo(p.x,p.y);c.lineTo(q.x,q.y);}}c.stroke();}
+  w.pins.forEach((p,i)=>{const q=toScr(p.p);c.beginPath();c.arc(q.x,q.y,6,0,7);c.fillStyle=i===w.sel?'#ffd400':'#fff';c.fill();c.lineWidth=2;c.strokeStyle='#111';c.stroke();c.beginPath();c.arc(q.x,q.y,2,0,7);c.fillStyle='#111';c.fill();});}
+function pupInside(l,p){const b=docToBmp(l,p);if(b.x<0||b.y<0||b.x>=l.bmp.width||b.y>=l.bmp.height)return false;const s=S.pup&&S.pup.src;if(!s)return true;
+  try{return s.getContext('2d').getImageData(Math.floor(b.x*s.width/l.bmp.width),Math.floor(b.y*s.height/l.bmp.height),1,1).data[3]>8;}catch(e){return true;}}
+(function(){let pd=null;
+  view.addEventListener('pointerdown',e=>{if(!S.pup||e.button)return;e.preventDefault();e.stopImmediatePropagation();const w=S.pup,l=S.layers.find(x=>x.id===w.id);if(!l)return;
+    const r=view.getBoundingClientRect(),m={x:e.clientX-r.left,y:e.clientY-r.top};let k=-1,best=11;w.pins.forEach((p,i)=>{const q=toScr(p.p),dd=Math.hypot(q.x-m.x,q.y-m.y);if(dd<best){best=dd;k=i;}});
+    if(k>=0&&e.altKey){/* 拿掉釘子：其他釘子保持現在的位置，原本位置換成「拿掉後」的變形反推太複雜，所以直接拿掉（形狀會依剩下的釘子重算） */w.pins.splice(k,1);w.sel=-1;pupTip();dirtyView=true;return;}
+    const p=toDoc(e);if(k<0){/* 新釘子：在目前變形後的畫面上點，要換回原本的位置（用反向的剛性變形近似，再修正幾次） */
+      let o={...p};if(w.pins.length){const P=w.pins.map(q=>q.p),Q=w.pins.map(q=>q.o);o=mlsRigid(P,Q,p.x,p.y,w.al);for(let it=0;it<6;it++){const f=mlsRigid(w.pins.map(q=>q.o),w.pins.map(q=>q.p),o.x,o.y,w.al);o={x:o.x+(p.x-f.x),y:o.y+(p.y-f.y)};}}
+      if(!pupInside(l,o)){toast('釘子要放在圖片上');return;}w.pins.push({o,p:{...p}});k=w.pins.length-1;pupTip();}
+    w.sel=k;pd={k,p0:p,orig:{...w.pins[k].p}};try{view.setPointerCapture(e.pointerId);}catch(er){}dirtyView=true;},true);
+  view.addEventListener('pointermove',e=>{if(!pd||!S.pup)return;e.stopImmediatePropagation();const p=toDoc(e);S.pup.pins[pd.k].p={x:pd.orig.x+p.x-pd.p0.x,y:pd.orig.y+p.y-pd.p0.y};dirtyView=true;},true);
+  view.addEventListener('pointerup',e=>{if(!pd)return;e.stopImmediatePropagation();pd=null;dirtyView=true;},true);
+  window.addEventListener('keydown',e=>{if(!S.pup)return;if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+    if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();pupApply();}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();pupCancel();}
+    else if((e.key==='Delete'||e.key==='Backspace')&&S.pup.sel>=0){e.preventDefault();e.stopImmediatePropagation();S.pup.pins.splice(S.pup.sel,1);S.pup.sel=-1;pupTip();dirtyView=true;}},true);
+  const c0=commit;commit=function(){if(S.pup&&!S._pupOk)pupEnd();return c0.apply(this,arguments);};
+  reg('layer.puppet','操控彎曲：放釘子，把某些釘子移到新位置，其他釘子固定（畫布像素）','layer, pins:[{x,y,tx,ty}]（x,y 原本位置；tx,ty 新位置，省略＝固定不動）, rigidity（"soft"／"normal"／"hard"）',a=>{
+    const l0=cmdLayer(a);if(!l0)throw new Error('找不到圖層');S.sel=l0.id;if(!Array.isArray(a.pins)||!a.pins.length)throw new Error('要給 pins');
+    if(l0.type!=='image'){const n=layerToImage(l0);S.layers[idxOf(l0)]=n;cache.delete(n.id);}const l=sel();
+    const pins=a.pins.map(q=>({o:{x:+q.x,y:+q.y},p:{x:q.tx!=null?+q.tx:+q.x,y:q.ty!=null?+q.ty:+q.y}}));
+    S.pup={al:{soft:.75,hard:1.5}[a.rigidity]||1};try{l.bmp=pupBitmap(l,pins);}finally{S.pup=null;}cache.delete(l.id);S._lbl='操控彎曲';});
+  reg('layer.puppetStart','開始操控彎曲（在畫面上放釘子、拖曳）','',()=>{setTimeout(pupStart,0);});
 })();
