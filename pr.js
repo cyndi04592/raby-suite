@@ -4104,7 +4104,7 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
       const mks=mk.get(s).map(m=>`<marker start="${TS(ls+(m.t-s.start))}" duration="${TS(Math.max(1/rate,m.d||1/rate))}" value="${esc(m.name||'標記')}"${m.note?` note="${esc(m.note)}"`:''}/>`).join('');
       if(s.gap)body+=`<gap name="Gap" offset="${TS(s.start)}" start="0s" duration="${TS(s.dur)}">${kid}${mks}</gap>`;
       else{const x=clipXml(s.c,null,TS(s.start));body+=x.open+kid+mks+x.close;}}
-    const fmtW=P.w||1920,fmtH=P.h||1080;let res=`<format id="r1" name="FFVideoFormat${fmtW}x${fmtH}p${fps}" frameDuration="${num}/${den}s" width="${fmtW}" height="${fmtH}"/>`;
+    const fmtW=P.w||1920,fmtH=P.h||1080;let res=`<format id="r1" frameDuration="${num}/${den}s" width="${fmtW}" height="${fmtH}"/>`;
     let fi=0;for(const{id,m}of assets.values()){const hasV=m.kind!=='audio'?1:0,hasA=m.kind==='video'||m.kind==='audio'?1:0;let fmt='r1';
       if(m.kind!=='audio'&&m.w&&m.h&&(m.w!==fmtW||m.h!==fmtH)){fmt='rf'+(++fi);res+=`<format id="${fmt}"${m.kind==='image'?'':` frameDuration="${num}/${den}s"`} width="${m.w}" height="${m.h}"/>`;}
       res+=`<asset id="${id}" name="${esc(m.label||m.name)}" start="0s" duration="${m.kind==='image'?'0s':TS(m.dur)}" hasVideo="${hasV}"${hasV?` format="${fmt}" videoSources="1"`:''} hasAudio="${hasA}"${hasA?' audioSources="1" audioChannels="2" audioRate="48000"':''}><media-rep kind="original-media" src="file:///${encodeURI(m.name)}"/></asset>`;}
