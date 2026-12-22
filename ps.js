@@ -2556,3 +2556,35 @@ function selectSky(o){o=o||{};const full=mk(S.doc.w,S.doc.h);renderDoc(full,1);c
   return setMaskSel(cv,o.invert?'已選取天空以外的地方（地面、建築、人）':'已選取天空（照顏色判斷，不是 AI）。換天空：貼上天空照片當新圖層，按「＋遮罩」就只露出天空');}
 reg('select.sky','自動選取天空（從畫面上面平滑的天空往下找，樹枝縫隙也會選到；不是 AI，雲紋很多或天空被擋住大半時會不準）','invert（true＝選天空以外）, add（true＝加到目前選取）',a=>{selectSky(a);});
 (function(){const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('選取天空',()=>{toast('正在找天空…');setTimeout(()=>{try{selectSky();}catch(e){toast(e.message);}},30);},'自動選出天空（換天空、只調天空用）。照顏色判斷，不是 AI');const f=[...b.children].find(e=>e.textContent==='選取主體');if(f)f.after(x);else b.prepend(x);};})();
+
+/* v135 換天空：自動選天空（rabySubject.sky）→ 天空放成新圖層（遮罩＝天空範圍），再加一層「前景配色」相片濾鏡（只作用在天空以外），
+   讓地面、人物帶一點新天空的顏色，看起來像同一個光線。內建天空全部是程式畫的（漸層＋柔和的雲，固定亂數），也可以用自己的天空照片。 */
+var SKIES=[['藍天白雲',['#2f6cc9','#6fa4e3','#b9d7f3'],'#ffffff',.85],['晴朗漸層',['#2a62bd','#5c95db','#cfe3f6'],null,0],['夕陽',['#33366e','#c9667a','#f39a55','#ffd492'],'#ffc7a8',.55],
+  ['黃昏紫',['#1d1640','#6a3f8f','#d0708a','#f5b183'],'#f2b3c6',.4],['陰天柔光',['#9ea8b3','#c6ccd3','#e3e6e9'],'#f4f5f6',.7],['清晨粉藍',['#7fa6d9','#c2c9e8','#f3d3d6'],'#ffffff',.5]];
+function skyCanvas(name,w,h){const sp=SKIES.find(s=>s[0]===name)||SKIES[0],c=mk(w,h),x=c.getContext('2d'),g=x.createLinearGradient(0,0,0,h);sp[1].forEach((col,i)=>g.addColorStop(i/(sp[1].length-1),col));x.fillStyle=g;x.fillRect(0,0,w,h);
+  if(sp[2]){const s=4,cw=Math.max(8,Math.round(w/s)),ch=Math.max(8,Math.round(h/s)),cl=mk(cw,ch),cx=cl.getContext('2d');let seed=11;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    for(let i=0;i<70;i++){const px=rnd()*cw,py=Math.pow(rnd(),1.4)*ch*.85,rx=(.04+rnd()*.12)*cw,ry=rx*(.25+rnd()*.25);const rg=cx.createRadialGradient(px,py,0,px,py,rx);rg.addColorStop(0,sp[2]);rg.addColorStop(1,'rgba(255,255,255,0)');
+      cx.globalAlpha=.25+rnd()*.5;cx.fillStyle=rg;cx.save();cx.translate(px,py);cx.scale(1,ry/rx);cx.translate(-px,-py);cx.beginPath();cx.arc(px,py,rx,0,7);cx.fill();cx.restore();}
+    x.globalAlpha=sp[3];x.filter=`blur(${Math.max(1,w/400)}px)`;x.imageSmoothingQuality='high';x.drawImage(cl,0,0,w,h);x.filter='none';x.globalAlpha=1;}
+  return c;}
+async function replaceSky(o){o=o||{};const W=S.doc.w,H=S.doc.h,full=mk(W,H);renderDoc(full,1);const r=rabySubject.sky(full);
+  const md=r.cv.getContext('2d').getImageData(0,0,W,H).data;let yb=0;for(let y=H-1;y>=0&&!yb;y--)for(let x=0;x<W;x+=4)if(md[(y*W+x)*4+3]>128){yb=y;break;}yb=Math.max(yb,H*.2);
+  const rh=Math.min(H,Math.round(yb*1.12+H*.03));let src;
+  if(o.image){src=o.image;}else if(o.url){const im=new Image();im.crossOrigin='anonymous';im.src=o.url;await im.decode();src=im;}else if(o.file){const u=URL.createObjectURL(o.file);const im=new Image();im.src=u;await im.decode();URL.revokeObjectURL(u);src=im;}
+  else{if(o.sky&&!SKIES.some(s=>s[0]===o.sky))throw new Error('沒有這個天空，可用：'+SKIES.map(s=>s[0]).join('、')+'，或給 url／file');src=skyCanvas(o.sky||SKIES[0][0],W,rh);}
+  const bmp=mk(W,H),bx=bmp.getContext('2d'),sw=src.naturalWidth||src.width,sh=src.naturalHeight||src.height,k=Math.max(W/sw,rh/sh)*(o.scale?o.scale/100:1);bx.imageSmoothingQuality='high';
+  bx.drawImage(src,(W-sw*k)/2,rh-sh*k+(o.shift||0)/100*H,sw*k,sh*k);
+  /* 天空底下沒畫到的部分（照片不夠高）用最下面一列延伸 */const by=Math.round(rh+(o.shift||0)/100*H);if(by<H){bx.drawImage(bmp,0,Math.max(0,by-2),W,2,0,by-2,W,H-by+2);}
+  const top=S.layers.filter(l=>!l.parent).pop();if(top)S.sel=top.id;
+  const sl=newLayer('image',{bmp,w:W,h:H,name:'天空（換）'});sl.mask=r.cv;addLayer(sl);
+  /* 前景配色：取新天空靠近地平線那一帶的平均色 */
+  const hz=mk(1,1),hc=hz.getContext('2d');hc.drawImage(bmp,0,Math.max(0,yb-H*.15),W,Math.max(2,H*.15),0,0,1,1);const a=hc.getImageData(0,0,1,1).data,col='#'+[a[0],a[1],a[2]].map(v=>v.toString(16).padStart(2,'0')).join('');
+  const hm=o.harmonize==null?40:clamp(+o.harmonize,0,100);let al=null;
+  if(hm>0){al=addAdjust('pf',{col,den:Math.round(hm*.35),pl:true},'前景配色（換天空）');const inv=mk(W,H),ic=inv.getContext('2d');ic.fillStyle='#fff';ic.fillRect(0,0,W,H);ic.globalCompositeOperation='destination-out';ic.drawImage(r.cv,0,0);al.amask=inv;}
+  S.selA=null;S.sel=sl.id;S._lbl='換天空';return{sky:o.sky||(src instanceof HTMLCanvasElement?SKIES[0][0]:'照片'),share:+(r.share||0).toFixed(2),harmonize:hm,tint:col};}
+reg('image.replaceSky','換天空：自動找出天空，換成新的天空（新圖層＋遮罩），再讓前景帶一點天空的顏色（不是 AI，照顏色找天空）','sky（'+SKIES.map(s=>s[0]).join('、')+'）或 url（天空照片網址）, harmonize（前景配色 0-100，預設 40）, scale（天空放大 %）, shift（天空上下移，畫面高 %）',a=>replaceSky(a).then(r=>{commit();buildProps();return r;}));
+function replaceSkyUI(){const items=[...SKIES.map(s=>[s[0],s[0],'程式畫的天空，可放心商用']),['__file','用自己的天空照片…','選一張天空照片（JPG／PNG）']];
+  rabyChoose('換天空',items,{hint:'會自動找出天空，換成新天空（新圖層，可以再移動、調透明度），前景加一點新天空的顏色。照顏色判斷，不是 AI：天空被擋住大半或雲紋很多時可能不準。'}).then(v=>{if(!v)return;
+    const go=a=>{toast('正在換天空…');setTimeout(async()=>{try{const r=await replaceSky(a);commit();buildProps();toast('已換成「'+r.sky+'」。天空在「天空（換）」圖層，可拖曳移動；「前景配色」調整圖層控制顏色融合');}catch(e){toast(e.message);}},30);};
+    if(v==='__file'){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>{if(i.files[0])go({file:i.files[0]});};i.click();}else go({sky:v});});}
+(function(){const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('換天空…',replaceSkyUI,'自動選出天空換成新的（內建 6 種程式畫的天空，或用自己的照片）');const f=[...b.children].find(e=>e.textContent==='選取天空');if(f)f.after(x);else b.append(x);};})();

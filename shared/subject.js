@@ -114,7 +114,7 @@ function sky(full){const W=full.width,H=full.height,k=Math.min(1,480/Math.max(W,
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x;if(x>0)DT[p]=Math.min(DT[p],DT[p-1]+1);if(y>0)DT[p]=Math.min(DT[p],DT[p-w]+1);}
   for(let y=h-1;y>=0;y--)for(let x=w-1;x>=0;x--){const p=y*w+x;if(x<w-1)DT[p]=Math.min(DT[p],DT[p+1]+1);if(y<h-1)DT[p]=Math.min(DT[p],DT[p+w]+1);}
   const near=Math.max(3,w*0.03);
-  const add=[];for(let i=0;i<N;i++){if(lab[i]||DT[i]>near)continue;const x=i%w,y=(i/w)|0;if(y>lowS[x]||!RN[y])continue;const dr=Math.sqrt((Lb[i*3]-RM[y*3])**2+(Lb[i*3+1]-RM[y*3+1])**2+(Lb[i*3+2]-RM[y*3+2])**2);if((ds[i]<9||dr<10)&&tx[i]<14){lab[i]=1;add.push(i);}}
+  const add=[];for(let i=0;i<N;i++){if(lab[i]||DT[i]>near)continue;const x=i%w,y=(i/w)|0;if(y>lowS[x]||!RN[y])continue;const dr=Math.sqrt((Lb[i*3]-RM[y*3])**2+(Lb[i*3+1]-RM[y*3+1])**2+(Lb[i*3+2]-RM[y*3+2])**2);if((ds[i]<13||dr<13)&&tx[i]<24){lab[i]=1;add.push(i);}}
   while(add.length){const p=add.pop(),x=p%w;for(const q of [x>0?p-1:-1,x<w-1?p+1:-1,p-w,p+w]){if(q<0||q>=N||lab[q])continue;const qy=(q/w)|0;if(qy>lowS[q%w]+2||DT[q]>near*2)continue;if(cd(p,q)<4.5&&tx[q]<7){lab[q]=1;add.push(q);}}}
   /* 邊上那一格（紋理大所以沒長進來）先補進來，等一下用照片貼齊真正的邊 */
   {const e=lab.slice();for(let i=0;i<N;i++){if(!lab[i])continue;const x=i%w;if(x>0)e[i-1]=1;if(x<w-1)e[i+1]=1;if(i>=w)e[i-w]=1;if(i+w<N)e[i+w]=1;}lab.set(e);}
