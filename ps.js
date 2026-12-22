@@ -4437,3 +4437,61 @@ var drawCrop;
     const tip=P.querySelector('p');if(tip)P.insertBefore(b,tip);else P.append(b);};
   addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.altKey&&!e.shiftKey&&(e.key==='c'||e.key==='C'||e.code==='KeyC')){const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA/.test(ae.tagName))return;e.preventDefault();e.stopImmediatePropagation();sizeUI();}},true);
 })();
+/* v328 漸層對應升級（像影像軟體的漸層對應面板，做法自己寫）：原本只有暗／中／亮三個顏色，現在是可以自由加色標的漸層條＋現成調色＋反轉。
+   資料 l.adj.p.st=[[位置0-1,'#色碼']…]（有 st 時不看 lo/mid/hi）、p.rev（反轉）、p.sm（平滑：色標之間用 smoothstep，否則直線）。運算＝亮度（.299/.587/.114）查 256 色表，透明度不動。
+   攝影修圖常用法：漸層對應＋柔光／覆蓋＋強度 20-40%＝整張統一色調，所以有「淡淡調色」一鍵（柔光 35%）。 */
+(function(){
+  const PRE={
+    sepia:['棕褐老照片',[[0,'#1e130a'],[.45,'#7a5434'],[.8,'#d9b98c'],[1,'#fbf2e1']]],
+    teal:['青橙電影',[[0,'#08222b'],[.35,'#235a63'],[.65,'#d08a52'],[1,'#fff0dc']]],
+    gold:['金色時刻',[[0,'#1d0f14'],[.4,'#8a3f2a'],[.75,'#f0a64b'],[1,'#fff6d6']]],
+    cool:['冷調藍',[[0,'#05101f'],[.5,'#3c6390'],[1,'#e8f3ff']]],
+    duo:['雙色調（藍＋粉）',[[0,'#1b1f5e'],[1,'#ff9ec4']]],
+    neon:['霓虹紫粉',[[0,'#12002b'],[.4,'#7a1fa2'],[.7,'#ff4fa0'],[1,'#ffe3f1']]],
+    forest:['森林綠',[[0,'#07140c'],[.5,'#4b6b3c'],[1,'#eef3d8']]],
+    fade:['復古褪色',[[0,'#3a3340'],[.5,'#9b8f86'],[1,'#f2e9dc']]],
+    poster:['紅黑海報',[[0,'#0d0d0d'],[.5,'#c4161c'],[1,'#fff4ef']]],
+    bw:['黑白（高反差）',[[0,'#000000'],[.15,'#000000'],[.85,'#ffffff'],[1,'#ffffff']]],
+    bwsoft:['黑白（柔和）',[[0,'#1a1a1a'],[1,'#f2f2f2']]],
+    orig:['原本的三色',[[0,'#1b1464'],[.5,'#ff4d8d'],[1,'#fff3b0']]]};
+  const hx=h=>{h=String(h||'#000').replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');const n=parseInt(h,16)||0;return[n>>16&255,n>>8&255,n&255];};
+  const toHex=c=>'#'+c.map(v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0')).join('');
+  const stopsOf=p=>(p.st&&p.st.length>=2?p.st:[[0,p.lo||'#1b1464'],[.5,p.mid||'#ff4d8d'],[1,p.hi||'#fff3b0']]).map(s=>[+s[0],s[1]]).sort((a,b)=>a[0]-b[0]);
+  function lut(p){const st=stopsOf(p),T=new Uint8ClampedArray(256*3),C=st.map(s=>hx(s[1]));for(let i=0;i<256;i++){let u=i/255;if(p.rev)u=1-u;let j=0;while(j<st.length-2&&u>st[j+1][0])j++;
+      const a=st[j][0],b=st[j+1][0];let f=b>a?(u-a)/(b-a):0;f=Math.max(0,Math.min(1,f));if(p.sm)f=f*f*(3-2*f);for(let c=0;c<3;c++)T[i*3+c]=C[j][c]+(C[j+1][c]-C[j][c])*f;}return T;}
+  function colorAt(p,u){const T=lut({...p,rev:false});const i=Math.round(Math.max(0,Math.min(1,u))*255);return toHex([T[i*3],T[i*3+1],T[i*3+2]]);}
+  const _ac=adjustCanvas;adjustCanvas=function(snap,adj){if(!adj||adj.k!=='gm'||!(adj.p.st||adj.p.rev||adj.p.sm))return _ac.apply(this,arguments);
+    const W=snap.width,H=snap.height,o=mk(W,H),x=o.getContext('2d');x.drawImage(snap,0,0);if(!W||!H)return o;const im=x.getImageData(0,0,W,H),d=im.data,N=d.length,T=lut(adj.p);
+    for(let i=0;i<N;i+=4){const v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114+.5)|0;d[i]=T[v*3];d[i+1]=T[v*3+1];d[i+2]=T[v*3+2];}x.putImageData(im,0,0);return o;};
+  function setSt(l,st,o,live){const p={...l.adj.p,st:st.map(s=>[+(+s[0]).toFixed(4),s[1]]).sort((a,b)=>a[0]-b[0])};if(o)Object.assign(p,o);l.adj.p=p;dirty();if(!live){S._lbl='漸層對應';commit();}}
+  function editor(l){const box=el('div','gmEd');box.style.cssText='margin:4px 0 8px';const p=l.adj.p;
+    const pr=el('select');pr.append(new Option('現成調色…',''));Object.entries(PRE).forEach(([k,v])=>pr.append(new Option(v[0],k)));pr.onchange=()=>{const v=PRE[pr.value];pr.blur();if(!v)return;S._lbl='漸層對應：'+v[0];setSt(l,v[1]);buildProps();};
+    const W=232,Hb=22,cv=el('canvas');cv.width=W*2;cv.height=(Hb+16)*2;cv.style.cssText=`width:${W}px;height:${Hb+16}px;display:block;margin:6px 0 2px;cursor:copy;touch-action:none`;let selI=-1;
+    const draw=()=>{const g=cv.getContext('2d'),T=lut({...l.adj.p,rev:false});g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,W,Hb+16);for(let x=0;x<W;x++){const i=Math.round(x/(W-1)*255);g.fillStyle=`rgb(${T[i*3]},${T[i*3+1]},${T[i*3+2]})`;g.fillRect(x,0,1,Hb);}
+      g.strokeStyle='#666';g.strokeRect(.5,.5,W-1,Hb-1);stopsOf(l.adj.p).forEach((s,i)=>{const x=s[0]*(W-1);g.beginPath();g.moveTo(x,Hb+1);g.lineTo(x-6,Hb+12);g.lineTo(x+6,Hb+12);g.closePath();g.fillStyle=s[1];g.fill();g.lineWidth=i===selI?2:1;g.strokeStyle=i===selI?'#4da3ff':'#ddd';g.stroke();});};
+    const at=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*(Hb+16)];};
+    cv.addEventListener('pointerdown',e=>{e.preventDefault();const[X,Y]=at(e),st=stopsOf(l.adj.p);let i=st.findIndex(s=>Math.abs(s[0]*(W-1)-X)<7&&Y>Hb-4);
+      if(i<0){const u=Math.max(0,Math.min(1,X/(W-1)));st.push([u,colorAt(l.adj.p,u)]);st.sort((a,b)=>a[0]-b[0]);i=st.findIndex(s=>s[0]===u);setSt(l,st,null,true);}
+      selI=i;draw();let gone=false;const b0=stopsOf(l.adj.p);cv.setPointerCapture(e.pointerId);
+      const mv=ev=>{const[x,y]=at(ev);gone=y>Hb+40&&b0.length>2;const u=Math.max(0,Math.min(1,x/(W-1)));const b=b0.map(q=>q.slice());b[selI][0]=u;setSt(l,gone?b.filter((_,k)=>k!==selI):b,null,true);draw();};
+      const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(gone)selI=-1;S._lbl=gone?'漸層對應刪色標':'漸層對應';commit();draw();};
+      cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);});
+    cv.addEventListener('dblclick',e=>{const[X]=at(e),st=stopsOf(l.adj.p),i=st.findIndex(s=>Math.abs(s[0]*(W-1)-X)<8);if(i<0)return;const inp=document.createElement('input');inp.type='color';inp.value=st[i][1];inp.style.cssText='position:fixed;left:-99px;top:0';document.body.append(inp);
+      inp.addEventListener('input',()=>{const b=stopsOf(l.adj.p);b[i]=[b[i][0],inp.value];setSt(l,b,null,true);draw();});inp.addEventListener('change',()=>{S._lbl='漸層對應';commit();inp.remove();draw();});inp.click();});
+    cv.addEventListener('contextmenu',e=>{e.preventDefault();const[X]=at(e),st=stopsOf(l.adj.p),i=st.findIndex(s=>Math.abs(s[0]*(W-1)-X)<8);if(i>=0&&st.length>2){st.splice(i,1);setSt(l,st);selI=-1;draw();}});
+    const tip=el('p','','點色條下面加色標、拖色標移動、往下拖出去或右鍵刪掉、點兩下改顏色。左邊＝照片暗的地方，右邊＝亮的地方。');tip.style.cssText='color:var(--mut);font-size:11px;margin:2px 0 6px';
+    const rv=uiCheck(l,()=>!!l.adj.p.rev,v=>{l.adj.p={...l.adj.p,rev:v,st:stopsOf(l.adj.p)};},'反轉（暗↔亮對調）'),sm=uiCheck(l,()=>!!l.adj.p.sm,v=>{l.adj.p={...l.adj.p,sm:v,st:stopsOf(l.adj.p)};},'平滑過渡');
+    const soft=uiBtn('淡淡調色（柔光 35%）',()=>{l.blend='soft-light';l.opacity=.35;if(!l.adj.p.st)l.adj.p={...l.adj.p,st:stopsOf(l.adj.p)};S._lbl='漸層對應：淡淡調色';commit();buildProps();},'攝影師常用：漸層對應改成柔光、強度降低，只留下色調');
+    box.append(uiRow('現成',pr),cv,tip,uiRow('',rv),uiRow('',sm),soft);requestAnimationFrame(draw);draw();return box;}
+  const _as=adjSection;adjSection=function(P,l){const n0=P.children.length;const r=_as.apply(this,arguments);if(l.adj.k!=='gm')return r;const added=[...P.children].slice(n0),NM=['暗部顏色','中間顏色','亮部顏色'];
+    for(const e of added){const lb=e.querySelector&&e.querySelector(':scope>label');if(e.classList&&e.classList.contains('row')&&lb&&NM.includes(lb.textContent))e.style.display='none';}
+    const tip=added.find(e=>e.tagName==='P');const ed=editor(l);if(tip)tip.after(ed);else P.append(ed);return r;};
+  window.psGradMap={PRE,lut,stopsOf};
+  reg('adjustLayer.gradientMap','設定漸層對應調整圖層（色標、現成調色、反轉）；沒選漸層對應時會新加一個','layer（調整圖層 id，不給＝目前選的；不是漸層對應就新加）, preset（sepia 棕褐、teal 青橙電影、gold 金色時刻、cool 冷調藍、duo 雙色調、neon 霓虹紫粉、forest 森林綠、fade 復古褪色、poster 紅黑海報、bw 黑白高反差、bwsoft 黑白柔和、orig 原本三色，或中文名）, stops（[[位置0-1,"#色碼"]…]）, reverse, smooth, soft（true＝柔光 35%）, opacity（0-100）',a=>{
+    let l=a.layer!=null?S.layers.find(x=>x.id===+a.layer):sel();if(!l||l.type!=='adjust'||l.adj.k!=='gm'){if(a.layer!=null&&l)throw new Error('這一層不是漸層對應');runCmd('adjustLayer.add',{kind:'gm'});l=sel();}
+    let st=null,nm='';if(a.preset){const k=PRE[a.preset]?a.preset:Object.keys(PRE).find(k=>PRE[k][0]===a.preset||PRE[k][0].includes(a.preset));if(!k)throw new Error('沒有這個現成調色：'+Object.values(PRE).map(v=>v[0]).join('、'));st=PRE[k][1];nm=PRE[k][0];}
+    if(a.stops){if(!Array.isArray(a.stops)||a.stops.length<2)throw new Error('stops 至少要 2 個 [位置,色碼]');st=a.stops.map(s=>[Math.max(0,Math.min(1,+s[0])),String(s[1])]);}
+    const o={};if(a.reverse!=null)o.rev=!!a.reverse;if(a.smooth!=null)o.sm=!!a.smooth;setSt(l,st||stopsOf(l.adj.p),o,true);
+    if(a.soft){l.blend='soft-light';l.opacity=.35;}if(a.opacity!=null)l.opacity=Math.max(0,Math.min(100,+a.opacity))/100;S._lbl='漸層對應'+(nm?'：'+nm:'');commit();buildProps();
+    return{nocommit:true,result:{layer:l.id,stops:stopsOf(l.adj.p),reverse:!!l.adj.p.rev,blend:l.blend,opacity:l.opacity}};});
+})();
