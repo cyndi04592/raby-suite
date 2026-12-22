@@ -1457,6 +1457,7 @@ var FILTERS={
  denoise:{n:'減少雜訊（保留邊緣）',g:'雜訊',p:[['amt','強度',1,100,55],['r','範圍（像素）',1,20,3,.5],['keep','保留細節（%）',0,100,20]]},
  median:{n:'中間值（去斑點）',g:'雜訊',p:[['r','範圍（像素）',1,15,2]]},
  skin:{n:'自然修膚（保留毛孔）',g:'人像',p:[['amt','強度（%）',0,100,35],['r','斑點大小（像素）',2,60,8,.5],['tex','保留毛孔紋理（%）',0,100,100],['only','只修皮膚的顏色','chk',true]]},
+ shl:{n:'陰影／亮部（暗處拉亮、亮處拉回）',g:'光線',p:[['sh','暗部拉亮（%）',0,100,35],['hi','亮部拉回（%）',0,100,0],['r','範圍（像素）',2,500,40],['col','顏色濃度補償',-100,100,20],['mid','中間調對比',-100,100,0]]},
  lens:{n:'鏡頭模糊（散景）',g:'模糊',p:[['r','光圈大小（像素）',1,120,14,.5],['bright','亮點變光斑（%）',0,100,40],['th','亮點門檻',150,255,215]]},
 };
 const fdef=a=>a[2]==='chk'||a[2]==='sel'?a[3]:a[4];
@@ -1509,6 +1510,19 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
       /* 比周圍暗的斑點（痘疤、黑眼圈邊）多修一點，比周圍亮的（臉上的亮面）少修，保留光澤 */
       const lw=w*(dl<0?.85:.45),cw=w*1.15;
       for(let c=0;c<3;c++){const d=c===0?d0:c===1?d1:d2;let v=A[i+c]-dl*lw-(d-dl)*Math.min(1,cw);if(F)v-=(A[i+c]-F[i+c])*(1-t)*w;B[i+c]=v;}B[i+3]=A[i+3];}});}
+  case'shl':{/* v114 陰影／亮部：用「附近平均亮度」判斷哪裡是暗區、亮區（不是看單一像素），暗區用局部 gamma 拉亮、亮區往回壓，
+      顏色照亮度比例放大縮小（色相不變），再補一點濃度（拉亮的地方本來會變淡）。附近平均在縮小圖上模糊＝大圖也快。 */
+    const r=Math.max(1,R(p.r)),f=Math.max(1,Math.min(16,r/3)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f)),sm=mk(sw,sh),sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sw,sh);
+    const bl=blurCvF(sm,r/f),up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(bl,0,0,W,H);const M=uc.getImageData(0,0,W,H).data;
+    const S=p.sh/100,Hh=p.hi/100,C=p.col/100,Md=p.mid/100,ss=(x,a,b)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
+    return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){const r0=A[i],g0=A[i+1],b0=A[i+2],L=(r0*.299+g0*.587+b0*.114)/255,Lb=(M[i]*.299+M[i+1]*.587+M[i+2]*.114)/255;
+      let L2=L;const ws=1-ss(Lb,.05,.6),wh=ss(Lb,.45,.95);
+      if(S>0&&ws>0)L2=Math.pow(L2,1/(1+S*2.2*ws));
+      if(Hh>0&&wh>0)L2=1-Math.pow(1-L2,1/(1+Hh*1.6*wh));
+      if(Md){const d=L2-Lb;L2=Math.max(0,Math.min(1,L2+d*Md*.8*(1-Math.abs(2*Lb-1))));}
+      /* 色差（顏色減亮度）只放大一部分：全照比例放大會變得太鮮豔偏橘，只加亮度又會變灰；濃度補償再微調 */
+      const k=L>.004?Math.min(4,L2/L):1,cs=Math.max(0,(1+(k-1)*.3)*(1+C*Math.min(1,Math.abs(L2-L)*3))),g=L2*255,l0=L*255;
+      for(let c=0;c<3;c++)B[i+c]=g+(A[i+c]-l0)*cs;B[i+3]=A[i+3];}});}
   case'median':{const r=Math.max(1,Math.min(30,Math.round(R(p.r))));return pix(src,(A,B,W2,H2)=>{const h=new Int32Array(256),half=((2*r+1)*(2*r+1));
     for(let c=0;c<4;c++){if(c===3){for(let i=3;i<A.length;i+=4)B[i]=A[i];break;}for(let y=0;y<H2;y++){h.fill(0);let n=0;const y0=Math.max(0,y-r),y1=Math.min(H2-1,y+r);
         for(let yy=y0;yy<=y1;yy++)for(let xx=0;xx<=Math.min(W2-1,r);xx++){h[A[(yy*W2+xx)*4+c]]++;n++;}
