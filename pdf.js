@@ -2369,3 +2369,65 @@ reg('link.list','列出加的連結','',()=>{const out=[];A.items.forEach((it,i)
 (function(){const tools=$('#edTools'),ref=tools&&tools.querySelector('[data-mode="fld"]');if(ref){const b=document.createElement('button');b.dataset.mode='lnk';b.title='拖一個框做成可以點的連結（網址、email、跳到第幾頁）';b.textContent='連結';b.onclick=()=>setMode('lnk');ref.after(b);
     const b2=document.createElement('button');b2.textContent='網址變連結';b2.title='自動把頁面上的網址、email 變成可以點的連結';b2.onclick=async()=>{try{const n=await linkAuto([E.i+1]);renderMarksDom();toast(n?'這一頁找到 '+n+' 個網址／email，已變成連結':'這一頁沒有找到網址或 email');}catch(e){toast(e.message);}};b.after(b2);}
   const _sm=setMode;setMode=async function(m){const r=await _sm.apply(this,arguments);if(m==='lnk'){$('#edHint')&&($('#edHint').textContent='在頁面上拖一個框，打網址、email，或「第 3 頁」。點兩下連結框可以改。匯出後在任何 PDF 閱讀器都能點。');}return r;};})();
+/* v100：轉成印刷四色（像 Acrobat 印刷製作的「轉換色彩」）：匯出時勾「印刷用（轉成 CMYK 四色）」，把做好的 PDF 再讀一次：
+   - 內容（頁面、表單 XObject、花紋、註解外觀）：rg/RG → k/K；cs/CS 設成 RGB 類（DeviceRGB、CalRGB、ICCBased N=3，含資源裡的名字）後的 sc/scn 3 個數字 → 4 個；灰階 g/G 不動（印刷就是 K）。
+   - 圖片：RGB（含 ICC、Indexed 的 RGB 色表）解碼後轉 CMYK 用 Flate 存（JPG 照片會變大）；JPX／CCITT／JBIG2、行內小圖不動（寫進 notes）。
+   - 漸層：ColorSpace RGB 的 Type 2／3 函數 C0/C1 轉成 4 色；取樣函數的漸層保留 RGB（notes）。頁面透明群組 /CS 改 DeviceCMYK。
+   換算跟 rabyColor.cmyk 一樣是簡單公式（不是 ICC 色彩管理），正式印刷以印刷廠打樣為準。 */
+const cmyk1=(r,g,b)=>{const k=1-Math.max(r,g,b);if(k>=.9999)return[0,0,0,1];return[(1-r-k)/(1-k),(1-g-k)/(1-k),(1-b-k)/(1-k),k];};
+async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(),'cmyk'),notes=new Set(),done=new Map(),st={ops:0,img:0,sh:0};
+  const R=x=>doc.res(x),isRGBcs=async(v,res)=>{try{v=R(v);if(v instanceof Name&&/^(DeviceRGB|RGB|CalRGB)$/.test(v.s))return true;if(v instanceof Name){const d=res instanceof Map?R(res.get('ColorSpace')):null;if(d instanceof Map&&d.has(v.s))return isRGBcs(d.get(v.s),null);return false;}
+      if(Array.isArray(v)){const t=R(v[0]);if(t instanceof Name&&t.s==='CalRGB')return true;if(t instanceof Name&&t.s==='ICCBased'){const s=R(v[1]);return s instanceof Stream&&nnum(R(s.dict.get('N')),3)===3;}}}catch(e){}return false;};
+  const f3=v=>String(+(+v).toFixed(4));
+  async function convContent(bytes,res){const ops=parseContent(bytes);const parts=[];let pos=0,fillRGB=false,strokeRGB=false,changed=false;
+    const put=(o,txt)=>{parts.push(bytes.subarray(pos,o.s),enc(txt));pos=o.e;changed=true;st.ops++;};
+    for(const o of ops){const a=o.a;
+      if((o.op==='rg'||o.op==='RG')&&a.length===3&&a.every(x=>typeof x==='number')){const c=cmyk1(a[0],a[1],a[2]);put(o,c.map(f3).join(' ')+(o.op==='rg'?' k':' K'));}
+      else if((o.op==='cs'||o.op==='CS')&&a[0]instanceof Name){const rgb=await isRGBcs(a[0],res);if(o.op==='cs')fillRGB=rgb;else strokeRGB=rgb;if(rgb)put(o,'/DeviceCMYK '+o.op);}
+      else if(/^(sc|scn|SC|SCN)$/.test(o.op)&&(/^s/.test(o.op)?fillRGB:strokeRGB)&&a.length===3&&a.every(x=>typeof x==='number')){const c=cmyk1(a[0],a[1],a[2]);put(o,c.map(f3).join(' ')+' '+o.op);}
+      else if(o.op==='BI'){const cs=o.a[0]&&o.a[0].get&&(o.a[0].get('CS')||o.a[0].get('ColorSpace'));if(cs&&await isRGBcs(cs,res))notes.add('有很小的行內圖片保留原本的 RGB 顏色');}}
+    if(!changed)return null;parts.push(bytes.subarray(pos));let n=0;for(const p of parts)n+=p.length;const out=new Uint8Array(n);let q=0;for(const p of parts){out.set(p,q);q+=p.length;}return out;}
+  /* 走過頁面和裡面用到的表單、花紋、註解外觀，每個 stream 用它自己的資源（沒有就用上一層的） */
+  async function doStream(ref,res){if(!(ref instanceof Ref)||done.has(ref.n))return;done.set(ref.n,null);const s=doc.get(ref.n);if(!(s instanceof Stream))return;
+    const own=R(s.dict.get('Resources')),rs=own instanceof Map?own:res;let bytes=null;try{bytes=await sBytes(doc,s);}catch(e){}
+    if(bytes){const nb=await convContent(bytes,rs);if(nb){const d=new Map(s.dict);for(const k of['Filter','DecodeParms','DP','Length'])d.delete(k);const z=await deflate(nb);d.set('Filter',new Name('FlateDecode'));done.set(ref.n,new Stream(d,z));}}
+    const g=R(s.dict.get('Group'));if(g instanceof Map&&g.has('CS')&&await isRGBcs(g.get('CS'),rs)){const cur=done.get(ref.n)||s,d=new Map(cur.dict),g2=new Map(g);g2.set('CS',new Name('DeviceCMYK'));d.set('Group',g2);done.set(ref.n,new Stream(d,cur.data));}
+    await doRes(rs);}
+  async function doRes(res){if(!(res instanceof Map))return;const xo=R(res.get('XObject'));if(xo instanceof Map)for(const[,v]of xo){const x=R(v);if(x instanceof Stream&&nameIs(R(x.dict.get('Subtype')),'Form'))await doStream(v,res);}
+    const pt=R(res.get('Pattern'));if(pt instanceof Map)for(const[,v]of pt){const x=R(v);if(x instanceof Stream)await doStream(v,res);}}
+  for(const pg of doc.pages){const res=R(pg.inh.Resources);let c=pg.dict.get('Contents');c=Array.isArray(R(c))?R(c):[c];for(const r of c)await doStream(r,res);
+    const ann=R(pg.dict.get('Annots'));if(Array.isArray(ann))for(const a of ann){const ad=R(a);const ap=ad instanceof Map&&R(ad.get('AP'));if(ap instanceof Map)for(const[,v]of ap){const vv=R(v);if(v instanceof Ref)await doStream(v,res);else if(vv instanceof Map)for(const[,w]of vv)await doStream(w,res);}}
+    const g=R(pg.dict.get('Group'));if(g instanceof Map&&await isRGBcs(g.get('CS'),res)&&pg.num!=null){const d=new Map(pg.dict),g2=new Map(g);g2.set('CS',new Name('DeviceCMYK'));d.set('Group',g2);done.set(pg.num,d);}}
+  /* 圖片、漸層 */
+  const convFn=f=>{f=R(f);if(!(f instanceof Map))return null;const ty=nnum(R(f.get('FunctionType')),-1);
+    if(ty===2){const c0=(narr(doc,f.get('C0'))||[0,0,0]),c1=(narr(doc,f.get('C1'))||[1,1,1]);if(c0.length!==3||c1.length!==3)return null;const o=new Map(f);o.set('C0',cmyk1(...c0));o.set('C1',cmyk1(...c1));o.delete('Range');return o;}
+    if(ty===3){const fs=R(f.get('Functions'));if(!Array.isArray(fs))return null;const out=[];for(const x of fs){const c=convFn(x);if(!c)return null;out.push(c);}const o=new Map(f);o.set('Functions',out);o.delete('Range');return o;}return null;};
+  async function convShading(sh){if(!(sh instanceof Map)||!sh.has('ShadingType')||!await isRGBcs(sh.get('ColorSpace'),null))return null;const fn=R(sh.get('Function'));let nf=null;
+    if(Array.isArray(fn)){notes.add('有些漸層保留原本的 RGB 顏色');return null;}nf=convFn(fn);if(!nf){notes.add('有些漸層保留原本的 RGB 顏色');return null;}const o=new Map(sh);o.set('ColorSpace',new Name('DeviceCMYK'));o.set('Function',nf);o.delete('Background');st.sh++;return o;}
+  const walkSh=async v=>{if(v instanceof Map){const c=await convShading(v);if(c)return c;let ch=false;const o=new Map();for(const[k,x]of v){const y=await walkSh(x);if(y!==x)ch=true;o.set(k,y);}return ch?o:v;}return v;};
+  for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v;try{v=doc.get(n);}catch(er){continue;}if(v==null)continue;
+    if(v instanceof Stream&&nameIs(R(v.dict.get('Subtype')),'Image')&&!done.has(n)){const d=v.dict,cs=d.get('ColorSpace');if(R(d.get('ImageMask'))===true||!cs)continue;
+      const fl=[].concat(R(d.get('Filter'))||[]).map(x=>R(x)).map(x=>x instanceof Name?x.s:'');if(fl.some(x=>/JPX|CCITT|JBIG2/.test(x))){if(await isRGBcs(cs,null))notes.add('有 JPEG2000 等特殊格式的圖片保留 RGB');continue;}
+      const csv=R(cs);if(Array.isArray(csv)&&nameIs(R(csv[0]),'Indexed')&&await isRGBcs(csv[1],null)){const hi=nnum(R(csv[2]),255),lk0=R(csv[3]),lk=lk0 instanceof Str?strBytes(lk0.raw):lk0 instanceof Stream?(await sBytes(doc,lk0)||new Uint8Array(0)):new Uint8Array(0);
+        const nl=new Uint8Array((hi+1)*4);for(let i=0;i<=hi;i++){const c=cmyk1((lk[i*3]||0)/255,(lk[i*3+1]||0)/255,(lk[i*3+2]||0)/255);for(let k=0;k<4;k++)nl[i*4+k]=Math.round(c[k]*255);}
+        const nd=new Map(d);nd.set('ColorSpace',[new Name('Indexed'),new Name('DeviceCMYK'),hi,new Str(enc(hexOf(nl)))]);done.set(n,new Stream(nd,v.data));st.img++;continue;}
+      if(!await isRGBcs(cs,null))continue;const w=nnum(R(d.get('Width')),0),h=nnum(R(d.get('Height')),0);if(!(w>0&&h>0)||w*h>4e7)continue;
+      try{const nd0=new Map(d);nd0.delete('SMask');nd0.delete('Mask');const im=await decodeImage({doc,notes:new Set()},new Stream(nd0,v.data),new Map(),null);if(!im||im.mask)continue;
+        const c=mkCanvas(w,h),x=c.getContext('2d');x.drawImage(im.img,0,0,w,h);const px=x.getImageData(0,0,w,h).data,out=new Uint8Array(w*h*4);
+        for(let i=0,j=0;i<px.length;i+=4,j+=4){const r=px[i]/255,g=px[i+1]/255,b=px[i+2]/255,k=1-Math.max(r,g,b);if(k>=.9999){out[j+3]=255;continue;}const ik=1/(1-k);out[j]=Math.round((1-r-k)*ik*255);out[j+1]=Math.round((1-g-k)*ik*255);out[j+2]=Math.round((1-b-k)*ik*255);out[j+3]=Math.round(k*255);}
+        const nd=new Map(d);for(const k of['Filter','DecodeParms','DP','Decode','Length','Intent'])nd.delete(k);nd.set('ColorSpace',new Name('DeviceCMYK'));nd.set('BitsPerComponent',8);nd.set('Filter',new Name('FlateDecode'));done.set(n,new Stream(nd,await deflate(out)));st.img++;}catch(er){notes.add('有些圖片轉不了，保留 RGB');}continue;}
+    if(!done.has(n)&&v instanceof Map){const y=await walkSh(v);if(y!==v)done.set(n,y);}
+    else if(!done.has(n)&&v instanceof Stream&&v.dict.has('ShadingType')){const y=await convShading(v.dict);if(y)done.set(n,new Stream(y,v.data));}}
+  /* 寫出 */const W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
+  for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v=done.has(n)&&done.get(n)?done.get(n):doc.get(n);if(v==null)continue;if(v instanceof Stream&&/^(XRef|ObjStm)$/.test((R(v.dict.get('Type'))||{}).s||''))continue;const out=[];ser(v,out,r=>r.n+' 0 R');W.set(n,out);}
+  const root=doc.trailer.get('Root'),inf=doc.trailer.get('Info');const info=inf instanceof Ref?inf.n:W.add(['<< /Producer (Raby PDF) >>']);const b2=W.build(root.n,info);b2.cmykStats=st;b2.cmykNotes=[...notes];return b2;}
+(function(){
+  const _m=makeOutPDF;makeOutPDF=async function(o){if(!o||!o.cmyk)return _m.apply(this,arguments);const{password,lock}=o;const r=await _m.call(this,{...o,password:'',lock:false});let blob=await cmykPDF(r.blob);const st=blob.cmykStats,nt=blob.cmykNotes;
+    let msg=r.msg+`，已轉成印刷四色（${st.ops} 處顏色、${st.img} 張圖片、${st.sh} 個漸層）`+(nt.length?'。'+nt.join('；'):'')+'。顏色是簡單換算，正式印刷以印刷廠打樣為準';
+    if(password){blob=await encryptPDF(blob,password,!!lock);msg+='，打開要輸入密碼';}return{blob,msg};};
+  const ex=$('#formFlat'),rowF=ex&&ex.closest('.row');if(rowF){const r=el('div','row');r.innerHTML='<label class="chk" title="把 RGB 的字、色塊、照片、漸層換成印刷用的 CMYK 四色（簡單換算，不是 ICC 色彩管理）"><input type="checkbox" id="cmykOut"> 印刷用（轉成 CMYK 四色）</label>';rowF.after(r);}
+  const _e=exportPDF;exportPDF=async function(){if(!$('#cmykOut')||!$('#cmykOut').checked)return _e.apply(this,arguments);if(!A.items.length)return toast('還沒有加入任何檔案');toast('正在匯出並轉成印刷四色…');
+    try{const{blob,msg}=await makeOutPDF({compress:$('#cmp').value,password:$('#pwOpen').value,lock:$('#pwLock').checked,formFlat:$('#formFlat').checked,cmyk:true});download(blob,($('#outName').value.trim()||'raby-pdf')+'-CMYK-'+stamp()+'.pdf');toast(msg);}catch(e){toast('匯出失敗：'+e.message);}};
+  $('#bExport').onclick=exportPDF;
+  const C0=CMDS['export.pdf'];if(C0){const run0=C0.run;C0.params+='、cmyk（true＝轉成印刷四色）';C0.run=async a=>{if(!a||!a.cmyk)return run0(a);if(!A.items.length)throw new Error('還沒有加入任何檔案');const{blob,msg}=await makeOutPDF(a);download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-CMYK-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size,cmyk:blob.cmykStats||null};return'nocommit';};}
+})();
