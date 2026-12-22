@@ -413,7 +413,7 @@ function frame(){
     else if(l&&l.type==='group'){const b=groupBox(l);if(b){const a=toScr({x:b.x,y:b.y});c.strokeStyle=S.tool==='move'?'#4da3ff':'#4da3ff88';c.lineWidth=1.5;c.setLineDash([6,4]);c.strokeRect(a.x,a.y,b.w*S.zoom,b.h*S.zoom);c.setLineDash([]);}}
     else if(boxy(l)){const hp=handlePts(l);c.strokeStyle='#4da3ff88';c.setLineDash([4,4]);c.beginPath();[0,2,4,6].forEach((i,n)=>n?c.lineTo(hp[i].x,hp[i].y):c.moveTo(hp[i].x,hp[i].y));c.closePath();c.stroke();c.setLineDash([]);}
     for(const o of selLayers())if(o!==l&&boxy(o)){const hp=handlePts(o);c.strokeStyle='#4da3ff';c.lineWidth=1.5;c.beginPath();[0,2,4,6].forEach((i,n)=>n?c.lineTo(hp[i].x,hp[i].y):c.moveTo(hp[i].x,hp[i].y));c.closePath();c.stroke();}
-    if(guides.length){c.strokeStyle='#ff4d8d';c.lineWidth=1;guides.forEach(g=>{c.beginPath();if(g.v!=null){const x=g.v*S.zoom+S.panX;c.moveTo(x,0);c.lineTo(x,H);}else{const y=g.h*S.zoom+S.panY;c.moveTo(0,y);c.lineTo(W,y);}c.stroke();});}
+    if(guides.length){c.strokeStyle='#ff4d8d';c.lineWidth=1;guides.forEach(g=>{if(g.dist){drawDist(c,g);return;}c.beginPath();if(g.v!=null){const x=g.v*S.zoom+S.panX;c.moveTo(x,0);c.lineTo(x,H);}else{const y=g.h*S.zoom+S.panY;c.moveTo(0,y);c.lineTo(W,y);}c.stroke();});}
     if(S.warp)drawWarp(c);
     if(S.liq)drawLiq(c);
     if(S.pen&&typeof drawPen==='function')drawPen(c);
@@ -818,7 +818,9 @@ view.addEventListener('pointermove',e=>{
       if(!d.sg)d.sg=smartTargets(l,d.others);const mb=contentBox(l),ox0=mb.x0-l.x,ox1=mb.x1-l.x,oy0=mb.y0-l.y,oy1=mb.y1-l.y;
       const best=(tg,vals)=>{let r=null;for(const g of tg)for(const v of vals){const dd=Math.abs(g-v[0]);if(dd<th&&(!r||dd<r.d))r={d:dd,g,off:g-v[0]};}return r;};
       const bx=best([S.doc.w/2,0,S.doc.w,...GL.xs,...d.sg.xs],[[l.x+ox0],[l.x+(ox0+ox1)/2],[l.x+ox1]]);if(bx){l.x+=bx.off;guides.push({v:bx.g});}
-      const by=best([S.doc.h/2,0,S.doc.h,...GL.ys,...d.sg.ys],[[l.y+oy0],[l.y+(oy0+oy1)/2],[l.y+oy1]]);if(by){l.y+=by.off;guides.push({h:by.g});}}
+      const by=best([S.doc.h/2,0,S.doc.h,...GL.ys,...d.sg.ys],[[l.y+oy0],[l.y+(oy0+oy1)/2],[l.y+oy1]]);if(by){l.y+=by.off;guides.push({h:by.g});}
+      /* v102：間距：左右（上下）都有東西時，兩邊距離差不多就靠成一樣；並顯示到最近圖層的距離 */
+      if(typeof spacingSnap==='function'&&d.sg.boxes){const r=spacingSnap({x0:l.x+ox0,x1:l.x+ox1,y0:l.y+oy0,y1:l.y+oy1},d.sg.boxes,th,!bx,!by);l.x+=r.dx;l.y+=r.dy;guides.push(...r.marks);}}
     if(d.others&&d.others.length&&!d.dup){const ddx=l.x-d.l0.x,ddy=l.y-d.l0.y;d.others.forEach(r=>{r.o.x=r.x+ddx;r.o.y=r.y+ddy;});}
     d.moved=true;dirty();refreshProps();return;}
   if(d.mode==='rotate'){const l=sel(),o=d.l0;let a=o.rot+Math.atan2(p.y-o.y,p.x-o.x)-d.a0;if(e.shiftKey)a=Math.round(a/(Math.PI/12))*(Math.PI/12);l.rot=a;d.moved=true;dirty();refreshProps();return;}
@@ -2143,10 +2145,10 @@ function contentBox(l){let bx={x0:-l.w/2,y0:-l.h/2,x1:l.w/2,y1:l.h/2};
     bx={x0:-l.w/2+c.a*l.w,y0:-l.h/2+c.b*l.h,x1:-l.w/2+c.e*l.w,y1:-l.h/2+c.f*l.h};if(l.flipX)bx={...bx,x0:-bx.x1,x1:-bx.x0};if(l.flipY)bx={...bx,y0:-bx.y1,y1:-bx.y0};}
   else if(l.rot){const C=Math.abs(Math.cos(l.rot)),S2=Math.abs(Math.sin(l.rot)),hw=(l.w*C+l.h*S2)/2,hh=(l.w*S2+l.h*C)/2;bx={x0:-hw,y0:-hh,x1:hw,y1:hh};}
   return{x0:l.x+bx.x0,y0:l.y+bx.y0,x1:l.x+bx.x1,y1:l.y+bx.y1};}
-function smartTargets(l,others){const skip=new Set([l.id,...(others||[]).map(r=>r.o.id)]),xs=[],ys=[];
+function smartTargets(l,others){const skip=new Set([l.id,...(others||[]).map(r=>r.o.id)]),xs=[],ys=[],boxes=[];
   for(const o of S.layers){if(skip.has(o.id)||!o.visible||o.type==='adjust'||o.type==='group'||o.qm)continue;if(typeof hiddenByGroup==='function'&&hiddenByGroup(o))continue;
-    const b=contentBox(o);if(b.x1-b.x0>=S.doc.w*.98&&b.y1-b.y0>=S.doc.h*.98)continue;xs.push(b.x0,(b.x0+b.x1)/2,b.x1);ys.push(b.y0,(b.y0+b.y1)/2,b.y1);}
-  return{xs,ys};}
+    const b=contentBox(o);if(b.x1-b.x0>=S.doc.w*.98&&b.y1-b.y0>=S.doc.h*.98)continue;xs.push(b.x0,(b.x0+b.x1)/2,b.x1);ys.push(b.y0,(b.y0+b.y1)/2,b.y1);boxes.push(b);}
+  return{xs,ys,boxes};}
 /* v76：縮放工具（Z）：點一下放大、Alt 點縮小、左右拖曳＝連續縮放（以按下的點為中心）。按住 Z 不放＝暫時縮放，放開回原工具 */
 (function(){const tb=$('#tools');const ic='<circle cx="8.5" cy="8.5" r="5"/><path d="M12.2 12.2L17 17M6.5 8.5h4M8.5 6.5v4"/>',hint='點一下放大、Alt＋點一下縮小、按住左右拖曳＝連續縮放；Ctrl+0 整張、Ctrl+1 實際像素';
   TOOLS.push(['zoom','','縮放 (Z)']);ICON.zoom=ic;LABEL.zoom='縮放';if(typeof HINTS!=='undefined')HINTS.zoom=hint;
@@ -2356,3 +2358,18 @@ function colorRangeUI(){document.querySelector('.crPan')?.remove();const W=S.doc
   reg('path.list','列出存好的路徑','',()=>list().map(p=>({id:p.id,name:p.name,points:p.pts.length,closed:!!p.closed})));
   sync();
 })();
+
+/* v102：智慧參考線的間距（像 Photoshop／Illustrator 拖曳時顯示的距離和「間距一樣」）。 */
+function spacingSnap(cb,boxes,th,okX,okY){let dx=0,dy=0;const marks=[];
+  const near=(axis)=>{const H=axis==='x';let lo=null,hi=null;for(const b of boxes){const ov=H?Math.min(b.y1,cb.y1)-Math.max(b.y0,cb.y0):Math.min(b.x1,cb.x1)-Math.max(b.x0,cb.x0);if(ov<=0)continue;
+      if(H){if(b.x1<=cb.x0+.5&&(!lo||b.x1>lo.x1))lo=b;if(b.x0>=cb.x1-.5&&(!hi||b.x0<hi.x0))hi=b;}else{if(b.y1<=cb.y0+.5&&(!lo||b.y1>lo.y1))lo=b;if(b.y0>=cb.y1-.5&&(!hi||b.y0<hi.y0))hi=b;}}return[lo,hi];};
+  let[L,Rt]=near('x');if(okX&&L&&Rt){const diff=(Rt.x0-cb.x1)-(cb.x0-L.x1);if(Math.abs(diff)/2<th){dx=diff/2;cb={...cb,x0:cb.x0+dx,x1:cb.x1+dx};}}
+  let[T,B]=near('y');if(okY&&T&&B){const diff=(B.y0-cb.y1)-(cb.y0-T.y1);if(Math.abs(diff)/2<th){dy=diff/2;cb={...cb,y0:cb.y0+dy,y1:cb.y1+dy};}}
+  [L,Rt]=near('x');[T,B]=near('y');const gl=L&&cb.x0-L.x1,gr=Rt&&Rt.x0-cb.x1,gt=T&&cb.y0-T.y1,gb=B&&B.y0-cb.y1,eqX=L&&Rt&&Math.abs(gl-gr)<.5,eqY=T&&B&&Math.abs(gt-gb)<.5;
+  const my=(b)=>(Math.max(b.y0,cb.y0)+Math.min(b.y1,cb.y1))/2,mx=(b)=>(Math.max(b.x0,cb.x0)+Math.min(b.x1,cb.x1))/2;
+  if(L&&gl>0)marks.push({dist:1,a:[L.x1,my(L)],b:[cb.x0,my(L)],t:Math.round(gl),eq:eqX});if(Rt&&gr>0)marks.push({dist:1,a:[cb.x1,my(Rt)],b:[Rt.x0,my(Rt)],t:Math.round(gr),eq:eqX});
+  if(T&&gt>0)marks.push({dist:1,a:[mx(T),T.y1],b:[mx(T),cb.y0],t:Math.round(gt),eq:eqY});if(B&&gb>0)marks.push({dist:1,a:[mx(B),cb.y1],b:[mx(B),B.y0],t:Math.round(gb),eq:eqY});
+  return{dx,dy,marks};}
+function drawDist(c,g){const A={x:g.a[0]*S.zoom+S.panX,y:g.a[1]*S.zoom+S.panY},B={x:g.b[0]*S.zoom+S.panX,y:g.b[1]*S.zoom+S.panY},col=g.eq?'#ff4d8d':'#31a8ff';c.save();c.strokeStyle=col;c.lineWidth=1;c.beginPath();c.moveTo(A.x,A.y);c.lineTo(B.x,B.y);
+  const v=Math.abs(A.x-B.x)<1,e=4;if(v){c.moveTo(A.x-e,A.y);c.lineTo(A.x+e,A.y);c.moveTo(B.x-e,B.y);c.lineTo(B.x+e,B.y);}else{c.moveTo(A.x,A.y-e);c.lineTo(A.x,A.y+e);c.moveTo(B.x,B.y-e);c.lineTo(B.x,B.y+e);}c.stroke();
+  const t=String(g.t),mx=(A.x+B.x)/2,my=(A.y+B.y)/2;c.font='600 11px sans-serif';const w=c.measureText(t).width+8;c.fillStyle=col;c.beginPath();c.roundRect(mx-w/2,my-8,w,16,4);c.fill();c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';c.fillText(t,mx,my);c.restore();}
