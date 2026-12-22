@@ -3163,3 +3163,62 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   window.pdfImposeUI=dlg;
   const ref=document.getElementById('bPreflight')||document.getElementById('bMeta');if(ref){const b=document.createElement('button');b.id='bImpose';b.textContent='多頁合一／小冊子';b.title='好幾頁排在一張紙上（省紙、講義），或排成對折裝訂的小冊子';b.style.marginLeft='6px';b.onclick=dlg;ref.after(b);}
 })();
+
+/* v208 PDF 轉 Excel：每頁的字照位置排成表格（一頁一張工作表，或全部放一張）。
+   做法：textLines 取橫的字行，行裡字距大於 0.9 倍字級的地方切開成格子；同一條基準線（差半個字級內）＝同一列；
+   有 2 格以上的列，把格子的左右範圍合併成「欄」，每格放進重疊最多的那一欄。數字（千分位、小數、%、括號負數）存成真的數字。
+   限制：合併儲存格、框線、底色、圖片不轉；掃描檔要先文字辨識；排版很自由的頁面會變成一欄一欄的字。 */
+(function(){
+  const NUMRE=/^[-−]?\(?[-−]?(?:NT\$|\$|¥|€|£)?\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\)?%?$/;
+  function numOf(t){const s=t.replace(/\s/g,'');if(!NUMRE.test(s))return null;if(/^0\d/.test(s.replace(/^[-−(]+/,'')))return null;let neg=/^[-−]|^\(.*\)$/.test(s);let v=parseFloat(s.replace(/[^\d.]/g,''));if(!isFinite(v))return null;const pct=/%$/.test(s);if(pct)v/=100;if(neg)v=-v;
+    const dec=(s.split('.')[1]||'').replace(/\D/g,'').length;return{v,st:pct?(dec?5:4):(/,/.test(s)?(dec?3:2):(dec?6:0))};}
+  function colName(i){let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;}
+  const wid=t=>[...t].reduce((a,c)=>a+(/[\u2e80-\uffff]/.test(c)?2:1),0);
+  async function pageTable(pg){const r=await renderPage(pg,1,{}),TL=textLines(r.runs),ocr=!TL.some(l=>!l.inv)&&TL.some(l=>l.inv),P=[];let skipped=0;r.canvas.width=1;
+    for(const l of TL){if(l.inv&&!ocr)continue;if(l.vert||Math.abs(l.sin)>.05){skipped++;continue;}const G=lineGlyphs(l),sz=l.size,F=l.F||{},bold=!!F.bold||/bold|black|heavy|semibold/i.test(l.fname||'');
+      const gx=u=>mapp(r.base,l.x+u*l.cos,l.y+u*l.sin),y=gx(0)[1];let cur=null;const flush=()=>{if(cur&&cur.g.some(q=>q.u.trim()))P.push(cur);cur=null;};
+      for(const g of G){const a=gx(g.p)[0],b=gx(g.p+g.w)[0],q={u:g.u,x0:Math.min(a,b),x1:Math.max(a,b)};if(!cur){if(!g.u.trim())continue;cur={g:[q],sz,bold,y};continue;}const last=cur.g[cur.g.length-1];if(q.x0-last.x1>.9*sz&&g.u.trim()){flush();cur={g:[q],sz,bold,y};continue;}cur.g.push(q);}
+      flush();}
+    /* 欄位靠很近（例如靠右的數字後面緊接著靠左的備註）：如果字的開頭剛好對齊別列常用的左邊界、或前一個字剛好對齊常用的右邊界，而且中間有一點空隙，就從那裡切開 */
+    const trim=pc=>{while(pc.g.length&&!pc.g[0].u.trim())pc.g.shift();while(pc.g.length&&!pc.g[pc.g.length-1].u.trim())pc.g.pop();return pc;};P.forEach(trim);
+    const near=(arr,v,tol,yy)=>arr.filter(e=>Math.abs(e.v-v)<tol&&Math.abs(e.y-yy)>1).length;
+    {const Ls=P.map(pc=>({v:pc.g[0].x0,y:pc.y})),Rs=P.map(pc=>({v:pc.g[pc.g.length-1].x1,y:pc.y})),Q=[];
+      for(const pc of P){let st=0;for(let k=1;k<pc.g.length;k++){const a=pc.g[k-1],b=pc.g[k];if(!b.u.trim()||b.x0-a.x1<.12*pc.sz)continue;let pk=k;while(pk>0&&!pc.g[pk-1].u.trim())pk--;const aa=pc.g[pk-1]||a;
+          if(near(Ls,b.x0,.3*pc.sz,pc.y)>=2||near(Rs,aa.x1,.3*pc.sz,pc.y)>=2){Q.push(trim({...pc,g:pc.g.slice(st,k)}));st=k;}}Q.push(trim({...pc,g:pc.g.slice(st)}));}
+      P.length=0;for(const pc of Q)if(pc.g.length){let t='';pc.g.forEach((q,k)=>{if(k&&q.x0-pc.g[k-1].x1>.22*pc.sz&&!/\s$/.test(t)&&q.u.trim())t+=' ';t+=q.u;});P.push({t:t.trim(),x0:pc.g[0].x0,x1:pc.g[pc.g.length-1].x1,y:pc.y,sz:pc.sz,bold:pc.bold});}}
+    if(!P.length)return{rows:[],ncol:0,skipped,empty:true};
+    P.sort((a,b)=>a.y-b.y||a.x0-b.x0);const rows=[];for(const p of P){const R=rows[rows.length-1];if(R&&Math.abs(R.y-p.y)<.5*Math.min(R.sz,p.sz))R.ps.push(p);else rows.push({y:p.y,sz:p.sz,ps:[p]});}
+    rows.forEach(R=>R.ps.sort((a,b)=>a.x0-b.x0));
+    let iv=[];for(const R of rows)if(R.ps.length>1)for(const p of R.ps)iv.push([p.x0,p.x1]);iv.sort((a,b)=>a[0]-b[0]);const cols=[];for(const[a,b]of iv){const c=cols[cols.length-1];if(c&&a<=c[1]+1)c[1]=Math.max(c[1],b);else cols.push([a,b]);}
+    if(!cols.length)cols.push([0,1e9]);
+    /* 靠左的標題和靠右的數字不會重疊：兩欄從來沒有在同一列同時出現、又靠得很近，就併成一欄 */
+    {const med=rows.map(R=>R.sz).sort((a,b)=>a-b)[rows.length>>1]||10;let again=true;while(again&&cols.length>1){again=false;const own=p=>{let bi=0,bo=-1e9;cols.forEach(([a,b],i)=>{const o=Math.min(b,p.x1)-Math.max(a,p.x0);if(o>bo){bo=o;bi=i;}});return bi;};
+      const use=rows.filter(R=>R.ps.length>1).map(R=>new Set(R.ps.map(own)));for(let i=0;i<cols.length-1;i++){if(cols[i+1][0]-cols[i][1]>4*med)continue;if(use.some(u=>u.has(i)&&u.has(i+1)))continue;cols[i]=[cols[i][0],Math.max(cols[i][1],cols[i+1][1])];cols.splice(i+1,1);again=true;break;}}}
+    const pick=p=>{let bi=0,bo=-1e9;cols.forEach(([a,b],i)=>{const o=Math.min(b,p.x1)-Math.max(a,p.x0);const sc=o>0?o:-(Math.max(a,p.x0)-Math.min(b,p.x1));if(sc>bo){bo=sc;bi=i;}});return bi;};
+    const out=[];let prevY=null;for(const R of rows){const cells=[];for(const p of R.ps){const i=R.ps.length>1?pick(p):(p.x1-p.x0>(cols.length>1?cols[Math.min(1,cols.length-1)][1]-cols[0][0]:1e9)?0:pick(p));if(cells[i])cells[i].t+=' '+p.t;else cells[i]={t:p.t,bold:p.bold};}
+      if(prevY!=null&&R.y-prevY>R.sz*2.6)out.push([]);out.push(cells);prevY=R.y;}
+    return{rows:out,ncol:cols.length,skipped};}
+  function sheetXml(rows,ncol){const cw=Array(Math.max(1,ncol)).fill(8);let x='';rows.forEach((cells,ri)=>{let c='';const multi=ncol<2||cells.filter(Boolean).length>1;cells.forEach((cl,ci)=>{if(!cl)return;const ref=colName(ci)+(ri+1);if(multi)cw[ci]=Math.max(cw[ci]||8,Math.min(60,wid(cl.t)+2));const n=numOf(cl.t);
+        if(n)c+=`<c r="${ref}"${n.st?` s="${n.st}"`:''}><v>${n.v}</v></c>`;else c+=`<c r="${ref}" t="inlineStr"${cl.bold?' s="1"':''}><is><t xml:space="preserve">${xmlEsc(cl.t)}</t></is></c>`;});x+=`<row r="${ri+1}">${c}</row>`;});
+    return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>${cw.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${x}</sheetData></worksheet>`;}
+  async function pdfToExcel(o){o=o||{};const idx=pagesOf(o.pages||'all'),nm=($('#outName').value.trim()||'raby-pdf');if(!idx.length)throw new Error('沒有頁面');const prog=o.onProgress||(()=>{});
+    const blob=await buildPDF(idx.map(i=>A.items[i]),A),doc=await PDFDoc.load(await blob.arrayBuffer(),'out'),sheets=[],notes=new Set();let all=[],allN=0,cells=0;
+    for(let k=0;k<doc.pages.length;k++){prog(k,doc.pages.length);const T=await pageTable(doc.pages[k]);if(T.skipped)notes.add('直排或斜的字沒有轉進去');if(T.empty){notes.add('第 '+(idx[k]+1)+' 頁沒有可以讀的字（掃描檔請先做文字辨識）');}
+      T.rows.forEach(r=>r.forEach(c=>{if(c)cells++;}));if(o.oneSheet){if(all.length)all.push([]);all.push(...T.rows);allN=Math.max(allN,T.ncol);}else sheets.push({name:'第'+(idx[k]+1)+'頁',xml:sheetXml(T.rows,T.ncol)});}
+    if(o.oneSheet)sheets.push({name:'全部',xml:sheetXml(all,allN)});prog(doc.pages.length,doc.pages.length);if(!cells)throw new Error('找不到可以轉的字（掃描檔請先做文字辨識）');
+    const E=s=>new TextEncoder().encode(s),files=[];
+    files.push({name:'[Content_Types].xml',data:E(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`)});
+    files.push({name:'_rels/.rels',data:E(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`)});
+    files.push({name:'xl/workbook.xml',data:E(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${xmlEsc(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`)});
+    files.push({name:'xl/_rels/workbook.xml.rels',data:E(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`)});
+    files.push({name:'xl/styles.xml',data:E(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="0"/><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`)});
+    sheets.forEach((s,i)=>files.push({name:`xl/worksheets/sheet${i+1}.xml`,data:E(s.xml)}));
+    const out=new Blob([zipStore(files)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});if(!o.noDownload)download(out,nm+'-'+stamp()+'.xlsx');window.__pdfXlsx=out;
+    return{sheets:sheets.length,cells,size:out.size,notes:[...notes]};}
+  async function excelGo(){if(!A.items.length)return toast('還沒有加入任何檔案');const v=await rabyChoose('轉成 Excel：表格要怎麼放？',[['page','每一頁一張工作表'],['one','全部放在同一張工作表']]);if(!v)return;
+    const b=$('#bExcel'),t0=b.textContent;b.disabled=true;try{const r=await pdfToExcel({pages:A.sel.size?'selected':'all',oneSheet:v==='one',onProgress:(k,n)=>{b.textContent=`轉換中 ${k+1}/${n}`;}});
+      toast('已轉成 Excel（'+r.cells+' 格）。'+(r.notes.length?'注意：'+r.notes.join('；'):'合併儲存格、框線、底色不會轉，請檢查欄位有沒有對齊。'));}catch(e){toast('轉換失敗：'+e.message);}finally{b.disabled=false;b.textContent=t0;}}
+  const w=$('#bWord');if(w&&!$('#bExcel')){const b=document.createElement('button');b.id='bExcel';b.textContent='轉成 Excel';b.title='把表格轉成 Excel（.xlsx），數字可以直接計算。有勾選頁面就只轉勾選的';b.onclick=excelGo;w.after(b);}
+  reg('export.excel','轉成 Excel（.xlsx，表格照位置排成格子）','pages（可省略＝全部）, oneSheet（true＝全部放一張）, noDownload',async a=>({nocommit:true,result:await pdfToExcel(a||{})}));
+  window.pdfToExcel=pdfToExcel;
+})();
