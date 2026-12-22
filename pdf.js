@@ -1673,8 +1673,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
-  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.toc?{toc:x.toc}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
     if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
@@ -3735,4 +3735,49 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     if(g.kind==='pdf'&&g._doc&&g._doc.pages.length>1){const r5=document.createElement('div');r5.className='row';const l5=document.createElement('label');l5.textContent='用第幾頁';const n=document.createElement('input');n.type='number';n.min=1;n.max=g._doc.pages.length;n.value=g.page||1;n.id='bgPage';n.style.width='60px';n.onchange=()=>{n.blur();set({page:+n.value}).then(()=>refresh());};r5.append(l5,n,document.createTextNode(' / '+g._doc.pages.length));box.append(r5);}}
   try{const h=[...document.querySelectorAll('h4')].find(x=>x.textContent.trim()==='頁碼');if(h){const t=document.createElement('h4');t.textContent='背景／信紙';box=document.createElement('div');box.id='bgBox';h.before(t,box);sync();}}catch(e){}
   window.pdfBg={set,addBg,sync};
+})();
+
+/* v262 目錄頁：照書籤自動做目錄（標題、點點引導線、頁碼、點一下跳過去），頁面順序、書籤改了會自動更新。 */
+(function(){
+  const DEF={title:'目錄',levels:2,dots:true,font:'sans'};
+  function entries(items,levels){if(!window.pdfOutlineTree)return[];let top=[];try{top=pdfOutlineTree(items,{...A,files:A.files});}catch(e){return[];}const out=[];
+    const walk=(l,d)=>l.forEach(b=>{if(d<=levels&&b.page!=null&&items[b.page]&&!items[b.page].toc)out.push({t:String(b.title||'').replace(/\s+/g,' ').trim()||'（沒有名字）',page:b.page,lv:d});if(b.kids&&b.kids.length)walk(b.kids,d+1);});walk(top,1);return out;}
+  function shown(i){const pn=A.pn||{};if(pn.on){const sk=+pn.skip||0;if(i<sk)return'';return String(i-sk+(+pn.start||1));}return String(i+1);}
+  const wOf=(t,size,o)=>{try{return layoutText(t,[],size,o).width;}catch(e){return t.length*size*.6;}};
+  function layout(ents,w,h,cfg){const m=Math.min(72,w*.12),pages=[[]];let y=m;const serif=cfg.font==='serif';
+    const tl=Math.min(26,w/22);pages[0].push({k:'text',x:m,y:h-(y+tl),size:tl,color:'#111111',text:cfg.title||'目錄',font:serif?'serif':'sans',bold:true,a:0});y+=tl*2.3;
+    pages[0].push({k:'box',cx:w/2,cy:h-(y-tl*.8),w:w-2*m,h:.8,color:'#bbbbbb',a:0,line:1});
+    for(const e of ents){const size=e.lv===1?12.5:e.lv===2?11.2:10.5,lh=size*(e.lv===1?2.15:1.85),ind=(e.lv-1)*20,bold=e.lv===1,col=e.lv===1?'#111111':'#333333';
+      if(y+lh>h-m){pages.push([]);y=m;}const pg=pages[pages.length-1],base=y+lh*.68,num=shown(e.page),o={serif,bold};
+      const nw=num?wOf(num,size,o):0,xr=w-m,maxT=xr-nw-(m+ind)-28;let t=e.t;if(wOf(t,size,o)>maxT){while(t.length>1&&wOf(t+'…',size,o)>maxT)t=t.slice(0,-1);t+='…';}
+      const tw=wOf(t,size,o);pg.push({k:'text',x:m+ind,y:h-base,size,color:col,text:t,font:serif?'serif':'sans',bold,a:0,toc:1});
+      if(num){pg.push({k:'text',x:xr-nw,y:h-base,size,color:col,text:num,font:serif?'serif':'sans',bold,a:0,toc:1});
+        if(cfg.dots!==false){const dw=wOf('.',size*.9,{serif}),x0=m+ind+tw+8,x1=xr-nw-6,n=Math.floor((x1-x0)/(dw*1.9));if(n>2)pg.push({k:'text',x:x1-n*dw*1.9,y:h-base,size:size*.9,color:'#9a9a9a',text:Array(n).fill('.').join(''),font:serif?'serif':'sans',bold:false,a:0,tc:dw*.9,toc:1});}}
+      pg.push({k:'lnk',cx:(m+ind+xr)/2,cy:h-(y+lh/2),w:xr-(m+ind),h:lh,a:0,page:e.page+1,toc:1});y+=lh;}
+    return pages;}
+  const sigOf=(ents,w,h,cfg)=>JSON.stringify([ents.map(e=>[e.t,e.page,e.lv,shown(e.page)]),Math.round(w),Math.round(h),cfg]);
+  let busy=false;
+  function sync(force){const tocs=A.items.filter(it=>it.toc);if(!tocs.length||busy)return false;busy=true;let changed=false;try{
+      const cfg={...DEF,...(tocs[0].toc.cfg||{})},[w,h]=itemSize(tocs[0]);
+      for(let pass=0;pass<4;pass++){const cur=A.items.filter(it=>it.toc),at=A.items.indexOf(cur[0]),ents=entries(A.items,cfg.levels),pages=layout(ents,w,h,cfg);
+        if(pages.length!==cur.length){A.items=A.items.filter(it=>!it.toc);const add=pages.map(()=>{const b=blankItem(w,h);b.toc={cfg};return b;});A.items.splice(Math.min(at,A.items.length),0,...add);changed=true;continue;}
+        const sig=sigOf(ents,w,h,cfg);if(!force&&cur[0].toc.sig===sig)break;cur.forEach((it,k)=>{it.marks=pages[k];it.toc={cfg,sig};it.bm=k===0?(cfg.title||'目錄'):undefined;});changed=true;break;}
+    }finally{busy=false;}return changed;}
+  function make(o){o=o||{};const cfg={title:o.title!=null?String(o.title).slice(0,40):DEF.title,levels:Math.max(1,Math.min(3,Math.round(+o.levels||DEF.levels))),dots:o.dots!==false,font:o.font==='serif'?'serif':'sans'};
+    if(!A.items.length)throw new Error('還沒有加入檔案');const old=A.items.findIndex(it=>it.toc);let at=o.at!=null?Math.max(0,Math.min(A.items.length,Math.round(+o.at))):(old>=0?old:0);
+    if(old>=0){const before=A.items.slice(0,at).filter(it=>it.toc).length;A.items=A.items.filter(it=>!it.toc);at-=before;}
+    const ents=entries(A.items,cfg.levels);if(!ents.length)throw new Error('這份文件沒有書籤，目錄是照書籤做的：請先在右邊「書籤」加書籤（或合併多個檔案，每個檔案會自動一個書籤）');
+    const[w,h]=itemSize(A.items[Math.min(at,A.items.length-1)]);const b=blankItem(w,h);b.toc={cfg};A.items.splice(at,0,b);sync(true);
+    const n=A.items.filter(it=>it.toc).length;return{pages:n,at:at+1,entries:entries(A.items,cfg.levels).length};}
+  function remove(){const n=A.items.filter(it=>it.toc).length;if(!n)throw new Error('沒有目錄頁');A.items=A.items.filter(it=>!it.toc);return{removed:n};}
+  const _c=commit;commit=function(){try{sync();}catch(e){console.warn(e);}return _c.apply(this,arguments);};
+  window.pdfToc={make,remove,sync,entries};
+  reg('toc.make','照書籤做目錄頁（標題、點點、頁碼，點一下跳到那一頁），之後頁面順序或書籤改了會自動更新','title（標題，預設「目錄」）, levels（幾層，1-3，預設 2）, dots（點點引導線，預設 true）, font（"sans"／"serif"）, at（放在第幾頁前面，0＝最前面）',a=>make(a));
+  reg('toc.remove','拿掉目錄頁','',()=>remove());
+  reg('toc.list','列出目錄會有的項目（不改檔案）','levels',a=>({nocommit:true,result:entries(A.items,Math.max(1,Math.min(3,+a.levels||2))).map(e=>({title:e.t,level:e.lv,page:e.page+1,shown:shown(e.page)}))}));
+  async function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');const has=A.items.some(it=>it.toc);
+    if(has){const c=await rabyChoose('已經有目錄頁了（頁面順序、書籤改了會自動更新）',[['redo','重新設定目錄…',''],['del','拿掉目錄頁','']]);if(!c)return;if(c==='del'){try{remove();commit();toast('已拿掉目錄頁');}catch(e){toast(e.message);}return;}}
+    const lv=await rabyChoose('目錄要列到第幾層書籤？（目錄是照書籤做的）',[['1','只列第一層','例如每一章、每個合併進來的檔案'],['2','兩層','章＋節（建議）'],['3','三層','']]);if(!lv)return;
+    const t=await rabyAsk('目錄頁標題','目錄');if(t==null)return;try{const r=make({title:t,levels:+lv,at:has?undefined:0});commit();toast('已加目錄頁（'+r.pages+' 頁，'+r.entries+' 個項目），放在第 '+r.at+' 頁。頁碼、點一下跳頁都在匯出的 PDF 裡；改頁面順序會自動更新，自己在目錄頁上加的東西會被蓋掉');}catch(e){toast(e.message);}}
+  const ref=document.getElementById('bBmAdd');if(ref){const b=document.createElement('button');b.id='bToc';b.textContent='做目錄頁…';b.title='照書籤自動做一頁目錄：標題、點點、頁碼，點一下跳到那一頁';b.onclick=ui;ref.after(b);}
 })();
