@@ -2860,3 +2860,35 @@ window.lrRedEye=(function(){
   upd();const row=$('#lrCollRow');if(row)row.append(ib);
   window.lrPrevious={previous,quick,setImp,prev:()=>{track();return prev;}};
 })();
+/* v379 局部調整預設集：內建（柔膚、牙齒美白、眼睛提亮…）＋自己存的（localStorage raby-lr-mkpre），套到目前選的遮罩 */
+(()=>{const KEY='raby-lr-mkpre',K=['exp','con','hi','sh','temp','tint','sat','clar'];
+  const BUILT=[['柔膚（皮膚變柔和）',{clar:-45,sh:8,exp:6}],['牙齒美白',{exp:22,sat:-55,temp:-8}],['眼睛提亮',{exp:30,clar:20,sat:8}],['虹膜加強',{exp:18,clar:40,sat:25,con:10}],['加亮（局部打光）',{exp:40}],['加深（局部壓暗）',{exp:-40}],['天空加深',{exp:-45,hi:-40,sat:15,temp:-10},{range:[50,100]}],['天空變藍',{exp:-35,hi:-30,temp:-18,sat:18},{range:[45,100]}],['清晰去霧',{con:20,clar:35,hi:-20,sat:8}],['暖色陽光',{exp:22,temp:35,tint:5}],['冷色陰影',{temp:-30,sh:-12}],['背景壓暗',{exp:-70,sat:-20},{invert:true}],['背景降飽和',{sat:-70,clar:-20},{invert:true}],['頭髮光澤',{hi:25,clar:25,con:12}]];
+  const mine=()=>{try{const v=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return [];}};
+  const save=v=>localStorage.setItem(KEY,JSON.stringify(v));
+  const all=()=>[...BUILT.map(([n,a,o])=>({name:n,a,range:o&&o.range,invert:!!(o&&o.invert),built:true})),...mine().map(x=>({...x,built:false}))];
+  const find=n=>{n=String(n||'').trim();const A=all();return A.find(x=>x.name===n)||A.find(x=>x.name.startsWith(n))||A.find(x=>x.name.includes(n));};
+  const selMask=()=>{const p=cur();const mk=p&&p.s.mk;if(!mk||!mk.length)return null;const i=L.mkSel!=null&&mk[L.mkSel]?L.mkSel:mk.length-1;return {p,i,m:mk[i]};};
+  function apply(name,amt){const pr=find(name);if(!pr)throw new Error('找不到局部預設「'+name+'」');const s=selMask();if(!s)throw new Error('先加一個遮罩（漸層、放射、筆刷、主體…），再套局部預設');
+    const k=amt==null?1:Math.max(0,Math.min(2,(+amt)/100));const a={index:s.i};K.forEach(x=>a[x]=Math.round((pr.a[x]||0)*k));if(pr.range)a.range=pr.range;else a.range=[0,100];a.invert=!!pr.invert;
+    raby.run('mask.set',a);return {name:pr.name,index:s.i,adjust:K.reduce((o,x)=>(a[x]&&(o[x]=a[x]),o),{})};}
+  function store(name){const s=selMask();if(!s)throw new Error('先選一個遮罩');name=String(name||'').trim();if(!name)throw new Error('要有名字');if(BUILT.some(b=>b[0]===name))throw new Error('不能跟內建的同名');
+    const a={};K.forEach(x=>{if(s.m.a&&s.m.a[x])a[x]=s.m.a[x];});if(!Object.keys(a).length)throw new Error('這個遮罩還沒調任何數值');
+    const v=mine().filter(x=>x.name!==name);v.push({name,a,range:s.m.rg&&(s.m.rg[0]>0||s.m.rg[1]<100)?s.m.rg.slice():undefined,invert:!!s.m.inv});save(v);refresh();return {name,adjust:a};}
+  function del(name){const v=mine();const i=v.findIndex(x=>x.name===name);if(i<0)throw new Error('只能刪自己存的局部預設');v.splice(i,1);save(v);refresh();return true;}
+  reg('mask.preset','局部調整預設集（像 Lightroom 的局部預設：柔膚、牙齒美白、眼睛提亮…），套到目前選的遮罩','action（apply 預設／save／delete／list）, name, amount（強度 %，預設 100，0-200）',a=>{const ac=a.action||'apply';
+    if(ac==='list')return {nocommit:true,result:all().map(x=>({name:x.name,built:x.built,adjust:x.a,range:x.range||null,invert:x.invert}))};
+    if(ac==='save')return {nocommit:true,result:store(a.name)};if(ac==='delete')return {nocommit:true,result:del(a.name)};
+    const r=apply(a.name,a.amount);return {nocommit:true,result:r};});
+  /* 介面：遮罩面板快速按鈕下面一列 */
+  let row=null;
+  function build(){const box=document.getElementById('mkBox');if(!box)return;const q=box.querySelector('.mkQuick');if(!q){row=null;return;}if(box.querySelector('.mkPreRow'))return;
+    row=el('div','srow mkPreRow');const sel=el('select');sel.id='mkPre';const amt=el('input');amt.type='number';amt.id='mkPreAmt';amt.min=0;amt.max=200;amt.step=10;amt.value=localStorage.getItem('raby_lr_mkpreamt')||100;amt.title='強度 %';amt.style.width='52px';
+    const fill=()=>{sel.textContent='';sel.append(new Option('局部預設…',''));const g1=document.createElement('optgroup');g1.label='內建';BUILT.forEach(b=>g1.append(new Option(b[0],b[0])));sel.append(g1);const m=mine();if(m.length){const g2=document.createElement('optgroup');g2.label='我的';m.forEach(x=>g2.append(new Option(x.name,x.name)));sel.append(g2);}};fill();
+    sel.onchange=()=>{const v=sel.value;sel.blur();if(!v)return;localStorage.setItem('raby_lr_mkpreamt',amt.value);try{raby.run('mask.preset',{name:v,amount:+amt.value});toast('已套用「'+v+'」，可以再用滑桿微調');}catch(e){toast(e.message);}sel.value='';};
+    const sv=el('button','','存');sv.id='mkPreSave';sv.title='把目前這個遮罩的調整存成局部預設（在這台電腦，所有照片都能用）';sv.onclick=async()=>{const n=await rabyAsk('局部預設的名字','我的局部 '+(mine().length+1));if(!n)return;try{raby.run('mask.preset',{action:'save',name:n});toast('已存「'+n+'」');}catch(e){toast(e.message);}};
+    const dl=el('button','','刪');dl.id='mkPreDel';dl.title='刪掉自己存的局部預設';dl.onclick=async()=>{const m=mine();if(!m.length)return toast('還沒有自己存的局部預設');const r=await rabyChoose('刪掉哪一個？',m.map(x=>[x.name,x.name]));if(r==null)return;const n=typeof r==='object'?r.value:r;try{raby.run('mask.preset',{action:'delete',name:n});toast('已刪掉「'+n+'」');}catch(e){toast(e.message);}};
+    row.append(el('label','','局部預設'),sel,amt,sv,dl);q.after(row);row._fill=fill;}
+  function refresh(){const r=document.querySelector('.mkPreRow');if(r&&r._fill)r._fill();}
+  const box=document.getElementById('mkBox');if(box)new MutationObserver(()=>build()).observe(box,{childList:true});build();
+  window.lrMaskPreset={apply,save:store,del,list:all};
+})();
