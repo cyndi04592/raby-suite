@@ -900,7 +900,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const ov=fitT?'':mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp'||m.k==='rst')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -3451,4 +3451,62 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('find.go','跳到第幾個搜尋結果（打開編輯畫面那一頁並閃一下）','index（從 1 開始）',async a=>{const h=await go((+a.index||1)-1);return{nocommit:true,result:h?{page:A.items.findIndex(x=>x.id===h.id)+1,text:h.text}:null};});
   reg('find.markAll','把上次搜尋的結果全部加螢光筆或塗黑','as（highlight／redact）',a=>{if(!hits.length)throw new Error('先用 find.text 搜尋');return addMarks(a.as==='redact'?'redact':'hl');});
   window.pdfFind={search,go,ui,hits:()=>hits};
+})();
+/* v238 審閱章（像 Acrobat 的「印章」留言工具：核准、退回、機密、草稿…，可帶名字和日期）。
+   記號 {k:'rst',t（標題）,c（顏色）,sub（第二行：名字＋日期，放的時候決定）,cx,cy（中心，頁面 pt，PDF 座標 y 往上）,w,h,text（留言）}。
+   畫面：stampCv() 畫成圖（圓角雙框、粗體標題、小字第二行，稍微透明像蓋上去），放進 #edOv 的 SVG <image>；點＝選取、拖＝移動、點兩下＝寫留言、Delete 刪。
+   匯出：真的 /Stamp 註解（Acrobat 留言清單看得到「印章」），外觀是 4 倍解析的圖（RGB＋SMask，Flate），/Contents 是標題＋第二行＋留言。名字存 localStorage raby_pdf_stampname。 */
+(function(){
+  const KINDS=[['approved','核准','#15803d'],['rejected','退回','#dc2626'],['confidential','機密','#dc2626'],['draft','草稿','#475569'],['final','定稿','#1d4ed8'],['review','請審閱','#ea580c'],['received','已收到','#1d4ed8'],['paid','已付款','#15803d'],['void','作廢','#dc2626'],['copy','副本','#64748b']];
+  const NAMEKEY='raby_pdf_stampname';const who=()=>localStorage.getItem(NAMEKEY)||'';
+  const now=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;};
+  const CACHE=new Map();
+  function stampCv(m,k){const key=[m.t,m.sub||'',m.c,m.w,m.h,k].join('|');if(CACHE.has(key))return CACHE.get(key);const W=Math.max(8,Math.round(m.w*k)),H=Math.max(8,Math.round(m.h*k)),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+    const lw=Math.max(1.5,H*.045),r=H*.16;x.globalAlpha=.9;x.strokeStyle=m.c;x.fillStyle=m.c;const rr=(p)=>{x.beginPath();x.roundRect(p,p,W-2*p,H-2*p,Math.max(1,r-p*.5));x.stroke();};x.lineWidth=lw;rr(lw/2+1);x.lineWidth=lw*.45;rr(lw*2.1);
+    const sub=m.sub||'';const th=sub?H*.46:H*.56;let fs=th;x.textAlign='center';x.textBaseline='middle';const fam='"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';x.font=`900 ${fs}px ${fam}`;while(fs>6&&x.measureText(m.t).width>W*.82){fs*=.92;x.font=`900 ${fs}px ${fam}`;}
+    x.fillText(m.t,W/2,sub?H*.42:H*.53);if(sub){let s2=H*.16;x.font=`600 ${s2}px ${fam}`;while(s2>5&&x.measureText(sub).width>W*.84){s2*=.92;x.font=`600 ${s2}px ${fam}`;}x.fillText(sub,W/2,H*.75);}
+    if(CACHE.size>60)CACHE.clear();CACHE.set(key,c);return c;}
+  function make(o){const kd=KINDS.find(q=>q[0]===o.kind||q[1]===o.kind);const t=String(o.title||(kd?kd[1]:'')||'核准').slice(0,12);const c=o.color||(kd?kd[2]:'#dc2626');
+    const parts=[];const nm=o.name!=null?String(o.name):who();if(nm)parts.push(nm);if(o.date!==false)parts.push(typeof o.date==='string'?o.date:now());const sub=parts.join('  ');
+    const w=+o.w||Math.max(110,26*Math.max(2,[...t].length)+(sub?20:0)),h=+o.h||(sub?w*.42:w*.36);const m={k:'rst',t,c,cx:+o.cx,cy:+o.cy,w:Math.round(w),h:Math.round(h)};if(sub)m.sub=sub;if(o.text)m.text=String(o.text);return m;}
+  function svgOf(){const ov=$('#edOv');let s=ov.querySelector('svg.rstSvg');if(!s){s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','rstSvg');s.style.cssText='position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:3';ov.append(s);}const pg=$('#edPage');s.setAttribute('width',pg.clientWidth);s.setAttribute('height',pg.clientHeight);return s;}
+  function viewBox(m){const a=toView(m.cx-m.w/2,m.cy+m.h/2),b=toView(m.cx+m.w/2,m.cy-m.h/2);return{x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(b[0]-a[0]),h:Math.abs(b[1]-a[1])};}
+  function draw(){const it=A.items[E.i];if(!it||!E.cssBase||!$('#edOv'))return;const s=svgOf();s.textContent='';const NS='http://www.w3.org/2000/svg';
+    (it.marks||[]).forEach((m,i)=>{if(m.k!=='rst')return;const b=viewBox(m);const im=document.createElementNS(NS,'image');im.setAttribute('x',b.x);im.setAttribute('y',b.y);im.setAttribute('width',b.w);im.setAttribute('height',b.h);im.setAttribute('href',stampCv(m,Math.max(1,b.w/m.w)*(devicePixelRatio||1)).toDataURL());
+      im.style.cssText='pointer-events:all;cursor:move';im.dataset.ri=i;s.append(im);if(i===E.sel){const r=document.createElementNS(NS,'rect');Object.entries({x:b.x-3,y:b.y-3,width:b.w+6,height:b.h+6,fill:'none',stroke:'#2563eb','stroke-dasharray':'5 3'}).forEach(([k,v])=>r.setAttribute(k,v));s.append(r);}
+      if(m.text){const t=document.createElementNS(NS,'text');t.setAttribute('x',b.x+b.w+4);t.setAttribute('y',b.y+10);t.setAttribute('font-size','11');t.setAttribute('fill',m.c);t.textContent='💬';s.append(t);}
+      im.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();const nowT=performance.now(),lc=E.rstLast;E.rstLast={t:nowT,i};if(lc&&lc.i===i&&nowT-lc.t<450){comment(i);return;}E.sel=i;renderMarksDom();
+        const p0=toPage(e),o={cx:m.cx,cy:m.cy};let moved=false;const mv=ev=>{const p=toPage(ev);const dx=p[0]-p0[0],dy=p[1]-p0[1];if(!moved&&Math.hypot(dx,dy)<1)return;moved=true;const it2=A.items[E.i];const arr=it2.marks.map((x,j)=>j===i?{...x,cx:+(o.cx+dx).toFixed(2),cy:+(o.cy+dy).toFixed(2)}:x);setMarks(arr);draw();};
+        const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);if(moved){commit();renderMarksDom();}};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);});});}
+  async function comment(i){const it=A.items[E.i],m=it&&it.marks[i];if(!m)return;const v=await rabyAsk('這個章的留言（Acrobat 的留言清單看得到；空白＝不留言）',m.text||'');if(v==null)return;setMarks(it.marks.map((x,j)=>j===i?{...x,text:String(v).trim()||undefined}:x));commit();renderMarksDom();}
+  const _rm=renderMarksDom;renderMarksDom=function(){_rm.apply(this,arguments);draw();};
+  function add(i,m){const it=A.items[i];if(E.on&&i===E.i){setMarks([...(it.marks||[]),m]);E.sel=it.marks.length-1;}else it.marks=[...(it.marks||[]),m];commit();if(E.on&&E.i===i)renderMarksDom();return m;}
+  const inPage=e=>{const pg=$('#edPage');return pg&&e.target instanceof Node&&pg.contains(e.target)&&E.on;};
+  window.addEventListener('pointerdown',e=>{if(E.mode!=='rst'||e.button!==0||!inPage(e)||!E.cssBase)return;if(e.target.closest('[data-ri],[data-si],.mkm,#edPop,.mk'))return;e.preventDefault();e.stopImmediatePropagation();
+    const p=toPage(e);add(E.i,make({...(E.rstOpt||{kind:'approved'}),cx:p[0],cy:p[1]}));},true);
+  async function pick(){const opts=KINDS.map(([k,t,c])=>[k,t,'']).concat([['custom','自己打字…','例如「已核對」「OK」'],['name','我的名字…',who()?'目前：'+who():'會印在日期前面']]);
+    const v=await rabyChoose('要蓋哪個章？（點頁面蓋上去，可以拖、點兩下寫留言、Delete 刪）',opts,{check:['帶名字和日期',E.rstDate!==false]});if(!v)return false;const val=v.value||v,chk=v.checked;E.rstDate=chk!==false;
+    if(val==='name'){const n=await rabyAsk('印在章上的名字（只存在這台電腦）',who());if(n!=null)localStorage.setItem(NAMEKEY,String(n).trim().slice(0,20));return pick();}
+    let o={kind:val};if(val==='custom'){const t=await rabyAsk('章上的字（12 字內）','已核對');if(!t)return false;const c=await rabyChoose('顏色',[['#dc2626','紅'],['#15803d','綠'],['#1d4ed8','藍'],['#ea580c','橘'],['#475569','灰']]);o={title:t,color:c||'#dc2626'};}
+    if(!E.rstDate){o.date=false;o.name='';}E.rstOpt=o;setMode('rst');return true;}
+  const tools=$('#edTools'),ref=tools&&tools.querySelector('[data-mode="shp"]');if(tools){const b=document.createElement('button');b.dataset.mode='rst';b.id='edRst';b.title='核准、退回、機密、草稿…（會變成 PDF 的印章留言）';b.textContent='審閱章';b.onclick=()=>pick();if(ref)ref.after(b);else tools.append(b);}
+  const _sm=setMode;setMode=async function(m){const r=await _sm.apply(this,arguments);if(m==='rst'&&$('#edHint'))$('#edHint').textContent='點頁面蓋章。章可以拖動，點兩下寫留言，Delete 刪除。';return r;};
+  /* 匯出成 /Stamp 註解 */
+  const _ao=annotObjs;annotObjs=async function(W,it,pageNum){const out=await _ao.apply(this,arguments);
+    for(const m of it.marks||[]){if(m.k!=='rst')continue;const K=4,c=stampCv(m,K),g=c.getContext('2d'),d=g.getImageData(0,0,c.width,c.height).data,n=c.width*c.height,rgb=new Uint8Array(n*3),al=new Uint8Array(n);
+      for(let i=0,j=0;i<n;i++,j+=4){al[i]=d[j+3];}
+      for(let i=0,j=0;i<n;i++,j+=4){rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
+      const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al));
+      const im=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true /SMask ${sm} 0 R /Filter /FlateDecode`,await deflate(rgb));
+      const x0=m.cx-m.w/2,y0=m.cy-m.h/2,x1=m.cx+m.w/2,y1=m.cy+m.h/2;const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /Resources << /XObject << /S0 ${im} 0 R >> >>`,enc(`q ${fx(m.w)} 0 0 ${fx(m.h)} ${fx(x0)} ${fx(y0)} cm /S0 Do Q`));
+      const nm=({核准:'Approved',退回:'NotApproved',機密:'Confidential',草稿:'Draft',定稿:'Final',作廢:'Void'})[m.t]||'Raby';const cont=[m.t,m.sub,m.text].filter(Boolean).join('\n');
+      out.push(W.add([`<< /Type /Annot /Subtype /Stamp /Name /${nm} /Rect [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /C [${cssRgb(m.c).map(fx).join(' ')}] /F 4 /P ${pageNum} 0 R /M ${pdfDate()} /T ${pdfText(who()||'Raby')} /Contents ${pdfText(cont)} /AP << /N ${ap} 0 R >> >>`]));}
+    return out;};
+  if(typeof fitMarks==='function'){const _fm=fitMarks;fitMarks=function(marks,M){const r=_fm.apply(this,arguments),[s,,,,ox,oy]=M;return r.map(o=>o.k==='rst'?{...o,cx:o.cx*s+ox,cy:o.cy*s+oy,w:o.w*s,h:o.h*s}:o);};}
+  reg('reviewStamp.add','蓋審閱章（核准、退回、機密、草稿、定稿、請審閱、已收到、已付款、作廢、副本，或自己打字），會變成 PDF 印章留言','page, kind（approved／rejected／confidential／draft／final／review／received／paid／void／copy 或中文）或 title＋color, x, y（章的中心，pt，從頁面左上角）, width, name（不給＝用存的名字）, date（false＝不帶日期，或自己給字串）, text（留言）',a=>{
+    const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');const[PW,PH]=itemSize(it);const x=a.x!=null?+a.x:PW-110,y=a.y!=null?+a.y:70;if(!isFinite(x)||!isFinite(y))throw new Error('x、y 要是數字');
+    if(!a.title&&a.kind&&!KINDS.some(q=>q[0]===a.kind||q[1]===a.kind))throw new Error('沒有這種章');const m=make({kind:a.kind||'approved',title:a.title,color:a.color,name:a.name,date:a.date,text:a.text,w:a.width,cx:x,cy:PH-y});add(i,m);return{page:i+1,title:m.t,sub:m.sub||''};});
+  reg('reviewStamp.list','列出頁面上的審閱章','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach(m=>{if(m.k==='rst')out.push({page:i+1,title:m.t,sub:m.sub||'',x:m.cx,y:PH-m.cy,w:m.w,h:m.h,text:m.text||''});});});return{nocommit:true,result:out};});
+  reg('reviewStamp.name','設定審閱章上的名字（只存在這台電腦）','name',a=>{localStorage.setItem(NAMEKEY,String(a.name||'').trim().slice(0,20));return{nocommit:true,result:who()};});
+  window.pdfReviewStamp={make,stampCv,KINDS};
 })();
