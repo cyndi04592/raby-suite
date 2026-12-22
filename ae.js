@@ -891,6 +891,28 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     if(h){let n=h.nextSibling;const stop=x=>!x||x.tagName==='H4';while(n&&!stop(n.nextSibling))n=n.nextSibling;(n||h).after(box);}else P.append(box);syncProps();};
   {const st=document.createElement('style');st.textContent='.spdBox .srow select{flex:1}';document.head.append(st);}
 })();
+/* v229 漸層填色（像形狀的漸層填色、文字漸層）：l.gf={c1,c2,c3（可空）,ang（度）,type lin/rad,mid（0-100 中間色位置）,op（0-100）,p 預設名}。
+   放在 v175 效果前面（所以投影、光暈不會被染色），這層先畫在清空的畫面上，source-atop 畫漸層（只蓋在有東西的地方，透明度照原本），再把原本畫面墊回去。 */
+(function(){
+  const keep=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const PRE={gold:['金屬金',{c1:'#fff2b0',c2:'#b8862b',c3:'#f7d774',ang:90,type:'lin',mid:50}],silver:['金屬銀',{c1:'#ffffff',c2:'#8a929c',c3:'#e3e7ec',ang:90,type:'lin',mid:50}],sunset:['夕陽',{c1:'#ffd36e',c2:'#ff3d7f',ang:0,type:'lin'}],neon:['霓虹',{c1:'#00e5ff',c2:'#ff2bd6',ang:0,type:'lin'}],ocean:['海洋',{c1:'#7ef0ff',c2:'#1849d6',ang:90,type:'lin'}],fire:['火焰',{c1:'#fff35c',c2:'#ff2a00',c3:'#ff9500',ang:90,type:'lin',mid:45}],glow:['中間亮',{c1:'#ffffff',c2:'#ff4d8d',type:'rad'}],mint:['薄荷',{c1:'#d9fff2',c2:'#2bb58a',ang:45,type:'lin'}]};
+  function grad(l,bb){const g0=l.gf,A=((g0.ang??90)+(bb.rot||0)*180/Math.PI)*Math.PI/180,ca=Math.cos(A),sa=Math.sin(A),w=bb.w,h=bb.h;let g;
+    if(g0.type==='rad'){g=ctx.createRadialGradient(bb.x,bb.y,0,bb.x,bb.y,Math.max(4,Math.hypot(w,h)/2));}
+    else{const D=Math.max(2,(Math.abs(w*ca)+Math.abs(h*sa))/2);/* ang 90＝由上往下，0＝由左往右 */g=ctx.createLinearGradient(bb.x-ca*D,bb.y-sa*D,bb.x+ca*D,bb.y+sa*D);}
+    g.addColorStop(0,g0.c1||'#ffffff');if(g0.c3)g.addColorStop(Math.min(.98,Math.max(.02,(g0.mid??50)/100)),g0.c3);g.addColorStop(1,g0.c2||'#000000');return g;}
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.gf||t0<l.in||t0>=l.out||!(l.type==='text'||l.type==='shape')||l.nul)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const prev=l._bb,r=_dl.apply(this,arguments),bb=l._bb||prev;
+    if(bb&&bb.w>0){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-atop';ctx.globalAlpha=Math.min(1,(l.gf.op??100)/100);ctx.fillStyle=grad(l,bb);ctx.fillRect(0,0,cv.width,cv.height);ctx.restore();}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();return r;};
+  const hex=v=>/^#[0-9a-f]{3,8}$/i.test(String(v||''))?v:null;
+  function setGF(l,a){if(a.off||a.preset==='none'){delete l.gf;return null;}let g={...(l.gf||{c1:'#ffffff',c2:l.type==='text'?(l.color||'#ff4d8d'):(l.fill||'#ff4d8d'),ang:90,type:'lin'})};
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));g={...p[1],p:a.preset};}
+    if(a.color1)g.c1=hex(a.color1)||g.c1;if(a.color2)g.c2=hex(a.color2)||g.c2;if(a.color3!==undefined)g.c3=a.color3?hex(a.color3):undefined;if(a.angle!=null)g.ang=((+a.angle%360)+360)%360;if(a.type)g.type=a.type==='radial'||a.type==='rad'?'rad':'lin';if(a.mid!=null)g.mid=clamp(+a.mid,2,98);if(a.opacity!=null)g.op=clamp(+a.opacity,0,100);
+    if(!g.c3)delete g.c3;l.gf=g;return g;}
+  reg('layer.gradient','漸層填色（文字、形狀）：金屬字、夕陽漸層、霓虹','layer, preset（gold／silver／sunset／neon／ocean／fire／glow／mint／none）, color1, color2, color3（中間色，空字串＝拿掉）, angle（度，90＝上到下、0＝左到右）, type（linear／radial）, mid（中間色位置 %）, opacity, off',a=>{const l=cmdLayer(a);if(!l||!(l.type==='text'||l.type==='shape')||l.nul)throw new Error('漸層填色只能用在文字或形狀圖層');return setGF(l,a);});
+  window.aeGrad={PRE,setGF};
+})();
 /* v175 圖層效果和混合模式（像動畫軟體的「投影、外光暈、色彩校正、混合模式」，做法自己寫）：
    `l.fx={sh:{c,dist,ang,blur,op},gl:{c,r,amt},cc:{br,ct,sa,hue}}`、`l.bm`（混合模式，canvas globalCompositeOperation 名稱）。
    drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（所以遮罩、3D、動態模糊、父子都照用）→ 把這層當成一張圖，用 canvas filter（亮度對比飽和色相、drop-shadow 光暈和投影）和混合模式疊回去。
@@ -1284,4 +1306,20 @@ var aePcReset;
     if(l.sweep){box.append(row('開始（秒）',uiNum(()=>l.sweep.start,v=>{l.sweep.start=Math.max(0,v);},.1)));box.append(row('強度',uiRange(()=>l.sweep.int,v=>{l.sweep.int=v;},5,100)));box.append(row('光帶寬',uiRange(()=>l.sweep.w,v=>{l.sweep.w=v;},4,60)));box.append(row('角度',uiRange(()=>l.sweep.ang,v=>{l.sweep.ang=v;},-80,80)));}
     const fx=[...P.querySelectorAll('h4')].find(x=>/^效果/.test(x.textContent));const at=fx&&fx.parentNode===P?fx:fx&&fx.closest('#props > *');if(at&&at.parentNode)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
   window.aeEchoSweep={sweepK};
+})();
+/* v229 漸層填色的介面：文字、形狀圖層屬性面板「漸層填色」段落（插在「殘影、光澤掃過」前面） */
+(function(){
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||!(l.type==='text'||l.type==='shape')||l.nul||!window.aeGrad)return;
+    const box=el('div','gfBox'),h=el('h4','','漸層填色');box.append(h);const run=a=>{try{CMDS['layer.gradient'].run(a);commit();buildProps();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeGrad';s.append(new Option('單色（不要漸層）',''));Object.entries(aeGrad.PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));s.append(new Option('自訂兩色','custom'));
+    s.value=l.gf?(l.gf.p&&aeGrad.PRE[l.gf.p]?l.gf.p:'custom'):'';s.onchange=()=>run(s.value===''?{off:true}:s.value==='custom'?{color1:'#ffffff',color2:l.type==='text'?l.color:l.fill,color3:'',angle:90,type:'linear'}:{preset:s.value});box.append(row('漸層',s));
+    if(l.gf){const g=l.gf,touch=()=>{delete g.p;};
+      box.append(row('顏色',uiColor(()=>g.c1,v=>{g.c1=v;touch();}),el('span','hint','中間'),uiColor(()=>g.c3||'#ffffff',v=>{g.c3=v;touch();}),el('span','hint','到'),uiColor(()=>g.c2,v=>{g.c2=v;touch();})));
+      const ty=el('select');[['lin','直線'],['rad','由中間往外']].forEach(([v,t])=>ty.append(new Option(t,v)));ty.value=g.type||'lin';ty.onchange=()=>run({type:ty.value});
+      const m3=el('label','hint');m3.innerHTML='<input type=checkbox> 用中間色';const ck=m3.querySelector('input');ck.checked=!!g.c3;ck.onchange=()=>run({color3:ck.checked?(g.c3||'#ffffff'):''});box.append(row('方式',ty,m3));
+      if(g.type!=='rad')box.append(row('角度',uiRange(()=>g.ang??90,v=>{g.ang=v;touch();},0,359,1)));
+      if(g.c3)box.append(row('中間色位置',uiRange(()=>g.mid??50,v=>{g.mid=v;touch();},2,98,1)));
+      box.append(row('強度',uiRange(()=>g.op??100,v=>{g.op=v;touch();},0,100,1)));
+      const tip=el('div','hint');tip.textContent=l.type==='text'?'描邊也會一起變成漸層；只要字有漸層，描邊寬度設 0。':'外框線也會一起變成漸層。';box.append(tip);}
+    const at=P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
