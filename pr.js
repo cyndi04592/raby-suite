@@ -600,7 +600,7 @@ async function startExport(){if(!total())return toast('時間軸上還沒有片�
 function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;setTimeout(()=>{try{ex.rec.stop();}catch(e){}},250);}
 
 /* ---------- 專案檔 ---------- */
-const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h})),clips:P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null});
+const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h})),clips:P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null,seqs:P.seqs||[],seqCur:P.seqCur||1,seqName:P.seqName||'序列 1'});
 function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-pr')throw new Error('不是芮比 PR 的專案檔');pause();P.media.forEach(m=>m.url&&URL.revokeObjectURL(m.url));
   P.media=d.media.map(m=>({...m,missing:true,url:null,thumb:''}));P.clips=d.clips;TRACKS=Array.isArray(d.tracks)&&d.tracks.length?cpTracks(d.tracks):DEF_TRACKS();P.markers=Array.isArray(d.markers)?d.markers.filter(m=>m&&isFinite(m.t)).map(m=>({t:+m.t,name:String(m.name||'標記').slice(0,40)})):[];P.io=d.io&&isFinite(d.io.a)&&isFinite(d.io.b)?{a:+d.io.a,b:+d.io.b}:null;P.sel=null;P.t=0;P.sizeTouched=true;uid=Math.max(0,...P.media.map(m=>m.id),...P.clips.map(c=>c.id))+1;setSize(d.w,d.h,true);hist=[];hi=-1;commit();buildBin();
   if(P.media.length)toast('專案已開啟。請把原本的素材檔再拖進來一次（檔名相同會自動對上）');}
@@ -720,7 +720,7 @@ async function exportCmd(o){o=o||{};const ef=$('#eFmt'),f=String(o.format||'mp4'
   if(o.width)$('#eGifW').value=String([320,480,640,800].reduce((a,b)=>Math.abs(b-o.width)<Math.abs(a-o.width)?b:a));
   const q={'一般':0,'高':1,'很高':2,'最高':3,low:0,high:1,veryhigh:2,max:3}[o.quality];if(q!=null)$('#eBit').selectedIndex=q;if(o.name)$('#eName').value=String(o.name).slice(0,60);
   return startExport();}
-window.raby={export:exportCmd,run:(id,args)=>{try{const r=runCmd(id,args);P.noWelcome=true;if(r&&typeof r.then==='function')return r.then(v=>{commit();return v;},e=>{toast(e.message);});commit();return r;}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
+window.raby={export:exportCmd,run:(id,args)=>{try{const r=runCmd(id,args);P.noWelcome=true;if(r&&typeof r.then==='function')return r.then(v=>{if(v&&v.nocommit)return v.result;commit();return v;},e=>{toast(e.message);});if(r&&r.nocommit)return r.result;commit();return r;}catch(e){toast(e.message);}},batch:runBatch,commands:CMDS,summary:projSummary};
 window.RABY_IMPORT=f=>{P.noWelcome=true;showWelcome();return importMedia([f]);};
 
 /* ---------- 介面 ---------- */
@@ -2473,4 +2473,43 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     if(a.color)setOne(c,norm(a.color),a.hue,a.sat,a.light);
     if(a.toAll)P.clips.forEach(k=>{if(kindOf(k)==='v'&&k.kind!=='text'&&k!==c){k.hsl=c.hsl?JSON.parse(JSON.stringify(c.hsl)):undefined;if(!k.hsl)delete k.hsl;}});return c.hsl||null;});
   window.prHSL={build,COLS,PRE};
+})();
+/* v234 多個序列（像剪輯軟體一個專案裡有好幾條時間軸：16:9 正片、9:16 短影音、15 秒版）。
+   目前這條就是 P.clips／TRACKS／P.w／P.h／P.markers／P.io；其他的放在 P.seqs=[{id,name,w,h,clips,tracks,markers,io}]，P.seqCur／P.seqName＝目前這條。
+   切換時把目前的存進 P.seqs、換成另一條；復原記錄從切換那一刻重新開始（跟開專案一樣）。素材庫共用。存進專案檔和自動存檔。 */
+(function(){
+  P.seqs=P.seqs||[];P.seqCur=P.seqCur||1;P.seqName=P.seqName||'序列 1';
+  const snap=()=>({id:P.seqCur,name:P.seqName,w:P.w,h:P.h,clips:P.clips.map(cpClip),tracks:cpTracks(TRACKS),markers:(P.markers||[]).map(m=>({...m})),io:P.io?{...P.io}:null});
+  const all=()=>[snap(),...P.seqs].sort((a,b)=>a.id-b.id);
+  const nextId=()=>Math.max(P.seqCur,...P.seqs.map(s=>s.id))+1;
+  function load(s){pause();P.seqCur=s.id;P.seqName=s.name;P.clips=s.clips.map(cpClip);TRACKS=Array.isArray(s.tracks)&&s.tracks.length?cpTracks(s.tracks):DEF_TRACKS();P.markers=(s.markers||[]).map(m=>({...m}));P.io=s.io?{...s.io}:null;P.sel=null;P.t=Math.min(P.t,Math.max(0,...P.clips.map(c=>c.start+c.dur),0));
+    uid=Math.max(uid,...P.clips.map(c=>c.id+1));setSize(s.w,s.h,true);window.__tlForce=1;hist=[];hi=-1;commit();if(typeof buildProps==='function')buildProps();bar();}
+  function find(v){const L=all();const s=L.find(x=>x.id===+v||x.name===v);if(!s)throw new Error('沒有這個序列');return s;}
+  function switchTo(v){const s=find(v);if(s.id===P.seqCur)return s.id;const cur=snap();P.seqs=P.seqs.filter(x=>x.id!==s.id).concat([cur]);load(s);toast('已切換到「'+s.name+'」');return s.id;}
+  function create(o){o=o||{};const cur=snap();const id=nextId();const name=String(o.name||('序列 '+id)).slice(0,40);let w=+o.w||P.w,h=+o.h||P.h;
+    const s={id,name,w,h,clips:o.copy?cur.clips.map(cpClip):[],tracks:o.copy?cur.tracks:DEF_TRACKS(),markers:o.copy?cur.markers:[],io:null};
+    if(o.copy&&(w!==P.w||h!==P.h)){/* 換比例：影片／圖片照新畫面填滿，位置歸中 */s.clips.forEach(c=>{if(c.kind!=='text'&&c.kind!=='nest'&&kindOf(c)==='v'&&(!c.track||c.track==='V1'||c.fit==='cover')){c.fit='cover';}});}
+    P.seqs=P.seqs.concat([cur]);load(s);toast('已建立「'+name+'」'+(o.copy?'（複製了 '+s.clips.length+' 段）':''));return id;}
+  function rename(v,name){const s=find(v);name=String(name||'').trim().slice(0,40);if(!name)throw new Error('名字不能空白');if(s.id===P.seqCur)P.seqName=name;else{const t=P.seqs.find(x=>x.id===s.id);t.name=name;}auto&&auto.touch&&auto.touch();bar();return name;}
+  function remove(v){const s=find(v);if(!P.seqs.length)throw new Error('至少要留一個序列');if(s.id===P.seqCur){const other=P.seqs.slice().sort((a,b)=>a.id-b.id)[0];P.seqs=P.seqs.filter(x=>x.id!==other.id);load(other);}else{P.seqs=P.seqs.filter(x=>x.id!==s.id);auto&&auto.touch&&auto.touch();bar();}return true;}
+  const _ds=deserialize;deserialize=function(txt){_ds.apply(this,arguments);let d={};try{d=JSON.parse(txt);}catch(e){}P.seqs=Array.isArray(d.seqs)?d.seqs.filter(s=>s&&Array.isArray(s.clips)):[];P.seqCur=+d.seqCur||1;P.seqName=String(d.seqName||'序列 1');P.seqs.forEach(s=>s.clips.forEach(c=>{uid=Math.max(uid,c.id+1);}));bar();};
+  /* 序列分頁列（時間軸上面） */
+  const B=document.createElement('div');B.id='seqBar';B.style.cssText='display:flex;gap:4px;align-items:center;padding:3px 8px;overflow-x:auto;font-size:12px;border-bottom:1px solid var(--line,#333)';
+  const tl=$('#tl');if(tl&&tl.parentNode)tl.parentNode.insertBefore(B,tl);
+  const SZ=[['same','跟目前一樣'],['1920x1080','橫式 16:9'],['1080x1920','直式 9:16'],['1080x1080','方形 1:1'],['1080x1350','直式 4:5'],['3840x2160','4K 16:9']];
+  function bar(){B.textContent='';const lab=document.createElement('span');lab.textContent='序列';lab.style.cssText='opacity:.6;margin-right:2px';B.append(lab);
+    all().forEach(s=>{const t=document.createElement('button');t.className='seqTab';t.dataset.id=s.id;t.textContent=s.name+'　'+(s.w>s.h?'▭':s.w<s.h?'▯':'□');t.title=`${s.name}（${s.w}×${s.h}，${s.clips.length} 段）\n點一下切換、點兩下改名、右鍵刪除`;
+      t.style.cssText='font-size:12px;padding:2px 10px;border-radius:8px;white-space:nowrap;'+(s.id===P.seqCur?'background:var(--acc,#9b6bff);color:#fff':'');
+      t.onclick=()=>{try{switchTo(s.id);}catch(e){toast(e.message);}};t.ondblclick=async()=>{const n=await rabyAsk('序列名字',s.name);if(n){try{rename(s.id,n);}catch(e){toast(e.message);}}};
+      t.oncontextmenu=async e=>{e.preventDefault();if(!P.seqs.length)return toast('至少要留一個序列');if(await rabyConfirm('刪掉序列「'+s.name+'」？（素材不會被刪）'))remove(s.id);};B.append(t);});
+    const add=document.createElement('button');add.id='seqAdd';add.textContent='＋ 新序列';add.style.cssText='font-size:12px;padding:2px 8px;white-space:nowrap';
+    add.onclick=async()=>{const r=await rabyChoose('新序列',[['empty','空白序列','跟目前一樣大小'],['copy','複製目前這個','同樣的片段，再改成別的版本'],['v916','複製成直式 9:16','短影音版：影片自動填滿直式畫面'],['h169','複製成橫式 16:9','正片版'],['s11','複製成方形 1:1','']]);if(!r)return;
+      const o={empty:{},copy:{copy:true},v916:{copy:true,w:1080,h:1920,name:P.seqName+'（直式）'},h169:{copy:true,w:1920,h:1080,name:P.seqName+'（橫式）'},s11:{copy:true,w:1080,h:1080,name:P.seqName+'（方形）'}}[r];create(o);};B.append(add);}
+  bar();
+  reg('sequence.new','新增序列（一個專案好幾條時間軸）','name, copy（true＝複製目前的片段）, size（1920x1080／1080x1920／1080x1080…，不給＝跟目前一樣）',a=>{let w,h;if(a.size&&a.size!=='same'){const m=String(a.size).match(/(\d+)\D+(\d+)/);if(!m)throw new Error('size 要像 1080x1920');w=+m[1];h=+m[2];}return{nocommit:true,result:create({name:a.name,copy:!!a.copy,w,h})};});
+  reg('sequence.switch','切換到別的序列','id 或 name',a=>({nocommit:true,result:switchTo(a.id??a.name)}));
+  reg('sequence.rename','序列改名','id 或 name（不給＝目前這個）, to',a=>({nocommit:true,result:rename(a.id??a.name??P.seqCur,a.to)}));
+  reg('sequence.delete','刪掉序列（素材不會被刪）','id 或 name',a=>({nocommit:true,result:remove(a.id??a.name)}));
+  reg('sequence.list','列出序列','',()=>({nocommit:true,result:all().map(s=>({id:s.id,name:s.name,size:s.w+'x'+s.h,clips:s.clips.length,current:s.id===P.seqCur}))}));
+  window.prSeq={all,switchTo,create,rename,remove};
 })();
