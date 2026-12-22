@@ -546,9 +546,9 @@ const MIMES=[['video/mp4;codecs=avc1.640028,mp4a.40.2','MP4（H.264，最通用�
 const _abufCache=new Map();
 async function decodeAudioOf(m){if(_abufCache.has(m.id))return _abufCache.get(m.id);let b=null;try{if(m.file){const oc=new OfflineAudioContext(2,1,48000);b=await oc.decodeAudioData(await m.file.arrayBuffer());}}catch(e){b=null;}_abufCache.set(m.id,b);return b;}
 async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>0.01&&(mediaOf(c)||{}).kind!=='image');if(!cl.length)return null;
-  const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){bufs.set(m.id,await decodeAudioOf(m));}if(bufs.get(m.id))any=true;}if(!any)return null;
+  const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){bufs.set(m.id,await decodeAudioOf(m));}if(c.dn>0&&window.dnBuf){const dk='dn'+m.id+'|'+c.dn;if(!bufs.has(dk)){let db=null;try{db=await dnBuf(m,c.dn);}catch(e){}bufs.set(dk,db);}}if(bufs.get(m.id))any=true;}if(!any)return null;
   const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
-  for(const c0 of cl){const b=bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const X=window.xfInfo?xfInfo(c0,c,b.duration):null;if(X)c=X.c;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
+  for(const c0 of cl){const b=(c0.dn>0&&c0.mid&&mediaOf(c0)&&bufs.get('dn'+mediaOf(c0).id+'|'+c0.dn))||bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const X=window.xfInfo?xfInfo(c0,c,b.duration):null;if(X)c=X.c;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
     g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
     src.connect(g);let gx=g;if(X){const g3=oc.createGain();g3.gain.setValueCurveAtTime(X.curve,s,Math.max(.01,e-s));g.connect(g3);gx=g3;}const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));gx.connect(g2);g2.connect(oc.destination);}else gx.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
   return await oc.startRendering();}
@@ -1646,4 +1646,60 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const b=el('button','',c.stab?'重新穩定':'穩定畫面（防手震）');b.id='bStab';b.title='分析手持晃動，自動反方向修正；畫面會稍微放大來蓋住邊（不是 AI）';
     b.onclick=async()=>{b.disabled=true;const t0=b.textContent;try{const r=await stabilize(c,{mode:md.value,onProgress:p=>{b.textContent='分析中 '+Math.round(p*100)+'%';}});commit();buildProps();toast('已穩定，畫面放大 '+Math.round((r.zoom-1)*100)+'% 蓋住邊；晃很大或有快速甩鏡頭的地方可能還會抖');}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t0;}};
     row.append(md,b);if(c.stab){const x2=el('button','','取消穩定');x2.onclick=()=>{c.stab=null;commit();buildProps();};row.append(x2,el('span','hint','放大 '+Math.round((c.stab.z-1)*100)+'%'));}body.append(row);};
+})();
+
+/* v136 聲音降噪（學專業剪輯軟體「減少雜音」的做法，不是 AI）：頻譜減法。
+   每 2048 點做一次 FFT（Hann 窗、每次前進 512 點），每個頻率的「底噪」＝最安靜的 15% 時間的平均（冷氣聲、電流聲、風扇聲這種一直在的聲音），
+   比底噪大很多的保留，跟底噪差不多的壓低（最多壓 30 dB），增益在時間上慢慢放開（避免「水聲」）、頻率上平均 3 格。
+   片段 c.dn＝強度 0-100。結果是整個素材處理一次的新聲音（快取在 DN），預覽用它的 WAV、匯出用它的 AudioBuffer。只對一直在的底噪有效；車聲、人聲背景、回音不會去掉。 */
+(function(){
+  const DN=new Map();
+  function fft(re,im,inv){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+    for(let len=2;len<=n;len<<=1){const a=(inv?2:-2)*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<len/2;j++){const u=i+j,v=u+len/2,xr=re[v]*cr-im[v]*ci,xi=re[v]*ci+im[v]*cr;re[v]=re[u]-xr;im[v]=im[u]-xi;re[u]+=xr;im[u]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;}}}
+    if(inv)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n;}}
+  function denoiseCh(x,amt){const N=2048,H=512,B=N/2+1,L=x.length,F=Math.max(1,Math.ceil((L+N)/H));const win=new Float64Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+    const re=new Float64Array(N),im=new Float64Array(N),mag=new Float32Array(F*B);
+    const frame=f=>{const o=f*H-N;for(let i=0;i<N;i++){const k=o+i;re[i]=k>=0&&k<L?x[k]*win[i]:0;im[i]=0;}fft(re,im,false);};
+    for(let f=0;f<F;f++){frame(f);for(let b=0;b<B;b++)mag[f*B+b]=Math.hypot(re[b],im[b]);}
+    /* 底噪：整格能量最小的 15% 那些格子（安靜的時候），每個頻率平均功率 */
+    const en=new Float32Array(F);for(let f=0;f<F;f++){let e=0;for(let b=0;b<B;b++){const m=mag[f*B+b];e+=m*m;}en[f]=e;}
+    const ord=[...en.keys()].sort((p,q)=>en[p]-en[q]),q=ord.slice(0,Math.max(1,Math.floor(F*.15))),N2=new Float64Array(B);
+    for(const f of q)for(let b=0;b<B;b++){const m=mag[f*B+b];N2[b]+=m*m;}for(let b=0;b<B;b++)N2[b]/=q.length;
+    const al=1.5+amt/25,floor=Math.pow(10,-(6+amt*.24)/20),out=new Float32Array(L),g=new Float32Array(B),gp=new Float32Array(B).fill(1),gs=new Float32Array(B),Ps=new Float64Array(B);
+    for(let f=0;f<F;f++){frame(f);for(let b=0;b<B;b++){const m=mag[f*B+b];Ps[b]=f?Ps[b]*.5+m*m*.5:m*m;/* 功率在時間上平均一下再比，雜訊忽大忽小的「水聲」會少很多 */
+        let v=Ps[b]>1e-20?Math.sqrt(Math.max(0,1-al*N2[b]/Ps[b])):0;v=Math.max(floor,v);
+        /* 放開慢一點：比上一格小時只往下走 35%（聲音尾巴不會被切掉） */if(v<gp[b])v=gp[b]*.65+v*.35;g[b]=v;}
+      for(let b=0;b<B;b++){gs[b]=(g[Math.max(0,b-1)]+g[b]+g[Math.min(B-1,b+1)])/3;gp[b]=g[b];}
+      for(let b=0;b<B;b++){re[b]*=gs[b];im[b]*=gs[b];if(b>0&&b<N/2){re[N-b]=re[b];im[N-b]=-im[b];}}fft(re,im,true);
+      const o=f*H-N;for(let i=0;i<N;i++){const k=o+i;if(k>=0&&k<L)out[k]+=re[i]*win[i]/1.5;}}
+    return out;}
+  function wav(buf){const ch=buf.numberOfChannels,n=buf.length,sr=buf.sampleRate,ab=new ArrayBuffer(44+n*ch*2),v=new DataView(ab);const W=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+    W(0,'RIFF');v.setUint32(4,36+n*ch*2,true);W(8,'WAVE');W(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,sr,true);v.setUint32(28,sr*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);W(36,'data');v.setUint32(40,n*ch*2,true);
+    const cs=[];for(let c=0;c<ch;c++)cs.push(buf.getChannelData(c));let o=44;for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const s=Math.max(-1,Math.min(1,cs[c][i]));v.setInt16(o,s<0?s*32768:s*32767,true);o+=2;}return new Blob([ab],{type:'audio/wav'});}
+  function dnEntry(m,amt){const k=m.id+'|'+amt;let e=DN.get(k);if(e)return e;e={k,ready:false,p:null};DN.set(k,e);
+    e.p=(async()=>{const src=await decodeAudioOf(m);if(!src)throw new Error('這個素材讀不到聲音');await new Promise(r=>setTimeout(r,0));
+      const out=new AudioBuffer({length:src.length,numberOfChannels:src.numberOfChannels,sampleRate:src.sampleRate});for(let c=0;c<src.numberOfChannels;c++){out.copyToChannel(denoiseCh(src.getChannelData(c),amt),c);await new Promise(r=>setTimeout(r,0));}
+      e.buf=out;e.url=URL.createObjectURL(wav(out));e.ready=true;return e;})();e.p.catch(()=>{DN.delete(k);});return e;}
+  window.dnBuf=async(m,amt)=>{const e=dnEntry(m,amt);await e.p;return e.buf;};
+  /* 預覽：處理好了就把聲音換成降噪後的 WAV（影片元件靜音，另開一個 audio 元件，跟預覽小檔的做法一樣） */
+  const _ee=ensureEl;ensureEl=function(c){const r=_ee.apply(this,arguments);if(!r)return r;const m=mediaOf(c);if(!m||!(c.dn>0)||m.kind==='image'){return r;}
+    const e=dnEntry(m,c.dn);if(!e.ready){if(!e.waiting){e.waiting=true;e.p.then(()=>{draw.ok=false;}).catch(()=>{});}return r;}
+    if(r.dnu===e.url)return r;r.dnu=e.url;
+    if(r.au){try{r.au.pause();}catch(x){}r.au.src=e.url;r.au.currentTime=c.in;}else{r.el.muted=true;try{r.node&&r.node.disconnect();}catch(x){}r.au=mkMediaEl('audio',e.url,c.in);wireAudio(r.au,r);}
+    return r;};
+  async function denoise(list,amt,onP){amt=clamp(Math.round(+amt),0,100);const done=[];for(const c of list){const m=mediaOf(c);if(!m||m.kind==='image'||c.kind==='text')continue;
+      if(amt>0){if(onP)onP(c);await dnEntry(m,amt).p;}c.dn=amt||undefined;dropEl(c.id);done.push(c.id);}return done;}
+  window.prDenoise=denoise;
+  reg('audio.denoise','降噪：減少一直在的底噪（冷氣、風扇、電流聲），不是 AI','clips（片段 id 陣列，不給＝選取的）, amount（強度 0-100，預設 50；0＝取消）',async a=>{
+    const list=(a.clips||[]).map(id=>P.clips.find(c=>c.id===+id)).filter(Boolean);if(!list.length){const s=P.clips.find(c=>c.id===P.sel);if(s)list.push(s);}if(!list.length)throw new Error('先選一個有聲音的片段');
+    const r=await denoise(list,a.amount==null?50:a.amount);return{clips:r.length,amount:a.amount==null?50:+a.amount};});
+  /* 屬性面板「聲音」段落 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=P.clips.find(x=>x.id===P.sel);if(!c||c.kind==='text')return;const m=mediaOf(c);if(!m||m.kind==='image'||(typeof isAdjClip==='function'&&isAdjClip(c)))return;
+    const Pp=$('#props');const h=[...Pp.querySelectorAll('h4')].find(x=>/^聲音/.test(x.textContent.trim()));if(!h)return;
+    const box=document.createElement('div');box.className='dnBox';const lab=document.createElement('label');lab.textContent='降噪';
+    const s=document.createElement('select');[['0','不降噪'],['30','輕（保留空氣感）'],['50','一般'],['75','強（底噪很大）']].forEach(([v,t])=>s.append(new Option(t,v)));s.value=String(c.dn?([30,50,75].reduce((p,q)=>Math.abs(q-c.dn)<Math.abs(p-c.dn)?q:p)):0);
+    s.onchange=async()=>{const v=+s.value;s.disabled=true;toast(v?'正在降噪（整段素材處理一次）…':'已取消降噪');try{const t0=performance.now();await denoise([c],v);commit();if(v)toast('降噪好了（'+((performance.now()-t0)/1000).toFixed(1)+' 秒）。只去掉一直在的底噪，車聲、回音不會去掉');}catch(e){toast(e.message);}s.disabled=false;};
+    const row=document.createElement('div');row.className='row';row.append(lab,s);box.append(row);
+    const sec=h.parentNode,vr=sec?[...sec.querySelectorAll('.row')].find(r=>{const l=r.querySelector('label');return l&&l.textContent.trim()==='音量';}):null;
+    if(vr)vr.after(box);else if(sec&&sec.classList&&sec.classList.contains('psec'))sec.append(box);else h.after(box);}catch(e){}};
 })();
