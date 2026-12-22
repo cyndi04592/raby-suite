@@ -3463,3 +3463,42 @@ var aiThread=(function(){
   window.aiWeave.mode=mode;
   const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(null,['穿插（點重疊的地方換上下，像鏈條）…','',()=>mode(true)],['拿掉所有穿插','',()=>{const r=CMDS['object.weaveClear'].run({});commit();toast('拿掉 '+r.removed+' 個穿插');}]);
 })();
+/* v325 畫板整理（像向量軟體的「重新排列所有畫板」「符合圖稿邊界」「轉換為畫板」「複製畫板」，做法自己寫）：
+   rearrange：照目前順序（第一個畫板固定在原位），一列 cols 個由左往右排，間距 gap，下一列從上一列最高的下面開始；by:'col' 時改成由上往下排。上面的東西一起移。
+   fit：畫板改成剛好包住「在它上面的東西」（或選取的物件）＋pad；第一個畫板要往左上變大時，其他東西反方向移（跟拖第一個畫板的左上角一樣）。
+   fromRect：選取的矩形變成畫板（矩形刪掉，用它的位置大小，畫板名稱＝矩形名稱）。dup：複製目前畫板（連上面的東西）放到最右邊。 */
+(function(){
+  const inside=(bd,o)=>{const b=aabb([o]);return b.x>=bd.x-.5&&b.y>=bd.y-.5&&b.x+b.w<=bd.x+bd.w+.5&&b.y+b.h<=bd.y+bd.h+.5;};
+  const center=(bd,o)=>{const b=aabb([o]),cx=b.x+b.w/2,cy=b.y+b.h/2;return cx>=bd.x&&cx<=bd.x+bd.w&&cy>=bd.y&&cy<=bd.y+bd.h;};
+  /* 每個物件只屬於一個畫板：完全在裡面的優先，其次中心點在裡面的 */
+  function owners(){const all=boardsAll(),m=new Map();for(const o of S.objs){let b=all.find(bd=>inside(bd,o))||all.find(bd=>center(bd,o));if(b)m.set(o.id,b.id);}return m;}
+  function rearrange(o){o=o||{};const all=boardsAll();if(all.length<2)throw new Error('只有一個畫板，不用排');const cols=Math.max(1,Math.min(50,Math.round(+o.cols||Math.ceil(Math.sqrt(all.length))))),gap=Math.max(0,Math.min(5000,o.gap!=null?+o.gap:80)),byCol=o.by==='col',withArt=o.withArt!==false;
+    const own=withArt?owners():new Map(),pos=new Map();let cx=0,cy=0,lineMax=0,n=0;
+    for(const b of all){if(n&&n%cols===0){if(byCol){cy=0;cx+=lineMax+gap;}else{cx=0;cy+=lineMax+gap;}lineMax=0;}pos.set(b.id,{x:cx,y:cy});if(byCol){cy+=b.h+gap;lineMax=Math.max(lineMax,b.w);}else{cx+=b.w+gap;lineMax=Math.max(lineMax,b.h);}n++;}
+    let moved=0;for(const b of all){if(b.id===0)continue;const p=pos.get(b.id),dx=Math.round(p.x-b.x),dy=Math.round(p.y-b.y);if(!dx&&!dy)continue;moved++;
+      S.doc.boards=S.doc.boards.map(q=>q.id===b.id?{...q,x:q.x+dx,y:q.y+dy}:q);for(const ob of S.objs)if(own.get(ob.id)===b.id)translate(ob,clone(ob),dx,dy);}
+    return{boards:all.length,moved,cols};}
+  function fit(o){o=o||{};const id=o.board!=null?+o.board:curBoard().id,bd=boardsAll().find(b=>b.id===id);if(!bd)throw new Error('找不到畫板');const pad=Math.max(0,+o.pad||0);
+    let list;if(o.selection){list=selObjs();if(!list.length)throw new Error('先選取物件');}else{const own=owners();list=S.objs.filter(ob=>own.get(ob.id)===id&&(typeof V!=='function'||V(ob)));if(!list.length)throw new Error('這個畫板上沒有東西');}
+    const b=aabb(list),x=Math.floor(b.x-pad),y=Math.floor(b.y-pad),w=Math.max(16,Math.ceil(b.x+b.w+pad)-x),h=Math.max(16,Math.ceil(b.y+b.h+pad)-y);
+    if(id===0){moveBoard(0,x,y,false);S.doc.w=w;S.doc.h=h;}else S.doc.boards=S.doc.boards.map(q=>q.id===id?{...q,x,y,w,h}:q);return{board:id,w,h};}
+  function fromRect(o){o=o||{};const list=(o.objects?S.objs.filter(x=>o.objects.includes(x.id)):selObjs()).filter(x=>x.type==='rect');if(!list.length)throw new Error('先選取矩形（可以選好幾個）');const made=[];
+    for(const r of list){const b=aabb([r]);const nb=addBoard({name:r.name||undefined,x:Math.round(b.x),y:Math.round(b.y),w:Math.round(b.w),h:Math.round(b.h)});made.push(nb.id);}
+    const ids=new Set(list.map(x=>x.id));S.objs=S.objs.filter(x=>!ids.has(x.id));S.sel=S.sel.filter(i=>!ids.has(i));return{boards:made};}
+  function dup(o){o=o||{};const id=o.board!=null?+o.board:curBoard().id,bd=boardsAll().find(b=>b.id===id);if(!bd)throw new Error('找不到畫板');const own=owners(),src=S.objs.filter(ob=>own.get(ob.id)===id);
+    const nb=addBoard({name:(bd.name+' 複本').slice(0,30),w:bd.w,h:bd.h,y:bd.y});const dx=nb.x-bd.x,dy=nb.y-bd.y;if(bd.ppi||(id===0&&S.doc.ppi))S.doc.boards=S.doc.boards.map(q=>q.id===nb.id?{...q,ppi:id===0?S.doc.ppi:bd.ppi}:q);
+    const ns=[];for(const ob of src){const n=clone(ob);n.id=uid++;translate(n,clone(n),dx,dy);S.objs.push(n);ns.push(n);}if(ns.length){if(typeof fixClips==='function')fixClips(src,ns);if(typeof regroup==='function')regroup(ns);}S.curB=nb.id;return{board:nb.id,objects:ns.length};}
+  const wrap=(f,lbl)=>a=>{const r=f(a||{});S._lbl=lbl;commit();render();drawBoards();if(typeof fit0==='function')fit0();return r;};
+  reg('artboard.rearrange','重新排列所有畫板（排成格子，上面的東西一起移）','cols（一列幾個）, gap（間距）, by（row／col）, withArt（false＝東西不動）',wrap(rearrange,'重新排列畫板'));
+  reg('artboard.fitArt','畫板改成剛好包住上面的東西（或選取的物件）','board, selection（true＝照選取的物件）, pad（留白）',wrap(fit,'畫板符合圖稿'));
+  reg('artboard.fromRect','把選取的矩形變成畫板','objects（矩形 id 陣列，不給＝選取的）',wrap(fromRect,'矩形變成畫板'));
+  reg('artboard.duplicate','複製畫板（連上面的東西），放在最右邊','board',wrap(dup,'複製畫板'));
+  window.aiBoards={rearrange,fit,fromRect,dup,owners};
+  async function ui(){const all=boardsAll(),def=Math.ceil(Math.sqrt(all.length));const v=await rabyAsk('重新排列畫板：一列幾個, 間距（例如 3, 80）',def+', 80');if(v==null)return;const[c,g]=String(v).split(/[,，\s]+/).map(Number);
+    try{const r=wrap(rearrange,'重新排列畫板')({cols:c||def,gap:isFinite(g)?g:80});toast('已排好 '+r.boards+' 個畫板');}catch(e){toast(e.message);}}
+  const run=(f,lbl)=>()=>{try{wrap(f,lbl)({});}catch(e){toast(e.message);}};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');if(!P||selObjs().length)return;const btns=[...P.querySelectorAll('.btns')].find(d=>d.textContent.includes('新增畫板'));if(!btns)return;
+    const row=el('div','btns abBtns');const b1=uiBtn('畫板符合圖稿',run(fit,'畫板符合圖稿'),'目前畫板改成剛好包住上面的東西');b1.id='bBdFit';const b2=uiBtn('複製畫板',run(dup,'複製畫板'),'連上面的東西一起複製一份');b2.id='bBdDup';
+    const b3=uiBtn('重新排列所有畫板…',ui,'排成格子，上面的東西一起移');b3.id='bBdArr';row.append(b1,b2,b3);btns.after(row);};
+  const m=MENUS.find(x=>x[0]==='物件');if(m)m[1].push(null,['畫板：符合圖稿邊界','',run(fit,'畫板符合圖稿')],['畫板：符合選取的物件','',()=>{try{wrap(fit,'畫板符合選取')({selection:true});}catch(e){toast(e.message);}}],['畫板：選取的矩形變成畫板','',run(fromRect,'矩形變成畫板')],['畫板：複製目前畫板','',run(dup,'複製畫板')],['畫板：重新排列所有畫板…','',ui]);
+})();
