@@ -2588,3 +2588,108 @@ function replaceSkyUI(){const items=[...SKIES.map(s=>[s[0],s[0],'程式畫的天
     const go=a=>{toast('正在換天空…');setTimeout(async()=>{try{const r=await replaceSky(a);commit();buildProps();toast('已換成「'+r.sky+'」。天空在「天空（換）」圖層，可拖曳移動；「前景配色」調整圖層控制顏色融合');}catch(e){toast(e.message);}},30);};
     if(v==='__file'){const i=document.createElement('input');i.type='file';i.accept='image/*';i.onchange=()=>{if(i.files[0])go({file:i.files[0]});};i.click();}else go({sky:v});});}
 (function(){const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('換天空…',replaceSkyUI,'自動選出天空換成新的（內建 6 種程式畫的天空，或用自己的照片）');const f=[...b.children].find(e=>e.textContent==='選取天空');if(f)f.after(x);else b.append(x);};})();
+
+/* v139：調整邊緣（像 Photoshop「選取並遮住」的「調整邊緣」）：頭髮、毛邊這種一刀切不準的地方，用「附近確定是主體的顏色 F」和「附近確定是背景的顏色 B」
+   推算每個像素有幾成是主體：α＝(像素−B)·(F−B)／|F−B|²（顏色差太小時退回原本的選取）。只在邊緣帶（原選取邊緣往內外「半徑」像素）和用筆刷刷過的地方算。
+   F／B 在縮小圖（長邊 800）上用「只平均確定區域」的方塊模糊估計（找不到就放大範圍），整張解析度每點雙線性取。
+   之後可調對比、移動邊緣、羽化；「淨化顏色」把邊緣的背景色換成附近的主體色（輸出成新圖層）。不是 AI 去背。 */
+function reBox(src,w,h,ch,r){r=Math.max(1,Math.round(r));const tmp=new Float32Array(src.length),out=new Float32Array(src.length);
+  for(let y=0;y<h;y++){const o=y*w;for(let c=0;c<ch;c++){let s=0,n=0;for(let x=0;x<=Math.min(r,w-1);x++){s+=src[(o+x)*ch+c];n++;}
+    for(let x=0;x<w;x++){tmp[(o+x)*ch+c]=s/n;const a=x+r+1,b=x-r;if(a<w){s+=src[(o+a)*ch+c];n++;}if(b>=0){s-=src[(o+b)*ch+c];n--;}}}}
+  for(let x=0;x<w;x++)for(let c=0;c<ch;c++){let s=0,n=0;for(let y=0;y<=Math.min(r,h-1);y++){s+=tmp[(y*w+x)*ch+c];n++;}
+    for(let y=0;y<h;y++){out[(y*w+x)*ch+c]=s/n;const a=y+r+1,b=y-r;if(a<h){s+=tmp[(a*w+x)*ch+c];n++;}if(b>=0){s-=tmp[(b*w+x)*ch+c];n--;}}}
+  return out;}
+function reEstimate(Il,Ml,Bl,w,h,want,R,ring){/* 確定區域的平均色：want＝'f'|'b'。只取靠近邊緣那一圈（ring）的樣本，才不會把臉中間的膚色平均進頭髮。回傳 Float32 RGB（w*h*3） */
+  const n=w*h,wt=new Float32Array(n),num=new Float32Array(n*3);
+  for(let p=0;p<n;p++){const m=Ml[p],ok=!Bl[p]&&(!ring||ring[p])&&(want==='f'?m>=235:m<=20);if(ok){wt[p]=1;num[p*3]=Il[p*4];num[p*3+1]=Il[p*4+1];num[p*3+2]=Il[p*4+2];}}
+  const out=new Float32Array(n*3),done=new Uint8Array(n);let left=n;
+  for(let it=0;it<6&&left;it++,R*=2){const a=reBox(reBox(num,w,h,3,R),w,h,3,R),b=reBox(reBox(wt,w,h,1,R),w,h,1,R);
+    for(let p=0;p<n;p++)if(!done[p]&&b[p]>1e-4){out[p*3]=a[p*3]/b[p];out[p*3+1]=a[p*3+1]/b[p];out[p*3+2]=a[p*3+2]/b[p];done[p]=1;left--;}
+    if(R>Math.max(w,h))break;}
+  if(left&&ring){const o2=reEstimate(Il,Ml,Bl,w,h,want,R/64);for(let p=0;p<n;p++)if(!done[p]){out[p*3]=o2[p*3];out[p*3+1]=o2[p*3+1];out[p*3+2]=o2[p*3+2];}return out;}
+  if(left){const g=want==='f'?[255,255,255]:[0,0,0];for(let p=0;p<n;p++)if(!done[p]){out[p*3]=g[0];out[p*3+1]=g[1];out[p*3+2]=g[2];}}
+  return out;}
+function reAlpha(ir,ig,ib,f0,f1,f2,b0,b1,b2,m){const dr=f0-b0,dg=f1-b1,db=f2-b2,dd=dr*dr+dg*dg+db*db;let t=((ir-b0)*dr+(ig-b1)*dg+(ib-b2)*db)/(dd||1);t=t<0?0:t>1?1:t;
+  /* 不是 F 和 B 混出來的顏色（例如臉上的膚色）＝殘差大，就不相信這個推算 */const er=ir-b0-t*dr,eg=ig-b1-t*dg,eb=ib-b2-t*db,res=er*er+eg*eg+eb*eb;const c=dd/(dd+900)*dd/(dd+res*8+1);let am=t*c+m*(1-c);
+  /* 原本選到的地方，顏色跟背景差很多就留著 */if(m>.5){const dB=Math.sqrt((ir-b0)*(ir-b0)+(ig-b1)*(ig-b1)+(ib-b2)*(ib-b2)),k2=Math.min(1,Math.max(0,(dB-25)/60)),keep=m*k2*k2*(3-2*k2);if(keep>am)am=keep;}
+  return am;}
+function edgeRefine(I,M,W,H,o){o=o||{};const s=Math.min(1,800/Math.max(W,H)),w=Math.max(4,Math.round(W*s)),h=Math.max(4,Math.round(H*s)),n=w*h,sx=W/w,sy=H/h;
+  const r=Math.max(1,+o.radius||12),rl=Math.max(1,r/sx);
+  /* 縮小圖（區塊平均） */const Il=new Float32Array(n*4),Ml=new Float32Array(n),Brl=new Uint8Array(n),cnt=new Float32Array(n);
+  for(let y=0;y<H;y++){const ly=Math.min(h-1,Math.floor(y/sy));for(let x=0;x<W;x++){const lx=Math.min(w-1,Math.floor(x/sx)),q=ly*w+lx,p=y*W+x;cnt[q]++;Il[q*4]+=I[p*4];Il[q*4+1]+=I[p*4+1];Il[q*4+2]+=I[p*4+2];Ml[q]+=M[p];if(o.brush&&o.brush[p])Brl[q]=1;}}
+  for(let q=0;q<n;q++){const c=cnt[q]||1;Il[q*4]/=c;Il[q*4+1]/=c;Il[q*4+2]/=c;Ml[q]/=c;}
+  /* 邊緣帶：模糊後介於中間的地方 */const mb=reBox(reBox(Ml,w,h,1,rl/2),w,h,1,rl/2),band=new Float32Array(n),Bl=new Uint8Array(n);
+  for(let q=0;q<n;q++){const v=mb[q]/255;let b=v>.01&&v<.99?1:0;if(o.edgeOnly===false)b=0;if(Brl[q])b=1;band[q]=b;Bl[q]=b;}
+  const R=Math.max(2,rl*1.5),bin=new Float32Array(n);for(let q=0;q<n;q++)bin[q]=Ml[q]>=128?1:0;const rb=reBox(bin,w,h,1,Math.max(3,rl*1.2+3)),ring=new Uint8Array(n);for(let q=0;q<n;q++)ring[q]=(rb[q]>.002&&rb[q]<.998)||Bl[q]?1:0;
+  let F=reEstimate(Il,Ml,Bl,w,h,'f',Math.max(2,R/2),ring),B=reEstimate(Il,Ml,Bl,w,h,'b',R,ring);
+  /* 再修兩輪：先在縮小圖上算一次透明度，透明度很低的點（包括邊緣帶裡面頭髮之間的空隙）當背景、很高的當主體，重新估 F／B，背景不會被頭髮染色 */
+  for(let it=0;it<(o.iter==null?2:o.iter);it++){const Al=new Float32Array(n),aMl=new Float32Array(n),aBl=new Uint8Array(n);
+    for(let q=0;q<n;q++){const m=Ml[q]/255;if(!band[q]){Al[q]=m;}else Al[q]=reAlpha(Il[q*4],Il[q*4+1],Il[q*4+2],F[q*3],F[q*3+1],F[q*3+2],B[q*3],B[q*3+1],B[q*3+2],m);
+      aMl[q]=Al[q]<.06?0:Al[q]>.94?255:128;}
+    F=reEstimate(Il,aMl,aBl,w,h,'f',Math.max(2,R/2),ring);B=reEstimate(Il,aMl,aBl,w,h,'b',Math.max(2,R/2),ring);}
+  const bs=reBox(band,w,h,1,1);/* 帶子邊上柔和過渡 */
+  const A=new Uint8ClampedArray(W*H),con=+o.contrast||0,sh=(+o.shift||0)/100;
+  for(let y=0;y<H;y++){const fy=Math.max(0,Math.min(h-1.001,(y+.5)/sy-.5)),y0=fy|0,ty=fy-y0;
+    for(let x=0;x<W;x++){const p=y*W+x,m=M[p]/255;const fx=Math.max(0,Math.min(w-1.001,(x+.5)/sx-.5)),x0=fx|0,tx=fx-x0,q00=y0*w+x0,q01=q00+1,q10=q00+w,q11=q10+1;
+      let bw=(bs[q00]*(1-tx)+bs[q01]*tx)*(1-ty)+(bs[q10]*(1-tx)+bs[q11]*tx)*ty;if(o.brush&&o.brush[p])bw=1;let a=m;
+      if(bw>0.001){const w00=(1-tx)*(1-ty),w01=tx*(1-ty),w10=(1-tx)*ty,w11=tx*ty;let dr=0,dg=0,db=0,ir=I[p*4],ig=I[p*4+1],ib=I[p*4+2];
+        const f0=F[q00*3]*w00+F[q01*3]*w01+F[q10*3]*w10+F[q11*3]*w11,f1=F[q00*3+1]*w00+F[q01*3+1]*w01+F[q10*3+1]*w10+F[q11*3+1]*w11,f2=F[q00*3+2]*w00+F[q01*3+2]*w01+F[q10*3+2]*w10+F[q11*3+2]*w11;
+        const b0=B[q00*3]*w00+B[q01*3]*w01+B[q10*3]*w10+B[q11*3]*w11,b1=B[q00*3+1]*w00+B[q01*3+1]*w01+B[q10*3+1]*w10+B[q11*3+1]*w11,b2=B[q00*3+2]*w00+B[q01*3+2]*w01+B[q10*3+2]*w10+B[q11*3+2]*w11;
+        const am=reAlpha(ir,ig,ib,f0,f1,f2,b0,b1,b2,m);a=am*bw+m*(1-bw);}
+      if(con)a=(a-.5)*(1+con/25)+.5;if(sh)a=sh>0?a+(1-a)*a*sh*2+sh*.15*(a>0?1:0):a-(a*(1-a))*(-sh)*2+sh*.15*(a<1?1:0);
+      A[p]=Math.round((a<0?0:a>1?1:a)*255);}}
+  return {a:A,F,w,h,sx,sy};}
+/* 淨化顏色：邊緣（α<1）的像素往附近主體色 F 拉 */
+function reDecon(I,r,W,H,amt){const out=new Uint8ClampedArray(I),{a,F,w,h,sx,sy}=r,k=amt/100;
+  for(let y=0;y<H;y++){const ly=Math.min(h-1,Math.floor(y/sy));for(let x=0;x<W;x++){const p=y*W+x,al=a[p]/255;if(al>=.995||al<=0)continue;const q=(ly*w+Math.min(w-1,Math.floor(x/sx)))*3,t=(1-al)*k;
+    out[p*4]=I[p*4]*(1-t)+F[q]*t;out[p*4+1]=I[p*4+1]*(1-t)+F[q+1]*t;out[p*4+2]=I[p*4+2]*(1-t)+F[q+2]*t;}}return out;}
+function refineEdge(o){o=o||{};if(!S.selA)throw new Error('請先選取（例如「選取主體」），再調整邊緣');const W=S.doc.w,H=S.doc.h;if(W*H>60e6)throw new Error('這張圖太大了，請先縮小再試');
+  const full=mk(W,H);renderDoc(full,1,false);const I=full.getContext('2d').getImageData(0,0,W,H).data,sc=selToCv(),sd=sc.getContext('2d').getImageData(0,0,W,H).data,M=new Uint8Array(W*H);for(let p=0;p<W*H;p++)M[p]=sd[p*4+3];
+  let brush=null;if(o.strokes&&o.strokes.length){const bc=mk(W,H),bx=bc.getContext('2d');bx.lineCap=bx.lineJoin='round';bx.strokeStyle=bx.fillStyle='#fff';
+    o.strokes.forEach(st=>{const pts=st.points||[];if(!pts.length)return;bx.lineWidth=Math.max(1,+st.size||40);bx.beginPath();bx.moveTo(pts[0][0],pts[0][1]);pts.forEach(q=>bx.lineTo(q[0],q[1]));if(pts.length===1)bx.lineTo(pts[0][0]+.1,pts[0][1]);bx.stroke();});
+    const bd=bx.getImageData(0,0,W,H).data;brush=new Uint8Array(W*H);for(let p=0;p<W*H;p++)brush[p]=bd[p*4+3]>100?1:0;}
+  const r=edgeRefine(I,M,W,H,{radius:o.radius,contrast:o.contrast,shift:o.shift,brush});let A=r.a;
+  if(o.feather>0){const c=mk(W,H),x=c.getContext('2d'),id=x.createImageData(W,H);for(let p=0;p<W*H;p++){id.data[p*4+3]=A[p];}x.putImageData(id,0,0);const c2=mk(W,H),x2=c2.getContext('2d');x2.filter=`blur(${o.feather/2}px)`;x2.drawImage(c,0,0);const d2=x2.getImageData(0,0,W,H).data;A=new Uint8ClampedArray(W*H);for(let p=0;p<W*H;p++)A[p]=d2[p*4+3];}
+  const mc=mk(W,H),mx=mc.getContext('2d'),mid=mx.createImageData(W,H);for(let p=0;p<W*H;p++){const k=p*4;mid.data[k]=mid.data[k+1]=mid.data[k+2]=255;mid.data[k+3]=A[p];}mx.putImageData(mid,0,0);
+  const out=o.output||'sel';
+  if(out==='layer'){const px=o.decon?reDecon(I,{...r,a:A},W,H,o.deconAmt==null?100:+o.deconAmt):I;const cv=mk(W,H),cx=cv.getContext('2d'),im=cx.createImageData(W,H);im.data.set(px);cx.putImageData(im,0,0);
+    const n=newLayer('image',{bmp:cv,w:W,h:H,name:'去背（調整邊緣）'});n.mask=mc;addAbove(n);S.selA=null;S._lbl='調整邊緣';setTool('move');commit();buildProps();return n.id;}
+  setMaskSel(mc,'邊緣已調整');if(out==='mask'){maskFromSel();return;}}
+reg('select.refineEdge','調整邊緣（頭髮、毛邊）：依附近主體色和背景色算邊緣每點的透明度','radius（邊緣帶寬 1-200 像素，預設 12）, contrast（-100～100）, shift（移動邊緣 -100～100）, feather（羽化像素）, strokes（[{size,points:[[x,y]…]}] 刷過的地方也算邊緣，畫布像素）, output（sel 選取範圍／mask 圖層遮罩／layer 新圖層含遮罩）, decon（淨化顏色，output layer 時）, deconAmt（0-100）',a=>refineEdge({radius:a.radius!=null?clamp(+a.radius,1,200):12,contrast:clamp(+a.contrast||0,-100,100),shift:clamp(+a.shift||0,-100,100),feather:clamp(+a.feather||0,0,100),strokes:a.strokes,output:a.output,decon:!!a.decon,deconAmt:a.deconAmt}));
+function refineEdgeUI(){if(!S.selA)return toast('請先選取（例如「選取主體」），再調整邊緣');document.querySelector('.rePan')?.remove();const W=S.doc.w,H=S.doc.h,k=Math.min(1,700/Math.max(W,H)),pw=Math.max(4,Math.round(W*k)),ph=Math.max(4,Math.round(H*k));
+  const small=mk(pw,ph);{const full=mk(W,H);renderDoc(full,1,false);small.getContext('2d').imageSmoothingQuality='high';small.getContext('2d').drawImage(full,0,0,pw,ph);}const SI=small.getContext('2d').getImageData(0,0,pw,ph).data;
+  const ms=mk(pw,ph);ms.getContext('2d').drawImage(selToCv(),0,0,pw,ph);const md=ms.getContext('2d').getImageData(0,0,pw,ph).data,SM=new Uint8Array(pw*ph);for(let p=0;p<pw*ph;p++)SM[p]=md[p*4+3];
+  const st={radius:30,contrast:0,shift:0,feather:0,view:'black',output:'layer',decon:true,deconAmt:100,strokes:[],brush:false,bsize:Math.round(Math.max(W,H)/25)};
+  const pan=document.createElement('div');pan.className='rePan';pan.style.cssText='position:fixed;right:330px;top:70px;z-index:80;width:340px;max-height:calc(100vh - 90px);overflow:auto;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+  pan.innerHTML='<b style="display:block;margin-bottom:6px">調整邊緣（頭髮、毛邊）</b>';
+  const mkRow=(t,min,max,key,unit)=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:8px;align-items:center;margin:5px 0';const s=document.createElement('input');s.type='range';s.min=min;s.max=max;s.value=st[key];s.style.flex='1';const v=document.createElement('span');v.style.width='44px';v.style.textAlign='right';v.textContent=st[key]+(unit||'');
+    s.oninput=()=>{st[key]=+s.value;v.textContent=s.value+(unit||'');redraw();};s.onchange=()=>s.blur();const lb=document.createElement('span');lb.textContent=t;lb.style.width='74px';r.append(lb,s,v);return r;};
+  const vs=document.createElement('select');[['black','黑底'],['white','白底'],['check','透明格'],['red','紅色疊在背景'],['bw','黑白（看遮罩）']].forEach(([v,t])=>vs.append(new Option('預覽：'+t,v)));vs.style.width='100%';vs.onchange=()=>{st.view=vs.value;vs.blur();redraw();};
+  const pv=document.createElement('canvas');pv.width=pw;pv.height=ph;pv.style.cssText='width:100%;border-radius:8px;margin:6px 0;display:block;background:#000';
+  const bb=document.createElement('button');bb.textContent='刷邊緣（頭髮）';bb.title='在畫面上沿著頭髮、毛邊刷，刷過的地方會重新判斷';const bz=mkRow('筆刷大小',4,400,'bsize','');const clr=document.createElement('button');clr.textContent='清掉刷過的';
+  const brow=document.createElement('div');brow.style.cssText='display:flex;gap:6px;margin:6px 0';brow.append(bb,clr);
+  const os=document.createElement('select');[['layer','輸出：新圖層＋遮罩（原圖保留）'],['mask','輸出：目前圖層的遮罩'],['sel','輸出：選取範圍']].forEach(([v,t])=>os.append(new Option(t,v)));os.style.width='100%';os.onchange=()=>{st.output=os.value;os.blur();dc.disabled=st.output!=='layer';};
+  const dl=document.createElement('label');dl.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0';const dc=document.createElement('input');dc.type='checkbox';dc.checked=true;dc.onchange=()=>{st.decon=dc.checked;redraw();};dl.append(dc,document.createTextNode('淨化顏色（邊緣的背景色換成主體色）'));
+  const tip=document.createElement('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';tip.textContent='不是 AI 去背：照附近的主體色和背景色推算。背景跟頭髮顏色很像時會不準，可以用「刷邊緣」只刷頭髮那圈。';
+  const bt=document.createElement('div');bt.style.cssText='display:flex;gap:6px;justify-content:flex-end;margin-top:8px';const no=document.createElement('button');no.textContent='取消';const ok=document.createElement('button');ok.textContent='確定';ok.className='pri';bt.append(no,ok);
+  pan.append(vs,pv,mkRow('邊緣寬度',1,200,'radius',' px'),brow,bz,mkRow('對比',-100,100,'contrast',''),mkRow('移動邊緣',-100,100,'shift',''),mkRow('羽化',0,60,'feather',' px'),dl,os,tip,bt);document.body.append(pan);
+  let raf=0,last=null;const draw=()=>{raf=0;let brush=null;if(st.strokes.length){const bc=mk(pw,ph),bx=bc.getContext('2d');bx.lineCap=bx.lineJoin='round';bx.strokeStyle='#fff';st.strokes.forEach(s=>{bx.lineWidth=Math.max(1,s.size*k);bx.beginPath();s.points.forEach((q,i)=>i?bx.lineTo(q[0]*k,q[1]*k):bx.moveTo(q[0]*k,q[1]*k));if(s.points.length===1)bx.lineTo(s.points[0][0]*k+.1,s.points[0][1]*k);bx.stroke();});const d=bx.getImageData(0,0,pw,ph).data;brush=new Uint8Array(pw*ph);for(let p=0;p<pw*ph;p++)brush[p]=d[p*4+3]>100?1:0;}
+    const r=edgeRefine(SI,SM,pw,ph,{radius:st.radius*k,contrast:st.contrast,shift:st.shift,brush});last=r;let A=r.a;
+    if(st.feather>0){const c=mk(pw,ph),x=c.getContext('2d'),id=x.createImageData(pw,ph);for(let p=0;p<pw*ph;p++)id.data[p*4+3]=A[p];x.putImageData(id,0,0);const c2=mk(pw,ph),x2=c2.getContext('2d');x2.filter=`blur(${st.feather*k/2}px)`;x2.drawImage(c,0,0);const d2=x2.getImageData(0,0,pw,ph).data;A=new Uint8ClampedArray(pw*ph);for(let p=0;p<pw*ph;p++)A[p]=d2[p*4+3];}
+    const px=st.decon&&st.output==='layer'?reDecon(SI,{...r,a:A},pw,ph,100):SI;const x=pv.getContext('2d'),im=x.createImageData(pw,ph),q=im.data;
+    for(let p=0;p<pw*ph;p++){const i=p*4,a=A[p]/255;let br,bg,bb2;
+      if(st.view==='bw'){q[i]=q[i+1]=q[i+2]=A[p];q[i+3]=255;continue;}
+      if(st.view==='red'){const t=(1-a)*.6;q[i]=SI[i]*(1-t)+255*t;q[i+1]=SI[i+1]*(1-t);q[i+2]=SI[i+2]*(1-t);q[i+3]=255;continue;}
+      if(st.view==='white'){br=bg=bb2=255;}else if(st.view==='check'){const c=((((p%pw)>>3)+((p/pw|0)>>3))&1)?200:255;br=bg=bb2=c;}else{br=bg=bb2=0;}
+      q[i]=px[i]*a+br*(1-a);q[i+1]=px[i+1]*a+bg*(1-a);q[i+2]=px[i+2]*a+bb2*(1-a);q[i+3]=255;}
+    x.putImageData(im,0,0);};
+  const redraw=()=>{if(!raf)raf=requestAnimationFrame(draw);};
+  let painting=null;const down=e=>{if(!st.brush||!document.body.contains(pan)||e.button)return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);painting={size:st.bsize,points:[[p.x,p.y]]};st.strokes.push(painting);view.setPointerCapture?.(e.pointerId);redraw();};
+  const move=e=>{if(!painting)return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);painting.points.push([p.x,p.y]);redraw();};
+  const up=e=>{if(!painting)return;e.stopImmediatePropagation();painting=null;};
+  view.addEventListener('pointerdown',down,true);view.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);
+  bb.onclick=()=>{st.brush=!st.brush;bb.classList.toggle('on',st.brush);bb.style.outline=st.brush?'2px solid var(--acc,#4af)':'';view.style.cursor=st.brush?'crosshair':'';bb.blur();};clr.onclick=()=>{st.strokes=[];redraw();clr.blur();};
+  const close=()=>{view.removeEventListener('pointerdown',down,true);view.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);view.style.cursor='';pan.remove();};
+  no.onclick=close;ok.onclick=()=>{toast('正在用整張解析度算邊緣…');setTimeout(()=>{try{refineEdge(st);}catch(e){toast(e.message);return;}close();toast(st.output==='layer'?'已輸出成新圖層（含遮罩），原本的圖層沒動':'邊緣已調整');},30);};
+  pan.addEventListener('keydown',e=>{if(e.key==='Escape')close();e.stopPropagation();});window.__reUI={st,redraw,pan};draw();}
+(function(){const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b&&S.selA){const x=uiBtn('調整邊緣（頭髮）…',refineEdgeUI,'像 Photoshop 的選取並遮住：頭髮、毛邊算出半透明，還能淨化邊緣顏色');const ref=[...b.children].find(c=>/選取天空|換天空/.test(c.textContent));if(ref&&ref.nextSibling)b.insertBefore(x,ref.nextSibling);else b.append(x);}return v;};})();
