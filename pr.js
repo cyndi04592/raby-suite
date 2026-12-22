@@ -3553,3 +3553,33 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   reg('clip.nudge','片段一格一格往前／往後挪（Alt+← →）','frames（負＝往前）, clips（id 陣列，預設選取的）',a=>{const n=nudge(Math.round(+a.frames||1),a.clips);if(!n)throw new Error('沒有挪到任何片段');P._lbl='挪動片段';return{moved:n};});
   window.prMarkers={ui,setMarker,nudge,text};
 })();
+/* v359 片段上的淡入淡出把手（學剪輯軟體時間軸片段角落的小圓點，做法自己寫）：滑到片段上，左上角、右上角各一個小圓點，
+   往裡面拖＝淡入／淡出變長（影像淡入淡出、聲音音量一起），片段上畫斜線三角形看得出多長；點兩下圓點＝拿掉。 */
+(function(){
+  const st=document.createElement('style');st.textContent=`.clip .fdh{position:absolute;top:1px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#fff;border:1px solid #222;cursor:ew-resize;z-index:3;opacity:0;transition:opacity .12s}
+.clip:hover .fdh,.clip.on .fdh,.clip .fdh.act{opacity:1}.clip .fdo{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2}
+#fdTip{position:fixed;z-index:9999;background:#111d;color:#fff;font-size:12px;padding:3px 7px;border-radius:6px;pointer-events:none}`;document.head.append(st);
+  const MAX=10,fmt=v=>v.toFixed(2)+' 秒';
+  function shade(d,c){let s=d.querySelector(':scope>svg.fdo');if(!s){s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','fdo');s.setAttribute('preserveAspectRatio','none');d.append(s);}
+    const w=Math.max(4,c.dur*P.pps),a=Math.min(w,(c.fadeIn||0)*P.pps),b=Math.min(w,(c.fadeOut||0)*P.pps);s.setAttribute('viewBox',`0 0 ${w} 100`);
+    s.innerHTML=(a>0?`<polygon points="0,0 ${a},0 0,100" fill="#0008"/><line x1="0" y1="100" x2="${a}" y2="0" stroke="#fff" stroke-width="1" vector-effect="non-scaling-stroke"/>`:'')+(b>0?`<polygon points="${w},0 ${w-b},0 ${w},100" fill="#0008"/><line x1="${w-b}" y1="0" x2="${w}" y2="100" stroke="#fff" stroke-width="1" vector-effect="non-scaling-stroke"/>`:'');
+    d.querySelectorAll(':scope>.fdh').forEach(h=>{h.style.left=Math.max(6,Math.min(w-6,h.dataset.s==='l'?a:w-b))+'px';});}
+  function lim(c,side,v){const other=side==='l'?(c.fadeOut||0):(c.fadeIn||0);return clamp(v,0,Math.max(0,Math.min(MAX,c.dur-other)));}
+  const _ce=clipEl;clipEl=function(c){const d=_ce.apply(this,arguments);if(!d||!c)return d;
+    ['l','r'].forEach(sd=>{const h=el('div','fdh');h.dataset.s=sd;h.title=(sd==='l'?'淡入':'淡出')+'：往裡面拖變長、點兩下拿掉';
+      h.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.stopPropagation();e.preventDefault();if(typeof trackLocked==='function'&&trackLocked(c)){toast('這條軌道鎖住了');return;}
+        if(P.sel!==c.id){P.sel=c.id;markSel();buildProps();}const k=sd==='l'?'fadeIn':'fadeOut',v0=c[k]||0,x0=e.clientX;h.classList.add('act');h.setPointerCapture(e.pointerId);
+        let tip=document.getElementById('fdTip');if(!tip){tip=el('div');tip.id='fdTip';document.body.append(tip);}let moved=false;
+        const mv=ev=>{const dx=(ev.clientX-x0)/P.pps*(sd==='l'?1:-1);if(Math.abs(ev.clientX-x0)>2)moved=true;c[k]=+lim(c,sd,v0+dx).toFixed(3);shade(d,c);tip.style.left=(ev.clientX+12)+'px';tip.style.top=(ev.clientY-26)+'px';tip.textContent=(sd==='l'?'淡入 ':'淡出 ')+fmt(c[k]);};
+        const up=()=>{h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);h.classList.remove('act');tip.remove();if(moved&&c[k]!==v0){P._lbl=sd==='l'?'淡入':'淡出';commit();buildProps();}};
+        h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up);});
+      h.addEventListener('dblclick',e=>{e.stopPropagation();const k=sd==='l'?'fadeIn':'fadeOut';if(!(c[k]>0))return;c[k]=0;P._lbl=sd==='l'?'拿掉淡入':'拿掉淡出';commit();buildProps();});
+      d.append(h);});shade(d,c);return d;};
+  function targets(a){if(a.clips==='all')return P.clips.filter(c=>!c.nest||P.openNest);if(Array.isArray(a.clips))return a.clips.map(id=>P.clips.find(c=>c.id===+id)).filter(Boolean);
+    if(a.clip!=null){const c=P.clips.find(x=>x.id===+a.clip);if(!c)throw new Error('找不到片段 '+a.clip);return[c];}const c=P.clips.find(x=>x.id===P.sel);if(!c)throw new Error('請先選一段片段');return[c];}
+  function fade(a){const L=targets(a);if(!L.length)throw new Error('沒有片段');let n=0,skip=0;
+    for(const c of L){if(typeof trackLocked==='function'&&trackLocked(c)){skip++;continue;}if(a.in!=null)c.fadeIn=0,c.fadeIn=+lim(c,'l',+a.in||0).toFixed(3);if(a.out!=null)c.fadeOut=0,c.fadeOut=+lim(c,'r',+a.out||0).toFixed(3);n++;}
+    P._lbl=L.length>1?'淡入淡出（'+n+' 段）':'淡入淡出';commit();buildProps();if(skip)toast(skip+' 段在鎖住的軌道上，沒改');return L.map(c=>({id:c.id,fadeIn:c.fadeIn,fadeOut:c.fadeOut}));}
+  window.prFadeHandles={fade,lim};
+  reg('clip.fade','設定片段的淡入淡出秒數（影像和聲音一起；時間軸上片段左上角、右上角的小圓點也可以拖）','clip 或 clips（id 陣列、"all"）, in（淡入秒數，0＝拿掉）, out（淡出秒數）；最多 10 秒，淡入＋淡出不超過片段長度',a=>{a=a||{};if(a.in==null&&a.out==null)throw new Error('要給 in 或 out');return{nocommit:true,result:fade(a)};});
+})();
