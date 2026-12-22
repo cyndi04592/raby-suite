@@ -127,7 +127,7 @@ function commit(){hist=hist.slice(0,hi+1);hist.push({cur:L.cur,ids:L.photos.map(
 function restore(i){const h=hist[i];if(!h)return;hi=i;h.ids.forEach((id,k)=>{const p=L.photos.find(x=>x.id===id);if(p)p.s=cps(h.s[k]);});if(L.photos.some(p=>p.id===h.cur))L.cur=h.cur;render();syncUI();buildStrip();}
 const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi+1);};
 function render(){const p=cur();$('#welcome').style.display=(!L.photos.length&&!L.noWelcome)?'grid':'none';$('#view').style.display=p?'':'none';if(!p||!G)return;
-  const s=p.s,key=[p.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):'',s.lb&&s.lb.amt>0?JSON.stringify(s.lb):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
+  const s=p.s,key=[p.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):'',s.re?JSON.stringify(s.re):'',s.lb&&s.lb.amt>0?JSON.stringify(s.lb):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
   G.draw(s,L.before);$('#badge').style.display=L.before?'':'none';clearTimeout(render.t);render.t=setTimeout(histogram,120);}
 function histogram(){if(!G||!cur())return;const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/60000)*4);for(let i=0;i<b.length;i+=step)h[Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722)]++;
   const c=$('#hist'),x=c.getContext('2d'),mx=Math.max(...h.slice(2,254))||1;x.clearRect(0,0,c.width,c.height);x.fillStyle='#9a9ca6';for(let i=0;i<256;i++){const v=Math.min(1,h[i]/mx)*c.height;x.fillRect(i*c.width/256,c.height-v,c.width/256+.5,v);}}
@@ -585,7 +585,7 @@ window.__lr.auto=auto;
   const GROUPS=[['wb','白平衡（色溫、色調）',['temp','tint'],true],['tone','亮度（曝光、對比、亮部、陰影、白色、黑色、曲線）',['exp','con','hi','sh','wh','bl','cv'],true],
     ['color','顏色（飽和度、顏色混合、自選顏色、分區上色、黑白、原色校正）',['vib','sat','hs','hl','hh','pc','cg','cal','bw'],true],['fx','效果（清晰度、暈影、顆粒、褪色）',['clar','vig','grain','fade','vm','vr','vf','vh','gs','gr'],true],
     ['detail','細節（銳利化、減少雜訊）',['sharp','smask','nr','cnr','dfp','dfg'],true],['pre','風格（大師風格、一鍵變好看）',['pre','base'],true],['mk','局部調整（漸層、放射、筆刷遮罩）',['mk'],true],
-    ['crop','裁切、角度和透視',['asp','rot','flip','str','zoom','cx','cy','pv','ph'],false],['sp','去除雜物（每張位置不同，通常不要同步）',['sp'],false],['lb','鏡頭模糊',['lb'],false]];
+    ['crop','裁切、角度和透視',['asp','rot','flip','str','zoom','cx','cy','pv','ph'],false],['sp','去除雜物、紅眼（每張位置不同，通常不要同步）',['sp','re'],false],['lb','鏡頭模糊',['lb'],false]];
   const known=new Set(GROUPS.flatMap(g=>g[2]));
   function syncTo(src,targets,groups){const gs=new Set(groups),keys=GROUPS.filter(g=>gs.has(g[0])).flatMap(g=>g[2]);const c=cps(src.s);
     if(gs.has('color'))Object.keys(c).forEach(k=>{if(!known.has(k))keys.push(k);});/* 之後新加的調色欄位跟著「顏色」走 */
@@ -890,7 +890,7 @@ function autoLevelAngle(p){const bm=p.bm,k=Math.min(1,800/Math.max(bm.width,bm.h
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：commit 後幫這一步取名字（改了哪個滑桿），完全沒改到東西就不記成一步。 */
 (function(){
-  const NAMES={};SL.forEach(g=>g[1].forEach(x=>NAMES[x[0]]=x[1]));Object.assign(NAMES,{prof:'描述檔',asp:'裁切',rot:'拉正',str:'拉正',flip:'翻轉',zoom:'裁切',cx:'裁切',cy:'裁切',far:'裁切',cg:'分區上色',cv:'曲線',hs:'顏色混合',hl:'顏色混合',hh:'顏色混合',pc:'自選顏色',cal:'原色校正',mk:'遮罩',sp:'去除雜物',pre:'套用風格',lut:'LUT 色彩檔',bw:'黑白',base:'一鍵變好看'});
+  const NAMES={};SL.forEach(g=>g[1].forEach(x=>NAMES[x[0]]=x[1]));Object.assign(NAMES,{prof:'描述檔',asp:'裁切',rot:'拉正',str:'拉正',flip:'翻轉',zoom:'裁切',cx:'裁切',cy:'裁切',far:'裁切',cg:'分區上色',cv:'曲線',hs:'顏色混合',hl:'顏色混合',hh:'顏色混合',pc:'自選顏色',cal:'原色校正',mk:'遮罩',sp:'去除雜物',re:'紅眼修正',pre:'套用風格',lut:'LUT 色彩檔',bw:'黑白',base:'一鍵變好看'});
   const J=v=>JSON.stringify(v===undefined?null:v);
   function label(a,b){if(!a)return'開始';if(a.ids.join()!==b.ids.join())return b.ids.length>a.ids.length?'加入照片':b.ids.length<a.ids.length?'移除照片':'調整照片順序';
     const changed=[];b.ids.forEach((id,k)=>{const j=a.ids.indexOf(id);if(j<0)return;const sa=a.s[j]||{},sb=b.s[k]||{};const keys=new Set([...Object.keys(sa),...Object.keys(sb)]);const ks=[];for(const x of keys)if(J(sa[x])!==J(sb[x]))ks.push(x);if(ks.length)changed.push(ks);});
@@ -2083,7 +2083,7 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
    一鍵變好看（autoEnhance）會在每一張各自重算，不是抄同樣的數字。開關存在 localStorage raby_lr_autosync，上方按鈕會顯示「自動同步：開」。 */
 (function(){
   const KEY='raby_lr_autosync';let on=false;try{on=localStorage.getItem(KEY)==='1';}catch(e){}
-  const SKIP=new Set(['sp']);let autoDone=false,busy=false,last=0;
+  const SKIP=new Set(['sp','re']);let autoDone=false,busy=false,last=0;
   const others=()=>{const p=cur();if(!on||!p||!L.sel||L.sel.size<2||!L.sel.has(p.id))return[];return L.photos.filter(q=>q!==p&&L.sel.has(q.id));};
   const _ae=autoEnhance;autoEnhance=function(p){const r=_ae.apply(this,arguments);if(!busy&&p===cur()){const o=others();if(o.length){busy=true;try{const keepCur=L.cur;o.forEach(q=>{L.cur=q.id;geoKey='';try{_ae(q);}catch(e){}});L.cur=keepCur;geoKey='';render();}finally{busy=false;}/* 每張要換成目前照片才畫得到它自己的樣子 */autoDone=true;}}return r;};
   const _c=commit;commit=function(){const p=cur(),o=others();if(p&&o.length&&!busy){if(autoDone){autoDone=false;}else{const h=hist[hi];const i=h?h.ids.indexOf(p.id):-1;const prev=i>=0?h.s[i]:null;
@@ -2276,4 +2276,64 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   window.lrInfo.ui=dlg;
   const mr=$('#lrMetaRow');if(mr){const b=el('button','','資訊…');b.id='lrInfoEd';b.title='照片標題、說明、版權範本、匯出改檔名（Ctrl+Alt+Shift+I）';b.style.cssText='font-size:12px;padding:2px 8px';b.onclick=()=>dlg();mr.append(b);}
   addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.altKey&&e.shiftKey&&rabyKey(e)==='i'){const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;e.preventDefault();dlg();}},true);
+})();
+/* ---------- v308：紅眼修正（像 Lightroom 的紅眼／寵物眼）。s.re=[{x,y（原圖 0-1）,r（照片長邊比例）,k:'red'|'pet',sz 瞳孔大小 0-100,dk 變暗 0-100,cl 寵物眼反光}]
+   改的是原圖（包 healSrc，跟去除雜物同一層），所以裁切、轉正後位置還是對的。點的時候會在附近找紅色的中心和大小（自動對準）。 ---------- */
+window.lrRedEye=(function(){
+  const sm=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+  function fix1(x,W,H,o){const R0=Math.max(2,o.r*Math.max(W,H)),Rf=R0*(.6+(o.sz??50)/100*.8),cx=o.x*W,cy=o.y*H,P=Math.ceil(Rf*1.6)+2,bx=Math.max(0,Math.round(cx-P)),by=Math.max(0,Math.round(cy-P)),bw=Math.min(W,Math.round(cx+P))-bx,bh=Math.min(H,Math.round(cy+P))-by;if(bw<3||bh<3)return;
+    const T=x.getImageData(bx,by,bw,bh),t=T.data,m=new Float32Array(bw*bh),dk=(o.dk??50)/100;
+    if(o.k==='pet'){/* 寵物眼：瞳孔整片發亮（綠、黃、白），用外圈平均亮度當參考 */let s=0,n=0;for(let j=0;j<bh;j++)for(let i=0;i<bw;i++){const d=Math.hypot(i+bx+.5-cx,j+by+.5-cy);if(d>Rf*1.15&&d<Rf*1.5){const q=(j*bw+i)*4;s+=.3*t[q]+.59*t[q+1]+.11*t[q+2];n++;}}const ring=n?s/n:80;
+      for(let j=0;j<bh;j++)for(let i=0;i<bw;i++){const d=Math.hypot(i+bx+.5-cx,j+by+.5-cy),q=(j*bw+i)*4,l=.3*t[q]+.59*t[q+1]+.11*t[q+2];m[j*bw+i]=(1-sm(Rf*.95,Rf*1.2,d))*Math.max(.35,sm(ring*.5,ring*.5+40,l));}}
+    else for(let j=0;j<bh;j++)for(let i=0;i<bw;i++){const q=(j*bw+i)*4,r=t[q],g=t[q+1],b=t[q+2],red=(r-(g+b)/2)/(r+1),d=Math.hypot(i+bx+.5-cx,j+by+.5-cy);m[j*bw+i]=sm(.42,.62,red)*sm(60,100,r)*(1-sm(Rf*.85,Rf*1.05,d));}
+    /* 遮罩柔一點（3×3 平均兩次），邊上不會有一圈紅 */for(let it=0;it<2;it++){const c=m.slice();for(let j=1;j<bh-1;j++)for(let i=1;i<bw-1;i++){let s=0;for(let v=-1;v<=1;v++)for(let u=-1;u<=1;u++)s+=c[(j+v)*bw+i+u];m[j*bw+i]=Math.max(c[j*bw+i]*.6,s/9);}}
+    for(let k=0;k<m.length;k++){const w=m[k];if(w<.003)continue;const q=k*4,r=t[q],g=t[q+1],b=t[q+2];let nr,ng,nb;
+      if(o.k==='pet'){const v=14+(1-dk)*40;nr=v;ng=v;nb=v*1.05;}else{const base=Math.min(g,b)*.5+(g+b)/4,f=1-dk*.65;nr=base*f;ng=g*f;nb=b*f;}
+      t[q]=r*(1-w)+nr*w;t[q+1]=g*(1-w)+ng*w;t[q+2]=b*(1-w)+nb*w;}
+    if(o.k==='pet'&&o.cl!==false){/* 補一個小反光，不然眼睛會像黑洞 */const hx=cx-Rf*.32,hy=cy-Rf*.32,hr=Math.max(1.2,Rf*.16);for(let j=0;j<bh;j++)for(let i=0;i<bw;i++){const d=Math.hypot(i+bx+.5-hx,j+by+.5-hy);if(d>hr)continue;const w=(1-sm(hr*.4,hr,d))*.9,q=(j*bw+i)*4;for(let c=0;c<3;c++)t[q+c]=t[q+c]*(1-w)+250*w;}}
+    x.putImageData(T,bx,by);}
+  const RC=new Map();
+  const _hs=window.healSrc;window.healSrc=(ph,s)=>{const src=_hs(ph,s);if(!s.re||!s.re.length)return src;const key=JSON.stringify(s.re)+'|'+(s.sp?JSON.stringify(s.sp):''),h=RC.get(ph.id);if(h&&h.key===key&&h.src===src&&h.bm===ph.bm)return h.cv;
+    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,ph.w,ph.h);for(const o of s.re)fix1(x,ph.w,ph.h,o);RC.set(ph.id,{key,src,bm:ph.bm,cv});return cv;};
+  const _hd=window.healDrop;window.healDrop=id=>{_hd&&_hd(id);RC.delete(id);};
+  /* 自動對準：點的附近（半徑×2）找紅色（或寵物眼的亮點）中心和大小 */
+  function detect(p,x,y,r,k){const W=p.w,H=p.h,R=r*Math.max(W,H)*2,bx=Math.max(0,Math.round(x*W-R)),by=Math.max(0,Math.round(y*H-R)),bw=Math.min(W,Math.round(x*W+R))-bx,bh=Math.min(H,Math.round(y*H+R))-by;if(bw<4||bh<4)return null;
+    const sc=Math.min(1,160/Math.max(bw,bh)),cw=Math.max(4,Math.round(bw*sc)),ch=Math.max(4,Math.round(bh*sc)),c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(p.bm,bx,by,bw,bh,0,0,cw,ch);const d=g.getImageData(0,0,cw,ch).data;
+    let sx=0,sy=0,n=0,L=[];for(let j=0;j<ch;j++)for(let i=0;i<cw;i++){const q=(j*cw+i)*4,R2=d[q],G2=d[q+1],B2=d[q+2];if(k==='pet'){const mx=Math.max(R2,G2,B2),mn=Math.min(R2,G2,B2);L.push(.3*R2+.59*G2+.11*B2);if(mx-mn>95&&mx>120){sx+=i;sy+=j;n++;}}else if((R2-(G2+B2)/2)/(R2+1)>.52&&R2>90){sx+=i;sy+=j;n++;}}
+    if(k==='pet'&&n<4){sx=sy=n=0;const s2=L.slice().sort((a,b)=>a-b),th=s2[Math.floor(s2.length*.9)];if(th<90)return null;L.forEach((v,idx)=>{if(v>=th){sx+=idx%cw;sy+=Math.floor(idx/cw);n++;}});}
+    if(n<4)return null;const fx=(bx+(sx/n+.5)/sc)/W,fy=(by+(sy/n+.5)/sc)/H,rad=Math.sqrt(n/Math.PI)/sc*1.15/Math.max(W,H);return{x:fx,y:fy,r:Math.max(rad,.002)};}
+  function toPh(p,vx,vy){const g=geomM(p,p.s,1800),pt=g.M.inverse().transformPoint(new DOMPoint(vx*g.w,vy*g.h));return[(pt.x+p.w/2)/p.w,(pt.y+p.h/2)/p.h];}
+  const ST={on:false,k:localStorage.getItem('raby_lr_rek')||'red',size:2,sel:null};
+  function add(a){const p=need();let x,y;if(a.photoX!=null){x=+a.photoX;y=+a.photoY;}else[x,y]=toPh(p,+a.x,+a.y);if(!(x>=0&&x<=1&&y>=0&&y<=1))throw new Error('位置不在照片裡');
+    const k=a.kind==='pet'?'pet':a.kind==='red'?'red':ST.k;let r=clamp(+(a.size||ST.size),.2,10)/100;let found=false;if(a.auto!==false){const d=detect(p,x,y,r,k);if(d){x=d.x;y=d.y;if(a.size==null)r=clamp(d.r,.002,.1);found=true;}}
+    const o={x:+x.toFixed(5),y:+y.toFixed(5),r:+r.toFixed(5),k,sz:a.pupil!=null?clamp(+a.pupil,0,100):50,dk:a.darken!=null?clamp(+a.darken,0,100):50};if(k==='pet')o.cl=a.catchlight!==false;
+    p.s.re=[...(p.s.re||[]),o];ST.sel=p.s.re.length-1;return{index:ST.sel,found,x:o.x,y:o.y,r:o.r};}
+  function set(a){const p=need(),L2=(p.s.re||[]).slice(),i=a.index!=null?+a.index:ST.sel;if(!L2[i])throw new Error('沒有這個紅眼修正');const o={...L2[i]};if(a.pupil!=null)o.sz=clamp(+a.pupil,0,100);if(a.darken!=null)o.dk=clamp(+a.darken,0,100);if(a.kind)o.k=a.kind==='pet'?'pet':'red';if(a.catchlight!=null)o.cl=!!a.catchlight;if(a.size!=null)o.r=clamp(+a.size,.2,10)/100;L2[i]=o;p.s.re=L2;return{index:i};}
+  reg('redeye.add','紅眼修正：點眼睛（會自動找紅色的中心和大小）','x, y（目前畫面 0-1）或 photoX, photoY（原圖 0-1）、kind（red 人／pet 寵物眼）、size（照片長邊 %，不給＝自動）、pupil（瞳孔大小 0-100）、darken（變暗 0-100）、auto（false＝不自動對準）',a=>add(a||{}));
+  reg('redeye.set','改一個紅眼修正','index、pupil、darken、kind、catchlight、size',a=>set(a||{}));
+  reg('redeye.clear','拿掉紅眼修正','index（不給＝全部）',a=>{const p=need();if(a&&a.index!=null){const L2=(p.s.re||[]).slice();L2.splice(+a.index,1);p.s.re=L2.length?L2:null;}else p.s.re=null;ST.sel=null;});
+  reg('redeye.list','這張的紅眼修正','',()=>({nocommit:true,result:(need().s.re||[]).map((o,i)=>({index:i,...o}))}));
+  /* autoEnhance 會重設很多欄位：紅眼要留著 */
+  if(typeof autoEnhance==='function'){const _ae=autoEnhance;autoEnhance=function(p){const re=p&&p.s&&p.s.re;const r=_ae.apply(this,arguments);if(re&&p.s)p.s.re=re;return r;};}
+  /* 面板：放在「去除雜物」後面 */
+  const P=$('#panel'),h=el('h4','','紅眼修正'),box=el('div','reBox');const hb=document.querySelector('#panel .hlBox');if(hb){hb.after(h);h.after(box);}else{P.append(h,box);}
+  const tg=el('button','','開始紅眼修正');tg.id='bRedEye';tg.style.cssText='width:100%;margin:2px 0 6px';tg.onclick=()=>toggle();box.append(tg);
+  const kr=el('div','');kr.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';const ks=el('select','');ks.id='reKind';[['red','人的紅眼'],['pet','寵物眼（綠、黃、白光）']].forEach(([v,t])=>{const op=el('option','',t);op.value=v;ks.append(op);});ks.value=ST.k;
+  ks.onchange=()=>{ST.k=ks.value;localStorage.setItem('raby_lr_rek',ST.k);if(ST.sel!=null&&cur()&&(cur().s.re||[])[ST.sel])act('redeye.set',{kind:ST.k});ks.blur();};kr.append(el('span','','種類'),ks);box.append(kr);
+  const pu=slider('瞳孔大小',0,100,()=>{const o=cur()&&(cur().s.re||[])[ST.sel];return o?o.sz:50;},v=>{if(ST.sel!=null)set({pupil:v});});box.append(pu.r);
+  const dkS=slider('變暗',0,100,()=>{const o=cur()&&(cur().s.re||[])[ST.sel];return o?o.dk:50;},v=>{if(ST.sel!=null)set({darken:v});});box.append(dkS.r);
+  box.append(el('p','hint','打開後點眼睛（瞳孔），會自動找紅色的範圍；點到的圓圈可以調瞳孔大小和變暗，按 Delete 刪。寵物眼會把發亮的瞳孔變暗並補一個小反光。是照顏色判斷，不是 AI：紅色衣服、紅燈在眼睛旁邊時圈小一點。'));
+  const clr=el('button','','全部拿掉');clr.onclick=()=>act('redeye.clear',{});box.append(clr);
+  const NS='http://www.w3.org/2000/svg',ov=document.createElementNS(NS,'svg');ov.id='reOv';ov.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible';stage.append(ov);
+  function vpos(p,x,y){const r=view.getBoundingClientRect(),s=stage.getBoundingClientRect(),g=geomM(p,p.s,1800),pt=g.M.transformPoint(new DOMPoint(x*p.w-p.w/2,y*p.h-p.h/2));return[r.left-s.left+pt.x/g.w*r.width,r.top-s.top+pt.y/g.h*r.height,r.width/g.w*Math.hypot(g.M.a,g.M.b)];}
+  function upd(){ov.textContent='';const p=cur();if(!ST.on||!p||!p.s.re||L.before)return;p.s.re.forEach((o,i)=>{const[x,y,k]=vpos(p,o.x,o.y),R=o.r*Math.max(p.w,p.h)*k*(.6+o.sz/100*.8);const c=document.createElementNS(NS,'circle');
+      c.setAttribute('cx',x);c.setAttribute('cy',y);c.setAttribute('r',Math.max(4,R));c.setAttribute('fill','none');c.setAttribute('stroke',i===ST.sel?'#e0a040':'#fff');c.setAttribute('stroke-width',i===ST.sel?2.5:1.5);c.style.cssText='pointer-events:all;cursor:pointer;filter:drop-shadow(0 0 1.5px #000)';c.dataset.i=i;
+      c.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();ST.sel=i;syncSl();upd();});ov.append(c);});}
+  function syncSl(){try{pu.r.querySelector('input').value=pu.get?pu.get():50;}catch(e){}try{const o=cur()&&(cur().s.re||[])[ST.sel];if(o){pu.r.querySelector('input').value=o.sz;dkS.r.querySelector('input').value=o.dk;pu.r.querySelector('.val').textContent=o.sz;dkS.r.querySelector('.val').textContent=o.dk;ks.value=o.k;}}catch(e){}}
+  function toggle(on){ST.on=on==null?!ST.on:on;if(ST.on&&!cur()){ST.on=false;return toast('請先加入照片');}if(ST.on&&L.heal&&L.heal.on){try{document.querySelector('#panel .hlBox button').click();}catch(e){}}tg.classList.toggle('pri',ST.on);tg.textContent=ST.on?'完成紅眼修正':'開始紅眼修正';view.classList.toggle('picking',ST.on);upd();}
+  stage.addEventListener('pointerdown',e=>{if(!ST.on||e.button!==0||e.target.closest&&e.target.closest('#reOv circle'))return;const r=view.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;e.stopPropagation();e.preventDefault();
+    const res=act('redeye.add',{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height});if(res&&!res.found)toast(ST.k==='pet'?'附近沒找到發亮的瞳孔，照點的位置和預設大小修正':'附近沒找到紅色，照點的位置和預設大小修正');syncSl();upd();},true);
+  addEventListener('keydown',e=>{if(!ST.on)return;if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&document.activeElement.type!=='range')return;if((e.key==='Delete'||e.key==='Backspace')&&ST.sel!=null){e.preventDefault();e.stopImmediatePropagation();act('redeye.clear',{index:ST.sel});upd();}else if(e.key==='Escape'){toggle(false);}},true);
+  const _r=render;render=function(){const x=_r.apply(this,arguments);try{upd();}catch(e){}return x;};
+  return{add,set,detect,fix1,toggle,state:ST};
 })();
