@@ -1926,3 +1926,71 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
     const t=Object.keys(KEYS).find(x=>KEYS[x]===e.key.toLowerCase());if(!t)return;e.preventDefault();setTool(t);toast(NAMES[t]+'：'+TIPS[t]);});
 })();
+/* v156 多機位剪輯（學專業剪輯軟體的多機位做法）：兩台以上相機（不同軌道、時間重疊、已經對齊好，例如用「用聲音對齊」）
+   → 按「多機位」，播放時按 1、2、3… 切換（畫面上即時只顯示那一台），停下來就在新的「多機位」軌道剪好一段一段；
+   每段記得 c.mc={ang:[{mid,off,sp,name}],a}（off＝那台素材 0 秒在時間軸上的位置），之後選一段按 Ctrl+數字或指令 multicam.switch 換成別台。
+   聲音：選一台當聲音（其他角度的片段靜音），新軌道的片段本身靜音。 */
+(function(){
+  let MC=null;// {angles:[clip], cuts:[[t,a]], audio, rec, bar}
+  const vis=c=>c&&c.kind!=='text'&&hasSrc(c)&&(mediaOf(c)||{}).kind!=='image'&&(mediaOf(c)||{}).kind!=='audio';
+  function pickAngles(ids){let l;if(ids&&ids.length)l=ids.map(id=>P.clips.find(c=>c.id===+id||c.id===id)).filter(Boolean);
+    else{const t=P.t;l=P.clips.filter(c=>vis(c)&&!c.nest&&trackOf(c.track).kind==='v'&&c.start<=t+1e-3&&c.start+c.dur>t);if(l.length<2){const s=P.clips.find(c=>c.id===P.sel);if(s&&vis(s))l=P.clips.filter(c=>vis(c)&&!c.nest&&trackOf(c.track).kind==='v'&&c.start<s.start+s.dur&&c.start+c.dur>s.start);}}
+    const seen=new Set();l=l.filter(c=>{if(seen.has(c.track))return false;seen.add(c.track);return true;});
+    // 軌道由下往上＝1、2、3…
+    const order=vTracksUp().map(t=>t.id);l.sort((a,b)=>order.indexOf(a.track)-order.indexOf(b.track));return l.slice(0,9);}
+  const angName=(c,i)=>(i+1)+' '+((trackOf(c.track)||{}).name||c.track);
+  function build(angles,cuts,audio){if(angles.length<2)throw new Error('至少要兩台相機（兩條影片軌上時間重疊的影片）');
+    const A=angles.map(c=>({mid:c.mid,off:c.start-(c.in||0)/(c.speed||1),sp:c.speed||1,name:(trackOf(c.track)||{}).name||c.track,fit:c.fit,s:c.start,e:c.start+c.dur}));
+    const T0=Math.min(...A.map(a=>a.s)),T1=Math.max(...A.map(a=>a.e));
+    cuts=(cuts||[]).map(([t,a])=>[Math.max(T0,Math.min(T1,+t)),Math.max(0,Math.min(A.length-1,a|0))]).sort((x,y)=>x[0]-y[0]);if(!cuts.length||cuts[0][0]>T0+1e-3)cuts.unshift([T0,cuts.length?cuts[0][1]:0]);
+    // 同一個時間只留最後一個、相同角度併掉
+    const cs=[];for(const c of cuts){if(cs.length&&Math.abs(cs[cs.length-1][0]-c[0])<.04){cs[cs.length-1][1]=c[1];continue;}if(cs.length&&cs[cs.length-1][1]===c[1])continue;cs.push(c);}
+    const tr=addTrack('v');tr.name='多機位';const out=[];
+    // 每段再照各台有畫面的範圍切細：選的那台有畫面就用它，沒有就用別台有的；相鄰同一台併起來
+    const pieces=[];for(let i=0;i<cs.length;i++){const[s0,want]=cs[i],s1=i+1<cs.length?cs[i+1][0]:T1;const bs=[s0,s1];A.forEach(a=>{if(a.s>s0&&a.s<s1)bs.push(a.s);if(a.e>s0&&a.e<s1)bs.push(a.e);});bs.sort((x,y)=>x-y);
+      for(let j=0;j+1<bs.length;j++){const p0=bs[j],p1=bs[j+1];if(p1-p0<1e-3)continue;const cov=k=>A[k].s<=p0+1e-3&&A[k].e>=p1-1e-3;let ai=want;if(!cov(ai)){const k=A.findIndex((_,k)=>cov(k));if(k<0)continue;ai=k;}
+        const L=pieces[pieces.length-1];if(L&&L[2]===ai&&Math.abs(L[1]-p0)<1e-3)L[1]=p1;else pieces.push([p0,p1,ai]);}}
+    for(const[a0,a1,ai]of pieces){if(a1-a0<.04)continue;
+      const a=A[ai],src=angles[ai],c=cpClip(src);c.id=uid++;c.track=tr.id;c.start=a0;c.dur=a1-a0;c.in=(a0-a.off)*a.sp;c.mute=true;delete c.tr;delete c.kf;delete c.fadeIn;delete c.fadeOut;delete c.vk;delete c.axf;
+      c.mc={ang:A.map(({mid,off,sp,name,fit})=>({mid,off,sp,name,fit})),a:ai};P.clips.push(c);out.push(c);}
+    // 原本那幾台：只有角度片段的軌道整條藏起來；聲音只留選的那一台
+    const ids=new Set(angles.map(c=>c.id));for(const t of new Set(angles.map(c=>c.track))){if(P.clips.filter(c=>c.track===t).every(c=>ids.has(c.id)))trackOf(t).hide=true;}
+    angles.forEach((c,i)=>{c.mute=audio==null?i!==0:i!==audio;});
+    window.__tlForce=true;return{track:tr.id,clips:out.length,cuts:cs.map(([t,a])=>[+t.toFixed(2),a+1])};}
+  function switchAngle(c,a){if(!c||!c.mc)throw new Error('先選多機位軌道上的一段');const A=c.mc.ang;if(!(a>=0&&a<A.length))throw new Error('只有 '+A.length+' 台');const g=A[a];c.mid=g.mid;c.speed=g.sp;c.in=(c.start-g.off)*g.sp;c.fit=g.fit;c.mc={...c.mc,a};
+    const m=mediaOf(c);if(m&&(c.in<0||c.in+c.dur*c.speed>m.dur+.05))toast('這台在這段時間沒有拍到完整的畫面，前後可能是黑的');window.__tlForce=true;}
+  // 即時切換
+  function bar(){const b=document.createElement('div');b.id='mcBar';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:350px;z-index:70;display:flex;gap:6px;align-items:center;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:14px;padding:8px 10px;box-shadow:0 12px 40px #0008;font-size:13px;color:var(--tx,#eee)';
+    const lab=document.createElement('b');lab.textContent='多機位';b.append(lab);
+    MC.angles.forEach((c,i)=>{const x=document.createElement('button');x.dataset.a=i;x.textContent=angName(c,i);x.title='按 '+(i+1)+' 切到這台';x.onclick=()=>pick(i);b.append(x);});
+    const au=document.createElement('select');au.title='整支用哪一台的聲音';MC.angles.forEach((c,i)=>au.append(new Option('聲音：'+angName(c,i),i)));au.value=MC.audio;au.onchange=()=>{MC.audio=+au.value;au.blur();};
+    const go=document.createElement('button');go.className='pri';go.textContent='▶ 播放並切換';go.onclick=()=>{if(P.playing)pause();else{MC.rec=true;play();}};
+    const done=document.createElement('button');done.textContent='完成';done.title='照記下來的切換剪好（Enter）';done.onclick=()=>finish();
+    const no=document.createElement('button');no.textContent='取消';no.onclick=()=>end(false);
+    const tip=document.createElement('span');tip.style.cssText='color:var(--mut,#999);font-size:11px';tip.textContent='播放時按 1～'+MC.angles.length+' 切換';
+    b.append(au,go,done,no,tip);document.body.append(b);return b;}
+  function show(a){MC.cur=a;MC.angles.forEach((c,i)=>{const t=trackOf(c.track);if(t)t.hide=i!==a;});MC.bar.querySelectorAll('button[data-a]').forEach(x=>{x.classList.toggle('pri',+x.dataset.a===a);});}
+  function pick(a){if(!MC||a>=MC.angles.length)return;show(a);const t=P.t;MC.cuts=MC.cuts.filter(([x])=>!(P.playing?false:Math.abs(x-t)<.04));MC.cuts.push([t,a]);}
+  function start(ids){if(MC)return;const angles=pickAngles(ids);if(angles.length<2)return toast('要兩台以上：把各台相機的影片放在不同影片軌、時間對齊（可以用「用聲音對齊」），播放頭停在它們都有畫面的地方再按');
+    MC={angles,cuts:[],audio:0,saved:TRACKS.map(t=>({id:t.id,hide:!!t.hide})),cur:0};MC.bar=bar();const t0=Math.min(...angles.map(c=>c.start));seek(t0);MC.cuts.push([t0,0]);show(0);
+    toast('多機位：按播放，看到想換的時候按 1～'+angles.length+'；按完成就會剪好');}
+  function end(keep){if(!MC)return;if(P.playing)pause();MC.saved.forEach(s=>{const t=trackOf(s.id);if(t)t.hide=s.hide;});MC.bar.remove();const m=MC;MC=null;if(!keep){window.__tlForce=true;afterChangeSafe();}return m;}
+  const afterChangeSafe=()=>{try{buildTL();}catch(e){}};
+  function finish(){const m=end(true);if(!m)return;try{const r=build(m.angles,m.cuts,m.audio);commit();toast('已剪好 '+r.clips+' 段在「多機位」軌道。選一段按 Ctrl+數字可以換成別台，也可以用滾動修剪 N 微調切點');}catch(e){toast(e.message);}}
+  window.prMulticam={start,end,finish,build,switchAngle,get:()=>MC};
+  // 從中間重新播放＝後面的切換重錄
+  const _play=play;play=function(){if(MC&&!P.playing){const t=P.t;MC.cuts=MC.cuts.filter(c=>c[0]<=t+1e-3);const last=MC.cuts[MC.cuts.length-1];show(last?last[1]:0);}return _play.apply(this,arguments);};
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;
+    const d=/^Digit([1-9])$/.exec(e.code);
+    if(MC){if(d&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();pick(+d[1]-1);return;}if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();finish();return;}if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(false);return;}return;}
+    if(d&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey){const c=P.clips.find(x=>x.id===P.sel);if(c&&c.mc){e.preventDefault();e.stopImmediatePropagation();try{switchAngle(c,+d[1]-1);commit();toast('這段換成第 '+d[1]+' 台');}catch(er){toast(er.message);}}}},true);
+  reg('multicam.cut','多機位剪輯：照切換時間剪成一段一段放在新軌道','angles（片段 id 陣列，不給＝播放頭上不同影片軌的影片）, cuts（[[秒數, 第幾台（1 起算）], …]）, audio（用第幾台的聲音，預設 1）',a=>{const ang=pickAngles(a.angles);
+    return build(ang,(a.cuts||[]).map(([t,k])=>[+t,(+k||1)-1]),a.audio!=null?(+a.audio||1)-1:0);});
+  reg('multicam.switch','把多機位軌道上的一段換成別台','clip, angle（第幾台，1 起算）',a=>{const c=cmdClip(a);switchAngle(c,(+a.angle||1)-1);return{clip:c.id,angle:c.mc.a+1};});
+  reg('multicam.start','開始多機位即時切換（顯示切換列）','angles（片段 id 陣列，可省略）',a=>{start(a.angles);return{nocommit:true,result:{angles:MC?MC.angles.length:0}};});
+  // 按鈕：在「複製」後面
+  const ref=document.getElementById('bDup');if(ref){const b=document.createElement('button');b.id='bMulti';b.textContent='多機位';b.title='兩台以上相機（放在不同影片軌、已經對齊）：播放時按 1、2、3 切換，自動剪好';b.onclick=()=>MC?finish():start();ref.after(b);}
+  // 屬性面板：多機位片段顯示換台按鈕
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);const c=P.clips.find(x=>x.id===P.sel);if(c&&c.mc){const B=document.getElementById('props');if(B){const box=document.createElement('div');box.className='mcBox';const h=document.createElement('h4');h.textContent='多機位：換成別台';box.append(h);const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px';
+      c.mc.ang.forEach((g,i)=>{const x=document.createElement('button');x.textContent=(i+1)+' '+g.name;if(i===c.mc.a)x.className='pri';x.title='Ctrl+'+(i+1);x.onclick=()=>{try{switchAngle(c,i);commit();}catch(e){toast(e.message);}};row.append(x);});box.append(row);B.insertBefore(box,B.children[1]||null);}}return r;};
+})();
