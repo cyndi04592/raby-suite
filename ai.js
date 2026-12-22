@@ -4075,3 +4075,37 @@ var aiThread=(function(){
     const bb=el('div','btns');bb.append(uiBtn('重新做 3×3',()=>runCmd('fill.mesh',{rows:3,cols:3,color:G[0][0][2]})),uiBtn('改回單色',()=>runCmd('fill.mesh',{off:true})));box.append(bb);
     const h=[...P0.querySelectorAll('h4')].find(x=>/^填色/.test(x.textContent));const nxt=h&&[...P0.children].slice([...P0.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P0.append(box);};
 })();
+
+/* v396 展開外觀＋對齊像素格點：
+   展開外觀＝把「外觀」多加的外框／填色（o.ap）和寬度工具的線變成真的物件（可以各自選、改、轉外框），跟本體包成群組；
+   對齊像素格點＝把選取物件的位置、大小、錨點對到整數像素（奇數粗細的線對到 .5，畫面和 PNG 不會糊邊）。 */
+(function(){
+  function expandOne(o){if(!o||!o.ap||!o.ap.length||o.isMask||o.type==='image')return null;
+    const parts=[];
+    for(const q of o.ap){const n=clone(o);n.id=uid++;delete n.ap;delete n.sh;delete n.fx;delete n.wp;delete n.ts;delete n.isMask;delete n.ish;delete n.ithr;
+      const op=(o.opacity==null?1:o.opacity)*(q.op==null?1:q.op);n.opacity=op;
+      if(q.k==='stroke'){n.fill={t:'solid',c:'none',c2:'#ffffff',a:0};n.stroke={...(o.stroke||{}),on:true,c:q.c,w:+q.w||4,join:'round',cap:'round',t:'solid'};delete n.stroke.dash;delete n.stroke.dal;delete n.stroke.al;delete n.stroke.as;delete n.stroke.ae;n.name=(o.name||'物件')+' 外觀外框';}
+      else{n.fill={t:'solid',c:q.c,c2:'#ffffff',a:0};n.stroke={...(o.stroke||{}),on:false};n.name=(o.name||'物件')+' 外觀填色';
+        if(q.dx||q.dy){const b0=boxOf(n),src=clone(n);setBox(n,src,b0,{...b0,cx:b0.cx+(+q.dx||0),cy:b0.cy+(+q.dy||0)});}}
+      parts.push(n);}
+    return parts;}
+  function expand(ids){const list=(ids?ids.map(id=>S.objs.find(o=>o.id===id)).filter(Boolean):selObjs()).filter(o=>o.ap&&o.ap.length);
+    if(!list.length)throw new Error('選取的物件沒有「外觀」多加的外框或填色（屬性面板「外觀」那段加的）');
+    let made=0;const sel=[];
+    for(const o of list){const parts=expandOne(o);if(!parts)continue;const g=o.g||uid++;
+      parts.forEach(p=>{p.g=g;p.L=o.L;});delete o.ap;o.g=g;const i=S.objs.indexOf(o);S.objs.splice(i,0,...parts);made+=parts.length;sel.push(...parts.map(p=>p.id),o.id);}
+    S.sel=sel;S.edit=null;S._lbl='展開外觀';return{objects:list.length,made};}
+  const R2=v=>Math.round(v);
+  function pixel(ids){const list=(ids?ids.map(id=>S.objs.find(o=>o.id===id)).filter(Boolean):selObjs()).filter(o=>!Lk(o));
+    if(!list.length)throw new Error('先選要對齊像素的物件');let n=0;
+    for(const o of list){const sw=o.stroke&&o.stroke.on&&!o.stroke.al?+o.stroke.w||0:0,h=(Math.round(sw)%2===1)?.5:0,P=v=>Math.round(v-h)+h;
+      if(o.type==='rect'||o.type==='image'){if(o.rot)continue;const x0=P(o.x),y0=P(o.y),x1=P(o.x+o.w),y1=P(o.y+o.h);o.x=x0;o.y=y0;o.w=Math.max(1,x1-x0);o.h=Math.max(1,y1-y0);if(sw&&o.stroke)o.stroke={...o.stroke,w:Math.max(1,R2(sw))};n++;}
+      else if(o.type==='ellipse'){const x0=P(o.cx-o.rx),x1=P(o.cx+o.rx),y0=P(o.cy-o.ry),y1=P(o.cy+o.ry);o.cx=(x0+x1)/2;o.cy=(y0+y1)/2;o.rx=Math.max(.5,(x1-x0)/2);o.ry=Math.max(.5,(y1-y0)/2);if(sw&&o.stroke)o.stroke={...o.stroke,w:Math.max(1,R2(sw))};n++;}
+      else if(o.type==='path'){o.subs=o.subs.map(s=>({...s,nodes:s.nodes.map(d=>{const nx=P(d.x),ny=P(d.y),dx=nx-d.x,dy=ny-d.y;return{...d,x:nx,y:ny,ix:d.ix+dx,iy:d.iy+dy,ox:d.ox+dx,oy:d.oy+dy};})}));if(sw&&o.stroke)o.stroke={...o.stroke,w:Math.max(1,R2(sw))};n++;}
+      else if(o.type==='text'){o.x=R2(o.x);o.y=R2(o.y);n++;}}
+    if(!n)throw new Error('選取的物件都不能對齊（旋轉過的矩形、圖片請先轉回 0°）');S._lbl='對齊像素格點';return{aligned:n};}
+  reg('appearance.expand','展開外觀：外觀多加的外框／填色變成真的物件（跟本體一組）','objects（物件 id 陣列，不給＝選取的）',a=>expand(a.objects));
+  reg('object.pixelAlign','對齊像素格點：位置、大小、錨點對到整數像素（奇數粗細的線對到 .5）','objects',a=>pixel(a.objects));
+  try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['展開外觀（外觀的外框、填色變成真的物件）','',()=>{try{expand();commit();toast('已展開外觀');}catch(e){toast(e.message);}}],['對齊像素格點（網頁、介面用，邊不會糊）','',()=>{try{const r=pixel();commit();toast('已對齊 '+r.aligned+' 個物件');}catch(e){toast(e.message);}}]);}catch(e){}
+  window.aiExpandAp={expand,pixel};
+})();
