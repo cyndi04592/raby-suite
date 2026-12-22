@@ -2020,3 +2020,88 @@ var aePcReset;
     const all=el('button','','套到全部圖層');all.id='aePstAll';all.onclick=()=>{try{CMDS['layer.posterize'].run({all:true,fps:l.pst||0,boil:l.boil||0});commit();buildProps();draw();toast('全部圖層都套用了');}catch(e){toast(e.message);}};box.append(all);
     box.append(el('div','hint','位置、大小、旋轉、關鍵影格、表達式都會一格一格跳。影片圖層的畫面本身還是照原本的格數播放。'));P.append(box);};
 })();
+/* v312 匯出 Lottie（網頁／App 用的動畫 JSON）＋ GIF 動圖。
+   Lottie：每個圖層的位置／大小／旋轉／透明度用 state() 每一格取樣（所以進出場動畫、關鍵影格、速度曲線、抖動、表達式、父子、鏡頭都照算），
+   再用「照時間的道格拉斯-普克」精簡成線性關鍵影格（`bake()`）。形狀圖層（矩形、圓角、橢圓、多邊形、星形、線）寫成真的向量（填色、外框線、描繪路徑 ts／te），
+   文字、圖片圖層變成內嵌 PNG 圖片（文字照最後完整的樣子畫好，`raster()`）。背景＝最下面一個純色圖層（可不要＝透明）。
+   做不到的（影片、聲音、預合成、粒子、調整圖層、生成、頻譜、光暈、遮罩、效果、模糊、3D 翻轉、逐字動畫、打字機、漸層填色）照實寫進 notes。 */
+(function(){
+  const ALL=()=>C.layers;
+  const hex=c=>{const m=/^#?([0-9a-f]{6})/i.exec(c||'');if(!m)return[1,1,1,1];const n=parseInt(m[1],16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255,1];};
+  const st=v=>({a:0,k:v});
+  /* 照時間的 RDP：pts=[[frame,[v...]]] 留下偏差超過 tol 的點 */
+  function rdp(pts,tol){if(pts.length<3)return pts;const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;const stack=[[0,pts.length-1]];
+    while(stack.length){const[a,b]=stack.pop();let mx=-1,mi=-1;const A=pts[a],B=pts[b];for(let i=a+1;i<b;i++){const f=(pts[i][0]-A[0])/(B[0]-A[0]);let d=0;for(let k=0;k<A[1].length;k++)d=Math.max(d,Math.abs(A[1][k]+(B[1][k]-A[1][k])*f-pts[i][1][k]));if(d>mx){mx=d;mi=i;}}
+      if(mx>tol){keep[mi]=1;stack.push([a,mi],[mi,b]);}}return pts.filter((_,i)=>keep[i]);}
+  function anim(pts,tol,spatial){const p=rdp(pts,tol);if(p.length===1||p.every(q=>q[1].every((v,k)=>Math.abs(v-p[0][1][k])<1e-6)))return st(p[0][1].length===1?p[0][1][0]:p[0][1]);
+    const n=p[0][1].length,lin=v=>Array(n).fill(v);return{a:1,k:p.map((q,i)=>{const o={t:q[0],s:q[1].map(v=>+v.toFixed(3))};if(i<p.length-1){o.o={x:lin(0),y:lin(0)};o.i={x:lin(1),y:lin(1)};if(spatial){o.to=[0,0,0];o.ti=[0,0,0];}}return o;})};}
+  /* 取樣：每一格的 state */
+  function bake(l,fps,N,dims){const P={p:[],s:[],r:[],o:[],ts:[],te:[]},W=C.w,H=C.h;const f0=Math.max(0,Math.floor(l.in*fps)),f1=Math.min(N,Math.ceil(l.out*fps));
+    for(let f=f0;f<=f1;f++){const t=Math.min(l.out-1e-4,Math.max(l.in,f/fps));const s=state(l,t);P.p.push([f,[s.x/100*W,s.y/100*H,0]]);P.s.push([f,[s.sc*100*dims,s.sc*100*dims,100]]);P.r.push([f,[s.rot]]);P.o.push([f,[s.op*100]]);
+      if(l.type==='shape'){P.ts.push([f,[val(l,'ts',t)??(l.ts??0)]]);P.te.push([f,[val(l,'te',t)??(l.te??100)]]);}}
+    return P;}
+  /* 文字畫成圖：暫時把畫面清空只畫這層（放在畫面中間、不轉不縮、不透明），再裁掉透明的邊 */
+  function raster(l){const W=C.w,H=C.h,keep={layers:C.layers,t:C.t,bg:C.bg,bg2:C.bg2,sel:C.sel};
+    const cl={...l,kf:{},x:50,y:50,scale:100,rot:0,op:100,anIn:'none',anOut:'none',loop:'none',inDur:0,outDur:0,par:null,parRef:null,wg:null,ex:null,ar:null,pst:0,boil:0,mb:false,rn:1,echo:null,dst:null,pin:null,rx:0,ry:0,z:0,ta:null,masks:null,tp:l.tp,matte:null};
+    const T=Math.max(l.in,l.out-.02);let out=null;
+    try{C.layers=[cl];C.sel=null;C.bg='rgba(0,0,0,0)';C.bg2='';C.t=T;ctx.clearRect(0,0,W,H);exporting=exporting||{cancel:false,fast:true,lottie:true};draw();
+      const d=ctx.getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(d[(y*W+x)*4+3]>2){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+      if(x1>=0){const c=document.createElement('canvas');c.width=x1-x0+1;c.height=y1-y0+1;c.getContext('2d').drawImage(cv,x0,y0,c.width,c.height,0,0,c.width,c.height);out={c,ax:W/2-x0,ay:H/2-y0};}}
+    finally{if(exporting&&exporting.lottie)exporting=null;C.layers=keep.layers;C.t=keep.t;C.bg=keep.bg;C.bg2=keep.bg2;C.sel=keep.sel;draw();}return out;}
+  function imgAsset(l){const im=l.img,nw=im.naturalWidth,nh=im.naturalHeight,k=Math.min(1,1600/Math.max(nw,nh)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(nw*k));c.height=Math.max(1,Math.round(nh*k));c.getContext('2d').drawImage(l.mono&&window.monoImg?monoImg(im,l.mono):im,0,0,c.width,c.height);return c;}
+  function shapeItems(l,P,fps){const W=C.w,H=C.h,bw=l.w/100*W,bh=l.kind==='line'?0:l.h/100*H,it=[];let start=0;
+    if(l.kind==='rect'){const r=Math.min((l.radius||0)/100*W,bw/2,bh/2);it.push({ty:'rc',d:1,nm:'矩形',s:st([bw,bh]),p:st([0,0]),r:st(r)});start=(bh+bw+bh)/(2*(bw+bh))*360;/* 我們從左上角開始畫，Lottie 從右上角 */}
+    else if(l.kind==='ellipse'){it.push({ty:'el',d:1,nm:'橢圓',s:st([bw,bh]),p:st([0,0])});start=90;}
+    else{let v=[];if(l.kind==='line')v=[[-bw/2,0],[bw/2,0]];else{const n=Math.max(3,Math.min(30,Math.round(l.sides||(l.kind==='star'?5:6)))),star=l.kind==='star',ir=(l.inr??45)/100,m=star?n*2:n;
+        for(let i=0;i<m;i++){const a=-Math.PI/2+i*Math.PI*2/m,rr=star&&i%2?ir:1;v.push([Math.cos(a)*bw/2*rr,Math.sin(a)*bh/2*rr]);}}
+      it.push({ty:'sh',nm:'路徑',ks:st({c:l.kind!=='line',v,i:v.map(()=>[0,0]),o:v.map(()=>[0,0])})});if(l.prnd>0)it.push({ty:'rd',nm:'圓角',r:st(l.prnd/100*Math.min(bw,bh)*.25)});}
+    const tsA=anim(P.ts,.2),teA=anim(P.te,.2);if(!(tsA.a===0&&tsA.k===0&&teA.a===0&&teA.k===100))it.push({ty:'tm',nm:'描繪路徑',s:tsA,e:teA,o:st(start),m:1});
+    if(l.sw>0)it.push({ty:'st',nm:'外框線',c:st(hex(l.sc||l.fill)),o:st(100),w:st(l.sw/1000*W),lc:l.cap==='butt'?1:2,lj:2,ml:4});
+    if(!l.nofill&&l.kind!=='line')it.push({ty:'fl',nm:'填色',c:st(hex(l.fill)),o:st(100),r:1});
+    it.push({ty:'tr',p:st([0,0]),a:st([0,0]),s:st([100,100]),r:st(0),o:st(100),sk:st(0),sa:st(0)});return[{ty:'gr',nm:'形狀',it,np:it.length}];}
+  function build(o){o=o||{};const fps=Math.max(1,Math.min(60,+o.fps||C.fps||30)),N=Math.max(1,Math.round(C.dur*fps)),W=C.w,H=C.h,assets=[],layers=[],notes=[],skipped=[];
+    const note=m=>{if(!notes.includes(m))notes.push(m);};let ind=1;
+    const ks=(P,ax,ay)=>({o:anim(P.o,.5),r:anim(P.r,.1),p:anim(P.p,.35,true),a:st([ax,ay,0]),s:anim(P.s,.25)});
+    ALL().slice().reverse().forEach(l=>{if(l.out<=l.in)return;const nm=l.name||l.type;
+      const why=l.type==='camera'?'鏡頭':l.nul?'控制圖層（位置已經算進被綁的圖層）':l.aud?'聲音':l.vid?'影片':l.pc?'預合成':l.adj?'調整圖層':l.gen?'生成圖層':l.spec?'聲音頻譜':l.flr?'光暈':l.type==='particles'?'粒子':l.key?'去背':null;
+      if(why){skipped.push(nm+'（'+why+'）');return;}
+      if(l.masks&&l.masks.length)note('遮罩沒有帶過去');if(l.fx||l.bm)note('效果（投影、光暈、調色、混合模式）沒有帶過去');if((l.kf.rx&&l.kf.rx.length)||(l.kf.ry&&l.kf.ry.length)||l.rx||l.ry)note('3D 翻轉沒有帶過去');
+      if(l.rn>1)note('重複排列只帶了第一個');if(l.matte)note('軌道遮罩沒有帶過去');if(l.dst||l.pin||l.echo||l.sweep)note('扭曲、操控點、殘影、光澤掃過沒有帶過去');if(l.gf)note('漸層填色變成單色');
+      if(l.type==='text'&&(l.anIn==='type'||l.anIn==='seq'||l.anIn==='ta'||l.anOut==='ta'||l.cnt))note('文字是圖片：打字機、逐字動畫、數字跳動會變成整段一起出現');
+      const base={ddd:0,ind:ind++,nm,ip:Math.max(0,Math.floor(l.in*fps)),op:Math.min(N,Math.ceil(l.out*fps)),st:0,bm:0,sr:1};
+      if(l.type==='shape'){const P=bake(l,fps,N,1);layers.push({...base,ty:4,ks:ks(P,0,0),shapes:shapeItems(l,P,fps)});return;}
+      let a=null,ax=0,ay=0,dims=1;
+      if(l.type==='text'){const r=raster(l);if(!r){skipped.push(nm+'（沒有東西）');return;}a=r.c;ax=r.ax;ay=r.ay;note('文字變成圖片（字型不用另外裝，但不能在 Lottie 裡改字）');}
+      else if(l.img){a=imgAsset(l);ax=a.width/2;ay=a.height/2;dims=(l.w/100*W)/a.width;}
+      else{skipped.push(nm);return;}
+      const id='img_'+assets.length;assets.push({id,w:a.width,h:a.height,u:'',p:a.toDataURL('image/png'),e:1});const P=bake(l,fps,N,dims);layers.push({...base,ty:2,refId:id,ks:ks(P,ax,ay)});});
+    if(!o.transparent){layers.push({ddd:0,ind:ind++,ty:1,nm:'背景',sc:C.bg&&/^#[0-9a-f]{6}/i.test(C.bg)?C.bg.slice(0,7):'#000000',sw:W,sh:H,ip:0,op:N,st:0,bm:0,sr:1,ks:{o:st(100),r:st(0),p:st([W/2,H/2,0]),a:st([W/2,H/2,0]),s:st([100,100,100])}});if(C.bg2)note('背景漸層變成單色（第一個顏色）');}
+    const json={v:'5.7.4',fr:fps,ip:0,op:N,w:W,h:H,nm:o.name||'raby 動畫',ddd:0,assets,layers,meta:{g:'raby AE'}};
+    return{json,notes,skipped};}
+  async function exportLottie(o){o=o||{};const r=build(o),txt=JSON.stringify(r.json),blob=new Blob([txt],{type:'application/json'}),name=String(o.name||'動畫').replace(/[\\/:*?"<>|]/g,'_').slice(0,40);
+    window.__aeLast={blob,name:name+'.json'};if(!o.noDownload)download(blob,name+'-lottie-'+stamp()+'.json');
+    const res={layers:r.json.layers.length,assets:r.json.assets.length,frames:r.json.op,fps:r.json.fr,bytes:blob.size,notes:r.notes,skipped:r.skipped};
+    if(!o.noDownload)toast('已存成 Lottie（'+Math.round(blob.size/1024)+' KB）。'+(r.skipped.length?'沒帶過去：'+r.skipped.join('、')+'。':'')+(r.notes.length?r.notes.join('；'):''),8000);return res;}
+  /* GIF 動圖：每一格畫好縮小，用 shared/gif.js 編碼 */
+  async function exportGif(o){o=o||{};if(!window.rabyGif)throw new Error('GIF 編碼器沒有載入');const fps=Math.max(1,Math.min(30,+o.fps||15)),a=Math.max(0,o.from!=null?+o.from:(C.wa?C.wa.a:0)),b=Math.min(C.dur,o.to!=null?+o.to:(C.wa?C.wa.b:C.dur));
+    if(!(b>a))throw new Error('範圍不對');if(b-a>30)throw new Error('GIF 最多 30 秒（現在 '+(b-a).toFixed(1)+' 秒），請用工作區域縮短');const long=Math.max(120,Math.min(1080,+o.size||480)),k=Math.min(1,long/Math.max(C.w,C.h)),w=Math.max(2,Math.round(C.w*k)),h=Math.max(2,Math.round(C.h*k));
+    const n=Math.max(1,Math.round((b-a)*fps)),g=rabyGif.create(w,h,{fps,loop:o.loop==null?0:+o.loop}),tmp=document.createElement('canvas');tmp.width=w;tmp.height=h;const tc=tmp.getContext('2d');
+    if(typeof pause==='function')pause();const sel=C.sel,t0=C.t;C.sel=null;const ex={cancel:false,fast:true,seq:true};exporting=ex;const mask=$('#expMask'),bar=$('#expBar')&&$('#expBar').firstElementChild;if(mask)mask.style.display='grid';
+    try{for(let i=0;i<n;i++){if(ex.cancel)throw new Error('cancel');const t=a+i/fps;if(window.__aePrep)await window.__aePrep(t);C.t=t;draw();tc.drawImage(cv,0,0,w,h);g.addFrame(tc.getImageData(0,0,w,h));if(bar)bar.style.width=((i+1)/n*100)+'%';if(i%4===3)await new Promise(r=>setTimeout(r,0));}}
+    finally{exporting=null;if(mask)mask.style.display='none';C.t=t0;C.sel=sel;draw();}
+    const blob=g.finish(),name=String(o.name||'動畫').replace(/[\\/:*?"<>|]/g,'_').slice(0,40);window.__aeLast={blob,name:name+'.gif'};if(!o.noDownload){download(blob,name+'-'+stamp()+'.gif');toast('已存成 GIF（'+w+'×'+h+'，'+n+' 張，'+Math.round(blob.size/1024)+' KB）。GIF 只有 256 色、沒有聲音');}
+    return{frames:n,fps,w,h,bytes:blob.size,from:a,to:b};}
+  /* 匯出視窗 */
+  const ef=$('#eFmt');ef.append(new Option('GIF 動圖（貼文、訊息用）','gif'));ef.append(new Option('Lottie（網頁／App 動畫 JSON）','lottie'));
+  const row=document.createElement('div');row.className='row';row.id='eGifRow';row.innerHTML='<label>GIF</label><select id="eGifSz"><option value="320">寬 320</option><option value="480" selected>480</option><option value="720">720</option><option value="1080">1080</option></select><select id="eGifFps"><option value="10">每秒 10 張</option><option value="15" selected>15</option><option value="24">24</option><option value="30">30</option></select>';
+  const row2=document.createElement('div');row2.className='row';row2.id='eLotRow';row2.innerHTML='<label>Lottie</label><label style="flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="eLotBg" checked> 帶背景顏色（不勾＝透明，疊在網頁上）</label>';
+  const tip=document.createElement('div');tip.className='row';tip.id='eLotTip';tip.style.cssText='font-size:11px;opacity:.75';tip.textContent='Lottie：形狀是向量，文字和圖片會變成內嵌圖片；影片、聲音、粒子、遮罩、效果不會帶過去（匯出後會列出）。給工程師放進網頁或 App（lottie 播放器）。';
+  const bitRow=$('#eBit').closest('.row');bitRow.after(row,row2,tip);
+  const vis=()=>{const v=ef.value;row.style.display=v==='gif'?'':'none';row2.style.display=tip.style.display=v==='lottie'?'':'none';if(v==='gif'||v==='lottie')bitRow.style.display='none';};ef.addEventListener('change',vis);vis();
+  const _se=startExport;startExport=async function(){const v=ef.value;if(v!=='gif'&&v!=='lottie')return _se.apply(this,arguments);$('#dExp').close();
+    try{if(v==='gif')await exportGif({size:+$('#eGifSz').value,fps:+$('#eGifFps').value});else await exportLottie({transparent:!$('#eLotBg').checked});}catch(e){toast(e.message==='cancel'?'已取消匯出':e.message);}};
+  $('#eOk').onclick=()=>startExport();
+  window.aeLottie={build,exportLottie,exportGif};
+  reg('export.lottie','匯出 Lottie 動畫 JSON（網頁、App 用；形狀是向量，文字圖片變內嵌圖）','transparent（不要背景）, fps, name, noDownload',async a=>({nocommit:true,result:await exportLottie(a||{})}));
+  reg('export.gif','匯出 GIF 動圖','size（長邊 120-1080，預設 480）, fps（預設 15）, from, to（秒，不給＝工作區域或整段，最多 30 秒）, loop（0＝一直重播）, name, noDownload',async a=>({nocommit:true,result:await exportGif(a||{})}));
+})();
