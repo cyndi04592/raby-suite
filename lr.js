@@ -2676,3 +2676,40 @@ window.lrRedEye=(function(){
     toast('景深合成中…（'+ids.length+' 張）');try{const r=await mergeFocus(ids,{onProgress:m=>toast('景深合成：'+m)});const moved=r.shifts.some(s=>s[0]||s[1]);toast('已合成一張新照片加在最後（'+r.w+'×'+r.h+'）'+(moved?'，已自動對齊晃動':'')+'。對焦遠近讓畫面大小變了的話，邊緣可能有一點重影');}catch(e){toast(e.message);}};
   const ref=document.getElementById('bPano')||document.getElementById('bHdr');if(ref){const b=el('button','','景深合成');b.id='bFocus';b.title='選 2 張以上同一個構圖、對焦在前中後不同地方的照片，合成一張全部清楚的（商品、微距）';b.onclick=ui;ref.after(b);}
 })();
+/* v361 Logo 浮水印（像匯出視窗的「圖片浮水印」）：除了文字，也可以放自己的 Logo（PNG 透明背景最好）。圖存在 localStorage `raby_lr_wmlogo`（長邊縮到 1024 的 PNG dataURL，
+   只在這台電腦），設定放在匯出設定的 X.wm.lg={on,pos 九宮格,size（Logo 寬＝照片短邊 %）,op,m 邊距 %,tint none/white/black}，所以匯出預設也會帶著開關。
+   包 window.lrPost：原本的銳利化、文字浮水印做完再畫 Logo；tint＝把 Logo 變成單色（深色照片用白、淺色用黑）。匯出設定視窗「更多…」多一塊 Logo 區。 */
+(function(){
+  const KEY='raby_lr_wmlogo';let IMG=null,SRC=null;
+  const cfg=()=>{try{const o=JSON.parse(localStorage.getItem('raby_lr_exp')||'{}');return{on:false,pos:'br',size:18,op:85,m:3,tint:'none',...((o.wm||{}).lg||{})};}catch(e){return{on:false,pos:'br',size:18,op:85,m:3,tint:'none'};}};
+  function loadImg(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Logo 圖片讀不出來'));i.src=src;});}
+  async function ensure(){const s=localStorage.getItem(KEY);if(!s){IMG=null;SRC=null;return null;}if(s!==SRC){IMG=await loadImg(s);SRC=s;}return IMG;}
+  async function setImage(src){const im=await loadImg(src);const k=Math.min(1,1024/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);const u=c.toDataURL('image/png');try{localStorage.setItem(KEY,u);}catch(e){throw new Error('Logo 太大存不下，請換小一點的圖');}await ensure();return{w:c.width,h:c.height};}
+  const clampN=(v,a,b)=>Math.max(a,Math.min(b,+v));
+  function tinted(im,t){if(!t||t==='none')return im;const c=document.createElement('canvas');c.width=im.naturalWidth||im.width;c.height=im.naturalHeight||im.height;const x=c.getContext('2d');x.drawImage(im,0,0);x.globalCompositeOperation='source-in';x.fillStyle=t==='black'?'#000':'#fff';x.fillRect(0,0,c.width,c.height);return c;}
+  function draw(c,g,im){const x=c.getContext('2d'),S0=Math.min(c.width,c.height),iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,w=S0*clampN(g.size??18,2,80)/100,h=w*ih/iw,m=S0*clampN(g.m??3,0,20)/100,ps=g.pos||'br';
+    const X0=ps[1]==='l'?m:ps[1]==='r'?c.width-m-w:(c.width-w)/2,Y0=ps[0]==='t'?m:ps[0]==='b'?c.height-m-h:(c.height-h)/2;x.save();x.globalAlpha=clampN(g.op??85,5,100)/100;x.imageSmoothingQuality='high';x.drawImage(tinted(im,g.tint),X0,Y0,w,h);x.restore();return{x:X0,y:Y0,w,h};}
+  const _post=window.lrPost;window.lrPost=async function(c){const r=_post?await _post.apply(this,arguments):undefined;const g=cfg();if(g.on){const im=await ensure().catch(()=>null);if(im)window.__lrLogoLast=draw(c,g,im);}return r;};
+  function saveCfg(g){const o=JSON.parse(localStorage.getItem('raby_lr_exp')||'{}');o.wm={...(o.wm||{}),lg:g};localStorage.setItem('raby_lr_exp',JSON.stringify(o));
+    try{runCmd('export.settings',{watermark:{lg:g}});}catch(e){}}
+  async function setLogo(a){a=a||{};if(a.remove){localStorage.removeItem(KEY);IMG=null;SRC=null;const g={...cfg(),on:false};saveCfg(g);return{removed:true};}
+    let info=null;if(a.url||a.dataUrl)info=await setImage(a.url||a.dataUrl);else if(a.file)info=await setImage(URL.createObjectURL(a.file));
+    const g=cfg();if(a.on!=null)g.on=!!a.on;else if(info)g.on=true;if(a.pos){if(!/^[tmb][lcr]$/.test(a.pos))throw new Error('pos 要是 tl tc tr ml mc mr bl bc br');g.pos=a.pos;}
+    if(a.size!=null)g.size=clampN(a.size,2,80);if(a.opacity!=null)g.op=clampN(a.opacity,5,100);if(a.margin!=null)g.m=clampN(a.margin,0,20);if(a.tint){if(!['none','white','black'].includes(a.tint))throw new Error('tint 要是 none、white、black');g.tint=a.tint;}
+    if(g.on&&!localStorage.getItem(KEY))throw new Error('還沒有選 Logo 圖片（給 url 或 file）');saveCfg(g);return{...g,hasImage:!!localStorage.getItem(KEY),...(info||{})};}
+  reg('export.logo','匯出時加上自己的 Logo 浮水印（PNG 透明背景最好）','url／file（Logo 圖）, on, pos（tl tc tr ml mc mr bl bc br）, size（Logo 寬＝短邊 %）, opacity, margin（邊距 %）, tint（none／white／black）, remove',
+    a=>setLogo(a).then(r=>({nocommit:true,result:r})));
+  window.lrLogo={setLogo,cfg,draw,ensure};
+  // 匯出設定視窗加一塊
+  new MutationObserver(()=>{const d=document.getElementById('lrExpDlg');if(!d||d.querySelector('.lgBox'))return;const hint=[...d.querySelectorAll('div')].find(x=>x.textContent.startsWith('設定會記住'));if(!hint)return;
+    const g=cfg(),has=!!localStorage.getItem(KEY);const P9=[['tl','左上'],['tc','上中'],['tr','右上'],['ml','左中'],['mc','正中'],['mr','右中'],['bl','左下'],['bc','下中'],['br','右下']].map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+    const b=document.createElement('div');b.className='lgBox';b.style.cssText='border-top:1px solid var(--line,#333);margin-top:8px;padding-top:8px';
+    b.innerHTML=`<div class="srow"><label><input type="checkbox" id="xlg"> Logo 浮水印</label><img id="xlgPrev" style="max-height:28px;max-width:90px;background:repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px;border-radius:4px;${has?'':'display:none'}"><button id="xlgPick">${has?'換 Logo…':'選 Logo 圖…'}</button><input type="file" id="xlgFile" accept="image/png,image/*" hidden></div>
+      <div class="srow"><label>位置</label><select id="xlgPos">${P9}</select><label>寬</label><input type="range" id="xlgSize" min="2" max="60" style="width:80px"></div>
+      <div class="srow"><label>透明度</label><input type="range" id="xlgOp" min="10" max="100" style="width:90px"><select id="xlgTint"><option value="none">原本顏色</option><option value="white">變白色</option><option value="black">變黑色</option></select></div>`;
+    hint.parentNode.insertBefore(b,hint);const q=s=>b.querySelector(s);q('#xlg').checked=g.on;q('#xlgPos').value=g.pos;q('#xlgSize').value=g.size;q('#xlgOp').value=g.op;q('#xlgTint').value=g.tint;if(has)q('#xlgPrev').src=localStorage.getItem(KEY);
+    q('#xlgPick').onclick=()=>q('#xlgFile').click();q('#xlgFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await setLogo({file:f,on:true});q('#xlg').checked=true;q('#xlgPrev').src=localStorage.getItem(KEY);q('#xlgPrev').style.display='';q('#xlgPick').textContent='換 Logo…';}catch(er){toast(er.message);}};
+    const ok=d.querySelector('#xok');if(ok)ok.addEventListener('click',()=>{try{setLogo({on:q('#xlg').checked&&!!localStorage.getItem(KEY),pos:q('#xlgPos').value,size:+q('#xlgSize').value,opacity:+q('#xlgOp').value,tint:q('#xlgTint').value});}catch(er){toast(er.message);}});
+  }).observe(document.body,{childList:true});
+})();
