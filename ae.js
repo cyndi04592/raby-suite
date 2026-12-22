@@ -2052,6 +2052,7 @@ var aePcReset;
   function shapeItems(l,P,fps){const W=C.w,H=C.h,bw=l.w/100*W,bh=l.kind==='line'?0:l.h/100*H,it=[];let start=0;
     if(l.kind==='rect'){const r=Math.min((l.radius||0)/100*W,bw/2,bh/2);it.push({ty:'rc',d:1,nm:'矩形',s:st([bw,bh]),p:st([0,0]),r:st(r)});start=(bh+bw+bh)/(2*(bw+bh))*360;/* 我們從左上角開始畫，Lottie 從右上角 */}
     else if(l.kind==='ellipse'){it.push({ty:'el',d:1,nm:'橢圓',s:st([bw,bh]),p:st([0,0])});start=90;}
+    else if(l.kind==='path'&&window.aePenLottie)it.push(window.aePenLottie(l,bw,bh,fps));
     else{let v=[];if(l.kind==='line')v=[[-bw/2,0],[bw/2,0]];else{const n=Math.max(3,Math.min(30,Math.round(l.sides||(l.kind==='star'?5:6)))),star=l.kind==='star',ir=(l.inr??45)/100,m=star?n*2:n;
         for(let i=0;i<m;i++){const a=-Math.PI/2+i*Math.PI*2/m,rr=star&&i%2?ir:1;v.push([Math.cos(a)*bw/2*rr,Math.sin(a)*bh/2*rr]);}}
       it.push({ty:'sh',nm:'路徑',ks:st({c:l.kind!=='line',v,i:v.map(()=>[0,0]),o:v.map(()=>[0,0])})});if(l.prnd>0)it.push({ty:'rd',nm:'圓角',r:st(l.prnd/100*Math.min(bw,bh)*.25)});}
@@ -2610,4 +2611,152 @@ var aePcReset;
       R('位移量','amt',0,300,1);R('RGB 分開 %','rgb',0,150,1);R('切幾條','sl',0,40,1);R('故障時間比例','rate',0,1,.05);R('色塊','blk',0,15,1);R('掃描線','lines',0,80,1);R('雜訊','noise',0,80,1);R('每秒換幾次','sp',1,30,1);R('開頭故障後變正常（秒）','fin',0,3,.1);R('結尾變故障（秒）','fout',0,3,.1);
       box.append(el('div','hint','用時間算的，匯出每次一樣。數值不能做關鍵影格。'));}
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
+
+/* v371 鋼筆形狀圖層＋路徑形狀動畫（像動畫軟體用鋼筆畫的形狀圖層、「路徑」關鍵影格，做法自己寫）：
+   形狀 kind 'path'，`l.pp={c 封閉,p:[[x,y,ix,iy,ox,oy]]}`：錨點 x,y 是圖層外框裡的位置（-0.5～0.5，乘外框寬高），ix,iy／ox,oy 是前後把手（相對錨點，同樣單位），所以改寬高、旋轉、縮放、父子、遮罩、效果都照用。
+   形狀動畫 `l.pkf=[{t 合成秒,pp}]`（照時間排、每次換新）：兩格之間慢進慢出，點數一樣＝每個錨點和把手各自內插；點數不一樣（例如圓變星星）＝兩邊都照長度重新取 120 點再內插。
+   畫：上方「＋鋼筆」進入畫畫模式（點＝直角點、拖＝曲線點、Alt 拖＝只拉後面把手、Shift＝45°、點第一點＝封閉、Enter＝不封閉完成、Backspace 刪上一點、Esc 取消）。
+   改：選了鋼筆形狀、停著時畫錨點（方塊）和把手（圓點），拖錨點＝移動、拖把手＝改曲線（另一邊對稱，Alt＝只動這邊）、Alt 點錨點＝直角↔平滑；有形狀動畫時拖曳＝在播放頭記一格。 */
+(function(){
+  const isPath=l=>l&&l.type==='shape'&&l.kind==='path'&&l.pp&&l.pp.p&&l.pp.p.length;
+  const near=(a,b)=>Math.abs(a-b)<1/240;
+  const r5=v=>+(+v).toFixed(5);
+  const cpPP=pp=>({c:!!pp.c,p:pp.p.map(q=>q.map(r5))});
+  /* 一段貝茲取樣 */
+  function bz(a,b,t){const x0=a[0],y0=a[1],x1=a[0]+a[4],y1=a[1]+a[5],x2=b[0]+b[2],y2=b[1]+b[3],x3=b[0],y3=b[1],u=1-t;return[u*u*u*x0+3*u*u*t*x1+3*u*t*t*x2+t*t*t*x3,u*u*u*y0+3*u*u*t*y1+3*u*t*t*y2+t*t*t*y3];}
+  function samples(pp,sx,sy,per){per=per||16;const P=pp.p,n=P.length,m=pp.c?n:n-1,out=[];if(n===1)return[[P[0][0]*sx,P[0][1]*sy]];
+    for(let i=0;i<m;i++){const a=P[i],b=P[(i+1)%n];for(let j=0;j<per;j++){const q=bz(a,b,j/per);out.push([q[0]*sx,q[1]*sy]);}}if(!pp.c){const L=P[n-1];out.push([L[0]*sx,L[1]*sy]);}return out;}
+  function plen(pts,c){let s=0;for(let i=1;i<pts.length;i++)s+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);if(c&&pts.length>1)s+=Math.hypot(pts[0][0]-pts[pts.length-1][0],pts[0][1]-pts[pts.length-1][1]);return s;}
+  /* 照長度重新取 N 點（給點數不同的形狀互變） */
+  function resample(pp,N){const S=samples(pp,1,1,24);if(pp.c)S.push(S[0]);const cum=[0];for(let i=1;i<S.length;i++)cum.push(cum[i-1]+Math.hypot(S[i][0]-S[i-1][0],S[i][1]-S[i-1][1]));const L=cum[cum.length-1]||1,out=[];let j=0;
+    const M=pp.c?N:N-1;for(let k=0;k<N;k++){const d=Math.min(L,k/M*L);while(j<cum.length-2&&cum[j+1]<d)j++;const f=(d-cum[j])/Math.max(1e-9,cum[j+1]-cum[j]),a=S[j],b=S[Math.min(j+1,S.length-1)];out.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,0,0,0,0]);}
+    /* 封閉的：起點挑最上面那點，兩個形狀轉起來比較不會扭 */
+    if(pp.c){let bi=0;for(let i=1;i<out.length;i++)if(out[i][1]<out[bi][1]-1e-9||Math.abs(out[i][1]-out[bi][1])<1e-9&&out[i][0]<out[bi][0])bi=i;return{c:true,p:out.slice(bi).concat(out.slice(0,bi))};}return{c:false,p:out};}
+  function lerpPP(a,b,f){if(a.p.length===b.p.length&&!!a.c===!!b.c)return{c:a.c,p:a.p.map((q,i)=>q.map((v,k)=>v+(b.p[i][k]-v)*f))};const N=120,A=resample(a,N),B=resample(b,N);return{c:f<.5?a.c:b.c,p:A.p.map((q,i)=>q.map((v,k)=>v+(B.p[i][k]-v)*f))};}
+  function ppAt(l,t){const K=l.pkf;if(!K||!K.length)return l.pp;if(t<=K[0].t)return K[0].pp;const L=K[K.length-1];if(t>=L.t)return L.pp;
+    for(let i=0;i<K.length-1;i++){const a=K[i],b=K[i+1];if(t>=a.t&&t<=b.t)return lerpPP(a.pp,b.pp,ez('inout',(t-a.t)/Math.max(1e-6,b.t-a.t)));}return l.pp;}
+  function trace(c,pp,bw,bh){const P=pp.p,n=P.length;c.beginPath();c.moveTo(P[0][0]*bw,P[0][1]*bh);const m=pp.c?n:n-1;
+    for(let i=0;i<m;i++){const a=P[i],b=P[(i+1)%n];if(!a[4]&&!a[5]&&!b[2]&&!b[3])c.lineTo(b[0]*bw,b[1]*bh);else c.bezierCurveTo((a[0]+a[4])*bw,(a[1]+a[5])*bh,(b[0]+b[2])*bw,(b[1]+b[3])*bh,b[0]*bw,b[1]*bh);}if(pp.c)c.closePath();}
+  const _sp=shapePerim;shapePerim=function(l,bw,bh){if(!isPath(l))return _sp.apply(this,arguments);const pp=ppAt(l,C.t);return plen(samples(pp,bw,bh,24),pp.c);};
+  const _sd=shapeDraw;shapeDraw=function(l,bw,bh,t,W){if(!isPath(l))return _sd.apply(this,arguments);const pp=ppAt(l,t);trace(ctx,pp,bw,bh);if(!l.nofill&&pp.c){ctx.fillStyle=l.fill;ctx.fill();}
+    const sw=(l.sw||0)/1000*W||(pp.c?0:W/300);if(sw>0){const ts=clamp(val(l,'ts',t)||0,0,100),te=clamp(val(l,'te',t)==null?100:val(l,'te',t),0,100);if(te-ts<=.05)return;
+      ctx.save();ctx.strokeStyle=l.sc||l.fill||'#fff';ctx.lineWidth=sw;ctx.lineCap=l.cap||'round';ctx.lineJoin='round';if(ts>0||te<100){const L=plen(samples(pp,bw,bh,24),pp.c)+.01,on=L*(te-ts)/100;ctx.setLineDash([on,L*2]);ctx.lineDashOffset=-L*ts/100;}ctx.stroke();ctx.restore();}};
+  const _kt=keyTimes;keyTimes=function(l){const r=_kt.apply(this,arguments);if(!isPath(l)||!l.pkf)return r;return[...new Set(r.concat(l.pkf.map(k=>+k.t.toFixed(3))))].sort((a,b)=>a-b);};
+  /* 畫面座標（合成像素）↔ 圖層裡的位置（外框比例） */
+  const dims=l=>({bw:Math.max(1,l.w/100*C.w),bh:Math.max(1,l.h/100*C.h)});
+  function xf(l,t){const s=state(l,t),a=s.rot*Math.PI/180,{bw,bh}=dims(l);return{x:s.x/100*C.w,y:s.y/100*C.h,c:Math.cos(a)*s.sc,s:Math.sin(a)*s.sc,bw,bh};}
+  const toComp=(m,u,v)=>{const px=u*m.bw,py=v*m.bh;return[m.x+px*m.c-py*m.s,m.y+px*m.s+py*m.c];};
+  const toLoc=(m,X,Y)=>{const dx=X-m.x,dy=Y-m.y,k=m.c*m.c+m.s*m.s||1;return[(dx*m.c+dy*m.s)/k/m.bw,(-dx*m.s+dy*m.c)/k/m.bh];};
+  const ptOf=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*C.w,(e.clientY-r.top)/r.height*C.h];};
+  const scr=()=>{const r=cv.getBoundingClientRect();return C.w/r.width;};
+  /* 合成像素的點 → 新的圖層外框＋正規化 */
+  function bounds(pp){const S=samples(pp,1,1,24);let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const[x,y]of S){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}return{x0,y0,x1,y1};}
+  function normalize(pp){const b=bounds(pp),w=Math.max(2,b.x1-b.x0),h=Math.max(2,b.y1-b.y0),cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2;return{cx,cy,w,h,pp:{c:pp.c,p:pp.p.map(q=>[(q[0]-cx)/w,(q[1]-cy)/h,q[2]/w,q[3]/h,q[4]/w,q[5]/h].map(r5))}};}
+  function makeLayer(ppPx,o){o=o||{};const N=normalize(ppPx);CMDS['layer.addShape'].run({kind:'rect',fill:o.fill||(ppPx.c?'#ff5a5f':'#ffffff'),w:N.w/C.w*100,h:N.h/C.h*100,x:N.cx/C.w*100,y:N.cy/C.h*100,start:o.start});
+    const l=sel();l.kind='path';l.pp=N.pp;l.name='鋼筆形狀 '+l.id;if(!ppPx.c){l.nofill=true;l.sw=o.sw!=null?o.sw:6;l.sc=o.fill||'#ffffff';}else if(o.sw)l.sw=o.sw;if(o.stroke)l.sc=o.stroke;return l;}
+  /* 改完形狀後重新算外框（位置、大小沒有動畫時才算，不然只改點） */
+  function refit(l){if(['x','y','scale','rot'].some(k=>l.kf[k]&&l.kf[k].length)||l.par||(l.ex&&Object.keys(l.ex).length))return;const all=[l.pp].concat((l.pkf||[]).map(k=>k.pp)),{bw,bh}=dims(l);
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const pp of all){const b=bounds({c:pp.c,p:pp.p.map(q=>[q[0]*bw,q[1]*bh,q[2]*bw,q[3]*bh,q[4]*bw,q[5]*bh])});x0=Math.min(x0,b.x0);y0=Math.min(y0,b.y0);x1=Math.max(x1,b.x1);y1=Math.max(y1,b.y1);}
+    const nw=Math.max(2,x1-x0),nh=Math.max(2,y1-y0),cx=(x0+x1)/2,cy=(y0+y1)/2;if(Math.abs(nw-bw)<.5&&Math.abs(nh-bh)<.5&&Math.abs(cx)<.25&&Math.abs(cy)<.25)return;
+    const conv=pp=>({c:pp.c,p:pp.p.map(q=>[(q[0]*bw-cx)/nw,(q[1]*bh-cy)/nh,q[2]*bw/nw,q[3]*bh/nh,q[4]*bw/nw,q[5]*bh/nh].map(r5))});
+    const a=(l.rot||0)*Math.PI/180,sc=(l.scale||100)/100,dx=(cx*Math.cos(a)-cy*Math.sin(a))*sc,dy=(cx*Math.sin(a)+cy*Math.cos(a))*sc;
+    l.pp=conv(l.pp);if(l.pkf)l.pkf=l.pkf.map(k=>({t:k.t,pp:conv(k.pp)}));l.w=nw/C.w*100;l.h=nh/C.h*100;l.x+=dx/C.w*100;l.y+=dy/C.h*100;}
+  function keyAt(l,t,pp){const K=(l.pkf||[]).filter(k=>!near(k.t,t));K.push({t:+(+t).toFixed(4),pp:cpPP(pp)});K.sort((a,b)=>a.t-b.t);return K;}
+  /* 把一般形狀變成鋼筆路徑（之後可以跟別的形狀互變） */
+  function fromShape(l){const k=.5523;let p=[],c=true;
+    if(l.kind==='ellipse')p=[[0,-.5,-k/2,0,k/2,0],[.5,0,0,-k/2,0,k/2],[0,.5,k/2,0,-k/2,0],[-.5,0,0,k/2,0,-k/2]];
+    else if(l.kind==='line'){p=[[-.5,0,0,0,0,0],[.5,0,0,0,0,0]];c=false;}
+    else if(l.kind==='poly'||l.kind==='star'){const n=clamp(Math.round(l.sides||(l.kind==='star'?5:6)),3,30),star=l.kind==='star',ir=(l.inr??45)/100,m=star?n*2:n;for(let i=0;i<m;i++){const a=-Math.PI/2+i*Math.PI*2/m,r=star&&i%2?ir:1;p.push([Math.cos(a)*.5*r,Math.sin(a)*.5*r,0,0,0,0]);}}
+    else{const{bw,bh}=dims(l),r=Math.min((l.radius||0)/100*C.w,bw/2,bh/2);if(r<.5)p=[[-.5,-.5,0,0,0,0],[.5,-.5,0,0,0,0],[.5,.5,0,0,0,0],[-.5,.5,0,0,0,0]];
+      else{const rx=r/bw,ry=r/bh,h=1-k;p=[[-.5+rx,-.5,0,0,0,0],[.5-rx,-.5,0,0,rx*k,0],[.5,-.5+ry,0,-ry*k,0,0],[.5,.5-ry,0,0,0,ry*k],[.5-rx,.5,rx*k,0,0,0],[-.5+rx,.5,0,0,-rx*k,0],[-.5,.5-ry,0,ry*k,0,0],[-.5,-.5+ry,0,0,0,-ry*k],[-.5+rx,-.5,-rx*k,0,0,0]];p.pop();p[0][2]=-rx*k;void h;}}
+    if(l.kind==='line'){l.nofill=true;if(!l.sw)l.sw=6;l.h=Math.max(.2,l.h||.2);}
+    l.kind='path';l.pp={c,p:p.map(q=>q.map(r5))};return l.pp;}
+  /* 別的圖層的形狀 → 這個圖層的座標（給「變成那個形狀」用） */
+  function shapeOf(src,dst,t){if(!isPath(src))throw new Error('那個圖層不是鋼筆形狀（先按「轉成鋼筆路徑」）');const ms=xf(src,t),md=xf(dst,t),pp=ppAt(src,t);
+    return{c:pp.c,p:pp.p.map(q=>{const A=toComp(ms,q[0],q[1]),I=toComp(ms,q[0]+q[2],q[1]+q[3]),O=toComp(ms,q[0]+q[4],q[1]+q[5]),a=toLoc(md,A[0],A[1]),i=toLoc(md,I[0],I[1]),o=toLoc(md,O[0],O[1]);return[a[0],a[1],i[0]-a[0],i[1]-a[1],o[0]-a[0],o[1]-a[1]].map(r5);})};}
+  /* ===== 畫畫模式 ===== */
+  let PEN=null;
+  const btn=el('button');btn.id='bPen';btn.textContent='＋鋼筆';btn.title='用鋼筆畫形狀：點＝直角點、拖＝曲線點、點第一點＝封閉、Enter＝完成（不封閉）、Esc＝取消';
+  const ref=$('#bEll')||$('#bRect');if(ref)ref.after(btn);
+  function startPen(){PEN={pts:[],hover:null};toast('鋼筆：點＝直角點、拖曳＝曲線點、點第一點＝封閉、Enter＝不封閉完成、Esc＝取消');cv.style.cursor='crosshair';btn.classList.add('on');draw();}
+  function endPen(closed,cancel){const P=PEN;PEN=null;cv.style.cursor='';btn.classList.remove('on');if(cancel||!P||P.pts.length<2){draw();return null;}
+    const l=makeLayer({c:!!closed,p:P.pts.map(q=>q.slice())},{start:R(Math.min(C.t,C.dur-1))});C.t=Math.max(C.t,l.in);if(l.anIn&&l.anIn!=='none')l.anIn='none';C._lbl='鋼筆形狀';commit();draw();return l;}
+  btn.onclick=()=>{if(PEN)endPen(false,true);else startPen();};
+  cv.addEventListener('pointerdown',e=>{if(!PEN||e.button)return;e.preventDefault();e.stopImmediatePropagation();let p=ptOf(e);const P=PEN.pts,tol=10*scr();
+    if(P.length>=2&&Math.hypot(p[0]-P[0][0],p[1]-P[0][1])<tol){endPen(true);return;}
+    if(e.shiftKey&&P.length){const L=P[P.length-1],a=Math.round(Math.atan2(p[1]-L[1],p[0]-L[0])/(Math.PI/4))*Math.PI/4,d=Math.hypot(p[0]-L[0],p[1]-L[1]);p=[L[0]+Math.cos(a)*d,L[1]+Math.sin(a)*d];}
+    const q=[p[0],p[1],0,0,0,0];P.push(q);cv.setPointerCapture(e.pointerId);draw();
+    const mv=ev=>{const m=ptOf(ev),dx=m[0]-q[0],dy=m[1]-q[1];if(Math.hypot(dx,dy)<2*scr())return;q[4]=dx;q[5]=dy;if(!ev.altKey){q[2]=-dx;q[3]=-dy;}draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  cv.addEventListener('pointermove',e=>{if(PEN){PEN.hover=ptOf(e);if(!e.buttons)draw();}});
+  addEventListener('keydown',e=>{if(!PEN)return;const t=e.target;if(t&&/INPUT|TEXTAREA|SELECT/.test(t.tagName))return;
+    if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();endPen(false);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();endPen(false,true);}
+    else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();e.stopImmediatePropagation();PEN.pts.pop();draw();}},true);
+  /* ===== 畫面上的錨點把手 ===== */
+  const _draw=draw;draw=function(){const r=_draw.apply(this,arguments);if(exporting)return r;const k=scr(),s=Math.max(4,6*k);
+    if(PEN&&PEN.pts.length){const P=PEN.pts,c=ctx;c.save();c.setTransform(1,0,0,1,0,0);c.lineWidth=1.5*k;c.strokeStyle='#ffd400';trace(c,{c:false,p:P.map(q=>[q[0],q[1],q[2],q[3],q[4],q[5]])},1,1);
+      if(PEN.hover){const L=P[P.length-1];c.lineTo(PEN.hover[0],PEN.hover[1]);}c.stroke();
+      P.forEach((q,i)=>{c.fillStyle=i?'#fff':'#ffd400';c.fillRect(q[0]-s/2,q[1]-s/2,s,s);if(q[4]||q[5]){c.beginPath();c.moveTo(q[0]+q[2],q[1]+q[3]);c.lineTo(q[0]+q[4],q[1]+q[5]);c.stroke();[[2,3],[4,5]].forEach(([a,b])=>{c.beginPath();c.arc(q[0]+q[a],q[1]+q[b],s/2,0,7);c.fill();});}});c.restore();return r;}
+    const l=sel();if(!isPath(l)||C.playing||C.t<l.in||C.t>=l.out)return r;const m=xf(l,C.t),pp=ppAt(l,C.t),c=ctx;c.save();c.setTransform(1,0,0,1,0,0);c.lineWidth=1.2*k;c.strokeStyle='#5ab0ff';
+    pp.p.forEach(q=>{const A=toComp(m,q[0],q[1]);[[2,3],[4,5]].forEach(([a,b])=>{if(!q[a]&&!q[b])return;const H=toComp(m,q[0]+q[a],q[1]+q[b]);c.beginPath();c.moveTo(A[0],A[1]);c.lineTo(H[0],H[1]);c.stroke();c.fillStyle='#5ab0ff';c.beginPath();c.arc(H[0],H[1],s*.45,0,7);c.fill();});
+      c.fillStyle=(l.pkf&&l.pkf.some(k2=>near(k2.t,C.t)))?'#ffd400':'#fff';c.fillRect(A[0]-s/2,A[1]-s/2,s,s);c.strokeStyle='#000';c.strokeRect(A[0]-s/2,A[1]-s/2,s,s);c.strokeStyle='#5ab0ff';});c.restore();return r;};
+  function hit(l,X,Y){const m=xf(l,C.t),pp=ppAt(l,C.t),tol=9*scr();let best=null,bd=tol;
+    pp.p.forEach((q,i)=>{const A=toComp(m,q[0],q[1]),d=Math.hypot(A[0]-X,A[1]-Y);if(d<bd){bd=d;best={i,k:'a'};}[[2,'i'],[4,'o']].forEach(([a,kk])=>{if(!q[a]&&!q[a+1])return;const H=toComp(m,q[0]+q[a],q[1]+q[a+1]),dd=Math.hypot(H[0]-X,H[1]-Y);if(dd<bd){bd=dd;best={i,k:kk};}});});return best;}
+  function setPP(l,pp,t){if(l.pkf&&l.pkf.length)l.pkf=keyAt(l,t,pp);else l.pp=cpPP(pp);}
+  function smoothToggle(pp,i){const P=pp.p,n=P.length,q=P[i];if(q[2]||q[3]||q[4]||q[5]){q[2]=q[3]=q[4]=q[5]=0;return;}
+    const pv=P[(i-1+n)%n],nx=P[(i+1)%n];if(!pp.c&&(i===0||i===n-1)){const o=i?pv:nx,dx=(o[0]-q[0])/3,dy=(o[1]-q[1])/3;if(i){q[2]=dx;q[3]=dy;}else{q[4]=dx;q[5]=dy;}return;}
+    let dx=nx[0]-pv[0],dy=nx[1]-pv[1];const L=Math.hypot(dx,dy)||1,d=(Math.hypot(nx[0]-q[0],nx[1]-q[1])+Math.hypot(pv[0]-q[0],pv[1]-q[1]))/6;dx=dx/L*d;dy=dy/L*d;q[2]=-dx;q[3]=-dy;q[4]=dx;q[5]=dy;}
+  cv.addEventListener('pointerdown',e=>{if(PEN||e.button||C.playing)return;const l=sel();if(!isPath(l)||C.t<l.in||C.t>=l.out||l.lock)return;const p=ptOf(e),h=hit(l,p[0],p[1]);if(!h)return;
+    e.preventDefault();e.stopImmediatePropagation();const m=xf(l,C.t),base=cpPP(ppAt(l,C.t)),t=C.t;cv.setPointerCapture(e.pointerId);let moved=false;const x0=p[0],y0=p[1];
+    const mv=ev=>{const q=ptOf(ev);if(!moved&&Math.hypot(q[0]-x0,q[1]-y0)<3*scr())return;moved=true;const L=toLoc(m,q[0],q[1]),pp=cpPP(base),Q=pp.p[h.i];
+      if(h.k==='a'){Q[0]=L[0];Q[1]=L[1];}else{const ia=h.k==='i'?2:4,ib=h.k==='i'?4:2;Q[ia]=L[0]-Q[0];Q[ia+1]=L[1]-Q[1];if(!ev.altKey){const o=base.p[h.i],ol=Math.hypot(o[ib],o[ib+1]),nl=Math.hypot(Q[ia],Q[ia+1])||1,len=ol>1e-6?ol:nl;Q[ib]=-Q[ia]/nl*len;Q[ib+1]=-Q[ia+1]/nl*len;}}
+      setPP(l,pp,t);draw();};
+    const up=ev=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(!moved&&h.k==='a'&&ev.altKey){const pp=cpPP(base);smoothToggle(pp,h.i);setPP(l,pp,t);moved=true;}
+      if(moved){refit(l);C._lbl='改鋼筆形狀';commit();buildProps();draw();}};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  /* ===== Lottie：路徑（有形狀動畫時每一格） ===== */
+  window.aePenLottie=function(l,bw,bh,fps){const sh=pp=>({c:!!pp.c,v:pp.p.map(q=>[r5(q[0]*bw),r5(q[1]*bh)]),i:pp.p.map(q=>[r5(q[2]*bw),r5(q[3]*bh)]),o:pp.p.map(q=>[r5(q[4]*bw),r5(q[5]*bh)])});
+    const K=l.pkf;if(!K||K.length<2)return{ty:'sh',nm:'鋼筆路徑',ks:{a:0,k:sh(ppAt(l,l.in))}};
+    const same=K.every(k=>k.pp.p.length===K[0].pp.p.length&&!!k.pp.c===!!K[0].pp.c),norm=same?K.map(k=>k.pp):K.map(k=>resample(k.pp,120));
+    return{ty:'sh',nm:'鋼筆路徑',ks:{a:1,k:K.map((k,i)=>{const o={t:+(k.t*fps).toFixed(3),s:[sh(norm[i])]};if(i<K.length-1){o.o={x:[.42],y:[0]};o.i={x:[.58],y:[1]};}return o;})}};};
+  /* ===== 指令 ===== */
+  const toPx=v=>v/100;
+  function parsePts(points,handles){if(!Array.isArray(points)||points.length<2)throw new Error('至少要 2 個點（[[x%,y%],…] 畫面 %）');return points.map(q=>{const W=C.w,H=C.h;if(Array.isArray(q))return[q[0]/100*W,q[1]/100*H,(q[2]||0)/100*W,(q[3]||0)/100*H,(q[4]||0)/100*W,(q[5]||0)/100*H];
+    return[q.x/100*W,q.y/100*H,(q.ix||0)/100*W,(q.iy||0)/100*H,(q.ox||0)/100*W,(q.oy||0)/100*H];});}
+  reg('shape.pen','用點畫一個鋼筆形狀圖層（點的座標是畫面 %）','points（[[x,y]] 或 [[x,y,前把手 dx,dy,後把手 dx,dy]] 或 [{x,y,ix,iy,ox,oy}]，畫面 %）, closed（預設 true）, fill, stroke, strokeWidth（畫面寬千分比）, start',a=>{
+    const P=parsePts(a.points),l=makeLayer({c:a.closed!==false,p:P},{fill:a.fill,stroke:a.stroke,sw:a.strokeWidth!=null?+a.strokeWidth:undefined,start:a.start!=null?+a.start:0});if(a.anim==null)l.anIn='none';C._lbl='鋼筆形狀';return{layer:l.id,points:l.pp.p.length};});
+  reg('shape.toPath','把矩形／橢圓／多邊形／星形／線轉成鋼筆路徑（之後可以拖錨點、跟別的形狀互變）','layer',a=>{const l=cmdLayer(a);if(l.type!=='shape'||l.nul)throw new Error('要選形狀圖層');if(isPath(l))return{nocommit:true,result:{points:l.pp.p.length}};fromShape(l);C._lbl='轉成鋼筆路徑';return{points:l.pp.p.length};});
+  reg('shape.pathKey','鋼筆形狀的形狀動畫：在某個時間記住形狀，兩格之間會慢慢變過去（點數不同也可以，例如圓變星星）','layer, action（add 記一格／remove／clear／list）, t（合成秒，預設播放頭）, points（畫面 %，跟 shape.pen 一樣；不給＝目前的形狀）, from（別的鋼筆形狀圖層：變成它的形狀）, closed',a=>{
+    const l=cmdLayer(a);if(!isPath(l))throw new Error('要選鋼筆形狀圖層（形狀圖層先用 shape.toPath 轉）');const t=a.t!=null?num(a.t,0,C.dur,C.t):C.t,act=a.action||'add';
+    if(act==='list')return{nocommit:true,result:(l.pkf||[]).map(k=>({t:k.t,points:k.pp.p.length,closed:k.pp.c}))};
+    if(act==='clear'){l.pp=cpPP(ppAt(l,t));delete l.pkf;C._lbl='形狀動畫';return 0;}
+    if(act==='remove'){const K=(l.pkf||[]).filter(k=>!near(k.t,t));if(K.length)l.pkf=K;else{l.pp=cpPP(ppAt(l,t));delete l.pkf;}C._lbl='形狀動畫';return K.length;}
+    let pp=ppAt(l,t);if(a.from!=null){const src=C.layers.find(x=>x.id===+a.from)||C.layers.find(x=>x.name===a.from);if(!src)throw new Error('找不到圖層 '+a.from);if(src.type!=='shape'||src.nul||!['rect','ellipse','poly','star','line','path'].includes(src.kind))throw new Error('那個圖層不是形狀');if(!isPath(src))fromShape(src);pp=shapeOf(src,l,t);}
+    else if(a.points){const m=xf(l,t),P=parsePts(a.points);pp={c:a.closed!=null?!!a.closed:pp.c,p:P.map(q=>{const A=toLoc(m,q[0],q[1]),I=toLoc(m,q[0]+q[2],q[1]+q[3]),O=toLoc(m,q[0]+q[4],q[1]+q[5]);return[A[0],A[1],I[0]-A[0],I[1]-A[1],O[0]-A[0],O[1]-A[1]];})};}
+    if(!l.pkf||!l.pkf.length){if(a.from!=null||a.points){if(!near(t,l.in)){l.pkf=[{t:+(+l.in).toFixed(4),pp:cpPP(l.pp)}];}else l.pkf=[];}else l.pkf=[];}
+    l.pkf=keyAt(l,t,pp);if(a.from!=null&&a.hideFrom!==false){const src=C.layers.find(x=>x.id===+a.from)||C.layers.find(x=>x.name===a.from);if(src&&src!==l)src.hid=true;}refit(l);C._lbl='形狀動畫';return l.pkf.length;});
+  reg('shape.pathPoints','讀出鋼筆形狀目前的點（畫面 %）','layer, t',a=>{const l=cmdLayer(a);if(!isPath(l))throw new Error('不是鋼筆形狀');const t=a.t!=null?+a.t:C.t,m=xf(l,t),pp=ppAt(l,t);
+    return{nocommit:true,result:{closed:pp.c,points:pp.p.map(q=>{const A=toComp(m,q[0],q[1]);return[+(A[0]/C.w*100).toFixed(2),+(A[1]/C.h*100).toFixed(2)];})}};});
+  reg('shape.penMode','開始／結束用滑鼠畫鋼筆形狀','on',a=>{if(a.on===false){if(PEN)endPen(false,true);}else startPen();return{nocommit:true,result:!!PEN};});
+  /* ===== 屬性面板 ===== */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type!=='shape'||l.nul)return;const P=$('#props');if(!P)return;
+    const kindSel=[...P.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='star'));
+    if(kindSel&&isPath(l)){if(![...kindSel.options].some(o=>o.value==='path')){const o=el('option');o.value='path';o.textContent='鋼筆路徑';kindSel.append(o);}kindSel.value='path';}
+    const box=el('div','penBox');box.style.cssText='padding:6px 0;border-top:1px solid var(--line,#444);display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px';
+    const run=(id,o)=>{try{const r=runCmd(id,{layer:l.id,...o});if(!(r&&r.nocommit))commit();}catch(e){toast(e.message);}buildProps();draw();};
+    const B=(t,f,tip,id)=>{const b=el('button');b.textContent=t;b.title=tip||'';b.onclick=f;if(id)b.id=id;box.append(b);return b;};
+    const h=el('b');h.textContent='鋼筆形狀';h.style.width='100%';box.append(h);
+    if(!isPath(l)){B('轉成鋼筆路徑',()=>run('shape.toPath',{}),'轉了以後可以拖錨點改形狀、跟別的形狀互變（形狀動畫）','bToPath');P.append(box);return;}
+    const cb=el('label');const ci=el('input');ci.type='checkbox';ci.id='penClosed';ci.checked=!!l.pp.c;ci.onchange=()=>{const pp=cpPP(ppAt(l,C.t));pp.c=ci.checked;setPP(l,pp,C.t);if(pp.c&&l.nofill&&!(l.sw>0))l.nofill=false;C._lbl='改鋼筆形狀';commit();buildProps();draw();};cb.append(ci,' 封閉');box.append(cb);
+    const n=el('span');n.textContent=l.pp.p.length+' 個錨點';n.style.color='var(--mut,#999)';box.append(n);
+    const tip=el('div');tip.style.cssText='width:100%;color:var(--mut,#999)';tip.textContent='拖白色方塊移動錨點、拖藍點改曲線（Alt＝只動一邊），Alt 點錨點＝直角／平滑切換';box.append(tip);
+    const K=l.pkf||[],on=K.some(k=>near(k.t,C.t)),lab=el('span');lab.textContent='形狀動畫'+(K.length?'：'+K.length+' 格'+(on?'（這裡有一格）':''):'');lab.style.marginRight='4px';box.append(lab);
+    if(!K.length)B('⏱ 開始',()=>run('shape.pathKey',{action:'add'}),'在目前時間記住形狀，移到別的時間再拖錨點，就會慢慢變過去','bPathKey');
+    else{B('◆ 記一格',()=>run('shape.pathKey',{action:'add'}),'','bPathKey');if(on)B('刪這格',()=>run('shape.pathKey',{action:'remove'}));B('清掉',()=>run('shape.pathKey',{action:'clear'}),'拿掉形狀動畫，留下目前的形狀');
+      B('◀',()=>{const k=[...K].reverse().find(k=>k.t<C.t-1e-3);if(k){C.t=k.t;buildProps();draw();}});B('▶',()=>{const k=K.find(k=>k.t>C.t+1e-3);if(k){C.t=k.t;buildProps();draw();}});}
+    const others=C.layers.filter(x=>x!==l&&x.type==='shape'&&!x.nul&&(isPath(x)||['rect','ellipse','poly','star'].includes(x.kind)));
+    if(others.length){const s=el('select');s.id='penMorph';s.innerHTML='<option value="">在這裡變成別的形狀…</option>';others.forEach(x=>{const o=el('option');o.value=x.id;o.textContent=x.name;s.append(o);});
+      s.onchange=()=>{const src=C.layers.find(x=>x.id===+s.value);if(!src)return;try{if(!isPath(src))fromShape(src);run('shape.pathKey',{action:'add',from:src.id});toast('在 '+C.t.toFixed(2)+' 秒變成「'+src.name+'」的形狀（那個圖層已藏起來）');}catch(e){toast(e.message);}};box.append(s);}
+    P.append(box);};
+  window.aePen={ppAt,lerpPP,resample,fromShape,start:startPen,end:endPen,get mode(){return!!PEN;}};
 })();
