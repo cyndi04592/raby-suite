@@ -431,3 +431,36 @@ function cbEval(c,p){const[x1,y1,x2,y2]=c,bx=t=>3*(1-t)*(1-t)*t*x1+3*(1-t)*t*t*x
     const s=r.querySelector('select'),cur=kfsNow(l)[0];if(s&&cur&&cbParse(cur.e)){const o=new Option('自訂曲線',cur.e);s.append(o);s.value=cur.e;}
     const b=el('button','','曲線…');b.title='用曲線自己調快慢（慢進慢出、衝過頭再回來…）';b.onclick=()=>editor(l);const h=r.querySelector('.hint');if(h)h.before(b);else r.append(b);};
 })();
+/* v129 3D 翻轉（像 AE 的 3D 圖層，只做旋轉＋透視）：每個圖層多兩個可做關鍵影格的數值 rx（上下翻）、ry（左右翻），
+   畫的時候先照常畫到畫面上（先把原本畫面存起來、清空），把這層那塊剪下來，再用 12×12 網格三角形貼回去：
+   每個點繞圖層中心先轉 ry 再轉 rx，透視＝焦距 f／(f＋深度)（f＝畫面長邊 1.4 倍，接近一般鏡頭）。進場／出場多「3D 翻牌」。 */
+(function(){
+  PROPS.push(['rx','上下翻轉',-180,180],['ry','左右翻轉',-180,180]);
+  IN_T.push(['flip','3D 翻牌進場']);OUT_T.push(['flip','3D 翻牌離開']);
+  let K=null,Rg=null;
+  function ang(l,t){let rx=+val(l,'rx',t)||0,ry=+val(l,'ry',t)||0;
+    if(l.anIn==='flip'&&l.inDur>0&&t<l.in+l.inDur){const p=clamp((t-l.in)/l.inDur,0,1);ry+=(1-ez('out',p))*-90;}
+    if(l.anOut==='flip'&&l.outDur>0&&t>l.out-l.outDur){const p=clamp((l.out-t)/l.outDur,0,1);ry+=(1-ez('out',p))*90;}return{rx,ry};}
+  window.ae3dAng=ang;
+  function proj(cx,cy,f,rx,ry){const a=ry*Math.PI/180,b=rx*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+    return(x,y)=>{const X=x-cx,Y=y-cy,X1=X*ca,Z1=X*sa,Y2=Y*cb+Z1*sb,Z2=-Y*sb+Z1*cb,k=f/(f+Z2);return{x:cx+X1*k,y:cy+Y2*k,ok:f+Z2>f*.08};};}
+  function tri(c,src,a,b,d,ua,ub,ud){const den=(ub[0]-ua[0])*(ud[1]-ua[1])-(ud[0]-ua[0])*(ub[1]-ua[1]);if(!den)return;
+    const m11=((b.x-a.x)*(ud[1]-ua[1])-(d.x-a.x)*(ub[1]-ua[1]))/den,m12=((d.x-a.x)*(ub[0]-ua[0])-(b.x-a.x)*(ud[0]-ua[0]))/den,m21=((b.y-a.y)*(ud[1]-ua[1])-(d.y-a.y)*(ub[1]-ua[1]))/den,m22=((d.y-a.y)*(ub[0]-ua[0])-(b.y-a.y)*(ud[0]-ua[0]))/den;
+    c.save();c.beginPath();const cx=(a.x+b.x+d.x)/3,cy=(a.y+b.y+d.y)/3,ex=p=>{const dl=Math.hypot(p.x-cx,p.y-cy)||1;return[p.x+(p.x-cx)/dl*.7,p.y+(p.y-cy)/dl*.7];};
+    c.moveTo(...ex(a));c.lineTo(...ex(b));c.lineTo(...ex(d));c.closePath();c.clip();c.setTransform(m11,m21,m12,m22,a.x-m11*ua[0]-m12*ua[1],a.y-m21*ua[0]-m22*ua[1]);const sx=Math.max(0,Math.floor(Math.min(ua[0],ub[0],ud[0])-2)),sy=Math.max(0,Math.floor(Math.min(ua[1],ub[1],ud[1])-2)),sw=Math.min(src.width,Math.ceil(Math.max(ua[0],ub[0],ud[0])+2))-sx,sh=Math.min(src.height,Math.ceil(Math.max(ua[1],ub[1],ud[1])+2))-sy;if(sw>0&&sh>0)c.drawImage(src,sx,sy,sw,sh,sx,sy,sw,sh);c.restore();}
+  const _d3=drawLayer;drawLayer=function(l,t0,ri){if(!l||t0<l.in||t0>=l.out)return _d3.apply(this,arguments);const t=t0-(ri||0)*(l.rdl||0),A=ang(l,t);
+    if(Math.abs(A.rx)<.05&&Math.abs(A.ry)<.05)return _d3.apply(this,arguments);
+    const W=cv.width,H=cv.height;if(!K||K.width!==W||K.height!==H){K=document.createElement('canvas');K.width=W;K.height=H;}const kx=K.getContext('2d');kx.clearRect(0,0,W,H);kx.drawImage(cv,0,0);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.restore();const r=_d3.apply(this,arguments);
+    const s=state(l,t);let cx=s.x/100*C.w,cy=s.y/100*C.h;if(ri){cx+=ri*(l.rdx||0)/100*C.w;cy+=ri*(l.rdy||0)/100*C.h;}const sx=W/C.w,sy=H/C.h;cx*=sx;cy*=sy;
+    let x0=0,y0=0,x1=W,y1=H;const bb=l._bb;if(!ri&&bb&&bb.w>0){const ca=Math.abs(Math.cos(bb.rot*Math.PI/180)),sa=Math.abs(Math.sin(bb.rot*Math.PI/180)),hw=(bb.w*ca+bb.h*sa)/2*sx,hh=(bb.w*sa+bb.h*ca)/2*sy,m=.05*Math.max(W,H)+(s.blur||0)*2;
+      x0=Math.max(0,Math.floor(cx-hw-m));y0=Math.max(0,Math.floor(cy-hh-m));x1=Math.min(W,Math.ceil(cx+hw+m));y1=Math.min(H,Math.ceil(cy+hh+m));}
+    const rw=Math.max(1,x1-x0),rh=Math.max(1,y1-y0);if(!Rg)Rg=document.createElement('canvas');if(Rg.width<rw||Rg.height<rh){Rg.width=Math.max(Rg.width,rw);Rg.height=Math.max(Rg.height,rh);}
+    const rg=Rg.getContext('2d');rg.clearRect(0,0,Rg.width,Rg.height);rg.drawImage(cv,x0,y0,rw,rh,0,0,rw,rh);
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='copy';ctx.drawImage(K,0,0);ctx.restore();
+    const f=1.4*Math.max(W,H),P=proj(cx,cy,f,A.rx,A.ry),N=exporting?12:8,pts=[];for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const u=i/N*rw,v=j/N*rh;pts.push({...P(x0+u,y0+v),u,v});}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=pts[j*(N+1)+i],b=pts[j*(N+1)+i+1],c2=pts[(j+1)*(N+1)+i+1],d=pts[(j+1)*(N+1)+i];if(!(a.ok&&b.ok&&c2.ok&&d.ok))continue;
+      tri(ctx,Rg,a,b,c2,[a.u,a.v],[b.u,b.v],[c2.u,c2.v]);tri(ctx,Rg,a,c2,d,[a.u,a.v],[c2.u,c2.v],[d.u,d.v]);}ctx.restore();return r;};
+  reg('layer.rotate3d','3D 翻轉圖層（上下翻 rx、左右翻 ry，度）；可配合 key.set 的 prop rx／ry 做動畫','layer, rx, ry',a=>{const l=cmdLayer(a);if(a.rx!=null)setProp(l,'rx',+a.rx);if(a.ry!=null)setProp(l,'ry',+a.ry);return{rx:l.rx,ry:l.ry};});
+  const K0=CMDS['key.set'];if(K0)K0.params=K0.params.replace('rot、op','rot、op、rx、ry（3D 翻轉）');
+})();
