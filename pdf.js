@@ -4165,3 +4165,55 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     if(a.show){const d=await ui(i+1);if(a.plates){d.querySelectorAll('.opPl').forEach(c=>c.checked=String(a.plates).includes(c.value));}if(a.limit)d.querySelector('#opLim').value=a.limit;if(a.mark!=null)d.querySelector('#opMark').checked=!!a.mark;d.querySelector('#opMark').dispatchEvent(new Event('change'));}
     const o=await sep(i,1000),r={page:i+1,width:o.W,height:o.H,...stats(o,+a.limit||260)};if(a.x!=null&&a.y!=null)r.at=at(o,+a.x,+a.y);return{nocommit:true,result:r};});
 })();
+
+/* v303 印刷標記（像印前軟體的「加印表機標記」：裁切線、對位標記、色彩導表、頁面資訊、出血），做法自己寫：
+   先照常做好整份（表單壓平），重讀後每一頁變成表單物件（向量不變），放到比原本大的紙上：
+   紙＝成品尺寸＋四邊（出血＋標記區），寫 TrimBox（成品）、BleedBox（出血），MediaBox＝整張。
+   出血內容：none＝原本頁面外面沒東西就是白的（照實講）；scale＝內容稍微放大蓋滿出血（邊緣會被裁掉出血那幾公釐）。
+   標記用套印色（CMYK 四色 100%，1 1 1 1 K），印刷廠每一個色版都會印到。 */
+(function(){
+  const MM=72/25.4,f=v=>String(+(+v).toFixed(3));
+  async function marks(o){o=o||{};const items=o.pages&&window.pdfImpose?pagesArg(o.pages):A.items;if(!items.length)throw new Error('沒有頁面');
+    const bleed=Math.max(0,Math.min(10,o.bleed==null?3:+o.bleed))*MM,crop=o.crop!==false,reg=o.reg!==false,bars=o.bars!==false,info=o.info!==false,fill=o.fill==='scale'?'scale':'none';
+    const space=(crop||reg||bars||info)?Math.max(10*MM,bleed+9*MM):bleed;
+    const blob=await buildPDF(items,{...A,formFlat:true,pn:items===A.items?A.pn:{...A.pn}});const doc=await PDFDoc.load(await blob.arrayBuffer(),'marks');const R=v=>doc.res(v);
+    const W=new Writer(),pagesNum=W.alloc(),cp=makeCopier(W,doc,new Map(),null),pn=[];const font=W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']);
+    const date=new Date().toISOString().slice(0,16).replace('T',' ');let idx=0;
+    for(const pg of doc.pages){idx++;const b=doc.box(pg),bx=b.cb||b.mb,res=R(pg.inh.Resources);let cs=R(pg.dict.get('Contents'));cs=Array.isArray(cs)?cs:cs?[cs]:[];const parts=[];
+      for(const r of cs){const s=R(r);if(s instanceof Stream){try{parts.push(await decodeStream(s));}catch(e){}}}let n=0;for(const p of parts)n+=p.length+1;const body=new Uint8Array(n);let q=0;for(const p of parts){body.set(p,q);q+=p.length;body[q++]=10;}
+      const rn=W.alloc(),ro=[];ser(res instanceof Map?res:new Map(),ro,cp.mapRef);W.set(rn,ro);
+      const fx=W.stream(`/Type /XObject /Subtype /Form /BBox [${bx.map(f).join(' ')}] /Resources ${rn} 0 R /Filter /FlateDecode`,await deflate(body));
+      const w0=bx[2]-bx[0],h0=bx[3]-bx[1],rot=b.rot,vw=rot%180?h0:w0,vh=rot%180?w0:h0,PW=vw+2*space,PH=vh+2*space,tx=space,ty=space;
+      const [x0,y0,x1,y1]=bx;let M=rot===90?[0,-1,1,0,-y0,x1]:rot===180?[-1,0,0,-1,x1,y1]:rot===270?[0,1,-1,0,y1,-x0]:[1,0,0,1,-x0,-y0];
+      let sc=1,ox=tx,oy=ty;if(fill==='scale'&&bleed>0){sc=Math.max((vw+2*bleed)/vw,(vh+2*bleed)/vh);ox=tx-(vw*sc-vw)/2;oy=ty-(vh*sc-vh)/2;}
+      M=[M[0]*sc,M[1]*sc,M[2]*sc,M[3]*sc,M[4]*sc+ox,M[5]*sc+oy];
+      let t=`q ${f(tx-bleed)} ${f(ty-bleed)} ${f(vw+2*bleed)} ${f(vh+2*bleed)} re W n q ${M.map(f).join(' ')} cm /P Do Q Q\n`;
+      t+='q 0.25 w 1 1 1 1 K 1 1 1 1 k\n';const L=5*MM,gap=bleed+2*MM;
+      if(crop){for(const [cx,cy,sx,sy] of [[tx,ty,-1,-1],[tx+vw,ty,1,-1],[tx,ty+vh,-1,1],[tx+vw,ty+vh,1,1]]){t+=`${f(cx+sx*gap)} ${f(cy)} m ${f(cx+sx*(gap+L))} ${f(cy)} l S ${f(cx)} ${f(cy+sy*gap)} m ${f(cx)} ${f(cy+sy*(gap+L))} l S\n`;}}
+      if(reg){const r=2.2*MM,dd=gap+L/2+.6*MM;for(const [cx,cy] of [[tx+vw/2,ty-dd],[tx+vw/2,ty+vh+dd],[tx-dd,ty+vh/2],[tx+vw+dd,ty+vh/2]]){const k=.5523*r;
+        t+=`${f(cx+r)} ${f(cy)} m ${f(cx+r)} ${f(cy+k)} ${f(cx+k)} ${f(cy+r)} ${f(cx)} ${f(cy+r)} c ${f(cx-k)} ${f(cy+r)} ${f(cx-r)} ${f(cy+k)} ${f(cx-r)} ${f(cy)} c ${f(cx-r)} ${f(cy-k)} ${f(cx-k)} ${f(cy-r)} ${f(cx)} ${f(cy-r)} c ${f(cx+k)} ${f(cy-r)} ${f(cx+r)} ${f(cy-k)} ${f(cx+r)} ${f(cy)} c S ${f(cx-r*1.5)} ${f(cy)} m ${f(cx+r*1.5)} ${f(cy)} l S ${f(cx)} ${f(cy-r*1.5)} m ${f(cx)} ${f(cy+r*1.5)} l S\n`;}}
+      t+='Q\n';
+      if(bars){const s=Math.min(4.5*MM,(vw*.6)/12),y=ty+vh+gap+.5*MM,x=tx+vw/2-s*6-s*4;const C=[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1],[1,1,0,0],[0,1,1,0],[1,0,1,0],[0,0,0,.75],[0,0,0,.5],[0,0,0,.25]];
+        if(x>tx+5*MM||vw>=60*MM){C.forEach((c,i)=>{t+=`${c.map(f).join(' ')} k ${f(tx+vw*.18+i*s)} ${f(y)} ${f(s)} ${f(s)} re f\n`;});}}
+      if(info){const txt=`Raby PDF  page ${idx}/${doc.pages.length}  ${date}  trim ${Math.round(vw/MM)}x${Math.round(vh/MM)} mm  bleed ${+(bleed/MM).toFixed(1)} mm`;t+=`BT /F1 6 Tf 1 1 1 1 k ${f(tx)} ${f(Math.max(2,ty-gap-L-3*MM))} Td (${txt}) Tj ET\n`;}
+      const cn=await zStream(W,t);
+      pn.push(W.add([`<< /Type /Page /Parent ${pagesNum} 0 R /MediaBox [0 0 ${f(PW)} ${f(PH)}] /TrimBox [${f(tx)} ${f(ty)} ${f(tx+vw)} ${f(ty+vh)}] /BleedBox [${f(tx-bleed)} ${f(ty-bleed)} ${f(tx+vw+bleed)} ${f(ty+vh+bleed)}] /Resources << /XObject << /P ${fx} 0 R >> /Font << /F1 ${font} 0 R >> >> /Contents ${cn} 0 R >>`]));}
+    await cp.flush();W.set(pagesNum,[`<< /Type /Pages /Kids [${pn.map(n=>n+' 0 R').join(' ')}] /Count ${pn.length} >>`]);
+    const cat=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R >>`]),inf=W.add(['<< /Producer (Raby PDF) >>']);const out=W.build(cat,inf);out.pages=pn.length;out.bleed=+(bleed/MM).toFixed(2);out.fill=fill;return out;}
+  function pagesArg(v){if(v==null||v==='all')return A.items;if(v==='selected')return A.items.filter(it=>A.sel.has(it.id));const n=A.items.length,ids=new Set();String(v).split(/[,，]/).forEach(p=>{const q=p.trim().split('-').map(x=>x==='end'?n:+x);if(q.length>1){for(let i=q[0];i<=q[1];i++)ids.add(i-1);}else if(q[0])ids.add(q[0]-1);});return [...ids].filter(i=>i>=0&&i<n).sort((a,b)=>a-b).map(i=>A.items[i]);}
+  window.pdfPrintMarks=marks;
+  reg('export.printMarks','加印刷標記：裁切線、對位標記、色彩導表、頁面資訊、出血（做一份新的 PDF 給印刷廠，原本的不改）','bleed（公釐，預設 3）, fill（none＝出血區照原本、scale＝內容放大蓋滿出血）, crop, reg, bars, info（true／false）, pages, name, noDownload',async a=>{a=a||{};const b=await marks(a);if(!a.noDownload)download(b,(a.name||((A.files&&A.files[0]&&A.files[0].name||'raby').replace(/\.pdf$/i,'')+'-印刷標記'))+'.pdf');return{nocommit:true,result:{pages:b.pages,bleed:b.bleed,fill:b.fill,bytes:b.size}};});
+  const KEY='raby_pdf_marks';const cfg=()=>{try{return Object.assign({bleed:3,fill:'none',crop:true,reg:true,bars:true,info:true},JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return{bleed:3,fill:'none',crop:true,reg:true,bars:true,info:true};}};
+  function dlg(){if(!A.items.length)return toast('請先加入 PDF');const c=cfg(),d=document.createElement('dialog');d.className='pmDlg';d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:16px;padding:16px 18px;min-width:360px';
+    d.innerHTML=`<h3 style="margin:0 0 8px">印刷標記</h3><div style="font-size:12px;color:var(--mut,#999);margin-bottom:8px">做一份新的 PDF 給印刷廠（原本的不會改）：紙張會變大，四邊多出裁切線和標記，成品尺寸寫在 TrimBox。</div>
+    <div class="row"><label>出血 <input data-k="bleed" type="number" min="0" max="10" step="0.5" style="width:56px"> 公釐</label> <label>出血區 <select data-k="fill"><option value="none">照原本（頁面外沒東西就是白的）</option><option value="scale">內容稍微放大蓋滿</option></select></label></div>
+    <div class="row" style="display:flex;flex-wrap:wrap;gap:10px"><label class="chk"><input data-k="crop" type="checkbox"> 裁切線</label><label class="chk"><input data-k="reg" type="checkbox"> 對位標記</label><label class="chk"><input data-k="bars" type="checkbox"> 色彩導表</label><label class="chk"><input data-k="info" type="checkbox"> 頁面資訊</label></div>
+    <div style="font-size:12px;color:var(--mut,#999);margin:6px 0">「放大蓋滿」會把每頁邊緣裁掉出血那幾公釐，靠邊的字要留好安全距離。原本的連結、留言不會帶過去。</div><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">做成 PDF</button></div>`;
+    d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;if(e.type==='checkbox')e.checked=!!c[k];else e.value=c[k];});
+    d.querySelector('[data-x]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());
+    d.querySelector('[data-ok]').onclick=async()=>{const o={};d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;o[k]=e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value;});try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}
+      const ok=d.querySelector('[data-ok]');ok.disabled=true;ok.textContent='製作中…';try{const r=await CMDS['export.printMarks'].run(o);toast(`已做好 ${r.result.pages} 頁，出血 ${r.result.bleed} 公釐`);d.close();}catch(e){toast(e.message);ok.disabled=false;ok.textContent='做成 PDF';}};
+    document.body.append(d);d.showModal();}
+  window.pdfPrintMarks.ui=dlg;
+  const ref=document.getElementById('bImpose')||document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bMarks';b.textContent='印刷標記';b.title='加裁切線、對位標記、色彩導表、出血，給印刷廠用';b.className=ref.className;b.onclick=dlg;ref.after(b);}
+})();
