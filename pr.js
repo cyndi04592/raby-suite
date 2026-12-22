@@ -1994,3 +1994,54 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);const c=P.clips.find(x=>x.id===P.sel);if(c&&c.mc){const B=document.getElementById('props');if(B){const box=document.createElement('div');box.className='mcBox';const h=document.createElement('h4');h.textContent='多機位：換成別台';box.append(h);const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px';
       c.mc.ang.forEach((g,i)=>{const x=document.createElement('button');x.textContent=(i+1)+' '+g.name;if(i===c.mc.a)x.className='pri';x.title='Ctrl+'+(i+1);x.onclick=()=>{try{switchAngle(c,i);commit();}catch(e){toast(e.message);}};row.append(x);});box.append(row);B.insertBefore(box,B.children[1]||null);}}return r;};
 })();
+/* v162 配樂自動配長度（像「重新混音」的做法）：背景音樂太長或太短時，在拍點上找兩個「聽起來很像」的地方，
+   中間那段拿掉（太長）或往回跳重複一段（太短），接點用聲音交叉淡化（v110 的 axf），前奏和結尾保留。
+   特徵：解碼後降到約 11kHz，每個拍點前後各 4 個半拍的 16 段頻帶能量（自己寫的 FFT 1024），兩個拍點的相似度＝餘弦；
+   同一小節位置（差 4 拍的倍數）加分、跟目標長度差越多扣分。最後還差一點就剪尾巴＋淡出。 */
+(function(){
+  function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}}
+    for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr;}}}}
+  const NB=16,N=1024;
+  function monoOf(buf){const sr=buf.sampleRate,d=Math.max(1,Math.round(sr/11025)),n=Math.floor(buf.length/d),out=new Float32Array(n),chs=[];for(let c=0;c<buf.numberOfChannels;c++)chs.push(buf.getChannelData(c));
+    for(let i=0;i<n;i++){let s=0;for(const ch of chs)for(let k=0;k<d;k++)s+=ch[i*d+k]||0;out[i]=s/(d*chs.length);}return{x:out,sr:sr/d};}
+  function bandsAt(M,t,win){const i0=Math.round(t*M.sr)-N/2,re=new Float32Array(N),im=new Float32Array(N);for(let i=0;i<N;i++){const v=M.x[i0+i]||0;re[i]=v*win[i];}fft(re,im);
+    const f=new Float32Array(NB),lo=Math.log(60),hi=Math.log(5000);for(let b=0;b<NB;b++){const k0=Math.max(1,Math.floor(Math.exp(lo+(hi-lo)*b/NB)/M.sr*N)),k1=Math.max(k0+1,Math.floor(Math.exp(lo+(hi-lo)*(b+1)/NB)/M.sr*N));let s=0;for(let k=k0;k<k1&&k<N/2;k++)s+=Math.hypot(re[k],im[k]);f[b]=Math.log1p(s/(k1-k0)*10);}return f;}
+  async function analyze(m){if(m._rmx)return m._rmx;const buf=await decodeAudioOf(m);if(!buf)throw new Error('讀不到這段聲音');const M=monoOf(buf),D=buf.duration;
+    const bt=beatsOf(m),step=bt&&bt.step>.25&&bt.step<1.5?bt.step:.5,first=bt?bt.first%step:0;const beats=[];for(let t=first;t<D;t+=step)beats.push(t);
+    const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));
+    const half=step/2,ctx=beats.map(t=>{const v=new Float32Array(NB*8);for(let j=-4;j<4;j++)v.set(bandsAt(M,t+j*half+half/2,win),(j+4)*NB);let s=0;for(const q of v)s+=q*q;s=Math.sqrt(s)||1;for(let i=0;i<v.length;i++)v[i]/=s;return v;});
+    const rms=beats.map(t=>{let s=0;const i0=Math.round(t*M.sr),n=Math.round(step*M.sr);for(let i=0;i<n;i++){const v=M.x[i0+i]||0;s+=v*v;}return Math.sqrt(s/n);});
+    return m._rmx={beats,step,ctx,rms,D,bpm:bt?bt.bpm:0};}
+  const dot=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s;};
+  /* 找最好的一個接點：short＝要拿掉 need 秒；回傳 {a,b,sim,excess} */
+  function bestPair(A,from,to,need,shorten,keep){const B=A.beats,st=A.step;let best=null;const need0=need;
+    for(let i=0;i<B.length;i++){const a=B[i];if(a<from+keep||a>to-keep)continue;
+      if(shorten){for(let j=i+1;j<B.length;j++){const b=B[j],R=b-a;if(R<need0-Math.max(8,4*st))continue;if(R>need0+1e-6)break;if(b>to-keep)break;/* 拿掉的比需要的少一點，剩下的從尾巴剪掉淡出 */
+          const sim=dot(A.ctx[i],A.ctx[j]),bar=(j-i)%4===0?.04:0,lv=Math.abs(A.rms[i]-A.rms[j])/(Math.max(A.rms[i],A.rms[j])||1),sc=sim+bar-.012*(need0-R)-.1*lv;if(!best||sc>best.sc)best={a,b,sim,sc,excess:need0-R};}}
+      else{for(let j=i-1;j>=0;j--){const b=B[j],R=a-b;if(R<1.5)continue;if(b<from+keep)break;const n=Math.ceil(need0/R-1e-9);if(n>6)continue;
+          const sim=dot(A.ctx[i],A.ctx[j]),bar=(i-j)%4===0?.04:0,lv=Math.abs(A.rms[i]-A.rms[j])/(Math.max(A.rms[i],A.rms[j])||1),ex=n*R-need0,sc=sim+bar-.012*ex-.1*lv-.01*n;if(!best||sc>best.sc)best={a:b,b:a,sim,sc,excess:ex,n};}}}
+    return best;}
+  async function remix(c,o){o=o||{};if(!c)throw new Error('先點選一段音樂');if(kindOf(c)!=='a'&&!(mediaOf(c)&&mediaOf(c).kind==='audio'))throw new Error('要選聲音（音樂）片段');if(trackLocked(c))throw new Error('這條軌道鎖住了');
+    if(Math.abs((c.speed||1)-1)>1e-3)throw new Error('速度要是 1 倍才能自動配長度');const m=mediaOf(c);if(!m)throw new Error('找不到素材');
+    const T=o.dur!=null?+o.dur:(()=>{const v=P.clips.filter(k=>k!==c&&k.track==='V1'&&!k.nest);const e=(v.length?v:P.clips.filter(k=>k!==c&&kindOf(k)==='v')).reduce((a,k)=>Math.max(a,k.start+k.dur),0);return e-c.start;})();
+    if(!(T>3))throw new Error('目標長度太短（至少 3 秒），或影片 1 上沒有影片');
+    const A=await analyze(m),from=c.in,end=A.D,avail=end-from,keep=Math.min(6,T*.2);let pieces,info;
+    if(Math.abs(avail-T)<.05){pieces=[[from,end]];info={how:'same'};}
+    else if(avail>T){const need=avail-T;const p=bestPair(A,from,end,need,true,keep);
+      if(!p||need<A.step){pieces=[[from,from+T]];info={how:'trim'};}else{pieces=[[from,p.a],[p.b,end]];info={how:'cut',sim:p.sim,at:[p.a,p.b]};}}
+    else{const need=T-avail;const p=bestPair(A,from,end,need,false,Math.min(6,avail*.15));/* 重複的段落不要包到前奏、結尾 */if(!p)throw new Error('找不到可以重複的段落（音樂太短或太亂）');
+      pieces=[[from,p.b]];for(let k=0;k<p.n;k++)pieces.push([p.a,k===p.n-1?end:p.b]);info={how:'loop',sim:p.sim,at:[p.a,p.b],n:p.n};}
+    // 照順序排起來，最後剪到 T
+    let t=c.start;const out=[];for(const[s,e]of pieces){if(t-c.start>=T-1e-3)break;const d=Math.min(e-s,T-(t-c.start));out.push({s,d,t});t+=d;}
+    const span=[c.start,c.start+T],clash=P.clips.some(k=>k!==c&&!k.nest&&k.track===c.track&&k.start<span[1]-.03&&k.start+k.dur>span[0]+.03&&!(k.remix&&k.remix===c.remix));if(clash)throw new Error('這條軌道後面有別的片段，先挪開或換一條軌道');
+    if(c.remix)P.clips=P.clips.filter(k=>k===c||k.remix!==c.remix);
+    const g=uid++,tailFade=out.length&&(out[out.length-1].s+out[out.length-1].d<end-.05);
+    out.forEach((p,i)=>{const k=i?cpClip(c):c;if(i){k.id=uid++;P.clips.push(k);}k.start=Math.round(p.t*1000)/1000;k.in=p.s;k.dur=Math.round(p.d*1000)/1000;k.remix=g;k.fadeIn=i?0:c.fadeIn||0;k.fadeOut=0;if(i)k.axf=Math.min(.35,A.step*.75);else delete k.axf;});
+    const last=out.length?P.clips.find(k=>k.remix===g&&Math.abs(k.start-out[out.length-1].t)<1e-3):c;if(last&&tailFade)last.fadeOut=Math.min(2,last.dur*.5);
+    return{target:Math.round(T*100)/100,parts:out.length,how:info.how,bpm:A.bpm,similarity:info.sim!=null?Math.round(info.sim*1000)/1000:null,cut:info.at?info.at.map(v=>Math.round(v*100)/100):null,repeats:info.n||0};}
+  window.prRemix=remix;
+  reg('audio.remix','配樂自動配長度：在拍點上找聽起來很像的地方，拿掉中間或重複一段，讓音樂剛好跟影片一樣長（前奏、結尾保留）','clip（預設選取的音樂）, dur（目標秒數，預設到影片 1 結尾）',async a=>{const r=await remix(cmdClip(a),a);commit();return r;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||kindOf(c)!=='a')return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
+    const b=uiBtn('音樂自動配長度',async()=>{toast('分析音樂中…');try{const r=await remix(c);commit();buildProps();toast(r.how==='cut'?`已拿掉中間一段（${R(r.cut[0])}→${R(r.cut[1])} 秒），音樂剛好 ${R(r.target)} 秒`:r.how==='loop'?`已重複中間一段 ${r.repeats} 次，音樂剛好 ${R(r.target)} 秒`:r.how==='trim'?`只差一點，直接剪尾巴並淡出（${R(r.target)} 秒）`:'長度本來就一樣');}catch(e){toast(e.message);}});
+    b.id='bRemix';b.title='音樂太長或太短時，在拍點上找聽起來一樣的地方接起來，跟影片 1 一起結束';sec.append(uiRow('',b));};
+})();
