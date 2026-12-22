@@ -4238,3 +4238,27 @@ var aiThread=(function(){
   window.aiRoundTrip={openRT,sendBack};
   reg('roundtrip.send','把目前的畫板送回 PS 更新那個向量物件（只有從 PS「在 AI 中編輯」打開時能用）','',async()=>{await sendBack();return{nocommit:true,result:true};});
 })();
+
+/* v412 AI 裡的照片送到 PS 修圖（仿製、去背…），修完送回 AI 換掉那張圖（位置、大小照舊） */
+(function(){
+  let ch=null;try{ch=new BroadcastChannel('raby-rt');}catch(_){}
+  const toBlob=href=>fetch(href).then(r=>r.blob());
+  async function editInPS(o){if(!o||o.type!=='image')throw new Error('請先選一張圖片');if(Lk(o))throw new Error('這張圖片鎖住了');
+    const m=/^data:image\/(\w+)/.exec(o.href),ty=m?'image/'+m[1]:'image/jpeg',ext=/png/.test(ty)?'png':/webp/.test(ty)?'webp':'jpg';
+    return rabyHandoff.send('ps.html',toBlob(o.href),(o.name||'圖片')+'.'+ext,{rt:{obj:o.id,name:o.name||'圖片',from:'ai',type:ty}});}
+  function dims(u){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res([i.naturalWidth,i.naturalHeight]);i.onerror=()=>rej(new Error('讀不到圖片'));i.src=u;});}
+  async function replace(id,href){const o=byId(+id);if(!o||o.type!=='image')throw new Error('找不到原本那張圖片（被刪掉了？）');const[w,h]=await dims(href);
+    const ow=o.w,oh=o.h,cx=o.x+o.w/2,cy=o.y+o.h/2,a0=ow/oh,a1=w/h;
+    if(Math.abs(a0-a1)/a0>0.01){o.h=o.w/a1;o.y=cy-o.h/2;}o.href=href;S._lbl='從 PS 更新圖片';commit();render();buildProps();return{w:Math.round(o.w),h:Math.round(o.h),px:[w,h]};}
+  if(ch)ch.addEventListener('message',async e=>{const d=e.data||{};if(d.t!=='img'||d.to!=='ai')return;if(!byId(+d.obj))return;
+    try{await replace(d.obj,d.href);ch.postMessage({t:'ack',id:d.id});toast('PS 修好的圖片已經換上');}catch(er){ch.postMessage({t:'nack',id:d.id,msg:er.message});toast(er.message);}});
+  svg.addEventListener('dblclick',e=>{if(S.tool!=='select')return;const t=(document.elementFromPoint(e.clientX,e.clientY)||e.target).closest('[data-id]');const o=t&&byId(+t.dataset.id);if(!o||o.type!=='image'||Lk(o)||(o.g&&!S.inGrp))return;
+    e.stopImmediatePropagation();editInPS(o).catch(er=>toast(er.message));},true);
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs();if(l.length!==1||l[0].type!=='image')return;const P=$('#props');
+    const b=el('div','btns');const bt=uiBtn('送到 PS 修圖…',()=>editInPS(l[0]).catch(er=>toast(er.message)),'在 PS 打開這張照片（仿製、修補、去背、調色），修完按「完成，送回 AI」就會換上');bt.id='bEditPS';b.append(bt);
+    const box=el('div');box.append(el('h4','','用 PS 修這張照片'),b);const h=[...P.querySelectorAll('h4')].find(x=>/裁切影像/.test(x.textContent));if(h)P.insertBefore(box,h.parentNode);else P.append(box);};
+  const M=MENUS.find(m=>m[0]==='物件');if(M)M[1].push(['送到 PS 修圖（照片）…','',()=>{const l=selObjs();editInPS(l.length===1?l[0]:null).catch(er=>toast(er.message));}]);
+  window.aiPhotoRT={editInPS,replace};
+  reg('image.editInPS','把選取的照片送到 PS 修圖，修完自動換回來','object（圖片 id，不給＝選取的）',async a=>{const o=a&&a.object!=null?byId(+a.object):selObjs()[0];await editInPS(o);return{nocommit:true,result:true};});
+  reg('image.replaceFromPS','用另一張圖換掉這張圖片（位置、寬度照舊）','object、href（dataURL 或網址）',async a=>({nocommit:true,result:await replace(a.object,a.href)}));
+})();

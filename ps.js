@@ -5365,3 +5365,28 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   reg('layer.editInAI','在 AI 中編輯這個向量物件（開新分頁）','layer',a=>{editInAI(tgt(a));return{nocommit:true,result:true};});
   reg('layer.vectorToPixels','向量物件轉成一般圖片','layer',a=>{rasterize(tgt(a));return{nocommit:true,result:true};});
 })();
+
+/* v412 從 AI 送來修的照片：PS 開成這張照片的文件，修完「完成，送回 AI」 */
+(function(){
+  let ch=null;try{ch=new BroadcastChannel('raby-rt');}catch(_){}
+  let RT=null;
+  const _ss=scheduleSave;scheduleSave=function(){if(RT)return;return _ss.apply(this,arguments);};
+  const bar=document.createElement('div');bar.id='psRtBar';bar.style.cssText='position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:10px;background:#3a2400;color:#ffc078;border:1px solid #8a5a00;border-radius:12px;padding:6px 12px;font-size:13px;box-shadow:0 4px 18px #0008';
+  bar.innerHTML='<span class="t"></span><button class="ok pri">完成，送回 AI</button><button class="no">不送了</button>';document.body.append(bar);
+  function loadImg(f){return new Promise((res,rej)=>{const u=URL.createObjectURL(f),i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('讀不到圖片'));i.src=u;});}
+  async function open(f,rt){const img=await loadImg(f),w=img.naturalWidth,h=img.naturalHeight;RT=rt;
+    S.noWelcome=true;S.savedSels=[];S.doc={w,h,bg:'#ffffff',bgOn:false,user:true};S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();hist=[];hi=-1;
+    addImage(img,rt.name||'照片');S.doc={...S.doc,w,h};const l=sel();if(l){l.x=w/2;l.y=h/2;l.w=w;l.h=h;}S._lbl='開啟 AI 的照片';commit();showWelcome();buildProps();fit();
+    bar.querySelector('.t').textContent='正在修 AI 的照片「'+(rt.name||'')+'」（這個分頁不會自動存檔）';bar.style.display='flex';return{w,h};}
+  function hasAlpha(c){const k=Math.min(1,400/Math.max(c.width,c.height)),t=mk(Math.max(1,c.width*k|0),Math.max(1,c.height*k|0));t.getContext('2d').drawImage(c,0,0,t.width,t.height);const d=t.getContext('2d').getImageData(0,0,t.width,t.height).data;for(let i=3;i<d.length;i+=4)if(d[i]<250)return true;return false;}
+  async function sendBack(){if(!RT)throw new Error('這個分頁不是從 AI 打開的');if(!ch)throw new Error('瀏覽器不支援分頁之間傳送');
+    const c=mk(S.doc.w,S.doc.h);renderDoc(c,1);const a=hasAlpha(c)||/png/.test(RT.type||'');const href=c.toDataURL(a?'image/png':'image/jpeg',.93),id=Date.now()+'_'+Math.random();
+    return new Promise((res,rej)=>{const t=setTimeout(()=>{ch.removeEventListener('message',on);rej(new Error('AI 的分頁沒有回應（是不是關掉了？）'));},4000);
+      const on=e=>{const d=e.data||{};if(d.id!==id)return;clearTimeout(t);ch.removeEventListener('message',on);if(d.t==='ack')res({png:a,w:c.width,h:c.height});else rej(new Error(d.msg||'AI 沒有收下'));};
+      ch.addEventListener('message',on);ch.postMessage({t:'img',to:'ai',obj:RT.obj,href,id});});}
+  bar.querySelector('.ok').onclick=async()=>{try{await sendBack();toast('已送回 AI');RT=null;bar.style.display='none';setTimeout(()=>{try{window.close();}catch(_){}},600);}catch(e){toast(e.message);}};
+  bar.querySelector('.no').onclick=async()=>{if(!(await rabyConfirm('不送回 AI？這裡修的不會保留')))return;RT=null;bar.style.display='none';try{window.close();}catch(_){}};
+  const _im=window.RABY_IMPORT;window.RABY_IMPORT=function(f,meta){if(meta&&meta.rt&&meta.rt.from==='ai')return open(f,meta.rt);return _im.apply(this,arguments);};
+  window.psPhotoRT={open,sendBack,get rt(){return RT;}};
+  reg('roundtrip.sendToAI','把修好的照片送回 AI（只有從 AI「送到 PS 修圖」打開時能用）','',async()=>({nocommit:true,result:await sendBack()}));
+})();

@@ -22,7 +22,7 @@
   const put=async v=>{const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('box','readwrite');t.objectStore('box').put(v,'item');t.oncomplete=res;t.onerror=()=>rej(t.error);});};
   const take=async()=>{const d=await idb();return new Promise(res=>{const t=d.transaction('box','readwrite'),st=t.objectStore('box'),g=st.get('item');g.onsuccess=()=>{const v=g.result;if(v&&v.target===here&&Date.now()-v.ts<600000){st.delete('item');res(v);}else res(null);};g.onerror=()=>res(null);});};
   /* v411：直接把檔案（加上說明 meta）送到另一個工具的新分頁，給「在 AI 中編輯」這種來回編輯用 */
-  window.rabyHandoff={send:async(href,blob,name,meta)=>{const w=window.open('about:blank','_blank');try{await put({target:href,blob,name,meta:meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;return true;}catch(e){if(w)w.close();throw e;}}};
+  window.rabyHandoff={send:async(href,blob,name,meta)=>{const w=window.open('about:blank','_blank');try{await put({target:href,blob:await blob,name,meta:meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;return true;}catch(e){if(w)w.close();throw e;}}};
   const ACCEPT={'ps.html':['image'],'lr.html':['image'],'ai.html':['image'],'ae.html':['image'],'pr.html':['image','video','audio'],'pdf.html':['image','pdf']};
   const say=m=>{if(typeof window.toast==='function')window.toast(m);};
   window.addEventListener('load',async()=>{
