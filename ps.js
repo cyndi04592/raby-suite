@@ -758,7 +758,7 @@ function selTools(P){P.append(el('h4','','選取工具'));let b=el('div','btns')
     b.append(uiBtn('擴大',go('grow'),'選取範圍往外長一圈'),uiBtn('縮小',go('shrink'),'選取範圍往內縮一圈'),uiBtn('羽化',go('feather'),'邊緣變柔，清除、填色、做遮罩時會自然淡出'),uiBtn('平滑',go('smooth'),'把鋸齒和小凹凸磨順'),uiBtn('存起來',()=>{try{selSave();}catch(e){toast(e.message);}},'存下這個選取範圍，之後可以再載入'),uiBtn('描邊',strokeSelUI,'沿著選取範圍的邊畫一圈線（放在新圖層）'));P.append(b);}
   if(S.savedSels.length){const b2=el('div','btns');S.savedSels.forEach((s,i)=>b2.append(uiBtn('載入：'+s.name,()=>{try{selLoad(i);}catch(e){toast(e.message);}})));P.append(b2);}}
 function selSection(P){selTools(P);if(!S.selA)return;P.append(el('h4','','選取範圍'));const b=el('div','btns');
-  b.append(uiBtn('清除內容',selErase,'Delete'),uiBtn('填入顏色',selFill,'Alt+Delete'),uiBtn('複製成新圖層',()=>selToLayer(false),'Ctrl+J'),uiBtn('剪下成新圖層',()=>selToLayer(true)),uiBtn('反轉選取',()=>{S.selA.inv=!S.selA.inv;dirtyView=true;},'Ctrl+Shift+I'),uiBtn('裁切到選取',selCrop),uiBtn('移除圈起來的東西',()=>quickDo('image.repair',{},'已用周圍的顏色補上。背景單純的效果最好，花紋複雜的地方會糊'),'把選取範圍裡的雜物抹掉，用周圍補上'),uiBtn('只顯示選取範圍（遮罩）',maskFromSel,'不會真的刪掉像素，之後還能改'),uiBtn('取消選取',selNone,'Ctrl+D'));P.append(b);}
+  b.append(uiBtn('清除內容',selErase,'Delete'),uiBtn('填入顏色',selFill,'Alt+Delete'),uiBtn('複製成新圖層',()=>selToLayer(false),'Ctrl+J'),uiBtn('剪下成新圖層',()=>selToLayer(true)),uiBtn('反轉選取',()=>{S.selA.inv=!S.selA.inv;dirtyView=true;},'Ctrl+Shift+I'),uiBtn('裁切到選取',selCrop),uiBtn('移除圈起來的東西',()=>{toast('正在從附近找相像的紋理…');setTimeout(()=>quickDo('image.repair',{},'已從附近找相像的紋理補上（不是 AI）。不滿意可以按復原，圈小一點再試'),40);},'把選取範圍裡的雜物抹掉，用周圍補上'),uiBtn('只顯示選取範圍（遮罩）',maskFromSel,'不會真的刪掉像素，之後還能改'),uiBtn('取消選取',selNone,'Ctrl+D'));P.append(b);}
 
 /* ---------- 工具與指標 ---------- */
 function setTool(t){S.tool=t;if(t!=='crop')S.crop=null;$('#cropBar').style.display=S.crop?'':'none';document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
@@ -1141,7 +1141,7 @@ const prandPS=i=>{const v=Math.sin(i*12.9898)*43758.5453;return v-Math.floor(v);
 function quickDo(id,args,msg){try{runCmd(id,args);commit();buildProps();if(msg)toast(msg);}catch(e){toast(e.message);}}
 function enhanceSection(P,l){P.append(el('h4','','快速修圖'));const b=el('div','btns');b.append(uiBtn('一鍵變好看',()=>quickDo('adjust.auto',{},'已自動調整亮度和對比，下面的滑桿還能再微調'),'自動調亮度、對比、鮮豔度，不會改到原圖，可以再調回來'),
   uiBtn('色調配成下面那層',()=>quickDo('image.matchColors',{},'已把色調配成跟下面那層接近。不滿意按復原'),'合成時用：讓這張圖的顏色跟下面那張看起來像同一個場景'),
-  uiBtn('移除圈起來的東西',()=>quickDo('image.repair',{},'已用周圍的顏色補上。背景單純的效果最好，花紋複雜的地方會糊'),'先用框選或套索把雜物圈起來，再按這裡'));P.append(b);}
+  uiBtn('移除圈起來的東西',()=>{toast('正在從附近找相像的紋理…');setTimeout(()=>quickDo('image.repair',{},'已從附近找相像的紋理補上（不是 AI）。不滿意可以按復原，圈小一點再試'),40);},'先用框選或套索把雜物圈起來，再按這裡'));P.append(b);}
 /* ---------- 指令系統：畫面按鈕、AI、外部程式都走同一套指令 ---------- */
 const CMDS={};
 function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
@@ -1195,7 +1195,7 @@ reg('canvas.relayout','改尺寸並重新排版','w, h（像素）：東西依�
 reg('canvas.resize','改畫布尺寸','w, h（像素）, scale（true 表示圖層一起縮放）',a=>{const w=num(a.w,16,8000,S.doc.w),h=num(a.h,16,8000,S.doc.h);if(a.scale)scaleDoc(w/S.doc.w);else{const dx=(w-S.doc.w)/2,dy=(h-S.doc.h)/2;S.layers.forEach(l=>{l.x+=dx;l.y+=dy;});S.doc.w=Math.round(w);S.doc.h=Math.round(h);}});
 reg('adjust.auto','一鍵自動調整圖片的亮度、對比、鮮豔度（不改原圖，可再調）','layer',a=>autoFix(cmdLayer(a)));
 reg('image.matchColors','把圖片的色調配成跟另一個圖層接近（合成用）','layer, to（參考圖層 id，不填就用下面那一層）',a=>{const l=cmdLayer(a),i=S.layers.indexOf(l),ref=a.to!=null?(S.layers.find(x=>x.id===+a.to)||S.layers.find(x=>x.name===a.to)):S.layers[i-1];if(!ref)throw new Error('下面沒有別的圖層可以參考');matchColors(l,ref);});
-reg('image.repair','把目前選取範圍裡的東西抹掉，用周圍的顏色補上（背景單純才自然）','layer',a=>{repairSel(cmdLayer(a));});
+reg('image.repair','把目前選取範圍裡的東西抹掉，從附近找相像的紋理拼上（不是 AI，大範圍或主體被切掉時可能不自然）','layer',a=>{repairSel(cmdLayer(a));});
 reg('mask.fromSelection','用目前的選取範圍替選取的圖層做遮罩（沒有選取範圍就加一個全顯示的遮罩）','無',()=>maskFromSel());
 reg('mask.invert','反轉選取圖層的遮罩','無',()=>maskInvert());
 reg('mask.remove','刪除選取圖層的遮罩','無',()=>maskRemove());
@@ -1657,7 +1657,7 @@ function lineShape(x,l,pad){const lw=Math.max(1,l.lw||6),cy=pad+l.h/2,hl=l.arrow
     const mk2=/\(([^)]+)\)/.exec(tip);if(mk2)b.append(el('i','kb',mk2[1]));b.onclick=()=>{setTool(t);toast(hint);};prev?prev.after(b):tb.append(b);prev=b;});})();
 (function(){const T=[['clone','仿製印章 (S)','<path d="M8 3.5h4v4.5h-4zM6.5 8h7l1 3.5h-9zM5 13h10v3H5z"/>','仿製','先按住 Alt 點一下要複製的地方，再在要蓋掉的地方刷（大小、硬度用筆刷的設定）'],
     ['heal','修復筆刷 (Shift+J)','<path d="M4 12.5l8.5-8.5 3.5 3.5-8.5 8.5z"/><path d="M8 8.5l3.5 3.5M9.5 7l.01 0M11 8.5l.01 0"/>','修復','先按住 Alt 點一下乾淨的地方，再刷過要修的地方，放開會自動配合周圍明暗'],
-    ['spot','污點修復 (J)','<path d="M4 12.5l8.5-8.5 3.5 3.5-8.5 8.5z"/><circle cx="15.5" cy="15.5" r="1.6"/>','污點','直接刷過斑點、雜物，放開就用周圍顏色補上（不是 AI，花紋複雜的地方會糊）']];
+    ['spot','污點修復 (J)','<path d="M4 12.5l8.5-8.5 3.5 3.5-8.5 8.5z"/><circle cx="15.5" cy="15.5" r="1.6"/>','污點','直接刷過斑點、雜物，放開就從附近找相像的紋理補上（不是 AI）']];
   const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="eraser"]');let prev=after;
   T.forEach(([t,tip,ic,lab,hint])=>{TOOLS.push([t,'',tip]);ICON[t]=ic;LABEL[t]=lab;if(typeof HINTS!=='undefined')HINTS[t]=hint;if(!tb)return;const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>'+lab+'</span>';b.dataset.t=t;b.title=tip+'：'+hint;b.setAttribute('aria-label',tip);
     const mk2=/\(([^)]+)\)/.exec(tip);if(mk2)b.append(el('i','kb',mk2[1]));b.onclick=()=>{setTool(t);toast(hint);};prev?prev.after(b):tb.append(b);prev=b;});
@@ -1680,7 +1680,7 @@ function lineShape(x,l,pad){const lw=Math.max(1,l.lw||6),cy=pad+l.h/2,hl=l.arrow
 })();
 reg('image.clone','仿製：把圖片某一塊複製到另一個地方（像仿製印章刷一筆）','layer, from:{x,y}, to:{x,y}（畫布像素）, size, heal（true＝自動配合周圍明暗）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');
   const f=docToBmp(l,a.from||{}),t=docToBmp(l,a.to||{});const base=l.bmp;l.bmp=cloneCv(base);const s0=S.brush.size;if(a.size)S.brush.size=+a.size;try{const st={l,base,pts:[t],off:{x:f.x-t.x,y:f.y-t.y}};paintClone(st);if(a.heal)healFinish(st);}finally{S.brush.size=s0;}});
-reg('image.spotHeal','污點修復：把一個圓形範圍用周圍顏色補上','layer, x, y（畫布像素）, size',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');const s0=S.brush.size;if(a.size)S.brush.size=+a.size;try{const st={l,pts:[docToBmp(l,{x:+a.x,y:+a.y})]};repairSel(l,strokeMask(st));}finally{S.brush.size=s0;}});
+reg('image.spotHeal','污點修復：把一個圓形範圍從附近找相像的紋理補上','layer, x, y（畫布像素）, size',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');const s0=S.brush.size;if(a.size)S.brush.size=+a.size;try{const st={l,pts:[docToBmp(l,{x:+a.x,y:+a.y})]};repairSel(l,strokeMask(st));}finally{S.brush.size=s0;}});
 
 /* v41：PS 段落文字（文字工具拖一個框＝固定寬度自動換行；中文逐字、英文整字、標點不放行首）。l.bw＝框寬；拖左右控制點只改框寬；上緣固定往下長。 */
 function pLines(l){const PNOHEAD='，。、；：！？）」』】》〉,.;:!?)]}%';const raw=String(l.text||'').split('\n');if(!(l.bw>0))return raw;mctx.font=fontStr(l);setLS(mctx,l);const wd=t=>mctx.measureText(t).width,out=[];
@@ -2468,3 +2468,76 @@ var actUI=(function(){let box=null,cur=null;
   const b=document.createElement('button');b.id='bAct';b.textContent='動作';b.title='動作：錄下常做的步驟、一鍵重播、批次處理很多張（Alt+F9）';b.onclick=()=>toggle();const ref=document.getElementById('bRedo');if(ref)ref.after(b);
   addEventListener('keydown',e=>{if(e.key==='F9'&&e.altKey){e.preventDefault();toggle();}});
   return{refresh,toggle};})();
+/* v108：「移除圈起來的東西」、污點修復改成從附近找相像的紋理拼上（多層 PatchMatch＋投票，像早期內容感知填色的做法，不是 AI），
+   洞邊再用 pull-push 把亮度差補平（不會有方塊接縫）。`patchRepair(l,遮罩)`：只算洞附近（洞外擴約一個洞大小），工作範圍長邊超過 900 先縮小算再放大（大範圍會比較柔），
+   邊緣 1.5px 羽化。失敗（例如圈到整張）退回舊的周圍顏色擴散 `REPAIR_DIFFUSE`。 */
+/* 補洞（像早期 Photoshop 內容感知填色的做法，不是 AI）：多層金字塔 PatchMatch＋投票（Wexler 2007／Barnes 2009）。
+   d：RGBA（會被改），W×H，hole：Uint8Array（1＝要補）。只在洞附近找相像的小方塊來拼。 */
+function pmInpaint(d,W,H,hole,o){o=o||{};if(o.sk==null)o.sk=.1;const R=3,PS=(2*R+1);
+  // 金字塔
+  const lv=[{w:W,h:H,c:Float32Array.from(d),m:Uint8Array.from(hole)}];
+  let hmax=0;{let x0=W,y0=H,x1=-1,y1=-1;for(let i=0;i<W*H;i++)if(hole[i]){const x=i%W,y=(i/W)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}hmax=Math.max(x1-x0+1,y1-y0+1);}
+  while(hmax>10&&Math.min(lv[lv.length-1].w,lv[lv.length-1].h)>=4*PS){const a=lv[lv.length-1],w=a.w>>1,h=a.h>>1,c=new Float32Array(w*h*4),m=new Uint8Array(w*h);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){let n=0;const j=(y*w+x)*4;let hm=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const i=(2*y+dy)*a.w+2*x+dx;if(a.m[i]){hm=1;continue;}n++;for(let k=0;k<4;k++)c[j+k]+=a.c[i*4+k];}
+      if(n)for(let k=0;k<4;k++)c[j+k]/=n;m[y*w+x]=hm;}
+    lv.push({w,h,c,m});hmax>>=1;}
+  let nnx=null,nny=null,pw=0,ph=0;let seed=12345;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
+  for(let L=lv.length-1;L>=0;L--){const{w,h,c,m}=lv[L],N=w*h;
+    // 合法的來源中心：整個方塊都在圖內、沒有洞
+    const ok=new Uint8Array(N);{const rowH=new Int32Array(N);// 每列水平 PS 個內有沒有洞
+      for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++){s+=m[y*w+x];if(x>=PS)s-=m[y*w+x-PS];if(x>=PS-1)rowH[y*w+x-R]=s;}}
+      for(let x=R;x<w-R;x++){let s=0;for(let y=0;y<h;y++){s+=rowH[y*w+x];if(y>=PS)s-=rowH[(y-PS)*w+x];if(y>=PS-1&&s===0)ok[(y-R)*w+x]=1;}}}
+    const okList=[];for(let i=0;i<N;i++)if(ok[i])okList.push(i);if(okList.length<24&&!nnx){if(L===0)return null;continue;}
+    // 目標：洞擴大 R 的範圍
+    const tg=new Uint8Array(N);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(m[y*w+x])for(let dy=-R;dy<=R;dy++){const Y=y+dy;if(Y<0||Y>=h)continue;for(let dx=-R;dx<=R;dx++){const X=x+dx;if(X>=0&&X<w)tg[Y*w+X]=1;}}
+    const T=[];for(let i=0;i<N;i++)if(tg[i])T.push(i);
+    const fx=new Int32Array(N).fill(-1),fy=new Int32Array(N),fd=new Float32Array(N);
+    const dist=(px,py,qx,qy,best)=>{if(px>=R&&py>=R&&px<w-R&&py<h-R){let s=0;for(let dy=-R;dy<=R;dy++){let a=((py+dy)*w+px-R)*4,b=((qy+dy)*w+qx-R)*4;for(let k=0;k<PS;k++,a+=4,b+=4){const e0=c[a]-c[b],e1=c[a+1]-c[b+1],e2=c[a+2]-c[b+2],e3=c[a+3]-c[b+3];s+=e0*e0+e1*e1+e2*e2+e3*e3;}if(s>=best)return s;}return s;}let s=0;for(let dy=-R;dy<=R;dy++){const Y=py+dy;if(Y<0||Y>=h)continue;const qr=(qy+dy)*w;for(let dx=-R;dx<=R;dx++){const X=px+dx;if(X<0||X>=w)continue;const a=(Y*w+X)*4,b=(qr+qx+dx)*4;const e0=c[a]-c[b],e1=c[a+1]-c[b+1],e2=c[a+2]-c[b+2],e3=c[a+3]-c[b+3];s+=e0*e0+e1*e1+e2*e2+e3*e3;}if(s>=best)return s;}return s;};
+    const randOk=()=>okList[(rnd()*okList.length)|0];
+    // 起始：粗的那層放大，或隨機
+    for(const i of T){const x=i%w,y=(i/w)|0;let q=-1;if(nnx){const cx=Math.min(pw-1,x>>1),cy=Math.min(ph-1,y>>1),ci=cy*pw+cx;if(nnx[ci]>=0){const qx=Math.min(w-1-R,Math.max(R,nnx[ci]*2+(x&1))),qy=Math.min(h-1-R,Math.max(R,nny[ci]*2+(y&1)));if(ok[qy*w+qx])q=qy*w+qx;}}if(q<0)q=randOk();fx[i]=q%w;fy[i]=(q/w)|0;}
+    if(!nnx){// 最粗：洞先用周圍顏色往內長
+      const st=new Uint8Array(N);for(let i=0;i<N;i++)st[i]=m[i]?0:1;let cur=[];for(let i=0;i<N;i++)if(!st[i]){const x=i%w,y=(i/w)|0;if((x>0&&st[i-1])||(x<w-1&&st[i+1])||(y>0&&st[i-w])||(y<h-1&&st[i+w]))cur.push(i);}
+      let guard=0;while(cur.length&&guard++<4*(w+h)){const vals=cur.map(i=>{const x=i%w,y=(i/w)|0,v=[0,0,0,0];let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;const j=Y*w+X;if(st[j]!==1)continue;n++;for(let k=0;k<4;k++)v[k]+=c[j*4+k];}return n?v.map(t=>t/n):null;});
+        const nx=[];cur.forEach((i,k)=>{if(vals[k]){for(let t=0;t<4;t++)c[i*4+t]=vals[k][t];st[i]=1;}});cur.forEach(i=>{const x=i%w,y=(i/w)|0;for(const j of[x>0?i-1:-1,x<w-1?i+1:-1,y>0?i-w:-1,y<h-1?i+w:-1])if(j>=0&&st[j]===0){st[j]=2;nx.push(j);}});cur=nx.concat(cur.filter(i=>st[i]!==1));}}
+    const vote=(all)=>{const acc=new Float32Array(N*4),ws=new Float32Array(N);let s2=0,cnt=0;for(const i of T){s2+=fd[i];cnt++;}const sig=Math.max(1,s2/Math.max(1,cnt))*(o.sk||1);
+      for(const i of T){const px=i%w,py=(i/w)|0,qx=fx[i],qy=fy[i],wt=Math.exp(-fd[i]/(2*sig))+1e-6;for(let dy=-R;dy<=R;dy++){const Y=py+dy;if(Y<0||Y>=h)continue;for(let dx=-R;dx<=R;dx++){const X=px+dx;if(X<0||X>=w)continue;const t=Y*w+X;if(!m[t]&&!(all&&tg[t]))continue;const s=((qy+dy)*w+qx+dx)*4;acc[t*4]+=c[s]*wt;acc[t*4+1]+=c[s+1]*wt;acc[t*4+2]+=c[s+2]*wt;acc[t*4+3]+=c[s+3]*wt;ws[t]+=wt;}}}
+      if(all){for(let t=0;t<N;t++)if(ws[t]>0)for(let k=0;k<4;k++)acc[t*4+k]/=ws[t];return{acc,ws};}for(let t=0;t<N;t++)if(m[t]&&ws[t]>0){for(let k=0;k<4;k++)c[t*4+k]=acc[t*4+k]/ws[t];}};
+    if(nnx){for(const i of T)fd[i]=dist(i%w,(i/w)|0,fx[i],fy[i],Infinity);vote();}
+    const EM=L===0?(o.fineIters||2):L===1?3:Math.min(8,3+(lv.length-1-L)),IT=L===0?2:L===1?3:4;
+    for(let e=0;e<EM;e++){for(const i of T)fd[i]=dist(i%w,(i/w)|0,fx[i],fy[i],Infinity);
+      for(let it=0;it<IT;it++){const rev=it&1;for(let k=0;k<T.length;k++){const i=T[rev?T.length-1-k:k],px=i%w,py=(i/w)|0;let bx=fx[i],by=fy[i],bd=fd[i];
+          const tryQ=(qx,qy)=>{if(qx<R||qy<R||qx>=w-R||qy>=h-R)return;if(!ok[qy*w+qx])return;const dd=dist(px,py,qx,qy,bd);if(dd<bd){bd=dd;bx=qx;by=qy;}};
+          const s=rev?1:-1;const nI=px+s>=0&&px+s<w?i+s:-1;if(nI>=0&&tg[nI])tryQ(fx[nI]-s,fy[nI]);const vI=py+s>=0&&py+s<h?i+s*w:-1;if(vI>=0&&tg[vI])tryQ(fx[vI],fy[vI]-s);
+          for(let rad=Math.max(w,h);rad>=1;rad>>=1)tryQ(bx+Math.round((rnd()*2-1)*rad),by+Math.round((rnd()*2-1)*rad));
+          fx[i]=bx;fy[i]=by;fd[i]=bd;}}
+      vote();}
+    if(L===0&&o.seam!==false){// 接縫：洞邊外一圈「原本的顏色－拼出來的顏色」的差，用 pull-push 平滑補進洞裡
+      const V=vote(true),D=new Float32Array(N*4),Wt=new Float32Array(N);for(const i of T){if(m[i]||V.ws[i]<=0)continue;const x=i%w,y=(i/w)|0;let nb=0;for(const j of[x>0?i-1:-1,x<w-1?i+1:-1,y>0?i-w:-1,y<h-1?i+w:-1])if(j>=0&&m[j])nb=1;if(!nb)continue;for(let k=0;k<4;k++)D[i*4+k]=c[i*4+k]-V.acc[i*4+k];Wt[i]=1;}
+      const F=pullPush(D,Wt,w,h);for(let i=0;i<N;i++)if(m[i])for(let k=0;k<4;k++)c[i*4+k]+=F[i*4+k];}
+    nnx=fx;nny=fy;pw=w;ph=h;}
+  const c0=lv[0].c;for(let i=0;i<W*H;i++)if(hole[i])for(let k=0;k<4;k++)d[i*4+k]=Math.max(0,Math.min(255,Math.round(c0[i*4+k])));return d;}
+function pullPush(D,Wt,w,h){if(w<=1&&h<=1)return D.slice();const w2=Math.max(1,(w+1)>>1),h2=Math.max(1,(h+1)>>1),d2=new Float32Array(w2*h2*4),t2=new Float32Array(w2*h2);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,wt=Wt[i];if(!wt)continue;const j=(y>>1)*w2+(x>>1);t2[j]+=wt;for(let k=0;k<4;k++)d2[j*4+k]+=D[i*4+k]*wt;}
+  for(let j=0;j<w2*h2;j++)if(t2[j]>0){for(let k=0;k<4;k++)d2[j*4+k]/=t2[j];t2[j]=Math.min(1,t2[j]);}
+  const up=(w2===w&&h2===h)?d2:pullPush(d2,t2,w2,h2),out=new Float32Array(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,wt=Math.min(1,Wt[i]);// 雙線性取粗一層
+    const fx=Math.min(w2-1,Math.max(0,(x-.5)/2)),fy=Math.min(h2-1,Math.max(0,(y-.5)/2)),x0=fx|0,y0=fy|0,x1=Math.min(w2-1,x0+1),y1=Math.min(h2-1,y0+1),ax=fx-x0,ay=fy-y0;
+    for(let k=0;k<4;k++){const v=(up[(y0*w2+x0)*4+k]*(1-ax)+up[(y0*w2+x1)*4+k]*ax)*(1-ay)+(up[(y1*w2+x0)*4+k]*(1-ax)+up[(y1*w2+x1)*4+k]*ax)*ay;out[i*4+k]=wt*D[i*4+k]+(1-wt)*v;}}
+  return out;}
+const REPAIR_DIFFUSE=repairSel;
+function patchRepair(l,mc0){if(l.type==='adjust'||l.type==='group')throw new Error('請先點選一個圖片圖層');if(l.type!=='image')throw new Error('這層不是圖片，請先按「點陣化」');if(!S.selA&&!mc0)throw new Error('請先用框選或套索，把要移除的東西圈起來');
+  const w=l.bmp.width,h=l.bmp.height;let mc=mc0;if(!mc){mc=mk(w,h);const mx=mc.getContext('2d');mx.save();clipSel(mx,l);mx.fillStyle='#fff';mx.fillRect(0,0,w,h);mx.restore();}
+  const md=mc.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1,cnt=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(md[(y*w+x)*4+3]>20){cnt++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  if(x1<0)throw new Error('選取範圍不在這個圖層上');const hw=x1-x0+1,hh=y1-y0+1,mg=Math.round(clamp(Math.min(hw,hh)*.9+Math.max(hw,hh)*.2+16,24,2400));
+  const rx0=Math.max(0,x0-mg),ry0=Math.max(0,y0-mg),rx1=Math.min(w-1,x1+mg),ry1=Math.min(h-1,y1+mg),rw=rx1-rx0+1,rh=ry1-ry0+1;if(cnt>=rw*rh*.97)throw new Error('圈的範圍把整張圖都包住了，旁邊要留一點才能補');
+  const s=Math.min(1,(mc0?640:900)/Math.max(rw,rh)),sw=Math.max(8,Math.round(rw*s)),sh=Math.max(8,Math.round(rh*s));
+  const small=mk(sw,sh),sc=small.getContext('2d',{willReadFrequently:true});sc.imageSmoothingQuality='high';sc.drawImage(l.bmp,rx0,ry0,rw,rh,0,0,sw,sh);const id=sc.getImageData(0,0,sw,sh);
+  const sm=mk(sw,sh),smc=sm.getContext('2d',{willReadFrequently:true});smc.drawImage(mc,rx0,ry0,rw,rh,0,0,sw,sh);const smd=smc.getImageData(0,0,sw,sh).data;const hole=new Uint8Array(sw*sh);
+  for(let i=0;i<sw*sh;i++)if(smd[i*4+3]>8)hole[i]=1;{const hb=hole.slice();for(let y=0;y<sh;y++)for(let x=0;x<sw;x++)if(hb[y*sw+x])for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<sw&&Y<sh)hole[Y*sw+X]=1;}}
+  const r=pmInpaint(id.data,sw,sh,hole,{});if(!r)throw new Error('nosrc');sc.putImageData(id,0,0);
+  const big=mk(rw,rh),bc=big.getContext('2d',{willReadFrequently:true});bc.imageSmoothingQuality='high';bc.drawImage(small,0,0,rw,rh);const fd=bc.getImageData(0,0,rw,rh).data;
+  const fm=mk(rw,rh),fmc=fm.getContext('2d',{willReadFrequently:true});fmc.filter='blur('+(s<1?1.5/s:1.2)+'px)';fmc.drawImage(mc,rx0,ry0,rw,rh,0,0,rw,rh);fmc.filter='none';fmc.globalCompositeOperation='lighter';fmc.drawImage(mc,rx0,ry0,rw,rh,0,0,rw,rh);const fa=fmc.getImageData(0,0,rw,rh).data;
+  const cv=cloneCv(l.bmp),c=cv.getContext('2d',{willReadFrequently:true}),od=c.getImageData(rx0,ry0,rw,rh),d=od.data;
+  for(let i=0;i<rw*rh;i++){const a=Math.min(255,fa[i*4+3])/255;if(a<=0)continue;for(let k=0;k<4;k++)d[i*4+k]=d[i*4+k]*(1-a)+fd[i*4+k]*a;}c.putImageData(od,rx0,ry0);l.bmp=cv;return cnt;}
+repairSel=function(l,mc0){try{return patchRepair(l,mc0);}catch(e){if(e.message!=='nosrc')throw e;return REPAIR_DIFFUSE(l,mc0);}};
