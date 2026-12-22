@@ -1673,8 +1673,9 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
-  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{})}:null;}).filter(Boolean);
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
+    for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
     Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
@@ -2617,4 +2618,68 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     else if(e.key==='Escape'){sel=-1;build();}
     else if(/^Arrow/.test(e.key)){e.preventDefault();e.stopImmediatePropagation();const it=A.items[E.i],q=(E.res.imgs||[]).find(x=>x.oi===sel);if(!q)return;const st=e.shiftKey?10:1;const dx=e.key==='ArrowLeft'?-st:e.key==='ArrowRight'?st:0,dy=e.key==='ArrowUp'?st:e.key==='ArrowDown'?-st:0;moveImg(it,q,[1,0,0,1,dx,dy]);commit();drawEditor(true);}},true);
   addEventListener('keydown',e=>{if(!E.on||e.ctrlKey||e.metaKey||e.altKey)return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)||ae.isContentEditable)return;if((e.key==='i'||e.key==='I')&&E.mode!=='imgx'&&!E.pop){setMode('imgx');}});
+})();
+
+/* v144 掃描優化（像手機掃描 App 和 Acrobat「增強掃描」的做法，自己寫）：手機拍的文件、掃描檔變成乾淨的頁面。
+   1) 拉正紙張：縮到長邊 600，Otsu 門檻找最大的亮色區塊（紙），四個角＝x+y、x−y 最大最小的點，面積在 25%～97% 才做；用投影變換（homography）反算每個像素拉成長方形（寬高取對邊平均長度）。
+   2) 拉直：取暗的點（字），角度 −8°～8° 每 0.2° 做水平投影，方差最大的角度＝字的行最平，轉回來（白色補邊）。
+   3) 去陰影：背景亮度＝縮小圖先取局部最大（蓋掉字）再模糊，每點除以背景亮度（變白），黑點往下壓。
+   4) 模式：彩色／灰階／黑白（去陰影後用 Otsu 切）。結果存成 JPG 頁面（原本是 PDF 頁時用 item.fit 保持原本的紙張大小），會進自動存檔（A.assets 'scan:…'）。不是 AI，文字不會變成可以搜尋（要再用文字辨識）。 */
+(function(){
+  function otsu(h,n){let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];let sB=0,wB=0,best=0,th=128;for(let i=0;i<256;i++){wB+=h[i];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=i*h[i];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;th=i;}}return th;}
+  function grayOf(c,w,h){const x=document.createElement('canvas');x.width=w;x.height=h;const g=x.getContext('2d',{willReadFrequently:true});g.drawImage(c,0,0,w,h);const d=g.getImageData(0,0,w,h).data,o=new Uint8Array(w*h);for(let i=0;i<w*h;i++)o[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;return o;}
+  function solveH(src,dst){/* dst→src 的 3×3（用來反算） */const A=[],b=[];for(let i=0;i<4;i++){const[x,y]=dst[i],[u,v]=src[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-v*x,-v*y]);b.push(v);}
+    for(let i=0;i<8;i++){let p=i;for(let r=i+1;r<8;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];for(let r=0;r<8;r++){if(r===i)continue;const f=A[r][i]/A[i][i];for(let c=i;c<8;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i];}}
+    const h=b.map((v,i)=>v/A[i][i]);return[...h,1];}
+  function findPaper(c){const W=c.width,H=c.height,k=600/Math.max(W,H),w=Math.round(W*k),h=Math.round(H*k),g=grayOf(c,w,h),hist=new Array(256).fill(0);g.forEach(v=>hist[v]++);const th=otsu(hist,w*h);
+    const lab=new Int32Array(w*h).fill(-1);let best=null;const st=new Int32Array(w*h);
+    for(let s=0;s<w*h;s++){if(lab[s]>=0||g[s]<=th)continue;let sp=0,n=0,id=s;st[sp++]=s;lab[s]=id;const pts=[];let t=false;
+      while(sp){const p=st[--sp];n++;const x=p%w,y=(p-x)/w;if(n%3===0)pts.push([x,y]);for(const q of[x>0?p-1:-1,x<w-1?p+1:-1,y>0?p-w:-1,y<h-1?p+w:-1])if(q>=0&&lab[q]<0&&g[q]>th){lab[q]=id;st[sp++]=q;}}
+      if(!best||n>best.n)best={n,pts};}
+    if(!best||best.n<w*h*.25||best.n>w*h*.97)return null;
+    let tl,tr,br,bl;for(const p of best.pts){const s=p[0]+p[1],d=p[0]-p[1];if(!tl||s<tl[0]+tl[1])tl=p;if(!br||s>br[0]+br[1])br=p;if(!tr||d>tr[0]-tr[1])tr=p;if(!bl||d<bl[0]-bl[1])bl=p;}
+    const q=[tl,tr,br,bl].map(p=>[(p[0]+.5)/k,(p[1]+.5)/k]);/* 四邊形面積要夠大、不能太扭 */const area=Math.abs((q[0][0]*q[1][1]-q[1][0]*q[0][1])+(q[1][0]*q[2][1]-q[2][0]*q[1][1])+(q[2][0]*q[3][1]-q[3][0]*q[2][1])+(q[3][0]*q[0][1]-q[0][0]*q[3][1]))/2;
+    if(area<W*H*.2)return null;return q;}
+  function warp(c,q){const L=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);let ow=Math.round((L(q[0],q[1])+L(q[3],q[2]))/2),oh=Math.round((L(q[0],q[3])+L(q[1],q[2]))/2);const cap=Math.min(1,3200/Math.max(ow,oh));ow=Math.round(ow*cap);oh=Math.round(oh*cap);
+    const Hm=solveH(q,[[0,0],[ow,0],[ow,oh],[0,oh]]),W=c.width,H=c.height,sd=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,o=document.createElement('canvas');o.width=ow;o.height=oh;const ox=o.getContext('2d'),od=ox.createImageData(ow,oh),D=od.data;
+    for(let y=0;y<oh;y++)for(let x=0;x<ow;x++){const X=x+.5,Y=y+.5,z=Hm[6]*X+Hm[7]*Y+1,u=(Hm[0]*X+Hm[1]*Y+Hm[2])/z-.5,v=(Hm[3]*X+Hm[4]*Y+Hm[5])/z-.5;const x0=Math.max(0,Math.min(W-2,Math.floor(u))),y0=Math.max(0,Math.min(H-2,Math.floor(v))),fx=Math.max(0,Math.min(1,u-x0)),fy=Math.max(0,Math.min(1,v-y0)),i=(y0*W+x0)*4,j=(y*ow+x)*4;
+      for(let ch=0;ch<3;ch++)D[j+ch]=(sd[i+ch]*(1-fx)+sd[i+4+ch]*fx)*(1-fy)+(sd[i+W*4+ch]*(1-fx)+sd[i+W*4+4+ch]*fx)*fy;D[j+3]=255;}
+    ox.putImageData(od,0,0);return o;}
+  function skewAngle(c){const W=c.width,H=c.height,k=Math.min(1,1000/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k),g=grayOf(c,w,h),hist=new Array(256).fill(0);g.forEach(v=>hist[v]++);const th=Math.min(otsu(hist,w*h),160);
+    const P=[];for(let y=0;y<h;y+=1)for(let x=0;x<w;x+=1)if(g[y*w+x]<th)P.push(x-w/2,y-h/2);if(P.length<200)return 0;const stride=P.length>120000?Math.ceil(P.length/120000)*2:2;
+    let best=0,bv=-1,v0=0;const bins=new Float64Array(h*2+4);for(let a=-8;a<=8.001;a+=.2){const r=a*Math.PI/180,s=Math.sin(r),co=Math.cos(r);bins.fill(0);for(let i=0;i<P.length;i+=stride){const yy=Math.round(-P[i]*s+P[i+1]*co+h);if(yy>=0&&yy<bins.length)bins[yy]++;}
+      let m=0,v=0,n=bins.length;for(let i=0;i<n;i++)m+=bins[i];m/=n;for(let i=0;i<n;i++)v+=(bins[i]-m)*(bins[i]-m);if(Math.abs(a)<.01)v0=v;if(v>bv){bv=v;best=a;}}
+    /* 0° 跟最好的角度差不多（不到 12%）＝本來就是正的，不轉（避免亂轉） */return Math.abs(best)<.15||bv<v0*1.12?0:best;}
+  function rotate(c,deg){if(!deg)return c;const r=deg*Math.PI/180,W=c.width,H=c.height,o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.translate(W/2,H/2);x.rotate(-r);x.drawImage(c,-W/2,-H/2);return o;}
+  function flatten(c,mode){const W=c.width,H=c.height,x=c.getContext('2d',{willReadFrequently:true}),im=x.getImageData(0,0,W,H),d=im.data;
+    /* 背景亮度：縮到長邊 300，局部最大（半徑 3）蓋掉字，再模糊 */const k=300/Math.max(W,H),w=Math.max(8,Math.round(W*k)),h=Math.max(8,Math.round(H*k)),g=grayOf(c,w,h),mx=new Uint8Array(w*h),R=3;
+    for(let y=0;y<h;y++)for(let X=0;X<w;X++){let m=0;for(let dy=-R;dy<=R;dy++){const yy=Math.min(h-1,Math.max(0,y+dy));for(let dx=-R;dx<=R;dx++){const xx=Math.min(w-1,Math.max(0,X+dx));const v=g[yy*w+xx];if(v>m)m=v;}}mx[y*w+X]=m;}
+    const bc=document.createElement('canvas');bc.width=w;bc.height=h;const bx=bc.getContext('2d'),bi=bx.createImageData(w,h);for(let i=0;i<w*h;i++){bi.data[i*4]=bi.data[i*4+1]=bi.data[i*4+2]=mx[i];bi.data[i*4+3]=255;}bx.putImageData(bi,0,0);
+    const big=document.createElement('canvas');big.width=W;big.height=H;const gx=big.getContext('2d',{willReadFrequently:true});gx.filter=`blur(${Math.max(2,W/w*2)}px)`;gx.drawImage(bc,0,0,W,H);const bd=gx.getImageData(0,0,W,H).data;
+    const hist=new Array(256).fill(0);
+    for(let i=0;i<W*H;i++){const b=Math.max(40,bd[i*4]),j=i*4;for(let ch=0;ch<3;ch++){let v=d[j+ch]/b*255;v=(v-30)*255/(250-30);d[j+ch]=v<0?0:v>255?255:v;}
+      if(mode!=='color'){const L=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;d[j]=d[j+1]=d[j+2]=L;hist[L]++;}}
+    if(mode==='bw'){const th=Math.min(200,Math.max(90,otsu(hist,W*H)+10));for(let i=0;i<W*H*4;i+=4){const v=d[i]<th?0:255;d[i]=d[i+1]=d[i+2]=v;}}
+    x.putImageData(im,0,0);return c;}
+  async function srcCanvas(it){if(it.src.type==='pdf'){const v=viewSize(it),k=Math.min(300/72,3200/Math.max(v.w,v.h));return(await renderItem(it,k,true)).canvas;}
+    const bm=await createImageBitmap(new Blob([it.src.jpeg],{type:'image/jpeg'}));const r=((it.rot%360)+360)%360,c=document.createElement('canvas');c.width=r%180?bm.height:bm.width;c.height=r%180?bm.width:bm.height;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(r*Math.PI/180);x.drawImage(bm,-bm.width/2,-bm.height/2);return c;}
+  async function toSrc(c,name){const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.88)),t=document.createElement('canvas'),s=Math.min(1,220/Math.max(c.width,c.height));t.width=Math.max(1,Math.round(c.width*s));t.height=Math.max(1,Math.round(c.height*s));t.getContext('2d').drawImage(c,0,0,t.width,t.height);
+    return{type:'img',jpeg:new Uint8Array(await blob.arrayBuffer()),w:c.width,h:c.height,name:name||'掃描',thumb:t.toDataURL('image/jpeg',.7)};}
+  async function enhance(it,o){let c=await srcCanvas(it);const info={paper:false,angle:0};
+    if(o.paper!==false){const q=findPaper(c);if(q){c=warp(c,q);info.paper=true;}}
+    if(o.deskew!==false){const a=skewAngle(c);if(a){c=rotate(c,a);info.angle=+a.toFixed(1);}}
+    if(o.mode!=='none')flatten(c,o.mode||'gray');const src=await toSrc(c,it.src.name);
+    const n={...it,src,rot:0,marks:[],scanOf:it.src.type==='pdf'?1:0};delete n.crop;if(it.src.type==='pdf'){const v=viewSize(it);n.fit={w:v.w,h:v.h,m:0,orient:'keep',up:true,name:'原本大小'};}
+    /* 自動存檔：把 JPG 放進 assets */const key='scan:'+it.fi+'_'+it.pi;let bin='';for(let i=0;i<src.jpeg.length;i+=32768)bin+=String.fromCharCode.apply(null,src.jpeg.subarray(i,i+32768));A.assets.set(key,'data:image/jpeg;base64,'+btoa(bin));n.scanKey=key;
+    return{item:n,info};}
+  reg('pages.enhanceScan','掃描優化：手機拍的文件、掃描檔拉正紙張、拉直、去陰影變白，可變灰階或黑白','pages（"1-3"、"all"、"selected"，不給＝勾選的或全部）, mode（color 彩色、gray 灰階、bw 黑白、none 只拉正不調色，預設 gray）, paper（false＝不找紙張邊緣）, deskew（false＝不拉直）',async a=>{
+    const list=pagesOf(a.pages||(A.sel.size?'selected':'all'));if(!list.length)throw new Error('沒有選到頁面');const out=[];
+    for(const i of list){const it=A.items[i];if(it.src.blank)continue;const r=await enhance(it,{mode:a.mode,paper:a.paper,deskew:a.deskew});A.items[i]={...r.item,id:it.id};out.push({page:i+1,...r.info});}
+    return out;});
+  /* 自動存檔：items 存 sk（scanKey），載入時用 assets 裡的 JPG 換回優化過的頁面 */
+  window.__scanSrc=async(u,name)=>{const b=await (await fetch(u)).blob(),bm=await createImageBitmap(b),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);const r=await toSrc(c,name);r.jpeg=new Uint8Array(await b.arrayBuffer());return r;};
+  async function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');const mode=await rabyChoose('掃描優化'+(A.sel.size?'（勾選的 '+A.sel.size+' 頁）':'（全部頁面）')+'：拉正紙張、拉直、去陰影',[['gray','灰階（一般文件）','背景變白、字變清楚'],['bw','黑白（最清楚、檔案小）','只剩黑字白底，適合合約、表格'],['color','彩色','保留印章、螢光筆的顏色'],['none','只拉正、拉直','顏色不動']]);if(!mode)return;
+    toast('正在優化…');try{const r=await runCmd('pages.enhanceScan',{mode});commit();const p=r.filter(x=>x.paper).length,s=r.filter(x=>x.angle).length;toast('已優化 '+r.length+' 頁'+(p?'，'+p+' 頁拉正了紙張':'')+(s?'，'+s+' 頁拉直了':'')+'。不滿意按復原。字還不能搜尋，需要的話再按「文字辨識」');}catch(e){toast(e.message);}}
+  const ref=document.getElementById('bCrop');if(ref){const b=document.createElement('button');b.id='bScan';b.textContent='掃描優化';b.title='手機拍的文件或掃描檔：自動拉正紙張、拉直、去陰影變白（灰階／黑白／彩色）';b.onclick=ui;ref.before(b);}
+  window.__scan={findPaper,skewAngle,warp,flatten};
 })();
