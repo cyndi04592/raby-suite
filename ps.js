@@ -3357,3 +3357,51 @@ var drawCrop;
     if(a.w==null){S.crop=null;initCrop();}else{if(!a.ratio)S.cropR='free';syncBar();}if(a.w!=null)S.crop={x:+a.x||0,y:+a.y||0,w:+a.w,h:+a.h,a:0};if(a.angle!=null)S.crop.a=clamp(+a.angle,-45,45);applyCrop();return{w:S.doc.w,h:S.doc.h};});
   window.psCrop={init:initCrop,ratio,apply:()=>applyCrop()};
 })();
+
+/* v215 PS 模糊收藏館的「移軸模糊」和「光圈模糊」（學 Photoshop 模糊收藏館的做法）：智慧型濾鏡 tilt／iris，可改可關。
+   位置用圖片的 %（跟著圖片走）。算法：先做兩層模糊（r/3、r），每點照「離清楚範圍多遠」的權重 t（smoothstep）在原圖→輕模糊→重模糊之間混，邊界是漸變的。
+   濾鏡視窗開著時畫面上有控制線：移軸＝中心點（拖＝移動）、實線＝清楚範圍（拖＝變寬窄）、虛線＝漸變範圍；光圈＝中心點、外圈橢圓（拖＝改大小）、內圈虛線（拖＝清楚範圍）。 */
+(function(){
+  FILTERS.tilt={n:'移軸模糊（模型感，上下模糊、中間清楚）',g:'模糊',p:[['r','模糊強度（像素）',1,200,24,.5],['cx','中心 X（%）',0,100,50],['cy','中心 Y（%）',0,100,55],['ang','角度',-90,90,0],['focus','清楚範圍（高度 %）',0,80,10],['trans','漸變範圍（高度 %）',1,80,18]]};
+  FILTERS.iris={n:'光圈模糊（中間清楚、四周模糊）',g:'模糊',p:[['r','模糊強度（像素）',1,200,24,.5],['cx','中心 X（%）',0,100,50],['cy','中心 Y（%）',0,100,50],['rx','寬（%）',2,150,40],['ry','高（%）',2,150,40],['ang','角度',-90,90,0],['focus','清楚範圍（%）',0,95,50]]};
+  let EDIT=new WeakSet(),TT=0;const ss=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+  function weight(k,p,W,H){const cx=p.cx/100*W,cy=p.cy/100*H,a=(p.ang||0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+    if(k==='tilt'){const f=p.focus/100*H,tr=Math.max(1,p.trans/100*H);return(x,y)=>{const d=Math.abs(-(x-cx)*sa+(y-cy)*ca);return ss((d-f)/tr);};}
+    const rx=Math.max(1,p.rx/100*W/2),ry=Math.max(1,p.ry/100*H/2),fo=Math.min(.95,p.focus/100);return(x,y)=>{const u=(x-cx)*ca+(y-cy)*sa,v=-(x-cx)*sa+(y-cy)*ca,d=Math.sqrt((u/rx)**2+(v/ry)**2);return ss((d-fo)/(1-fo||.05));};}
+  const _rf=runFilter;runFilter=function(src,k,p,res){if(k!=='tilt'&&k!=='iris')return _rf.apply(this,arguments);const W=src.width,H=src.height,r=Math.max(.5,p.r*res);
+    const b1=blurCvF(src,r/3),b2=blurCvF(src,r),get=c=>c.getContext('2d').getImageData(0,0,W,H).data,O=src.getContext('2d').getImageData(0,0,W,H),o=O.data,B1=get(b1),B2=get(b2),wf=weight(k,p,W,H);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const t=wf(x+.5,y+.5);if(t<=0)continue;const i=(y*W+x)*4;let a,b,m;if(t<.5){a=o;b=B1;m=t*2;}else{a=B1;b=B2;m=(t-.5)*2;}
+      for(let c=0;c<4;c++)o[i+c]=a[i+c]+(b[i+c]-a[i+c])*m;}
+    const out=mk(W,H);out.getContext('2d').putImageData(O,0,0);return out;};
+  // 濾鏡視窗開著時的畫面控制線
+  const act=()=>{if(!fdlg)return null;const l=sel();if(!l||l.type!=='image'||!l.sf)return null;const f=l.sf.find(f=>EDIT.has(f));return f&&(f.k==='tilt'||f.k==='iris')?{l,f}:null;};
+  const _fd=filterDialog;filterDialog=function(l,i,isNew){EDIT=new WeakSet();if(l.sf&&l.sf[i])EDIT.add(l.sf[i]);const r=_fd.apply(this,arguments);dirtyView=true;return r;};
+  const B2S=(l,u,v)=>toScr(bmpToDoc(l,u/100*l.bmp.width,v/100*l.bmp.height));
+  function shapes(A){const{l,f}=A,p=f.p,W=l.bmp.width,H=l.bmp.height,a=(p.ang||0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a),cx=p.cx/100*W,cy=p.cy/100*H,P=(x,y)=>toScr(bmpToDoc(l,x,y));
+    if(f.k==='tilt'){const L=Math.hypot(W,H),seg=off=>{const ox=-sa*off,oy=ca*off;return[P(cx+ox-ca*L,cy+oy-sa*L),P(cx+ox+ca*L,cy+oy+sa*L)];};const fo=p.focus/100*H,tr=p.trans/100*H;
+      return{c:P(cx,cy),lines:[{s:seg(0),k:'mid',dash:false,w:1},{s:seg(fo),k:'focus',sg:1},{s:seg(-fo),k:'focus',sg:-1},{s:seg(fo+tr),k:'trans',sg:1,dash:true},{s:seg(-fo-tr),k:'trans',sg:-1,dash:true}],n:{x:-sa,y:ca}};}
+    const rx=p.rx/100*W/2,ry=p.ry/100*H/2,fo=p.focus/100,ell=(k)=>{const pts=[];for(let i=0;i<=64;i++){const t=i/64*Math.PI*2,u=Math.cos(t)*rx*k,v=Math.sin(t)*ry*k;pts.push(P(cx+u*ca-v*sa,cy+u*sa+v*ca));}return pts;};
+    return{c:P(cx,cy),ells:[{pts:ell(1),k:'outer'},{pts:ell(fo),k:'inner',dash:true}]};}
+  const _dp=drawPatch;drawPatch=function(c){try{const A=act();if(A){const sh=shapes(A);c.save();c.setTransform(1,0,0,1,0,0);c.lineWidth=1.5;
+      const st=(pts,dash)=>{c.setLineDash(dash?[6,5]:[]);c.strokeStyle='#000a';c.lineWidth=3;c.beginPath();pts.forEach((q,i)=>i?c.lineTo(q.x,q.y):c.moveTo(q.x,q.y));c.stroke();c.strokeStyle='#fff';c.lineWidth=1.5;c.stroke();};
+      (sh.lines||[]).forEach(L=>st(L.s,L.dash));(sh.ells||[]).forEach(E=>st(E.pts,E.dash));c.setLineDash([]);c.fillStyle='#fff';c.strokeStyle='#000';c.beginPath();c.arc(sh.c.x,sh.c.y,7,0,Math.PI*2);c.fill();c.stroke();c.fillStyle='#4da3ff';c.beginPath();c.arc(sh.c.x,sh.c.y,3,0,Math.PI*2);c.fill();c.restore();}}catch(e){}
+    return _dp.apply(this,arguments);};
+  function syncDlg(f){if(!fdlg)return;const def=FILTERS[f.k];fdlg.querySelectorAll('.row').forEach(r=>{const lb=r.querySelector('label');const a=lb&&def.p.find(x=>x[1]===lb.textContent);if(!a)return;r.querySelectorAll('input').forEach(i=>{if(i.type==='range'||i.type==='number')i.value=Math.round(f.p[a[0]]*10)/10;});});}
+  const distSeg=(q,s)=>{const[a,b]=s,dx=b.x-a.x,dy=b.y-a.y,L=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((q.x-a.x)*dx+(q.y-a.y)*dy)/L));return Math.hypot(q.x-a.x-t*dx,q.y-a.y-t*dy);};
+  view.addEventListener('pointerdown',e=>{const A=act();if(!A||e.button)return;const r=view.getBoundingClientRect(),k=view.width/r.width,q={x:(e.clientX-r.left)*k,y:(e.clientY-r.top)*k},sh=shapes(A);let hit=null;
+    if(Math.hypot(q.x-sh.c.x,q.y-sh.c.y)<12*k)hit={k:'c'};
+    else if(sh.lines){let best=9*k;for(const L of sh.lines){if(L.k==='mid')continue;const d=distSeg(q,L.s);if(d<best){best=d;hit=L;}}}
+    else{let best=9*k;for(const E of sh.ells){for(let i=1;i<E.pts.length;i++){const d=distSeg(q,[E.pts[i-1],E.pts[i]]);if(d<best){best=d;hit=E;}}}}
+    if(!hit)return;e.preventDefault();e.stopImmediatePropagation();const{l,f}=A,p0={...f.p},W=l.bmp.width,H=l.bmp.height;
+    const toB=ev=>docToBmp(l,toDoc(ev));const s0=toB(e);
+    const mv=ev=>{const b=toB(ev),dx=b.x-s0.x,dy=b.y-s0.y,a=(p0.ang||0)*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+      if(hit.k==='c'){f.p.cx=clamp(p0.cx+dx/W*100,0,100);f.p.cy=clamp(p0.cy+dy/H*100,0,100);}
+      else if(f.k==='tilt'){const cx=p0.cx/100*W,cy=p0.cy/100*H,d=Math.abs(-(b.x-cx)*sa+(b.y-cy)*ca)/H*100;if(hit.k==='focus')f.p.focus=clamp(d,0,80);else f.p.trans=clamp(d-p0.focus,1,80);}
+      else{const cx=p0.cx/100*W,cy=p0.cy/100*H,u=(b.x-cx)*ca+(b.y-cy)*sa,v=-(b.x-cx)*sa+(b.y-cy)*ca;
+        if(hit.k==='outer'){const u0=(s0.x-cx)*ca+(s0.y-cy)*sa,v0=-(s0.x-cx)*sa+(s0.y-cy)*ca,ku=Math.abs(u0)>1?Math.abs(u)/Math.abs(u0):1,kv=Math.abs(v0)>1?Math.abs(v)/Math.abs(v0):1;
+          if(Math.abs(u0)>Math.abs(v0)*.4)f.p.rx=clamp(p0.rx*ku,2,150);if(Math.abs(v0)>Math.abs(u0)*.4)f.p.ry=clamp(p0.ry*kv,2,150);if(ev.shiftKey){const m=Math.max(f.p.rx/100*W,f.p.ry/100*H);f.p.rx=clamp(m/W*100,2,150);f.p.ry=clamp(m/H*100,2,150);}}
+        else{const d=Math.sqrt((u/(p0.rx/100*W/2))**2+(v/(p0.ry/100*H/2))**2);f.p.focus=clamp(d*100,0,95);}}
+      syncDlg(f);clearTimeout(TT);TT=setTimeout(()=>dirty(),40);dirtyView=true;};
+    const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);dirty();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  window.psBlurGallery={weight,shapes};
+})();
