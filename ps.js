@@ -3674,11 +3674,11 @@ var drawCrop;
     grass:['草',{tip:'grass',sp:30,sj:40,aj:18,dir:false,sc:70,cnt:3,cj:45}],
     rough:['乾筆（毛邊）',{tip:'bristle',sp:6,dir:true,ang:90,rnd:100,aj:4,pr:'size'}]};
   const TIPS={round:'圓形',square:'方形',flat:'扁圓',chalk:'粉筆顆粒',spray:'噴點',star:'星星',leaf:'葉子',grass:'草葉',bristle:'毛刷'};
-  window.psBrushDyn={BD,PRE,TIPS};
+  window.psBrushDyn={BD,PRE,TIPS,setPre:n=>setPre(n),syncUI:()=>syncUI(),save:()=>save()};
   const hsh=(i,s)=>{let h=Math.imul(i^0x9e3779b9,0x85ebca6b)^Math.imul(s+1,0xc2b2ae35);h^=h>>>15;h=Math.imul(h,0x27d4eb2f);h^=h>>>13;return(h>>>0)/4294967296;};
   /* 筆尖（白色＋透明度），R×R */
   const TC=new Map();
-  function tipCv(tip,hard){const key=tip+'|'+(tip==='round'?Math.round(hard*20):0);if(TC.has(key))return TC.get(key);const R=128,c=mk(R,R),x=c.getContext('2d'),h=R/2;x.fillStyle='#fff';
+  function tipCv(tip,hard){if(String(tip).startsWith('u_')){const u=window.psBrushTips&&psBrushTips.cv(tip);return u||tipCv('round',hard);}const key=tip+'|'+(tip==='round'?Math.round(hard*20):0);if(TC.has(key))return TC.get(key);const R=128,c=mk(R,R),x=c.getContext('2d'),h=R/2;x.fillStyle='#fff';
     if(tip==='round'){const g=x.createRadialGradient(h,h,0,h,h,h),hd=Math.min(.98,hard);g.addColorStop(0,'#fff');g.addColorStop(hd,'#fff');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.beginPath();x.arc(h,h,h,0,7);x.fill();}
     else if(tip==='square')x.fillRect(4,4,R-8,R-8);
     else if(tip==='flat'){x.beginPath();x.ellipse(h,h,h-2,h-2,0,0,7);x.fill();}
@@ -5075,4 +5075,58 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   window.psExportLayers={exportLayers,ui,quick};
   reg('export.layers','匯出圖層成檔案（每層一個檔）','which（selected、top、all）或 layers（id／名稱陣列）, format（png、jpg、webp）, scales（例如 [1,2]）, trim（預設 true）, pad, prefix, quality, zip, name, noDownload',a=>exportLayers(a));
   reg('export.layersPanel','打開「匯出圖層成檔案」視窗','',()=>{ui();return{nocommit:true,result:true};});
+})();
+
+/* ============ v393 自己定義筆刷（像「定義筆刷預設集」：選一塊圖變成筆尖） ============
+   筆尖存在 localStorage raby-ps-brushtips＝[{id:'u_…',name,s 邊長,a base64 透明度}]（192×192，最多 16 個，所有文件共用）。
+   做法：有選取範圍＝合起來的畫面（含背景）裁選取外框、照選取遮住；沒有＝目前圖片圖層自己（不含背景）。
+   mode auto：來源有明顯透明＝照透明度，否則照深淺（黑＝畫得最濃、白＝不畫，跟影像軟體一樣）；dark／alpha 可指定。 */
+(function(){
+  const KEY='raby-ps-brushtips',N=192,MAX=16,CV=new Map();let LIST=[];
+  const D=window.psBrushDyn,TIPS=D.TIPS;
+  const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s);};
+  const unb64=t=>{const s=atob(t),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u;};
+  function build(t){const n=t.s||N,a=unb64(t.a),c=mk(n,n),x=c.getContext('2d'),id=x.createImageData(n,n),d=id.data;for(let i=0;i<n*n;i++){d[i*4]=d[i*4+1]=d[i*4+2]=255;d[i*4+3]=a[i]||0;}x.putImageData(id,0,0);CV.set(t.id,c);TIPS[t.id]='★ '+t.name;}
+  function load(){try{LIST=JSON.parse(localStorage.getItem(KEY)||'[]')||[];}catch(e){LIST=[];}LIST.forEach(t=>{try{build(t);}catch(e){}});}
+  function persist(){try{localStorage.setItem(KEY,JSON.stringify(LIST));}catch(e){throw new Error('這台電腦的瀏覽器空間不夠，請先刪掉幾個自己的筆刷');}}
+  load();
+  function source(a){a=a||{};let cv,box;
+    if(a.x!=null&&a.w!=null){box={x:Math.round(a.x),y:Math.round(a.y),w:Math.round(a.w),h:Math.round(a.h)};cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1);return{cv,box,sel:false};}
+    if(S.selA){const b=selBounds();box={x:Math.floor(b.x),y:Math.floor(b.y),w:Math.ceil(b.w),h:Math.ceil(b.h)};cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1);const c=cv.getContext('2d');c.globalCompositeOperation='destination-in';c.drawImage(selToCv(),0,0);return{cv,box,sel:true};}
+    const l=sel();if(!l||!boxy(l))throw new Error('請先框選一塊，或選一個圖片／文字／形狀圖層');
+    cv=mk(S.doc.w,S.doc.h);drawLayer(cv.getContext('2d'),{...l,opacity:1,blend:'source-over'},1);return{cv,box:{x:0,y:0,w:S.doc.w,h:S.doc.h},sel:false,layer:l.name};}
+  function define(a){a=a||{};const src=source(a);let{x,y,w,h}=src.box;x=Math.max(0,x);y=Math.max(0,y);w=Math.min(S.doc.w-x,w);h=Math.min(S.doc.h-y,h);if(w<2||h<2)throw new Error('範圍太小');
+    let d=src.cv.getContext('2d').getImageData(x,y,w,h).data;{let ax0=w,ay0=h,ax1=-1,ay1=-1;for(let i=0;i<w*h;i++)if(d[i*4+3]>8){const X=i%w,Y=(i/w)|0;if(X<ax0)ax0=X;if(X>ax1)ax1=X;if(Y<ay0)ay0=Y;if(Y>ay1)ay1=Y;}
+      if(ax1<0)throw new Error('這塊是透明的，畫不出東西');x+=ax0;y+=ay0;w=ax1-ax0+1;h=ay1-ay0+1;d=src.cv.getContext('2d').getImageData(x,y,w,h).data;}
+    const n=w*h;let tr=0;for(let i=0;i<n;i++)if(d[i*4+3]<128)tr++;
+    const mode=a.mode&&a.mode!=='auto'?a.mode:(tr/n>.08?'alpha':'dark');if(mode!=='alpha'&&mode!=='dark')throw new Error('mode 只能是 auto、dark、alpha');
+    const al=new Uint8ClampedArray(n);let x0=w,y0=h,x1=-1,y1=-1;
+    for(let i=0;i<n;i++){const A=d[i*4+3]/255;let v=mode==='alpha'?A:A*(1-(.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2])/255);v=Math.round(v*255);if(a.invert)v=Math.round(A*255)-v;al[i]=v;if(v>8){const X=i%w,Y=(i/w)|0;if(X<x0)x0=X;if(X>x1)x1=X;if(Y<y0)y0=Y;if(Y>y1)y1=Y;}}
+    if(x1<0)throw new Error(mode==='dark'?'這塊幾乎是白的，畫不出東西（筆刷照深淺：黑＝最濃）':'這塊是透明的，畫不出東西');
+    const cw=x1-x0+1,ch=y1-y0+1,t=mk(cw,ch),tc=t.getContext('2d'),id=tc.createImageData(cw,ch);
+    for(let Y=0;Y<ch;Y++)for(let X=0;X<cw;X++){const o=(Y*cw+X)*4;id.data[o]=id.data[o+1]=id.data[o+2]=255;id.data[o+3]=al[(Y+y0)*w+X+x0];}tc.putImageData(id,0,0);
+    const sq=mk(N,N),sx=sq.getContext('2d'),k=(N-8)/Math.max(cw,ch);sx.imageSmoothingQuality='high';sx.drawImage(t,(N-cw*k)/2,(N-ch*k)/2,cw*k,ch*k);
+    const sd=sx.getImageData(0,0,N,N).data,A=new Uint8Array(N*N);for(let i=0;i<N*N;i++)A[i]=sd[i*4+3];
+    let name=String(a.name||'').trim().slice(0,20);if(!name){let i=LIST.length+1;while(LIST.some(q=>q.name==='我的筆刷 '+i))i++;name='我的筆刷 '+i;}
+    const old=LIST.find(q=>q.name===name);if(!old&&LIST.length>=MAX)throw new Error('自己的筆刷最多 '+MAX+' 個，請先刪掉幾個');
+    const id2='u_'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),rec={id:id2,name,s:N,a:b64(A)};
+    const prev=LIST.slice();if(old)LIST[LIST.indexOf(old)]=rec;else LIST.push(rec);try{persist();}catch(e){LIST=prev;throw e;}
+    if(old){CV.delete(old.id);delete TIPS[old.id];if(D.BD.tip===old.id){D.BD.tip=id2;D.save();}}build(rec);
+    if(a.use!==false){const BD=D.BD;Object.assign(BD,{on:true,tip:id2,name:'custom',sp:a.spacing!=null?+a.spacing:BD.sp>60?BD.sp:25,dir:false,ang:0,rnd:100});D.save();D.syncUI();}
+    return{id:id2,name,mode,size:[cw,ch],replaced:!!old,count:LIST.length};}
+  function remove(name){const i=LIST.findIndex(q=>q.id===name||q.name===name);if(i<0)throw new Error('沒有這個自己的筆刷：'+name);const t=LIST[i];LIST.splice(i,1);persist();CV.delete(t.id);delete TIPS[t.id];const BD=D.BD;if(BD.tip===t.id){BD.tip='round';D.save();}D.syncUI();return{removed:t.name,count:LIST.length};}
+  window.psBrushTips={cv:id=>CV.get(id)||null,list:()=>LIST.map(t=>({id:t.id,name:t.name})),define,remove};
+  /* 介面：上方筆刷選項「定義筆刷…」、設定面板裡的「＋ 從選取範圍做筆刷」「刪掉這個筆刷」 */
+  async function defineUI(){const r=await rabyAsk('筆刷名字（有框選範圍＝用框住的畫面；沒有＝用目前這層。黑＝畫得最濃，透明的圖照形狀）','');if(r==null)return;
+    try{const o=define({name:r});toast('已做好筆刷「'+o.name+'」並換上（'+(o.mode==='alpha'?'照形狀':'照深淺')+'），調間距、散佈在「設定…」');}catch(e){toast(e.message);}}
+  const box=$('#bdOpt');if(box&&!$('#bdDef')){const bt=el('button');bt.id='bdDef';bt.textContent='定義筆刷…';bt.title='把框選的一塊（或目前這層）變成筆尖：黑＝最濃、白＝不畫';bt.onclick=defineUI;box.append(bt);}
+  new MutationObserver(()=>{const p=document.querySelector('.bdPan');if(!p||p.querySelector('.bdUser'))return;const r=el('div','bdUser');r.style.cssText='display:flex;gap:6px;margin-top:6px;flex-wrap:wrap';
+    r.innerHTML='<button class="bdUDef">＋ 從選取範圍做筆刷</button><button class="bdUDel">刪掉這個自己的筆刷</button>';const tip=p.querySelector('#bdTip');(tip.closest('div')||p).after(r);
+    const sync=()=>{r.querySelector('.bdUDel').hidden=!String(D.BD.tip).startsWith('u_');};sync();tip.addEventListener('change',sync);
+    r.querySelector('.bdUDef').onclick=async()=>{await defineUI();if(p.isConnected){const s=p.querySelector('#bdTip');s.innerHTML=Object.entries(TIPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');s.value=D.BD.tip;sync();}};
+    r.querySelector('.bdUDel').onclick=async()=>{const t=LIST.find(q=>q.id===D.BD.tip);if(!t)return;if(!await rabyConfirm('刪掉筆刷「'+t.name+'」？'))return;remove(t.id);const s=p.querySelector('#bdTip');s.innerHTML=Object.entries(TIPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');s.value=D.BD.tip;sync();toast('已刪掉');};
+  }).observe(document.body,{childList:true});
+  reg('brush.define','把框選的一塊（或目前這層）變成筆尖（自己的筆刷，存在這台電腦）','name（同名＝取代）, mode（auto／dark 照深淺／alpha 照透明）, invert, x, y, w, h（不給＝目前選取範圍或目前圖層）, spacing, use（false＝做好不換上）',a=>({nocommit:true,result:define(a)}));
+  reg('brush.tips','列出自己定義的筆刷','',()=>({nocommit:true,result:LIST.map(t=>({id:t.id,name:t.name}))}));
+  reg('brush.deleteTip','刪掉一個自己定義的筆刷','name 或 id',a=>({nocommit:true,result:remove(a.name||a.id)}));
 })();
