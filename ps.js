@@ -3405,3 +3405,42 @@ var drawCrop;
     const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);dirty();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
   window.psBlurGallery={weight,shapes};
 })();
+
+/* v221 PS 頻率分離＋加亮加深灰色圖層（人像修圖師的標準做法）＋線性光源混合模式
+   頻率分離：把照片拆成兩層：「低頻」＝模糊後的顏色和明暗（修膚色不均、暗沉），「高頻」＝原圖減掉模糊（毛孔、髮絲紋理），高頻用「線性光源」疊在低頻上，
+   兩層合起來跟原圖一樣（8 位元進位差 1 以內）。之後在低頻用模糊／仿製修顏色、在高頻用仿製／修復修紋理，互不影響。
+   線性光源（canvas 沒有）：drawLayer 包一層，這層畫到暫存，跟畫好的下面逐點算 下面＋2×上面−255，再照這層透明度和不透明混回去。
+   加亮加深圖層：滿版 50% 灰、覆蓋模式（灰色＝沒變化），用白色／黑色低不透明筆刷畫＝局部加亮／加深，不破壞原圖，可以隨時擦掉。 */
+(function(){
+  if(!BLENDS.some(b=>b[0]==='linear-light'))BLENDS.splice(BLENDS.findIndex(b=>b[0]==='soft-light')+1,0,['linear-light','線性光源'],['lighter','線性加亮（增加）']);
+  const _dl=drawLayer;drawLayer=function(c,l,k){if(!l||l.blend!=='linear-light'||l.type==='adjust'||l.type==='group')return _dl.apply(this,arguments);
+    const[t,tc]=subCv(c.canvas,k);_dl.call(this,tc,{...l,opacity:1,blend:'source-over'},k);const W=t.width,H=t.height;if(!W||!H)return;
+    const[ox,oy]=cvO(c.canvas),dx=t.__ox-ox,dy=t.__oy-oy,td=tc.getImageData(0,0,W,H).data;let bi;try{bi=c.getImageData(dx,dy,W,H);}catch(e){return putSub(c,t,l.opacity,'overlay');}
+    const bd=bi.data,op=l.opacity==null?1:l.opacity;
+    for(let i=0;i<td.length;i+=4){const ta=td[i+3];if(!ta)continue;const a=ta/255*op;if(!bd[i+3]){bd[i]=td[i];bd[i+1]=td[i+1];bd[i+2]=td[i+2];bd[i+3]=Math.round(ta*op);continue;}
+      for(let j=0;j<3;j++){let v=bd[i+j]+2*td[i+j]-255;v=v<0?0:v>255?255:v;bd[i+j]=Math.round(bd[i+j]+(v-bd[i+j])*a);}}
+    c.putImageData(bi,dx,dy);};
+  function freqSep(l,o){o=o||{};if(!l||l.type!=='image')throw new Error('先選一個圖片圖層（照片）');const src=(l.sf&&l.sf.length&&typeof filtered==='function')?filtered(l):l.bmp,W=src.width,H=src.height;
+    const res=W/Math.max(1,l.w),r=Math.max(.5,(o.radius!=null?+o.radius:Math.max(2,Math.round(Math.min(S.doc.w,S.doc.h)/300)))*res),pad=Math.ceil(r*3)+2;
+    const p=padEdge(src,pad),b=mk(p.width,p.height),bx=b.getContext('2d');bx.filter=`blur(${r}px)`;bx.drawImage(p,0,0);bx.filter='none';
+    const low=mk(W,H),lx=low.getContext('2d',{willReadFrequently:true});lx.drawImage(b,pad,pad,W,H,0,0,W,H);
+    const sx=src.getContext?src.getContext('2d',{willReadFrequently:true}):null;let sd;if(sx)sd=sx.getImageData(0,0,W,H);else{const t=mk(W,H),tx=t.getContext('2d',{willReadFrequently:true});tx.drawImage(src,0,0);sd=tx.getImageData(0,0,W,H);}
+    const ld=lx.getImageData(0,0,W,H),hi=mk(W,H),hx=hi.getContext('2d'),hd=new ImageData(W,H),s=sd.data,L=ld.data,h=hd.data;
+    for(let i=0;i<s.length;i+=4){for(let j=0;j<3;j++){const v=Math.round((s[i+j]-L[i+j])/2+127.5);h[i+j]=v<0?0:v>255?255:v;}h[i+3]=s[i+3];L[i+3]=s[i+3];}
+    lx.putImageData(ld,0,0);hx.putImageData(hd,0,0);
+    const base={...cp(l),sf:[],__live:false};const lo={...base,id:uid++,bmp:low,name:'低頻（顏色、明暗）',blend:'source-over',opacity:1,visible:true},hl={...base,id:uid++,bmp:hi,name:'高頻（紋理）',blend:'linear-light',opacity:1,visible:true};
+    delete lo.so;delete hl.so;const i0=idxOf(l);S.layers.splice(i0+1,0,lo,hl);if(o.hide!==false)l.visible=false;S.sel=hl.id;S.multi=[];return{low:lo.id,high:hl.id,radius:Math.round(r/res*10)/10};}
+  reg('image.frequencySeparation','頻率分離：拆成「低頻（顏色明暗）」和「高頻（紋理）」兩層，修膚色不會把毛孔修掉','layer, radius（模糊半徑，畫布像素，預設照片短邊 /300；人像全身 3-5、半身 6-10、特寫 10-20）, hide（false＝原圖不藏）',a=>{const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();const r=freqSep(l,a);S._lbl='頻率分離';commit();buildProps();return r;});
+  function dodgeBurn(){const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d');c.fillStyle='#808080';c.fillRect(0,0,cv.width,cv.height);const l=newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h,name:'加亮加深（白筆＝亮、黑筆＝暗）',blend:'overlay'});addAbove(l);S.sel=l.id;S.multi=[];return l;}
+  reg('layer.dodgeBurn','加亮加深灰色圖層：滿版 50% 灰、覆蓋模式，用白色／黑色低不透明筆刷畫＝局部加亮／加深（不破壞原圖）','',a=>{const l=dodgeBurn();S._lbl='加亮加深圖層';commit();buildProps();return l.id;});
+  /* 介面：圖片圖層屬性面板加「修圖專用」 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||l.type!=='image')return;if(P.querySelector('.fsBox'))return;
+    const box=el('div','fsBox'),h=el('h4','','人像修圖專用');box.append(h);
+    const b1=el('button','','頻率分離…');b1.id='bFreq';b1.title='拆成顏色明暗（低頻）和紋理（高頻）兩層：修膚色不均時毛孔還在';
+    b1.onclick=async()=>{const d0=Math.max(2,Math.round(Math.min(S.doc.w,S.doc.h)/300));const v=await rabyAsk('頻率分離：模糊半徑（像素）。全身照 3-5、半身 6-10、臉部特寫 10-20。數字越大，越多細節算「紋理」',String(d0));if(v==null)return;
+      toast('拆開中…');setTimeout(()=>{try{const r=CMDS['image.frequencySeparation'].run({radius:+v||d0});toast('已拆成兩層：在「低頻」用模糊、仿製修顏色；在「高頻」用仿製、修復修紋理');}catch(e){toast(e.message);}},30);};
+    const b2=el('button','','加亮加深圖層');b2.id='bDB';b2.title='加一層 50% 灰（覆蓋模式），用白色／黑色、不透明 5-15% 的筆刷畫，局部提亮、壓暗';
+    b2.onclick=()=>{CMDS['layer.dodgeBurn'].run({});toast('已加加亮加深圖層：選筆刷，白色＝提亮、黑色＝壓暗，不透明度 5-15% 慢慢刷');};
+    const r=el('div','btns');r.append(b1,b2);box.append(r);box.append(el('p','hint','頻率分離後兩層合起來跟原圖一樣。高頻那層是「線性光源」模式，不要改它的混合模式。'));P.append(box);};
+  window.psFreq={freqSep,dodgeBurn};
+})();
