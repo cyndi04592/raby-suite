@@ -5,7 +5,7 @@ const mk=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Mat
 const cloneCv=c=>{const n=mk(c.width,c.height);n.getContext('2d').drawImage(c,0,0);return n;};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const rot=(p,a)=>{const c=Math.cos(a),s=Math.sin(a);return{x:p.x*c-p.y*s,y:p.x*s+p.y*c};};
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2200);}
+function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyText(m):m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2200);}
 
 /* ---------- 狀態 ---------- */
 const S={doc:{w:1080,h:1080,bg:'#ffffff',bgOn:true},layers:[],sel:null,tool:'move',zoom:1,panX:0,panY:0,crop:null,
@@ -476,7 +476,7 @@ function addLayer(l,i){if(!l.name)l.name=({image:'圖片',text:'文字',shape:'�
 /* 新圖層放在「選取的圖層」正上方、同一個群組裡（跟專業軟體一樣）；選的是群組就放在整個群組上面 */
 function addAbove(l){const b=sel();if(!b)return addLayer(l);if(b.type==='group'){l.parent=b.parent||null;return addLayer(l,Math.max(...blockOf(b).map(idxOf))+1);}l.parent=b.parent||null;return addLayer(l,idxOf(b)+1);}
 /* v56：放進來的照片保留原本解析度（以前一律縮到 4096，A7III 6000 像素的照片會變糊）；畫布小的時候最多留到 4096 或畫布兩倍，省記憶體 */
-function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const cap=(S.layers.length||S.doc.user)?Math.min(8192,Math.max(4096,2*Math.max(S.doc.w,S.doc.h))):8192,k=Math.min(1,cap/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const cap=(S.layers.length||S.doc.user)?Math.min(8192,Math.max(4096,2*Math.max(S.doc.w,S.doc.h))):8192,k=Math.min(1,cap/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);if(srcFile&&cv.width===w&&cv.height===h&&/^image\/(jpeg|png)$/.test(srcFile.type))blobCache.set(cv,srcFile);/* 沒改過的照片存檔時直接存原檔 */
   const ph=sel();if(ph&&ph.ph){const sc=Math.max(ph.w/cv.width,ph.h/cv.height),pl=newLayer('image',{bmp:cv,w:cv.width*sc,h:cv.height*sc,x:ph.x,y:ph.y,name:name||'',clip:true});addLayer(pl,idxOf(ph)+1);setTool('move');commit();buildProps();toast('照片已放進框裡，拖曳可以調整位置');return;}
   /* v59：空白文件放第一張照片＝畫布直接變成照片大小（像打開照片來修），不會縮小留白邊 */
   if(!S.layers.length&&!S.doc.user){S.doc.w=Math.round(cv.width);S.doc.h=Math.round(cv.height);fit();setTimeout(()=>toast(`畫布已改成照片大小 ${S.doc.w}×${S.doc.h}`),50);}
@@ -487,7 +487,7 @@ async function decodeFile(f){
   const viaURL=u=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('decode'));im.src=u;});
   try{const u=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});return await viaURL(u);}catch(e){}
   const u=URL.createObjectURL(f);try{return await viaURL(u);}finally{setTimeout(()=>URL.revokeObjectURL(u),5000);}}
-async function loadImageFile(f){try{const im=await decodeFile(f);addImage(im,f.name.replace(/\.[^.]+$/,''));}catch(e){toast('無法讀取：'+f.name+'（瀏覽器不支援這個格式，HEIC 請先轉成 JPG）');}}
+let srcFile=null;async function loadImageFile(f){try{const im=await decodeFile(f);srcFile=f;try{addImage(im,f.name.replace(/\.[^.]+$/,''));}finally{srcFile=null;}}catch(e){toast('無法讀取：'+f.name+'（瀏覽器不支援這個格式，HEIC 請先轉成 JPG）');}}
 async function importFiles(files){for(const f of files){if(/\.ps[bd]$/i.test(f.name)){await openPsd(f);continue;}if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(f.name))await loadImageFile(f);}}
 function psdNotes(list){const old=document.getElementById('psdNote');if(old)old.remove();const b=el('div');b.id='psdNote';
   b.style.cssText='position:fixed;left:50%;bottom:70px;transform:translateX(-50%);z-index:60;max-width:min(520px,92vw);background:#2b2b33;color:#fff;border:1px solid #ffb84d;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.7;box-shadow:0 8px 30px #0008';
@@ -939,7 +939,7 @@ const urlCache=new WeakMap();
 function bmpURL(cv){let u=urlCache.get(cv);if(!u){u=cv.toDataURL('image/png');urlCache.set(cv,u);}return u;}
 function serialize(){return JSON.stringify({app:'raby-ps',v:1,doc:S.doc,sels:S.savedSels.map(x=>({name:x.name,src:bmpURL(x.cv)})),layers:S.layers.map(l=>{const o=cp(l);if(o.bmp){o.src=bmpURL(o.bmp);delete o.bmp;}if(o.mask){o.msrc=bmpURL(o.mask);}delete o.mask;if(o.amask){o.asrc=bmpURL(o.amask);}delete o.amask;if(o.sf)o.sf=o.sf.map(f=>{const g={...f};if(g.m){g.msrc=bmpURL(g.m);delete g.m;}return g;});return o;})});}
 /* 專案檔的圖：可能是網址字串（下載的專案檔）或 Blob（v56 起的自動存檔） */
-async function toCv(v){if(v instanceof Blob){const bm=await createImageBitmap(v);const c=mk(bm.width,bm.height);c.getContext('2d').drawImage(bm,0,0);bm.close&&bm.close();blobCache.set(c,v);return c;}
+async function toCv(v){if(v instanceof Blob){let bm;try{bm=await createImageBitmap(v,{imageOrientation:'from-image'});}catch(e){bm=await createImageBitmap(v);}const c=mk(bm.width,bm.height);c.getContext('2d').drawImage(bm,0,0);bm.close&&bm.close();blobCache.set(c,v);return c;}
   const im=new Image();im.src=v;await im.decode();const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);urlCache.set(c,v);return c;}
 async function deserialize(txt){const d=typeof txt==='string'?JSON.parse(txt):txt;if(!d||d.app!=='raby-ps')throw new Error('不是芮比 PS 的專案檔');const layers=[];
   for(const o0 of d.layers){const o={...o0};if(o.msrc){o.mask=await toCv(o.msrc);delete o.msrc;}if(o.src){o.bmp=await toCv(o.src);delete o.src;}if(o.asrc){o.amask=await toCv(o.asrc);delete o.asrc;}if(o.sf){o.sf=o.sf.map(f=>({...f}));for(const f of o.sf)if(f.msrc){f.m=await toCv(f.msrc);delete f.msrc;}}o.f=Object.assign({sep:0,inv:0},o.f);layers.push(cp(o));}
@@ -955,7 +955,13 @@ let db=null,saveT=0;
 function openDB(){return new Promise(res=>{try{const r=indexedDB.open('raby-ps',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{db=r.result;res();};r.onerror=()=>res();}catch(e){res();}});}
 /* v56：自動存檔改存 Blob（瀏覽器在背景壓縮 PNG，只壓有改過的圖層）。以前每次都在畫面執行緒把整張轉成文字，8000 像素的圖每存一次畫面會停 3 秒 */
 const blobCache=new WeakMap();
-const cvBlob=cv=>new Promise(res=>{const b=blobCache.get(cv);if(b)return res(b);cv.toBlob(b=>{if(b)blobCache.set(cv,b);res(b);},'image/png');});
+/* v427：自動存檔要把每一層壓成 PNG，2400 萬像素要好幾秒；Safari 的 toBlob 會把畫面整個停住。大圖改在背景（Worker）壓，不能用就照原本的方式。 */
+const pngJob=(function(){let w=null,bad=false,n=0;const wait=new Map();
+  const code='onmessage=async e=>{const{id,bm}=e.data;try{const c=new OffscreenCanvas(bm.width,bm.height);c.getContext("2d").drawImage(bm,0,0);bm.close();const blob=await c.convertToBlob({type:"image/png"});postMessage({id,blob})}catch(x){postMessage({id,err:String(x)})}}';
+  const fail=()=>{bad=true;for(const q of wait.values())q(null);wait.clear();};
+  return async cv=>{if(bad||!window.OffscreenCanvas||!window.Worker||cv.width*cv.height<1.5e6)return null;try{if(!w){w=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));w.onmessage=e=>{const d=e.data,q=wait.get(d.id);wait.delete(d.id);if(d.err)bad=true;if(q)q(d.blob&&d.blob.type==='image/png'?d.blob:null);};w.onerror=fail;}
+    const bm=await createImageBitmap(cv);return await new Promise(res=>{const id=++n;wait.set(id,res);w.postMessage({id,bm},[bm]);});}catch(e){fail();return null;}};})();
+const cvBlob=async cv=>{const b=blobCache.get(cv);if(b)return b;let o=await pngJob(cv);if(!o)o=await new Promise(res=>cv.toBlob(res,'image/png'));if(o)blobCache.set(cv,o);return o;};
 async function serializeAuto(){const doc={...S.doc},sels=S.savedSels.map(x=>({name:x.name,cv:x.cv})),ls=S.layers.map(cp);
   const out={app:'raby-ps',v:2,doc,sels:[],layers:[]};for(const x of sels)out.sels.push({name:x.name,src:await cvBlob(x.cv)});
   for(const l of ls){const o={...l};if(o.bmp){o.src=await cvBlob(o.bmp);delete o.bmp;}if(o.mask)o.msrc=await cvBlob(o.mask);delete o.mask;if(o.amask)o.asrc=await cvBlob(o.amask);delete o.amask;

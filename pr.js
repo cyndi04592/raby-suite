@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const R=v=>Math.round(v*100)/100;
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),Math.min(9000,Math.max(2400,String(m).length*90)));}
+function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyText(m):m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),Math.min(9000,Math.max(2400,String(m).length*90)));}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
 /* ---------- 狀態 ---------- */

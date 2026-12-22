@@ -7,7 +7,7 @@ const R=v=>Math.round(v*100)/100;
 const rad=d=>d*Math.PI/180;
 const rotP=(x,y,cx,cy,a)=>{const c=Math.cos(a),s=Math.sin(a);x-=cx;y-=cy;return[cx+x*c-y*s,cy+x*s+y*c];};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2200);}
+function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyText(m):m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2200);}
 
 /* ---------- 狀態 ---------- */
 const S={doc:{w:1080,h:1080,bg:'#ffffff',bgOn:true},objs:[],sel:[],tool:'select',zoom:1,panX:0,panY:0,

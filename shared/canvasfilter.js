@@ -48,14 +48,14 @@
   function lin(f,s,c){for(let i=0;i<f.length;i+=4)for(let k=0;k<3;k++){const v=f[i+k]*s+c;f[i+k]=v<0?0:v>1?1:v;}}
   /* 高斯模糊：三次方塊模糊（在預乘的顏色上做，透明邊不會變黑） */
   function boxes(s){const n=3,wI=Math.floor(Math.sqrt(12*s*s/n+1));let wl=wI%2?wI:wI-1;const wu=wl+2,m=Math.round((12*s*s-n*wl*wl-4*n*wl-3*n)/(-4*wl-4));const o=[];for(let i=0;i<n;i++)o.push(i<m?wl:wu);return o;}
+  /* 一排一排用累加值算，四個色版一起；範圍外當成透明 */
+  function boxPass(S,D,W,H,r,horiz){const L=horiz?W:H,M=horiz?H:W,st=horiz?4:W*4,sm=horiz?W*4:4,inv=1/(2*r+1),R=r+1;
+    for(let j=0;j<M;j++){const b=j*sm;let a0=0,a1=0,a2=0,a3=0;for(let k=0,e=Math.min(r,L-1);k<=e;k++){const q=b+k*st;a0+=S[q];a1+=S[q+1];a2+=S[q+2];a3+=S[q+3];}
+      for(let k=0;k<L;k++){const q=b+k*st;D[q]=a0*inv;D[q+1]=a1*inv;D[q+2]=a2*inv;D[q+3]=a3*inv;if(k+R<L){const n=q+R*st;a0+=S[n];a1+=S[n+1];a2+=S[n+2];a3+=S[n+3];}if(k>=r){const n=q-r*st;a0-=S[n];a1-=S[n+1];a2-=S[n+2];a3-=S[n+3];}}}}
+  function blurPM(f,W,H,sx,sy){let A=f,B=new Float32Array(f.length);if(sx>.2)for(const b of boxes(sx)){boxPass(A,B,W,H,(b-1)>>1,true);const t=A;A=B;B=t;}if(sy>.2)for(const b of boxes(sy)){boxPass(A,B,W,H,(b-1)>>1,false);const t=A;A=B;B=t;}return A;}
   function blurF(f,W,H,sx,sy){if(sy==null)sy=sx;if(sx<=.2&&sy<=.2)return;for(let i=0;i<f.length;i+=4){const a=f[i+3];f[i]*=a;f[i+1]*=a;f[i+2]*=a;}
-    const tmp=new Float32Array(f.length);
-    const pass=(src,dst,r,horiz)=>{const L=horiz?W:H,M=horiz?H:W,st=horiz?4:W*4,sm=horiz?W*4:4,inv=1/(2*r+1);
-      for(let j=0;j<M;j++){const base=j*sm;for(let c=0;c<4;c++){let acc=0;const at=k=>src[base+Math.min(L-1,Math.max(0,k))*st+c]*(k<0||k>=L?0:1);
-          for(let k=-r;k<=r;k++)acc+=at(k);for(let k=0;k<L;k++){dst[base+k*st+c]=acc*inv;acc+=at(k+r+1)-at(k-r);}}}};
-    if(sx>.2){for(const b of boxes(sx)){pass(f,tmp,(b-1)>>1,true);f.set(tmp);}}
-    if(sy>.2){for(const b of boxes(sy)){pass(f,tmp,(b-1)>>1,false);f.set(tmp);}}
-    for(let i=0;i<f.length;i+=4){const a=f[i+3];if(a>1e-5){f[i]=Math.min(1,f[i]/a);f[i+1]=Math.min(1,f[i+1]/a);f[i+2]=Math.min(1,f[i+2]/a);}else f[i]=f[i+1]=f[i+2]=0;}}
+    const o=blurPM(f,W,H,sx,sy);
+    for(let i=0;i<f.length;i+=4){const a=o[i+3];if(a>1e-5){f[i]=Math.min(1,o[i]/a);f[i+1]=Math.min(1,o[i+1]/a);f[i+2]=Math.min(1,o[i+2]/a);f[i+3]=a;}else f[i]=f[i+1]=f[i+2]=f[i+3]=0;}}
   function shift(f,W,H,dx,dy){dx=Math.round(dx);dy=Math.round(dy);if(!dx&&!dy)return f;const o=new Float32Array(f.length);for(let y=0;y<H;y++){const sy=y-dy;if(sy<0||sy>=H)continue;for(let x=0;x<W;x++){const sx=x-dx;if(sx<0||sx>=W)continue;const a=(y*W+x)*4,b=(sy*W+sx)*4;o[a]=f[b];o[a+1]=f[b+1];o[a+2]=f[b+2];o[a+3]=f[b+3];}}return o;}
   function over(top,bot){/* top 疊在 bot 上（非預乘） */const o=new Float32Array(top.length);for(let i=0;i<top.length;i+=4){const ta=top[i+3],ba=bot[i+3],a=ta+ba*(1-ta);o[i+3]=a;if(a>1e-6)for(let k=0;k<3;k++)o[i+k]=(top[i+k]*ta+bot[i+k]*ba*(1-ta))/a;}return o;}
   const PC=document.createElement('canvas');PC.width=PC.height=1;const PX=PC.getContext('2d',{willReadFrequently:true});
@@ -112,6 +112,36 @@
       else if(x.k==='op'){for(let i=3;i<f.length;i+=4)f[i]*=x.v;}
       else if(x.k==='shadow'){const c=rgba(x.c);let s=new Float32Array(f.length);for(let i=0;i<f.length;i+=4){s[i]=c[0];s[i+1]=c[1];s[i+2]=c[2];s[i+3]=f[i+3]*c[3];}blurF(s,W,H,x.s);s=shift(s,W,H,x.dx,x.dy);f.set(over(f,s));}
       else if(x.k==='url'){const o=svgFilter(x.id,f,W,H);if(o!==f)f.set(o);}}}
+  /* v427 快的做法（盡量讓瀏覽器自己的繪圖做）：
+     陰影、光暈＝canvas 內建的 shadowBlur（Safari 有，顯示卡在做）；大範圍模糊＝先縮小再算再放大（模糊後本來就沒有細節，看不出差別）；
+     顏色類（亮度、對比、飽和度、只有顏色矩陣和曲線的 SVG 濾鏡）＝直接在 8 位元像素上查表。其他複雜的 SVG 濾鏡才走 run()。 */
+  const RAW={draw:C2.prototype.drawImage};/* 還沒換掉之前的原本 drawImage */
+  const mkC=(w,h,rd)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d',rd?{willReadFrequently:true}:undefined)];};
+  function blurC(t,W,H,s){if(s<=.2)return t;const f=s<4?1:Math.min(12,Math.max(1,Math.floor(s/2.5)));const w=Math.max(1,Math.ceil(W/f)),h=Math.max(1,Math.ceil(H/f));
+    /* 一次最多縮一半，才不會有鋸齒 */let src=t,cw=W,ch=H,k=1;while(f/k>2){k*=2;const nw=Math.max(1,Math.ceil(W/k)),nh=Math.max(1,Math.ceil(H/k)),[c,x]=mkC(nw,nh);x.imageSmoothingQuality='high';RAW.draw.call(x,src,0,0,cw,ch,0,0,nw,nh);src=c;cw=nw;ch=nh;}
+    const[c,x]=mkC(w,h,true);x.imageSmoothingQuality='high';RAW.draw.call(x,src,0,0,cw,ch,0,0,w,h);const id=x.getImageData(0,0,w,h),d=id.data,n=d.length,F0=new Float32Array(n);for(let i=0;i<n;i+=4){const a=d[i+3]/255;F0[i]=d[i]*a;F0[i+1]=d[i+1]*a;F0[i+2]=d[i+2]*a;F0[i+3]=d[i+3];}
+    /* 縮放本身也會糊一點，扣掉 */const q=s/f,sg=f>1?Math.sqrt(Math.max(.05,q*q-.25)):q,O=blurPM(F0,w,h,sg*(w/(W/f)),sg*(h/(H/f)));for(let i=0;i<n;i+=4){const a=O[i+3];if(a>.01){const v=255/a;d[i]=O[i]*v;d[i+1]=O[i+1]*v;d[i+2]=O[i+2]*v;d[i+3]=a+.5;}else d[i]=d[i+1]=d[i+2]=d[i+3]=0;}
+    x.putImageData(id,0,0);if(f===1)return c;const[o,ox]=mkC(W,H);ox.imageSmoothingEnabled=true;ox.imageSmoothingQuality='high';RAW.draw.call(ox,c,0,0,w,h,0,0,W,H);return o;}
+  const MC=new Map();
+  /* SVG 濾鏡如果只有顏色矩陣和曲線、一個接一個、sRGB，就變成 8 位元的步驟；不是就回 null */
+  function simple(id){const fe=document.getElementById(id);if(!fe||fe.tagName.toLowerCase()!=='filter')return null;const root=(fe.getAttribute('color-interpolation-filters')||(fe.style&&fe.style.colorInterpolationFilters)||'linearRGB').trim(),key=root+fe.innerHTML;if(MC.has(key))return MC.get(key);
+    const out=[];let ok=true,prev='SourceGraphic';for(const p of fe.children){const tag=p.tagName.replace(/^.*:/,''),cif=(p.getAttribute('color-interpolation-filters')||root).trim(),inn=p.getAttribute('in');if(cif!=='sRGB'||(inn&&inn!==prev)){ok=false;break;}prev=p.getAttribute('result')||'?';
+      if(tag==='feColorMatrix'){const t=p.getAttribute('type')||'matrix',vs=(p.getAttribute('values')||'').trim().split(/[\s,]+/).filter(Boolean).map(Number);if(t==='saturate')out.push({k:'m',m:satM(vs.length?vs[0]:1)});else if(t==='hueRotate')out.push({k:'m',m:hueM(vs.length?vs[0]:0)});else if(t==='matrix'&&vs.length===20)out.push({k:'m',m:vs});else{ok=false;break;}}
+      else if(tag==='feComponentTransfer'){const L=[null,null,null,null];for(const c of p.children){const ch={feFuncR:0,feFuncG:1,feFuncB:2,feFuncA:3}[c.tagName.replace(/^.*:/,'')];if(ch==null)continue;const t=c.getAttribute('type')||'identity';if(t==='identity')continue;const tv=(c.getAttribute('tableValues')||'').trim().split(/[\s,]+/).filter(Boolean).map(Number),sl=+(c.getAttribute('slope')??1),ic=+(c.getAttribute('intercept')??0),am=+(c.getAttribute('amplitude')??1),ex=+(c.getAttribute('exponent')??1),of=+(c.getAttribute('offset')??0);
+          const g=t==='table'&&tv.length>1?v=>{const n=tv.length-1,x=v*n,k=Math.min(n-1,Math.floor(x));return tv[k]+(x-k)*(tv[k+1]-tv[k]);}:t==='discrete'&&tv.length?v=>tv[Math.min(tv.length-1,Math.floor(v*tv.length))]:t==='linear'?v=>sl*v+ic:t==='gamma'?v=>am*Math.pow(v,ex)+of:null;if(!g){ok=false;break;}
+          const T=new Uint8ClampedArray(256);for(let i=0;i<256;i++)T[i]=g(i/255)*255;L[ch]=T;}if(!ok)break;out.push({k:'t',L});}
+      else{ok=false;break;}}
+    const v=ok&&out.length?out:null;if(MC.size>60)MC.clear();MC.set(key,v);return v;}
+  function px8(ops,d){for(const o of ops){const n=d.length;if(o.k==='lin'){const T=new Uint8ClampedArray(256);for(let i=0;i<256;i++)T[i]=(i/255*o.s+o.i)*255;for(let i=0;i<n;i+=4){d[i]=T[d[i]];d[i+1]=T[d[i+1]];d[i+2]=T[d[i+2]];}}
+      else if(o.k==='t'){const[A,B,C,E]=o.L;for(let i=0;i<n;i+=4){if(A)d[i]=A[d[i]];if(B)d[i+1]=B[d[i+1]];if(C)d[i+2]=C[d[i+2]];if(E)d[i+3]=E[d[i+3]];}}
+      else{const m=o.m,m4=m[4]*255,m9=m[9]*255,m14=m[14]*255,m19=m[19]*255,al=m[15]||m[16]||m[17]||m[18]!==1||m19;for(let i=0;i<n;i+=4){const r=d[i],g=d[i+1],b=d[i+2],a=d[i+3];if(!a&&!al)continue;d[i]=m[0]*r+m[1]*g+m[2]*b+m[3]*a+m4;d[i+1]=m[5]*r+m[6]*g+m[7]*b+m[8]*a+m9;d[i+2]=m[10]*r+m[11]*g+m[12]*b+m[13]*a+m14;if(al)d[i+3]=m[15]*r+m[16]*g+m[17]*b+m[18]*a+m19;}}}}
+  function quick(list,t,W,H){let cur=t,ops=[];const flush=()=>{if(!ops.length)return;let x=cur.getContext('2d',{willReadFrequently:true});const id=x.getImageData(0,0,W,H);px8(ops,id.data);x.setTransform(1,0,0,1,0,0);x.putImageData(id,0,0);ops=[];};
+    for(const f of list){if(f.k==='lin'||f.k==='m')ops.push(f);
+      else if(f.k==='op'){flush();const[c,x]=mkC(W,H);x.globalAlpha=f.v;RAW.draw.call(x,cur,0,0);cur=c;}
+      else if(f.k==='blur'){flush();cur=blurC(cur,W,H,f.s);}
+      else if(f.k==='shadow'){flush();const[c,x]=mkC(W,H);x.shadowColor=f.c;x.shadowBlur=f.s*2;x.shadowOffsetX=f.dx;x.shadowOffsetY=f.dy;RAW.draw.call(x,cur,0,0);cur=c;}
+      else{const L=simple(f.id);if(L)ops.push(...L);else{flush();const x=cur.getContext('2d',{willReadFrequently:true}),id=x.getImageData(0,0,W,H),q=toF(id);run([f],q,W,H);fromF(q,id);x.setTransform(1,0,0,1,0,0);x.putImageData(id,0,0);}}}
+    flush();return cur;}
   /* ---- 接上 canvas ---- */
   for(const P of protos){
     const o={drawImage:P.drawImage,save:P.save,restore:P.restore,fillText:P.fillText,strokeText:P.strokeText,fillRect:P.fillRect,strokeRect:P.strokeRect,fill:P.fill,stroke:P.stroke,reset:P.reset};
@@ -125,12 +155,12 @@
       let x0=0,y0=0,x1=CW,y1=CH;if(box){x0=Math.floor(box[0])-pad;y0=Math.floor(box[1])-pad;x1=Math.ceil(box[2])+pad;y1=Math.ceil(box[3])+pad;}
       x0=Math.max(x0,-pad);y0=Math.max(y0,-pad);x1=Math.min(x1,CW+pad);y1=Math.min(y1,CH+pad);const W=x1-x0,H=y1-y0;if(W<=0||H<=0)return;
       if(W*H>4e7){warn('範圍太大，濾鏡先不套');draw(ctx);return;}
-      const t=document.createElement('canvas');t.width=W;t.height=H;const tx=t.getContext('2d',{willReadFrequently:true});
+      const t=document.createElement('canvas');t.width=W;t.height=H;const tx=t.getContext('2d',list.every(q=>q.k==='shadow'||q.k==='op')?undefined:{willReadFrequently:true});
       const m=ctx.getTransform();tx.setTransform(m.a,m.b,m.c,m.d,m.e-x0,m.f-y0);
       for(const k of['fillStyle','strokeStyle','font','textAlign','textBaseline','direction','lineWidth','lineCap','lineJoin','miterLimit','lineDashOffset','imageSmoothingEnabled','imageSmoothingQuality','shadowColor','shadowBlur','shadowOffsetX','shadowOffsetY','letterSpacing','wordSpacing','fontKerning','fontStretch','fontVariantCaps','textRendering'])if(k in ctx){try{tx[k]=ctx[k];}catch(_){}}
       try{tx.setLineDash(ctx.getLineDash());}catch(_){}
-      draw(tx);const id=tx.getImageData(0,0,W,H),f=toF(id);run(list,f,W,H);fromF(f,id);tx.putImageData(id,0,0);
-      o.save.call(ctx);ctx.setTransform(1,0,0,1,0,0);F.set(ctx,'none');o.drawImage.call(ctx,t,x0,y0);o.restore.call(ctx);}
+      draw(tx);let t2=t;if(window.RABY_CF_SLOW){const id=tx.getImageData(0,0,W,H),f=toF(id);run(list,f,W,H);fromF(f,id);tx.putImageData(id,0,0);}else t2=quick(list,t,W,H);
+      o.save.call(ctx);ctx.setTransform(1,0,0,1,0,0);F.set(ctx,'none');o.drawImage.call(ctx,t2,x0,y0);o.restore.call(ctx);}
     const devBox=(ctx,x,y,w,h)=>{const m=ctx.getTransform(),pts=[[x,y],[x+w,y],[x,y+h],[x+w,y+h]].map(([a,b])=>[m.a*a+m.c*b+m.e,m.b*a+m.d*b+m.f]);
       return[Math.min(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[1]))];};
     P.drawImage=function(img){const list=active(this);if(!list)return o.drawImage.apply(this,arguments);const a=arguments;

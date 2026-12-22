@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s);
 const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2800);}
+function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyText(m):m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2800);}
 
 /* ---------- 調色引擎（WebGL，瀏覽器內建） ---------- */
 const BANDS=[['紅','#e5484d',0],['橙','#f08c2e',30],['黃','#e6c84a',58],['綠','#46a758',120],['青','#3fc1c9',180],['藍','#3e7bfa',225],['紫','#8e5cf7',275],['洋紅','#e24fb6',320]];
@@ -94,7 +94,7 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
   const l3t=gl.createTexture();gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,l3t);for(const[k,v]of[[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);gl.activeTexture(gl.TEXTURE0);let l3Key='';
   const U=n=>gl.getUniformLocation(pr,n);gl.uniform1i(U('t'),0);gl.uniform1i(U('l3'),3);gl.uniform1i(U('lut'),1);gl.uniform1i(U('mtex'),2);gl.uniform1fv(U('hc'),BANDS.map(b=>b[2]));gl.uniform1fv(U('gpl'),GAPL);gl.uniform1fv(U('gr'),GAPR);
   return{canvas,max:gl.getParameter(gl.MAX_TEXTURE_SIZE),
-    upload(src){canvas.width=src.width;canvas.height=src.height;gl.viewport(0,0,src.width,src.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.uniform2f(U('px'),1/src.width,1/src.height);},
+    upload(src,q){q=q||1;/* 預覽縮小畫時 q＝縮小幾倍：清晰度、銳利化、顆粒的範圍照 1800 那張算，看起來才一樣 */canvas.width=src.width;canvas.height=src.height;gl.viewport(0,0,src.width,src.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.uniform2f(U('px'),q/src.width,q/src.height);},
     draw(s,bypass){const f=(n,v)=>gl.uniform1f(U(n),v);f('exp_',s.exp/100);f('spR',(s.shr??20)/100);f('spD',(s.shd??25)/100);for(const k of['con','hi','sh','wh','bl','temp','tint','vib','sat','clar','sharp','vig','grain','fade'])f(k,s[k]/100);for(const k of['smask','nr','cnr','tex','dz','ldist','lca','pv','ph','dfp','dfg','trr','tra','trs','trx','trY'])f(k,(s[k]||0)/100);{const VD={vm:50,vr:0,vf:50,vh:0,gs:25,gr:50},UN={vm:'vgM',vr:'vgR',vf:'vgF',vh:'vgH',gs:'grS',gr:'grR'};for(const k in VD)f(UN[k],(s[k]==null?VD[k]:s[k])/100);}f('bw',s.bw?1:0);f('bypass',bypass?1:0);gl.uniform1fv(U('hs'),s.hs.map(v=>v/100));gl.uniform1fv(U('hl'),s.hl.map(v=>v/100));gl.uniform1fv(U('hh'),(s.hh||D.hh).map(v=>v/100));
       const g=s.cg||D.cg,Z=['sh','mid','hi','gl'];gl.uniform4fv(U('cgh'),Z.map(z=>g[z][0]));gl.uniform4fv(U('cgs'),Z.map(z=>g[z][1]/100));gl.uniform4fv(U('cgl'),Z.map(z=>g[z][2]/100));gl.uniform2f(U('cgb'),g.bal/100,g.blend/100);
       const cm=calMat(s.cal);f('calOn',cm?1:0);if(cm)gl.uniformMatrix3fv(U('calM'),false,cm);
@@ -117,7 +117,7 @@ function geomM(ph,s,maxSide){const q=((s.rot%360)+360)%360,sw=q%180!==0,W0=sw?ph
   const a=(s.str||0)*Math.PI/180,fill=Math.cos(Math.abs(a))+Math.sin(Math.abs(a))*Math.max(W0/H0,H0/W0);
   let M=new DOMMatrix().translate(w/2,h/2).scale(k,k).translate(-ox,-oy).rotate(a*180/Math.PI).scale(fill,fill).rotate(q);if(s.flip)M=M.scale(-1,1);return{M,w,h};}
 function geom(ph,s,maxSide){const g=geomM(ph,s,maxSide),c=document.createElement('canvas');c.width=g.w;c.height=g.h;const x=c.getContext('2d');
-  x.setTransform(g.M);x.imageSmoothingQuality='high';x.drawImage(window.healSrc?healSrc(ph,s):ph.bm,-ph.w/2,-ph.h/2);return c;}
+  x.setTransform(g.M);x.imageSmoothingQuality='high';x.drawImage(window.healSrc?healSrc(ph,s):ph.bm,-ph.w/2,-ph.h/2,ph.w,ph.h);return c;}
 
 /* ---------- 狀態 ---------- */
 const L={photos:[],cur:null,before:false,noWelcome:false,clip:null,band:0,mixMode:'one',pick:null,pcVis:false,mkSel:null,mkShow:false};
@@ -126,17 +126,50 @@ const cur=()=>L.photos.find(p=>p.id===L.cur)||null;
 function commit(){hist=hist.slice(0,hi+1);hist.push({cur:L.cur,ids:L.photos.map(p=>p.id),s:L.photos.map(p=>cps(p.s))});if(hist.length>80)hist.shift();hi=hist.length-1;}
 function restore(i){const h=hist[i];if(!h)return;hi=i;h.ids.forEach((id,k)=>{const p=L.photos.find(x=>x.id===id);if(p)p.s=cps(h.s[k]);});if(L.photos.some(p=>p.id===h.cur))L.cur=h.cur;render();syncUI();buildStrip();}
 const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi+1);};
-function render(){const p=cur();$('#welcome').style.display=(!L.photos.length&&!L.noWelcome)?'grid':'none';$('#view').style.display=p?'':'none';if(!p||!G)return;
-  const s=p.s,key=[p.id,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):'',s.re?JSON.stringify(s.re):'',s.lb&&s.lb.amt>0?JSON.stringify(s.lb):''].join();if(key!==geoKey){G.upload(geom(p,s,1800));geoKey=key;}
-  G.draw(s,L.before);$('#badge').style.display=L.before?'':'none';clearTimeout(render.t);render.t=setTimeout(histogram,120);}
-function histogram(){if(!G||!cur())return;const b=G.pixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/60000)*4);for(let i=0;i<b.length;i+=step)h[Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722)]++;
+/* v427 預覽順暢：照片在畫面上多大就畫多大（最多長邊 1800，放大看時一律 1800）；拖滑桿、塗遮罩跟不上時先畫小張，放開滑鼠馬上補清楚。匯出不受影響。 */
+let viewBox=null,viewPend=0;L.lite=1;
+function viewSide(p,s){const v=$('#view');if(!viewBox){const st=v.parentElement;viewBox=[Math.max(50,st.clientWidth-32),Math.max(50,st.clientHeight-32)];}
+  const g=geomM(p,s,1800),k=Math.min(1,viewBox[0]/g.w,viewBox[1]/g.h),w=Math.round(g.w*k)+'px',h=Math.round(g.h*k)+'px';if(v.style.width!==w)v.style.width=w;if(v.style.height!==h)v.style.height=h;L.refW=g.w;
+  let n=Math.min(1800,Math.ceil(Math.max(g.w,g.h)*k*(window.devicePixelRatio||1)/150)*150);if(window.lrZoomed&&lrZoomed())n=1800;return Math.max(450,Math.min(1800,Math.round(n*L.lite/50)*50));}
+function feelLoad(){if(viewPend)return;viewPend=1;const t=performance.now();requestAnimationFrame(()=>requestAnimationFrame(()=>{viewPend=0;const d=performance.now()-t;if(!L.drag)return;L.slow=d>60?(L.slow||0)+1:0;if(L.slow>=2&&L.lite>.4){L.lite=L.lite>.8?.7:.4;L.slow=0;}}));}
+addEventListener('pointerdown',e=>{if(e.button===0){L.drag=true;L.slow=0;}},true);
+for(const t of['pointerup','pointercancel'])addEventListener(t,()=>{L.drag=false;if(L.lite!==1){L.lite=1;setTimeout(()=>{if(!L.drag)render();},60);}},true);
+new ResizeObserver(()=>{viewBox=null;if(L.cur)render();}).observe($('#view').parentElement);
+function render(){const p=cur();$('#welcome').style.display=(!L.photos.length&&!L.noWelcome)?'grid':'none';$('#view').style.display=p?'':'none';if(!p||!G)return;lrBm.want(p);clearTimeout(render.n);render.n=setTimeout(()=>{if(cur()===p&&!L.drag)lrBm.near(p);},400);
+  const s=p.s,key=[p.id,p._src&&p._src.bm?1:0,s.asp,s.far,s.rot,s.flip,s.str,s.zoom,s.cx,s.cy,s.sp?JSON.stringify(s.sp):'',s.re?JSON.stringify(s.re):'',s.lb&&s.lb.amt>0?JSON.stringify(s.lb):''].join();const side=viewSide(p,s),k2=key+'|'+side;if(k2!==geoKey){const im=geom(p,s,side);G.upload(im,side/1800);geoKey=k2;}
+  G.draw(s,L.before);if(L.drag)feelLoad();$('#badge').style.display=L.before?'':'none';clearTimeout(render.t);render.t=setTimeout(histogram,L.drag?250:120);}
+/* 直方圖：先縮成小張再讀（以前每次讀整張 1800 的像素，拖滑桿會頓） */
+function viewPixels(){const v=$('#view'),k=Math.min(1,320/Math.max(v.width,v.height)),c=viewPixels.c||(viewPixels.c=document.createElement('canvas')),w=Math.max(1,Math.round(v.width*k)),h=Math.max(1,Math.round(v.height*k));c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingEnabled=false;x.drawImage(v,0,0,w,h);return x.getImageData(0,0,w,h).data;}
+function histogram(){if(!G||!cur())return;const b=viewPixels(),h=new Uint32Array(256),step=Math.max(4,Math.floor(b.length/4/60000)*4);for(let i=0;i<b.length;i+=step)h[Math.round(b[i]*.2126+b[i+1]*.7152+b[i+2]*.0722)]++;
   const c=$('#hist'),x=c.getContext('2d'),mx=Math.max(...h.slice(2,254))||1;x.clearRect(0,0,c.width,c.height);x.fillStyle='#9a9ca6';for(let i=0;i<256;i++){const v=Math.min(1,h[i]/mx)*c.height;x.fillRect(i*c.width/256,c.height-v,c.width/256+.5,v);}}
 
 /* ---------- 匯入、匯出 ---------- */
-async function addFiles(files){let n=0;for(const f of files){if(!(f.type.startsWith('image/')||/\.(jpe?g|png|webp|avif|bmp)$/i.test(f.name)))continue;try{let bm;try{bm=await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){bm=await createImageBitmap(f);}
-      const ow=bm.width,oh=bm.height,cap=Math.min(4096,(G&&G.max)||4096);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height);bm=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});}
-      const t=document.createElement('canvas'),k=160/Math.max(bm.width,bm.height);t.width=bm.width*k;t.height=bm.height*k;t.getContext('2d').drawImage(bm,0,0,t.width,t.height);
-      const p={id:uid++,file:f,name:f.name.replace(/\.[^.]+$/,''),bm,w:bm.width,h:bm.height,ow,oh,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)};L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
+/* v427 照片記憶體：以前每張照片都把長邊 4096 的畫面留在記憶體（一張約 45MB），66 張就吃 2.9GB，幾百張會把瀏覽器撐爆。
+   現在每張留一張小的（長邊 900）＋最近用過的才留大的，超過上限就放掉最久沒用的，點到那張時在背景重新讀（先顯示小的，讀好自動變清楚）。
+   讀檔和縮圖在背景（Web Worker）做，匯入時畫面不會停住。
+   `p.bm`＝目前有的那張（大的或小的，寬高不一定等於 p.w／p.h，畫的時候一定要寫明 p.w、p.h）；匯出、印樣這類要清楚的先 `await lrBm.ensure(p,要的長邊)`。 */
+const lrBm=(function(){const SM=900,CAP=()=>Math.min(4096,(G&&G.max)||4096),dm=navigator.deviceMemory,LIMIT=(dm&&dm<=4?250:dm>=8?600:400)*1048576,LIST=[];let seq=0;
+  const code='onmessage=async e=>{const{id,file,cap,sm,full}=e.data;try{let b;try{b=await createImageBitmap(file,{imageOrientation:"from-image"})}catch(x){b=await createImageBitmap(file)}const ow=b.width,oh=b.height,rs=async(q,c)=>{const k=c/Math.max(q.width,q.height);return createImageBitmap(q,{resizeWidth:Math.max(1,Math.round(q.width*k)),resizeHeight:Math.max(1,Math.round(q.height*k)),resizeQuality:"high"})};if(Math.max(ow,oh)>cap){const n=await rs(b,cap);b.close();b=n}const w=b.width,h=b.height;let s=null;if(sm&&Math.max(w,h)>sm)s=await rs(b,sm);const t=[b];if(s)t.push(s);postMessage({id,bm:b,sm:s,ow,oh,w,h},t)}catch(x){postMessage({id,err:String(x&&x.message||x)})}}';
+  let pool=null;const queue=[],wait=new Map();
+  function start(){if(pool)return;pool=[];try{const u=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),n=Math.max(1,Math.min(3,Math.floor((navigator.hardwareConcurrency||4)/2)));for(let i=0;i<n;i++){const w=new Worker(u);w.busy=false;w.onmessage=e=>{const d=e.data,q=wait.get(d.id);wait.delete(d.id);w.busy=false;next();if(q)d.err?q.rej(new Error(d.err)):q.res(d);};w.onerror=()=>{const q=wait.get(w.job);wait.delete(w.job);pool=pool.filter(x=>x!==w);if(q)q.rej(new Error('背景讀取失敗'));next();};pool.push(w);}}catch(e){pool=[];}}
+  function next(){if(!pool.length){queue.splice(0).forEach(q=>q.rej(new Error('no worker')));return;}for(const w of pool){if(w.busy||!queue.length)continue;const q=queue.shift();w.busy=true;w.job=q.m.id;wait.set(q.m.id,q);w.postMessage(q.m);}}
+  /* 背景不能用（很舊的瀏覽器）就照原本的方式在前景讀 */
+  async function slow(f){let b;try{b=await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){b=await createImageBitmap(f);}const ow=b.width,oh=b.height,cap=CAP();if(Math.max(ow,oh)>cap){const k=cap/Math.max(ow,oh);b=await createImageBitmap(b,{resizeWidth:Math.round(ow*k),resizeHeight:Math.round(oh*k),resizeQuality:'high'});}
+    let sm=null;if(Math.max(b.width,b.height)>SM){const k=SM/Math.max(b.width,b.height);sm=await createImageBitmap(b,{resizeWidth:Math.round(b.width*k),resizeHeight:Math.round(b.height*k),resizeQuality:'high'});}return{bm:b,sm,ow,oh,w:b.width,h:b.height};}
+  const decode=(file,front)=>{start();return new Promise((res,rej)=>{const q={m:{id:++seq,file,cap:CAP(),sm:SM},res,rej};front?queue.unshift(q):queue.push(q);next();}).catch(()=>slow(file));};
+  const bytes=b=>b.width*b.height*4;
+  function trim(keep){let sum=0;for(const s of LIST)if(s.bm)sum+=bytes(s.bm);if(sum<=LIMIT)return;const c=cur(),cs=c&&c._src;for(const s of[...LIST].filter(s=>s.bm&&s.sm&&s!==keep&&s!==cs).sort((a,b)=>a.use-b.use)){sum-=bytes(s.bm);s.bm.close();s.bm=null;if(sum<=LIMIT)return;}}
+  function bind(p,src){p._src=src;Object.defineProperty(p,'bm',{configurable:true,enumerable:false,get(){return this._src.bm||this._src.sm;},set(v){this._src={bm:v,sm:null,file:this.file,use:++seq};}});return p;}
+  function add(p,d){const src={bm:d.bm,sm:d.sm,file:p.file,use:++seq};LIST.push(src);bind(p,src);trim(src);return p;}
+  function load(p,front){const s=p._src;if(!s)return Promise.resolve();s.use=++seq;if(s.bm)return Promise.resolve();return s.ing||(s.ing=decode(s.file,front).then(d=>{s.bm=d.bm;if(d.sm)d.sm.close();s.use=++seq;s.ing=null;trim(s);},()=>{s.ing=null;}));}
+  /* 目前這張：沒有大的就在背景讀，讀好重畫；前後一張也先準備好 */
+  function want(p){const s=p._src;if(!s)return;if(s.bm){s.use=++seq;return;}load(p,true).then(()=>{if(L.cur===p.id&&s.bm){geoKey='';render();}});}
+  return{decode,add,bind,want,ensure:async(p,side)=>{if(!p||!p._src||(side&&side<=SM&&p._src.sm))return;for(let i=0;i<3&&!p._src.bm;i++)await load(p,true);},near(p){const L2=window.lrVisible?lrVisible():L.photos,i=L2.indexOf(p);for(const q of[L2[i+1],L2[i-1]])if(q)load(q);},stat:()=>({photos:LIST.length,full:LIST.filter(s=>s.bm).length,mb:Math.round(LIST.reduce((a,s)=>a+(s.bm?bytes(s.bm):0)+(s.sm?bytes(s.sm):0),0)/1048576)})};})();
+window.lrBm=lrBm;
+async function addFiles(files){let n=0;const ok=[...files].filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|webp|avif|bmp)$/i.test(f.name)),jobs=ok.map(f=>{const j=lrBm.decode(f);j.catch(()=>{});return j;});
+  for(let i=0;i<ok.length;i++){const f=ok[i];try{const d=await jobs[i],pic=d.sm||d.bm,t=document.createElement('canvas'),k=160/Math.max(pic.width,pic.height);t.width=pic.width*k;t.height=pic.height*k;const tx=t.getContext('2d');tx.imageSmoothingQuality='high';tx.drawImage(pic,0,0,t.width,t.height);
+      const p=lrBm.add({id:uid++,file:f,name:f.name.replace(/\.[^.]+$/,''),w:d.w,h:d.h,ow:d.ow,oh:d.oh,thumb:t.toDataURL('image/jpeg',.7),s:cps(D)},d);L.photos.push(p);if(!L.cur||n===0)L.cur=p.id;n++;
+      if(ok.length>6){if(n===1){L.noWelcome=true;render();}if(n%5===0)toast(`讀取照片 ${i+1}／${ok.length}`);}}catch(e){toast('無法讀取：'+f.name+'（HEIC 和相機 RAW 檔目前不支援，請先轉成 JPG）');}}
   if(n){L.noWelcome=true;commit();buildStrip();syncUI();render();toast(`已加入 ${n} 張照片`);}}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
 /* v57：匯出用原檔的完整解析度（畫面預覽用的是長邊 4096 的版本；以前匯出也被限制在 4096，A7III 的 6000×4000 會變小） */
@@ -144,7 +177,7 @@ async function fullPh(p,side){const big=Math.max(p.ow||p.w,p.oh||p.h);if(!p.file
   let bm;try{bm=await createImageBitmap(p.file,{imageOrientation:'from-image'});}catch(e){try{bm=await createImageBitmap(p.file);}catch(e2){return null;}}
   const cap=Math.min(GX.max,side);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height),b2=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});bm.close();bm=b2;}
   return{id:'full'+p.id,bm,w:bm.width,h:bm.height};}
-async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,fp=await fullPh(p,side);let src;try{src=geom(fp||p,p.s,Math.min(side,GX.max));}finally{if(fp){fp.bm.close();window.healDrop&&healDrop(fp.id);}}GX.upload(src);GX.draw(p.s,false);
+async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,fp=await fullPh(p,side);if(!fp)await lrBm.ensure(p);let src;try{src=geom(fp||p,p.s,Math.min(side,GX.max));}finally{if(fp){fp.bm.close();window.healDrop&&healDrop(fp.id);}}GX.upload(src);GX.draw(p.s,false);
   const out=document.createElement('canvas');out.width=src.width;out.height=src.height;const b=GX.pixels(),x=out.getContext('2d'),id=x.createImageData(src.width,src.height),rw=src.width*4;for(let y=0;y<src.height;y++)id.data.set(b.subarray((src.height-1-y)*rw,(src.height-y)*rw),y*rw);x.putImageData(id,0,0);
   if(window.lrPost)await lrPost(out,p);const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,window.lrQ?lrQ():.93)),ext=fmt==='image/png'?'png':'jpg';return{blob,name:window.lrName?lrName(p,ext):p.name+'-調色.'+ext};}
 async function exportOne(p){const r=await renderBlob(p);download(r.blob,r.name);}
@@ -370,8 +403,8 @@ window.__lr.auto=auto;
 (function(){const v=$('#view'),Z={k:1,tx:0,ty:0};let sp=false;
   const apply=()=>{v.style.transform=Z.k===1?'':`translate(${Z.tx}px,${Z.ty}px) scale(${Z.k})`;v.style.cursor=Z.k>1&&!L.pick?'grab':'';};
   const at=(k,cx,cy)=>{const r=v.getBoundingClientRect(),ox=r.left+r.width/2,oy=r.top+r.height/2,nk=Math.max(1,Math.min(8,k)),f=nk/Z.k;
-    Z.tx+=(cx-ox)*(1-f);Z.ty+=(cy-oy)*(1-f);Z.k=nk;if(nk===1){Z.tx=Z.ty=0;}apply();};
-  const full=()=>{const w=v.style.transform?v.getBoundingClientRect().width/Z.k:v.getBoundingClientRect().width;return Math.max(2,v.width/(w||1));};
+    Z.tx+=(cx-ox)*(1-f);Z.ty+=(cy-oy)*(1-f);const was=Z.k>1;Z.k=nk;if(nk===1){Z.tx=Z.ty=0;}apply();if(was!==nk>1)requestAnimationFrame(()=>render());/* 放大看時換成最清楚的 */};
+  const full=()=>{const w=v.style.transform?v.getBoundingClientRect().width/Z.k:v.getBoundingClientRect().width;return Math.max(2,Math.max(v.width,L.refW||0)/(w||1));};window.lrZoomed=()=>Z.k>1;
   window.lrZoom=(on,cx,cy)=>{const r=v.getBoundingClientRect();if(cx==null){cx=r.left+r.width/2;cy=r.top+r.height/2;}if(on==null)on=Z.k===1;at(on?full():1,cx,cy);};
   addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;if(e.code==='Space'){sp=true;if(Z.k>1)e.preventDefault();}if(rabyKey(e)==='z'&&cur()){e.preventDefault();lrZoom();}});
   addEventListener('keyup',e=>{if(e.code==='Space')sp=false;});
@@ -538,9 +571,9 @@ window.__lr.auto=auto;
     for(let j=0;j<sw;j++)for(let i=0;i<sw;i++){const d=Math.hypot(i-P,j-P);if(d>=R)continue;const a=d<R*.6?1:1-(d-R*.6)/(R*.4),w=a*a*(3-2*a),q=(j*sw+i)*4;if(!sd[q+3])continue;for(let c=0;c<3;c++)t[q+c]=t[q+c]*(1-w)+Math.max(0,Math.min(255,sd[q+c]+m[c]))*w;}
     x.putImageData(T,bx,by);}
   /* v57：多加一個點時只補新的那一點（以前每加一點就整張重做全部的點） */
-  window.healSrc=(ph,s)=>{if(!s.sp||!s.sp.length)return ph.bm;const ks=s.sp.map(o=>JSON.stringify(o)),key=ks.join('|'),h=HC.get(ph.id);if(h&&h.key===key)return h.cv;
+  window.healSrc=(ph,s)=>{if(!s.sp||!s.sp.length)return ph.bm;const ks=s.sp.map(o=>JSON.stringify(o)),key=ks.join('|'),h=HC.get(ph.id);if(h&&h.key===key&&h.bm===ph.bm)return h.cv;
     if(h&&h.bm===ph.bm&&h.ks.length<ks.length&&h.ks.every((k,i)=>k===ks[i])){const x=h.cv.getContext('2d',{willReadFrequently:true});for(let i=h.ks.length;i<ks.length;i++)heal1(x,ph.w,ph.h,s.sp[i]);h.ks=ks;h.key=key;return h.cv;}
-    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(ph.bm,0,0);for(const o of s.sp)heal1(x,ph.w,ph.h,o);HC.set(ph.id,{key,ks,cv,bm:ph.bm});return cv;};
+    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(ph.bm,0,0,ph.w,ph.h);for(const o of s.sp)heal1(x,ph.w,ph.h,o);HC.delete(ph.id);HC.set(ph.id,{key,ks,cv,bm:ph.bm});while(HC.size>3)HC.delete(HC.keys().next().value);return cv;};
   window.healDrop=id=>HC.delete(id);
   /* 自動找來源：目標周圍 8 個方向，比外圈像素最像的 */
   function autoSrc(ph,s,x,y,r){const src=healSrc(ph,{sp:s.sp}),W=ph.w,H=ph.h,R=r*Math.max(W,H),c=document.createElement('canvas'),k=Math.min(1,48/R);c.width=Math.ceil(W*k);c.height=Math.ceil(H*k);const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(src,0,0,c.width,c.height);
@@ -835,7 +868,7 @@ window.__lr.auto=auto;
 })();
 /* v78：建立複本（像攝影軟體的虛擬複本）：同一張照片多一份，調色各自分開（例如一張彩色一張黑白）。不會多佔原檔，共用同一張圖。 */
 (function(){
-  function vcopy(p){const n={...p,id:uid++,name:p.name.replace(/ 複本( \d+)?$/,'')+' 複本',s:cps(p.s),vc:true,ethumb:null,rt:undefined};
+  function vcopy(p){const n=lrBm.bind({...p,id:uid++,name:p.name.replace(/ 複本( \d+)?$/,'')+' 複本',s:cps(p.s),vc:true,ethumb:null,rt:undefined},p._src);
     const same=L.photos.filter(x=>x.name===n.name||x.name.startsWith(n.name+' ')).length;if(same)n.name+=' '+(same+1);
     L.photos.splice(L.photos.indexOf(p)+1,0,n);return n;}
   function make(ids){const src=(ids&&ids.length?ids:[L.cur]).map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);if(!src.length)throw new Error('先選一張照片');const out=src.map(vcopy);L.cur=out[out.length-1].id;if(L.sel)L.sel=new Set(out.map(p=>p.id));commit();buildStrip();syncUI();render();return out.map(p=>p.id);}
@@ -1046,7 +1079,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     L2.forEach((t,i)=>{const d=el('div','',t);if(i===0)d.style.cssText='color:var(--tx,#ddd);font-weight:600';box.append(d);});}
   async function ensure(p){if(!p||p.exif!==undefined||!p.file)return;p.exif=null;const e=await readExif(p.file);p.exif=e;if(p===cur())show();}
   window.lrExif={readExif,line};
-  const _h=histogram;histogram=function(){if(!G||!cur())return;const b=G.pixels(),H=[new Uint32Array(256),new Uint32Array(256),new Uint32Array(256)],step=Math.max(4,Math.floor(b.length/4/60000)*4);
+  const _h=histogram;histogram=function(){if(!G||!cur())return;const b=viewPixels(),H=[new Uint32Array(256),new Uint32Array(256),new Uint32Array(256)],step=Math.max(4,Math.floor(b.length/4/60000)*4);
     for(let i=0;i<b.length;i+=step){H[0][b[i]]++;H[1][b[i+1]]++;H[2][b[i+2]]++;}const c=$('#hist'),x=c.getContext('2d'),W=c.width,Hh=c.height;let mx=1;for(const h of H)for(let i=2;i<254;i++)mx=Math.max(mx,h[i]);
     x.clearRect(0,0,W,Hh);x.globalCompositeOperation='lighter';[['#c83c3c',0],['#3cb446',1],['#3c64dc',2]].forEach(([col,k])=>{x.fillStyle=col;x.beginPath();x.moveTo(0,Hh);for(let i=0;i<256;i++)x.lineTo(i*W/255,Hh-Math.min(1,H[k][i]/mx)*(Hh-2));x.lineTo(W,Hh);x.fill();});x.globalCompositeOperation='source-over';
     const p=cur();if(p&&p.exif===undefined)ensure(p);else show();};
@@ -1214,7 +1247,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
       t.onclick=()=>{L.cur=p.id;syncUI();cells.forEach(x=>x.t.style.outline=x.p.id===L.cur?'2px solid #31a8ff':'1px solid #2a2c31');buildStrip();};body.append(t);return{t,c,im,p};});
     await new Promise(r=>requestAnimationFrame(r));
     for(const x of cells){if(my!==sv)return;const r=x.t.getBoundingClientRect(),side=Math.min(1600,Math.round(Math.max(r.width,r.height-18)*(devicePixelRatio||1)));
-      try{if(window.brushPreload)await brushPreload(x.p.s);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)break;const src=geom(x.p,x.p.s,side);GX.upload(src);GX.draw(x.p.s,false);x.c.width=src.width;x.c.height=src.height;x.c.getContext('2d').drawImage(GX.canvas,0,0,src.width,src.height);x.im.remove();}catch(e){}
+      try{if(window.brushPreload)await brushPreload(x.p.s);await lrBm.ensure(x.p,side);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)break;const src=geom(x.p,x.p.s,side);GX.upload(src);GX.draw(x.p.s,false);x.c.width=src.width;x.c.height=src.height;x.c.getContext('2d').drawImage(GX.canvas,0,0,src.width,src.height);x.im.remove();}catch(e){}
       await new Promise(r=>setTimeout(r,0));}}
   function open(m){if(!L.photos.length)return toast('請先加入照片');if(m==='survey'&&!(L.sel.size>1))return toast('先在底片條或格狀檢視 Ctrl 點選 2 張以上，再按 N 並排比較');mode=m;window.__lrMode=m;window.__lrSurvey=m==='survey';G2.style.display='flex';m==='grid'?buildGrid():buildSurvey();}
   window.lrView=v=>{if(v==='grid'||v==='survey')open(v);else close();return mode||'loupe';};
@@ -1437,7 +1470,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const rt=p=>p.rt||{f:0,st:0};
   function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));
     if(w==='sel')return sel;if(w==='all')return vis;return sel.length>1?sel:vis;}
-  async function cellImg(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+  async function cellImg(p,side){if(window.brushPreload)await brushPreload(p.s);await lrBm.ensure(p,side);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
     const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
   async function pages(list,o,onP){const [pw0,ph0]=PAPER[o.paper]||PAPER.a4,land=o.orient==='l',pw=land?ph0:pw0,ph=land?pw0:ph0,k=o.dpi/25.4;
     const W=Math.round(pw*k),H=Math.round(ph*k),m=o.margin*k,g=o.gap*k,cols=Math.max(1,Math.min(12,o.cols|0)),rows=Math.max(1,Math.min(15,o.rows|0)),per=cols*rows;
@@ -1539,7 +1572,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   let music=null;
   function loadFast(){if(window.rabyFast)return Promise.resolve();return new Promise((ok,no)=>{const v=(document.querySelector('script[src*="lr.js"]')||{}).src||'';const q=(v.split('?')[1]||'');const s=document.createElement('script');s.src='shared/fastexport.js'+(q?'?'+q:'');s.onload=()=>ok();s.onerror=()=>no(new Error('匯出元件載入失敗'));document.head.append(s);});}
   function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));if(w==='sel')return sel;if(w==='all')return vis;return sel.length>1?sel:vis;}
-  async function shot(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
+  async function shot(p,side){if(window.brushPreload)await brushPreload(p.s);await lrBm.ensure(p,side);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
   async function audioOf(file,T){const buf=await file.arrayBuffer(),dc=new OfflineAudioContext(2,48000,48000);let ab;try{ab=await dc.decodeAudioData(buf);}catch(e){throw new Error('音樂檔讀不出來（試試 MP3、M4A、WAV）');}
     const sr=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*sr)),sr),s=oc.createBufferSource(),g=oc.createGain();s.buffer=ab;s.loop=ab.duration<T;s.connect(g);g.connect(oc.destination);const fo=Math.min(2,T/3);g.gain.setValueAtTime(1,Math.max(0,T-fo));g.gain.linearRampToValueAtTime(0,T);s.start();return oc.startRendering();}
   async function make(o,onP){o=Object.assign(cfg(),o||{});const list=listOf(o.which,o.ids);if(!list.length)throw new Error('沒有照片：先加入照片');if(list.length>300)throw new Error('一次最多 300 張');
@@ -1835,7 +1868,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const H=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));
     if(w==='sel')return sel;if(w==='all')return vis;return sel.length>1?sel:vis;}
-  async function render(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+  async function render(p,side){if(window.brushPreload)await brushPreload(p.s);await lrBm.ensure(p,side);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
     const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
   function scaleTo(c,long){const k=Math.min(1,long/Math.max(c.width,c.height));if(k>=1)return c;const o=document.createElement('canvas');o.width=Math.max(1,Math.round(c.width*k));o.height=Math.max(1,Math.round(c.height*k));const x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,o.width,o.height);return o;}
   function mark(c,t){if(!t)return c;const x=c.getContext('2d'),fs=Math.max(12,Math.round(Math.min(c.width,c.height)*.03));x.font=`600 ${fs}px system-ui,sans-serif`;x.textAlign='right';x.textBaseline='bottom';x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=fs*.3;x.fillStyle='rgba(255,255,255,.75)';x.fillText(t,c.width-fs*.8,c.height-fs*.7);return c;}
@@ -2315,11 +2348,11 @@ window.lrRedEye=(function(){
     x.putImageData(T,bx,by);}
   const RC=new Map();
   const _hs=window.healSrc;window.healSrc=(ph,s)=>{const src=_hs(ph,s);if(!s.re||!s.re.length)return src;const key=JSON.stringify(s.re)+'|'+(s.sp?JSON.stringify(s.sp):''),h=RC.get(ph.id);if(h&&h.key===key&&h.src===src&&h.bm===ph.bm)return h.cv;
-    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,ph.w,ph.h);for(const o of s.re)fix1(x,ph.w,ph.h,o);RC.set(ph.id,{key,src,bm:ph.bm,cv});return cv;};
+    const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;const x=cv.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,ph.w,ph.h);for(const o of s.re)fix1(x,ph.w,ph.h,o);RC.delete(ph.id);RC.set(ph.id,{key,src,bm:ph.bm,cv});while(RC.size>3)RC.delete(RC.keys().next().value);return cv;};
   const _hd=window.healDrop;window.healDrop=id=>{_hd&&_hd(id);RC.delete(id);};
   /* 自動對準：點的附近（半徑×2）找紅色（或寵物眼的亮點）中心和大小 */
   function detect(p,x,y,r,k){const W=p.w,H=p.h,R=r*Math.max(W,H)*2,bx=Math.max(0,Math.round(x*W-R)),by=Math.max(0,Math.round(y*H-R)),bw=Math.min(W,Math.round(x*W+R))-bx,bh=Math.min(H,Math.round(y*H+R))-by;if(bw<4||bh<4)return null;
-    const sc=Math.min(1,160/Math.max(bw,bh)),cw=Math.max(4,Math.round(bw*sc)),ch=Math.max(4,Math.round(bh*sc)),c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(p.bm,bx,by,bw,bh,0,0,cw,ch);const d=g.getImageData(0,0,cw,ch).data;
+    const sc=Math.min(1,160/Math.max(bw,bh)),cw=Math.max(4,Math.round(bw*sc)),ch=Math.max(4,Math.round(bh*sc)),c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d',{willReadFrequently:true});const kb=p.bm.width/p.w;g.drawImage(p.bm,bx*kb,by*kb,bw*kb,bh*kb,0,0,cw,ch);const d=g.getImageData(0,0,cw,ch).data;
     let sx=0,sy=0,n=0,L=[];for(let j=0;j<ch;j++)for(let i=0;i<cw;i++){const q=(j*cw+i)*4,R2=d[q],G2=d[q+1],B2=d[q+2];if(k==='pet'){const mx=Math.max(R2,G2,B2),mn=Math.min(R2,G2,B2);L.push(.3*R2+.59*G2+.11*B2);if(mx-mn>95&&mx>120){sx+=i;sy+=j;n++;}}else if((R2-(G2+B2)/2)/(R2+1)>.52&&R2>90){sx+=i;sy+=j;n++;}}
     if(k==='pet'&&n<4){sx=sy=n=0;const s2=L.slice().sort((a,b)=>a-b),th=s2[Math.floor(s2.length*.9)];if(th<90)return null;L.forEach((v,idx)=>{if(v>=th){sx+=idx%cw;sy+=Math.floor(idx/cw);n++;}});}
     if(n<4)return null;const fx=(bx+(sx/n+.5)/sc)/W,fy=(by+(sy/n+.5)/sc)/H,rad=Math.sqrt(n/Math.PI)/sc*1.15/Math.max(W,H);return{x:fx,y:fy,r:Math.max(rad,.002)};}
@@ -2570,7 +2603,7 @@ window.lrRedEye=(function(){
         for(let i=0;i<lim;i++)cs.push({x:x0+(i%cols)*(a+g),y:y0+Math.floor(i/cols)*(b+g),w:a,h:b,rot:!!rot});
         const sc=lim+(rot?-.01:0)+(PW<=PH?.001:0);if(!best||sc>best.score)best={PW,PH,cells:cs,score:sc,cols,rows};}}
     if(!best)throw new Error('這個尺寸比紙張（扣掉留白）還大，放不下');return best;}
-  async function render(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+  async function render(p,side){if(window.brushPreload)await brushPreload(p.s);await lrBm.ensure(p,side);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
     const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
   function put(x,im,X,Y,W,H,o,rot){x.save();x.beginPath();x.rect(X,Y,W,H);x.clip();
     let w=W,h=H;if(rot){x.translate(X+W/2,Y+H/2);x.rotate(-Math.PI/2);w=H;h=W;x.translate(-w/2,-h/2);}else x.translate(X,Y);
@@ -2752,7 +2785,7 @@ window.lrRedEye=(function(){
       let k=ov&&T[ov]&&T[ov].n===n?ov:null;if(!k){const r=rh[pi%rh.length];k=n===1?(r==='full'?'full':'one'):pick(n,o,PW,PH,ars,capH);}
       if(!k){k='one';}const cs=cellsOf(k,o,PW,PH,capH);if(k==='one'&&cs[0]){const q=cs[0],ar=ars[0];if(q.w/q.h>ar){const w=q.h*ar;q.x+=(q.w-w)/2;q.w=w;}else{const h=q.w/ar;q.y+=(q.h-h)*.42;q.h=h;}}/* 一張留白＝照片原本比例放在中間，不裁 */pages.push({t:k,ids:ps.map(p=>p.id),cells:cs});i+=n;pi++;}
     return{o,PW,PH,pages,list,capH};}
-  async function photoCv(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
+  async function photoCv(p,side){if(window.brushPreload)await brushPreload(p.s);await lrBm.ensure(p,side);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);
     const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
   function put(x,im,X,Y,W,H,fill){x.save();x.beginPath();x.rect(X,Y,W,H);x.clip();const s=fill?Math.max(W/im.width,H/im.height):Math.min(W/im.width,H/im.height),dw=im.width*s,dh=im.height*s;
     x.imageSmoothingQuality='high';x.drawImage(im,X+(W-dw)/2,Y+(H-dh)/2,dw,dh);x.restore();}
