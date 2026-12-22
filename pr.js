@@ -3699,3 +3699,75 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   reg('clip.enable','停用／啟用片段（停用＝畫面和聲音都不出現，位置還在）','clips（不給＝目前選的）, on（true 啟用／false 停用，不給＝切換）',a=>enable(a.clips?byIds(a.clips):null,a.on));
   window.prMulti={all,set:setMulti,clear,group,ungroup,enable,delMany};
 })();
+/* v376 速度／長度對話框（像剪輯軟體的「速度／持續時間」Ctrl+R）：一次設好速度 %、長度、倒轉、保持音調、波紋編輯。
+   有素材的片段（影片、聲音）：速度和長度連動＝素材用的範圍不變（span＝長度×速度），改速度長度跟著變、改長度速度跟著變；不連動＝只改長度（剪尾巴，不能超過素材）或只改速度（長度不變，用到的素材範圍變）。
+   圖片、字幕：只改長度。關鍵影格照比例縮放時間。波紋編輯＝同軌後面的片段跟著移（影片 1 本來就會自動靠攏）；沒勾時變長會蓋到後面的就報錯。
+   可以一次改很多段（v370 多選）：每段照自己的素材範圍算。 */
+(function(){
+  const LO=.1,HI=10;
+  function parseT(s){s=String(s==null?'':s).trim();if(!s)return NaN;if(!s.includes(':'))return parseFloat(s);const p=s.split(':');const last=p.pop();let sec,fr=0;
+    if(p.length>=2&&/^\d+$/.test(last)&&p.length===3){fr=+last;sec=+p.pop();}else{const q=last.split('.');sec=+q[0];fr=q[1]!=null?+q[1]:0;}
+    let t=sec+fr/P.fps,mul=60;while(p.length){t+=(+p.pop())*mul;mul*=60;}return t;}
+  const isSrc=c=>hasSrc(c)&&c.kind!=='nest';
+  const list=()=>{const m=window.prMulti&&prMulti.all();const L=m&&m.length?m:[sel()].filter(Boolean);return L;};
+  function apply(clips,o){o=o||{};clips=clips.filter(Boolean);if(!clips.length)throw new Error('先選一段片段');const out=[],skip=[];
+    const link=o.link!==false;const saved=P.clips.map(c=>[c,c.start,c.dur,c.speed,c.kf,c.rev,c.pitch]);
+    try{for(const c of clips){if(trackLocked(c)){skip.push('鎖住的軌道');continue;}if(c.ramp||c.remix){skip.push('有變速曲線／自動配長度的片段');continue;}
+      const src=isSrc(c),m=mediaOf(c),e0=c.start+c.dur,d0=c.dur,sp0=c.speed||1;
+      if(src&&o.speed!=null){let sp=o.speed/100;if(!(sp>=LO-1e-9&&sp<=HI+1e-9))throw new Error('速度要在 '+LO*100+'%～'+HI*100+'% 之間');sp=Math.round(sp*1000)/1000;
+        if(link){c.speed=sp;c.dur=d0*sp0/sp;}else{const room=m&&m.dur?(m.dur-c.in)/sp:Infinity;c.speed=sp;c.dur=Math.min(d0,room);}}
+      if(o.dur!=null){let D=+o.dur;if(!(D>=.05))throw new Error('長度要大於 0.05 秒');
+        if(src&&link&&o.speed==null){const span=c.dur*c.speed,sp=Math.round(span/D*1000)/1000;if(sp<LO||sp>HI)throw new Error('這個長度要 '+Math.round(span/D*100)+'% 速度，超過 '+LO*100+'%～'+HI*100+'%');c.speed=sp;c.dur=span/sp;}
+        else{if(src&&m&&m.dur){const room=(m.dur-c.in)/c.speed;if(D>room+1e-6){D=room;skip.push('素材不夠長，'+(m.label||m.name)+' 最長 '+room.toFixed(2)+' 秒');}}c.dur=D;}}
+      if(src&&o.rev!=null&&!!c.rev!==!!o.rev){if(window.prReverse)prReverse(c,!!o.rev);}
+      if(src&&o.pitch!=null){if(o.pitch)delete c.pitch;else c.pitch='shift';}
+      const r=c.dur/d0;if(Math.abs(r-1)>1e-6&&Array.isArray(c.kf)&&src&&link)c.kf=c.kf.map(k=>({...k,t:k.t*r}));else if(Array.isArray(c.kf))c.kf=c.kf.filter(k=>k.t<=c.dur+1e-6);
+      const dE=c.start+c.dur-e0,isV1=c.track==='V1'&&!c.nest&&magnetOn,set=new Set(clips);
+      if(Math.abs(dE)>1e-6&&!isV1){const after=P.clips.filter(k=>k!==c&&k.track===c.track&&(k.nest||0)===(c.nest||0)&&k.start>=e0-1e-4);
+        if(o.ripple){after.forEach(k=>k.start=Math.max(0,k.start+dE));}else if(dE>0){const hit=after.find(k=>!set.has(k)&&k.start<c.start+c.dur-1e-4);if(hit)throw new Error('「'+((mediaOf(c)||{}).label||(mediaOf(c)||{}).name||'片段')+'」變長會蓋到後面的片段（勾「後面的片段跟著移」）');}}
+      out.push({id:c.id,speed:Math.round(c.speed*1000)/10,dur:Math.round(c.dur*1000)/1000,rev:!!c.rev});}}
+    catch(e){saved.forEach(([c,s,d,sp,kf,rv,pt])=>{c.start=s;c.dur=d;c.speed=sp;c.kf=kf;if(rv)c.rev=rv;else delete c.rev;if(pt)c.pitch=pt;else delete c.pitch;});throw e;}
+    if(!out.length)throw new Error('沒有可以改的片段'+(skip.length?'（'+[...new Set(skip)].join('、')+'）':''));
+    P._lbl='速度／長度'+(out.length>1?'（'+out.length+' 段）':'');return{clips:out,skipped:[...new Set(skip)]};}
+  function dialog(){const L=list();if(!L.length){toast('先選一段片段');return;}const c=L[0],src=L.some(isSrc);
+    const d=document.createElement('dialog');d.className='sdDlg';d.style.cssText='padding:16px;border-radius:14px;min-width:330px;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444)';
+    const same=(f)=>L.every(k=>f(k)===f(c));
+    d.innerHTML=`<h3 style="margin:0 0 10px">速度／長度${L.length>1?'（'+L.length+' 段）':''}</h3>
+      <div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center">
+      <label>速度</label><input id="sdSp" type="number" min="10" max="1000" step="1" ${src?'':'disabled'}><span>%</span>
+      <label>長度</label><input id="sdDur" placeholder="00:05.12 或 5.5"><span id="sdDurH" style="font-size:12px;opacity:.7"></span></div>
+      <label style="display:block;margin-top:10px"><input type="checkbox" id="sdLink" checked> 速度和長度連動（不連動＝只改其中一個）</label>
+      <label style="display:block"><input type="checkbox" id="sdRev" ${src?'':'disabled'}> 倒著播放</label>
+      <label style="display:block"><input type="checkbox" id="sdPitch" ${src?'':'disabled'}> 改速度時保持音調</label>
+      <label style="display:block"><input type="checkbox" id="sdRip"> 後面的片段跟著移（波紋編輯）</label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[25,50,200,400,1000].map(v=>`<button data-sp="${v}" ${src?'':'disabled'}>${v}%</button>`).join('')}</div>
+      <p id="sdMsg" style="font-size:12px;opacity:.75;min-height:1em;margin:8px 0"></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button id="sdCancel">取消</button><button id="sdOk" class="pri">好</button></div>`;
+    document.body.append(d);const g=id=>d.querySelector('#'+id);
+    g('sdSp').value=same(k=>k.speed)?Math.round((c.speed||1)*1000)/10:'';if(!same(k=>k.speed))g('sdSp').placeholder='每段不一樣';
+    g('sdDur').value=same(k=>Math.round(k.dur*1000))?tcStr(c.dur):'';if(!g('sdDur').value)g('sdDur').placeholder='每段不一樣';
+    g('sdRev').checked=L.every(k=>k.rev);g('sdPitch').checked=L.every(k=>k.pitch!=='shift');try{g('sdRip').checked=localStorage.getItem('raby_pr_sdrip')==='1';}catch(e){}
+    let touched=null;const sp0=g('sdSp').value,du0=g('sdDur').value;
+    const upd=()=>{const t=parseT(g('sdDur').value);g('sdDurH').textContent=isFinite(t)?t.toFixed(2)+' 秒':'';
+      if(touched==='sp'&&g('sdLink').checked&&L.length===1&&isSrc(c)){const v=parseFloat(g('sdSp').value);if(v>0){g('sdDur').value=tcStr(c.dur*c.speed/(v/100));g('sdDurH').textContent=(c.dur*c.speed/(v/100)).toFixed(2)+' 秒';}}
+      if(touched==='du'&&g('sdLink').checked&&L.length===1&&isSrc(c)&&isFinite(t)&&t>0)g('sdSp').value=Math.round(c.dur*c.speed/t*1000)/10;
+      const v=parseFloat(g('sdSp').value);g('sdMsg').textContent=v>400?'超過 400% 時預覽播放可能不順，匯出正常':v&&v<25?'很慢時畫面會一格一格停（沒有補格）':'';};
+    g('sdSp').oninput=()=>{touched='sp';upd();};g('sdDur').oninput=()=>{touched='du';upd();};d.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{g('sdSp').value=b.dataset.sp;touched='sp';upd();});upd();
+    const close=()=>{d.close();d.remove();};g('sdCancel').onclick=close;d.addEventListener('cancel',e=>{e.preventDefault();close();});
+    g('sdOk').onclick=()=>{const o={link:g('sdLink').checked,ripple:g('sdRip').checked};try{localStorage.setItem('raby_pr_sdrip',o.ripple?'1':'0');}catch(e){}
+      if(src&&g('sdSp').value!==sp0&&g('sdSp').value!=='')o.speed=parseFloat(g('sdSp').value);
+      if(g('sdDur').value!==du0&&g('sdDur').value!==''){const t=parseT(g('sdDur').value);if(!isFinite(t)){g('sdMsg').textContent='長度看不懂，請打 00:05.12 或 5.5';return;}if(!(o.speed!=null&&o.link))o.dur=t;}
+      if(src){if(g('sdRev').checked!==L.every(k=>k.rev))o.rev=g('sdRev').checked;if(g('sdPitch').checked!==L.every(k=>k.pitch!=='shift'))o.pitch=g('sdPitch').checked;}
+      try{const r=apply(L,o);commit();buildProps();close();toast('已改 '+r.clips.length+' 段'+(r.skipped.length?'（'+r.skipped.join('、')+'）':''));}catch(e){g('sdMsg').textContent=e.message;}};
+    d.showModal();setTimeout(()=>{(src?g('sdSp'):g('sdDur')).select();},30);
+    d.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();g('sdOk').click();}e.stopPropagation();});return d;}
+  addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey||e.key.toLowerCase()!=='r')return;const t=e.target;if(t&&(/INPUT|TEXTAREA|SELECT/.test(t.tagName)||t.isContentEditable))return;if(!list().length)return;e.preventDefault();e.stopImmediatePropagation();dialog();},true);
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);const c=sel();if(!c)return r;const sec=[...document.querySelectorAll('#props .psec')].find(s=>s.dataset.sec==='時間');const host=sec||document.querySelector('#props');if(!host||host.querySelector('#bSpeedDur'))return r;
+    const b=uiBtn('速度／長度…',()=>dialog());b.id='bSpeedDur';b.title='Ctrl+R：一次設好速度 %、長度、倒轉、保持音調、後面的片段跟著移';host.append(b);return r;};
+  reg('clip.speedDuration','速度／長度：設速度 %、長度、倒轉、保持音調、波紋編輯（可以一次改很多段）','clips（id 陣列，不給＝選取的）, speed（%，10-1000）, dur（秒或 "00:05.12"）, link（速度和長度連動，預設 true）, reverse, keepPitch, ripple',a=>{
+    const L=a.clips?(Array.isArray(a.clips)?a.clips:[a.clips]).map(x=>P.clips.find(c=>c.id===+x)).filter(Boolean):list();
+    const o={link:a.link,ripple:!!a.ripple};if(a.speed!=null)o.speed=+a.speed;if(a.dur!=null){o.dur=parseT(a.dur);if(!isFinite(o.dur))throw new Error('長度看不懂');}if(a.reverse!=null)o.rev=!!a.reverse;if(a.keepPitch!=null)o.pitch=!!a.keepPitch;
+    return apply(L,o);});
+  reg('clip.speedDurationDialog','打開速度／長度視窗（Ctrl+R）','',()=>{dialog();return{nocommit:true,result:true};});
+  window.prSpeedDur={apply,dialog,parseT};
+})();
