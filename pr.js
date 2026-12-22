@@ -2294,3 +2294,33 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
       const tip=el('div','','影片 1（最下面）＝第 1 格，往上依序。要先把影片放在不同影片軌、同一個時間。');tip.style.cssText='grid-column:1/5;font-size:11px;color:var(--mut,#999);max-width:300px;white-space:normal';pan.append(tip);
       document.body.append(pan);setTimeout(()=>document.addEventListener('pointerdown',function f(ev){if(!pan.contains(ev.target)&&ev.target!==b){pan.remove();document.removeEventListener('pointerdown',f,true);}},true),0);};}
 })();
+/* v204 比例伸縮工具（像專業剪輯軟體的「比例伸縮」，R）：拉片段的頭或尾＝內容不變、改速度讓它剛好填滿新的長度（快動作／慢動作對準音樂）。
+   用的素材範圍不變（in 不變，span＝長度×速度），速度＝span÷新長度，限制 0.25-4 倍，也不會蓋到同一軌前後的片段。關鍵影格時間照比例縮放。
+   加在 v152 的工具列（#etools）最後；clipDrag 包一層，只接管頭尾把手。 */
+(function(){
+  const EPS=.03,same=c=>P.clips.filter(k=>k.id!==c.id&&k.track===c.track&&(k.nest||0)===(c.nest||0));
+  function stretch(c,side,d){if(!hasSrc(c)||c.kind==='nest')throw new Error('比例伸縮只能用在影片和聲音（圖片、字幕本來就可以直接拉長）');if(c.ramp)throw new Error('有變速曲線的片段先取消變速曲線');
+    const sp=c.speed||1,span=c.dur*sp,lo=span/4,hiD=span/.25;let nd;const mag=c.track==='V1'&&!c.nest;/* 影片 1 會自動靠攏：後面的片段會被推開，不用擋 */
+    if(mag){nd=Math.max(lo,Math.min(hiD,side==='r'?c.dur+d:c.dur-d));}
+    else if(side==='r'){const nxt=same(c).filter(k=>k.start>=c.start+c.dur-EPS).reduce((a,k)=>Math.min(a,k.start),Infinity);nd=Math.max(lo,Math.min(hiD,c.dur+d,nxt-c.start));}
+    else{const prv=same(c).filter(k=>k.start+k.dur<=c.start+EPS).reduce((a,k)=>Math.max(a,k.start+k.dur),0);const end=c.start+c.dur;nd=Math.max(lo,Math.min(hiD,c.dur-d,end-prv));c.start=end-nd;}
+    const r=nd/c.dur;if(Array.isArray(c.kf)&&r!==1)c.kf=c.kf.map(k=>({...k,t:k.t*r}));c.speed=Math.round(span/nd*1000)/1000;c.dur=span/c.speed;if(side!=='r'&&!mag)c.start=c.start+(nd-c.dur);return c.speed;}
+  window.prStretch=stretch;
+  const _cd=clipDrag;clipDrag=function(e,c,mode){if(P.etool!=='rate'||e.button!==0||e.altKey||mode==='move')return _cd.apply(this,arguments);
+    e.stopPropagation();if(P.sel!==c.id){P.sel=c.id;markSel();buildProps();}if(trackLocked(c)){toast('軌道鎖住了，要先解開');return;}
+    const o=cpClip(c),x0=e.clientX;let moved=false,err=null;const tip=document.getElementById('trimTip');
+    const mv=ev=>{if(!moved&&Math.abs(ev.clientX-x0)<3)return;moved=true;c.start=o.start;c.dur=o.dur;c.speed=o.speed;c.kf=o.kf;err=null;try{stretch(c,mode,(ev.clientX-x0)/P.pps);}catch(er){err=er.message;}
+      const dv=document.querySelector(`.clip[data-id="${c.id}"]`);if(dv){dv.style.left=(c.start*P.pps)+'px';dv.style.width=Math.max(4,c.dur*P.pps)+'px';}
+      if(tip){tip.style.display='block';tip.style.left=ev.clientX+14+'px';tip.style.top=ev.clientY-30+'px';tip.textContent=err||('速度 '+Math.round((c.speed||1)*100)+'%｜長度 '+c.dur.toFixed(2)+' 秒');}};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(tip)tip.style.display='none';if(err){Object.assign(c,{start:o.start,dur:o.dur,speed:o.speed,kf:o.kf});toast(err);return;}if(!moved)return;window.__tlForce=true;commit();buildProps();toast('速度改成 '+Math.round(c.speed*100)+'%');};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);};
+  const g=document.getElementById('etools');
+  function setRate(){P.etool='rate';document.querySelectorAll('#etools button').forEach(b=>b.classList.toggle('on',b.dataset.t==='rate'));const tl=document.getElementById('tlScroll');if(tl)tl.dataset.etool='rate';}
+  if(g){const b=document.createElement('button');b.dataset.t='rate';b.textContent='比例伸縮';b.title='拉片段頭尾：內容不變，改速度剛好填滿（快動作／慢動作對準音樂）（R）';b.onclick=setRate;g.append(b);}
+  const st=document.createElement('style');st.textContent='#tlScroll[data-etool=rate] .clip .hl,#tlScroll[data-etool=rate] .clip .hr{background:#4dd0e188}';document.head.append(st);
+  const _st=window.prSetTool;if(_st)window.prSetTool=function(t){if(t==='rate')return setRate();return _st.apply(this,arguments);};
+  addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.key.toLowerCase()!=='r')return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;e.preventDefault();setRate();toast('比例伸縮：拉片段頭尾，內容不變、改速度剛好填滿');});
+  reg('clip.rateStretch','比例伸縮：內容不變，改速度讓片段變成指定長度','clip（不給＝選取的）, dur（新長度秒）或 side（l 頭／r 尾）＋delta（秒）',a=>{a=a||{};const c=cmdClip(a);if(trackLocked(c))throw new Error('軌道鎖住了');
+    const sp=a.dur!=null?stretch(c,'r',+a.dur-c.dur):stretch(c,a.side==='l'||a.side==='start'?'l':'r',+a.delta||0);window.__tlForce=true;return{speed:sp,dur:+c.dur.toFixed(3),start:+c.start.toFixed(3)};});
+  if(typeof CMDS!=='undefined'&&CMDS['edit.tool']){const r0=CMDS['edit.tool'].run;CMDS['edit.tool'].run=a=>{if(a&&a.tool==='rate'){setRate();return{nocommit:true,result:{tool:'rate'}};}return r0(a);};CMDS['edit.tool'].params+='、rate 比例伸縮';}
+})();
