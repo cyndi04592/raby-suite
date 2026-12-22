@@ -51,8 +51,8 @@ function drawParticles(l,lt,bw,bh,W,a0){const n=clamp(Math.round(l.count)||60,1,
   ctx.globalAlpha=a0;}
 function drawLayer(l,t0,ri){ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.out||t<l.in)return;const s=state(l,t);if(ri){s.x+=ri*l.rdx;s.y+=ri*l.rdy;s.rot+=ri*l.rrot;s.sc*=Math.pow(l.rsc/100,ri);}if(s.op<=0||s.sc<=0)return;const W=C.w,H=C.h;ctx.save();ctx.globalAlpha=s.op;if(s.blur>.2)ctx.filter=`blur(${s.blur}px)`;ctx.translate(s.x/100*W,s.y/100*H);ctx.rotate(s.rot*Math.PI/180);ctx.scale(s.sc,s.sc);let bw=0,bh=0;
   if(l.type==='text'&&l.tp&&l.tp.k&&window.aeTpDraw){const r=aeTpDraw(l,s,t,W);bw=r.w;bh=r.h;}
-  else if(l.type==='text'){const px=l.size/100*W,lines=String(l.text).split('\n'),total=lines.join('').length;let left=Math.ceil(total*s.chars-1e-6);ctx.font=`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`;if('letterSpacing' in ctx){ctx.letterSpacing=(s.ls?s.ls/100*px:0)+'px';if(s.ls)ctx.translate(s.ls/100*px/2,0);/* 最後一個字後面也有字距，置中時往右補一半 */}ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';const lh=px*1.25;
-    lines.forEach((ln,i)=>{bw=Math.max(bw,ctx.measureText(ln).width);const full=ctx.measureText(ln).width,show=s.chars<1?ln.slice(0,Math.max(0,left)):ln;left-=ln.length;if(!show)return;const y=(i-(lines.length-1)/2)*lh;if(s.ta&&window.taDraw&&taDraw(l,s,ln,i,lines,full,y,px,W,total))return;if(s.seq<1){ctx.textAlign='left';let cx=-full/2;const chs=[...ln],base=lines.slice(0,i).join('').length;chs.forEach((ch,j)=>{const cw=ctx.measureText(ch).width,q=clamp(s.seq*(total+4)-(base+j),0,4)/4;if(q>0){const e=ez('back',q),dy=(1-e)*px*.55;ctx.globalAlpha=s.op*Math.min(1,q*2.5);if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(ch,cx,y+dy);}ctx.fillStyle=l.color;ctx.fillText(ch,cx,y+dy);}cx+=cw;});ctx.globalAlpha=s.op;return;}let x=0;if(s.chars<1){ctx.textAlign='left';x=-full/2;}else ctx.textAlign='center';
+  else if(l.type==='text'){const px=l.size/100*W,lines=String(l.text).split('\n'),total=lines.join('').length;let left=Math.ceil(total*s.chars-1e-6);ctx.font=`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`;if('letterSpacing' in ctx){ctx.letterSpacing=(s.ls?s.ls/100*px:0)+'px';if(s.ls)ctx.translate(s.ls/100*px/2,0);/* 最後一個字後面也有字距，置中時往右補一半 */}ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';const lh=px*(l.lh||125)/100,al=l.al||'c',lw=lines.map(q=>ctx.measureText(q).width),mw=Math.max(l.bw>0?l.bw/100*W:0,...lw,0),ox=i=>al==='l'?(lw[i]-mw)/2:al==='r'?(mw-lw[i])/2:0;if(l.bw>0)bw=l.bw/100*W;
+    lines.forEach((ln,i)=>{bw=Math.max(bw,ctx.measureText(ln).width);const full=ctx.measureText(ln).width,show=s.chars<1?ln.slice(0,Math.max(0,left)):ln;left-=ln.length;if(!show)return;const y=(i-(lines.length-1)/2)*lh;if(s.ta&&window.taDraw&&taDraw(l,s,ln,i,lines,full,y,px,W,total))return;if(s.seq<1){ctx.textAlign='left';let cx=-full/2+ox(i);const chs=[...ln],base=lines.slice(0,i).join('').length;chs.forEach((ch,j)=>{const cw=ctx.measureText(ch).width,q=clamp(s.seq*(total+4)-(base+j),0,4)/4;if(q>0){const e=ez('back',q),dy=(1-e)*px*.55;ctx.globalAlpha=s.op*Math.min(1,q*2.5);if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(ch,cx,y+dy);}ctx.fillStyle=l.color;ctx.fillText(ch,cx,y+dy);}cx+=cw;});ctx.globalAlpha=s.op;return;}let x=ox(i);if(s.chars<1){ctx.textAlign='left';x=-full/2+ox(i);}else ctx.textAlign='center';
       if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(show,x,y);}ctx.fillStyle=l.color;ctx.fillText(show,x,y);});bh=lines.length*lh;if('letterSpacing' in ctx)ctx.letterSpacing='0px';}
   else if(l.type==='shape'){bw=l.w/100*W;bh=l.kind==='line'?Math.max((l.sw||0)/1000*W,W/150)*3:l.h/100*H;shapeDraw(l,bw,bh,t,W);}
   else if(l.type==='particles'){bw=l.w/100*W;bh=l.h/100*H;drawParticles(l,t-l.in,bw,bh,W,s.op);}
@@ -2759,4 +2759,35 @@ var aePcReset;
       s.onchange=()=>{const src=C.layers.find(x=>x.id===+s.value);if(!src)return;try{if(!isPath(src))fromShape(src);run('shape.pathKey',{action:'add',from:src.id});toast('在 '+C.t.toFixed(2)+' 秒變成「'+src.name+'」的形狀（那個圖層已藏起來）');}catch(e){toast(e.message);}};box.append(s);}
     P.append(box);};
   window.aePen={ppAt,lerpPP,resample,fromShape,start:startPen,end:endPen,get mode(){return!!PEN;}};
+})();
+/* v377 段落文字（像 AE 的段落文字框）：文字圖層 `l.bw`＝框寬（畫面寬 %，0＝一般的點文字），字會自動換行（中文逐字、英文整字、標點不放行首）；
+   `l.al`＝對齊 l 靠左／c 置中／r 靠右（點文字也能用，照最寬那行對齊；有框時照框寬）；`l.lh`＝行距（字高 %，預設 125）。
+   換行在 drawLayer 外面包一層：暫時把 l.text 換成換好行的字再畫（所以描邊、漸層、打字機、逐字跳出、亂碼、數字跳動、遮罩照用）。 */
+(function(){
+  const NOHEAD='，。、；：！？）」』】》〉,.;:!?)]}%…—';const mc=document.createElement('canvas').getContext('2d');const CACHE=new Map();
+  const isCJK=ch=>/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef\u3000-\u303f]/.test(ch);
+  function wrap(text,maxW,font,lsPx){const key=[text,maxW|0,font,lsPx].join('|');if(CACHE.has(key))return CACHE.get(key);mc.font=font;if('letterSpacing' in mc)mc.letterSpacing=lsPx+'px';
+    const out=[];for(const para of String(text).split('\n')){const toks=[];let w='';for(const ch of para){if(isCJK(ch)||ch===' '){if(w){toks.push(w);w='';}toks.push(ch);}else w+=ch;}if(w)toks.push(w);
+      let line='';for(let i=0;i<toks.length;i++){const tk=toks[i],cand=line+tk;if(!line||mc.measureText(cand).width<=maxW||(tk.length===1&&NOHEAD.includes(tk))){line=cand;continue;}
+        if(tk===' '){out.push(line.trimEnd());line='';continue;}
+        if(mc.measureText(tk).width>maxW&&!isCJK(tk)){/* 很長的英文字：照字母切 */let part='';out.push(line.trimEnd());line='';for(const ch of tk){if(part&&mc.measureText(part+ch).width>maxW){out.push(part);part='';}part+=ch;}line=part;continue;}
+        out.push(line.trimEnd());line=tk;}
+      out.push(line.trimEnd());}
+    const r=out.join('\n');if(CACHE.size>400)CACHE.clear();CACHE.set(key,r);return r;}
+  const textOf=(l,t)=>{const W=C.w,px=l.size/100*W,ls=(typeof val==='function'?val(l,'ls',t):l.ls)||0;return wrap(l.text,l.bw/100*W,`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`,ls/100*px);};
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!l||l.type!=='text'||!(l.bw>0)||l.tp&&l.tp.k)return _dl.apply(this,arguments);const keep=l.text;l.text=textOf(l,t0);try{return _dl.apply(this,arguments);}finally{l.text=keep;}};
+  function setPara(l,a){if(!l||l.type!=='text')throw new Error('先選一個文字圖層');if(a.width!=null){const v=+a.width;if(!(v>=0&&v<=200))throw new Error('框寬要在 0～200（畫面寬 %）');if(v>0)l.bw=Math.round(v*10)/10;else delete l.bw;}
+    if(a.align!=null){const m={left:'l',center:'c',right:'r','靠左':'l','置中':'c','靠右':'r',l:'l',c:'c',r:'r'}[a.align];if(!m)throw new Error('對齊用 left／center／right');if(m==='c')delete l.al;else l.al=m;}
+    if(a.lineHeight!=null){const v=+a.lineHeight;if(!(v>=60&&v<=300))throw new Error('行距要在 60～300（字高 %）');if(v===125)delete l.lh;else l.lh=v;}
+    C._lbl='段落文字';return{width:l.bw||0,align:l.al||'c',lineHeight:l.lh||125,lines:(l.bw>0?textOf(l,C.t):String(l.text)).split('\n').length};}
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);const l=sel();if(!l||l.type!=='text')return r;const P=$('#props');if(!P||P.querySelector('.paraBoxAE'))return r;
+    const b=el('div','paraBoxAE');b.style.cssText='padding:6px 0;border-top:1px solid var(--line,#444);margin-top:6px';b.append(el('h4','','段落（對齊、自動換行）'));
+    const sg=el('div');sg.style.cssText='display:flex;gap:4px;margin:4px 0';[['l','靠左'],['c','置中'],['r','靠右']].forEach(([k,t])=>{const x=el('button','',t);x.dataset.al=k;if((l.al||'c')===k)x.classList.add('on');x.onclick=()=>{setPara(l,{align:k});commit();buildProps();};sg.append(x);});b.append(sg);
+    const mk=(t,id,mn,mx,get,set,unit)=>{const d=el('label');d.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:3px 0';const i=el('input');i.type='range';i.min=mn;i.max=mx;i.value=get();i.id=id;const v=el('span','',get()+unit);i.oninput=()=>{set(+i.value);v.textContent=i.value+unit;draw();};i.onchange=()=>commit();d.append(document.createTextNode(t),i,v);b.append(d);};
+    const ck=el('label');ck.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px';const c=el('input');c.type='checkbox';c.id='aeParaOn';c.checked=l.bw>0;c.onchange=()=>{setPara(l,{width:c.checked?60:0});commit();buildProps();};ck.append(c,document.createTextNode('段落文字框（照框寬自動換行）'));b.append(ck);
+    if(l.bw>0)mk('框寬','aeParaW',5,200,()=>l.bw,v=>{l.bw=v;},'%');
+    mk('行距','aeParaLh',60,300,()=>l.lh||125,v=>{if(v===125)delete l.lh;else l.lh=v;},'%');
+    P.append(b);return r;};
+  reg('text.paragraph','段落文字：對齊（靠左／置中／靠右）、段落框寬（自動換行）、行距','layer, width（框寬＝畫面寬 %，0＝拿掉）, align（left/center/right）, lineHeight（字高 %，預設 125）',a=>setPara(a.layer!=null?cmdLayer(a):sel(),a));
+  window.aePara={wrap,textOf,set:setPara};
 })();
