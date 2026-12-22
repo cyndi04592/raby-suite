@@ -1825,3 +1825,42 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
       sec.append(el('p','hint','不是 AI 去背：背景要是一片接近的顏色。主體穿綠色、頭髮細的地方可能要調「範圍」「邊緣柔和」。'));}
     const after=[...B.querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面');if(after)after.after(sec);else B.append(sec);refreshProps();}catch(e){}};
 })();
+
+/* v146 用聲音對齊（像專業剪輯軟體的「依音訊同步」、Final Cut 的同步片段，做法自己寫）：相機的聲音和另外錄的收音（領夾麥、錄音機）、
+   兩台相機，都錄到同一段聲音（拍手、講話），用聲音把它們對齊。做法：兩段聲音各算每 2 毫秒的「音量突然變大」程度（對數能量的正向變化，
+   不同麥克風音色不同也能比），用 FFT 做互相關找最像的位移，拋物線取小數；最高峰要明顯比第二高（隔 0.1 秒以外）高，不然說找不到。
+   只動選取的片段（位置、必要時剪掉前面），參考片段不動。速度要是 1×。 */
+(function(){
+  const R=500;
+  function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+    for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,xr=re[q]*cr-im[q]*ci,xi=re[q]*ci+im[q]*cr;re[q]=re[p]-xr;im[q]=im[p]-xi;re[p]+=xr;im[p]+=xi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;}}}}
+  function onset(buf,t0,t1){const sr=buf.sampleRate,st=Math.round(sr/R),a=Math.max(0,Math.floor(t0*sr)),b=Math.min(buf.length,Math.floor(t1*sr)),n=Math.floor((b-a)/st);if(n<R)return null;
+    const chs=[];for(let c=0;c<Math.min(2,buf.numberOfChannels);c++)chs.push(buf.getChannelData(c));const e=new Float64Array(n);
+    for(let i=0;i<n;i++){let s=0;const o=a+i*st;for(const ch of chs)for(let k=0;k<st;k++){const v=ch[o+k];s+=v*v;}e[i]=Math.log(s/(st*chs.length)+1e-7);}
+    const o=new Float64Array(n);for(let i=1;i<n;i++){const d=e[i]-e[i-1];o[i]=d>0?d:0;}let m=0;for(let i=0;i<n;i++)m+=o[i];m/=n;let v=0;for(let i=0;i<n;i++){o[i]-=m;v+=o[i]*o[i];}v=Math.sqrt(v)||1;for(let i=0;i<n;i++)o[i]/=v;return o;}
+  /* 回傳 L（秒）：A 在 i 秒的聲音，出現在 B 的 i+L 秒 */
+  function xcorr(a,b){let N=1;while(N<a.length+b.length)N<<=1;const ar=new Float64Array(N),ai=new Float64Array(N),br=new Float64Array(N),bi=new Float64Array(N);ar.set(a);br.set(b);fft(ar,ai);fft(br,bi);
+    /* B × conj(A) → 反轉換（用正轉換＋取共軛） */for(let i=0;i<N;i++){const r=br[i]*ar[i]+bi[i]*ai[i],m=bi[i]*ar[i]-br[i]*ai[i];ar[i]=r;ai[i]=-m;}fft(ar,ai);
+    const val=L=>ar[(L+N)%N]/N;let best=-Infinity,bl=0;const lo=-(a.length-R),hi=b.length-R;for(let L=lo;L<=hi;L++){const v=val(L);if(v>best){best=v;bl=L;}}
+    let sec=-Infinity;const gap=R/10;for(let L=lo;L<=hi;L++)if(Math.abs(L-bl)>gap){const v=val(L);if(v>sec)sec=v;}
+    const y0=val(bl-1),y2=val(bl+1),den=y0-2*best+y2,fr=den<0?.5*(y0-y2)/den:0;return{L:(bl+fr)/R,score:best,ratio:sec>0?best/sec:99};}
+  const hasAudio=c=>{if(!c||c.kind==='text'||c.kind==='nest')return false;const m=mediaOf(c);return m&&(m.kind==='video'||m.kind==='audio')&&!(typeof isAdjClip==='function'&&isAdjClip(c));};
+  function pickRef(c){const end=x=>x.start+x.dur;let best=null,bs=-1;for(const o of P.clips){if(o===c||o.track===c.track||!hasAudio(o)||o.nest)continue;const ov=Math.min(end(o),end(c))-Math.max(o.start,c.start),s=ov>0?ov:-Math.abs(o.start-c.start)/1000;if(s>bs){bs=s;best=o;}}return best;}
+  async function syncAudio(c,ref){if(!hasAudio(c))throw new Error('選的片段沒有聲音');ref=ref||pickRef(c);if(!ref)throw new Error('找不到另一條軌道上有聲音的片段可以對齊（要放在不同軌道）');if(!hasAudio(ref))throw new Error('參考的片段沒有聲音');
+    if((c.speed||1)!==1||(ref.speed||1)!==1)throw new Error('有改過速度的片段不能用聲音對齊，先把速度改回 1×');
+    if(typeof trackLocked==='function'&&trackLocked(c.track))throw new Error('這條軌道鎖住了');
+    const ma=mediaOf(ref),mb=mediaOf(c),[A,B]=await Promise.all([decodeAudioOf(ma),decodeAudioOf(mb)]);if(!A||!B)throw new Error('讀不到聲音（檔案太大或格式不支援）');
+    const a0=ref.in||0,a1=Math.min(A.duration,a0+Math.min(ref.dur,300)),oa=onset(A,a0,a1),ob=onset(B,0,Math.min(B.duration,1500));if(!oa||!ob)throw new Error('聲音太短（至少要 1 秒）');
+    const r=xcorr(oa,ob);if(r.ratio<1.25||r.score<.08)throw new Error('找不到兩段相同的聲音（要錄到同一段聲音，例如拍手、講話）');
+    /* 參考片段裡 i 秒的聲音在 B 素材 (i+L) 秒；要在時間軸同一點：start = ref.start + c.in − L（以 a0 起算） */
+    /* 參考片段開頭（素材 a0 秒）在時間軸 ref.start；B 素材 t 秒在時間軸 start+(t−in)。同一個聲音要在同一點：start = ref.start − L + in */
+    let inn=c.in||0,st=ref.start-r.L+inn,dur=c.dur;if(st<0){inn-=st;dur+=st;st=0;}if(dur<.1)throw new Error('對齊後這段幾乎不剩了（聲音在參考片段開始之前）');
+    const clash=P.clips.find(o=>o!==c&&o.track===c.track&&(o.nest||null)===(c.nest||null)&&o.start<st+dur-1e-3&&o.start+o.dur>st+1e-3);if(clash)throw new Error('對齊後會跟同一條軌道的其他片段重疊，先把它移到空的軌道');
+    const old={start:c.start,in:c.in||0};c.start=st;c.in=inn;c.dur=dur;dropEl&&dropEl(c.id);return{ref:ref.id,offset:+r.L.toFixed(3),start:+st.toFixed(3),in:+inn.toFixed(3),moved:+(st-old.start).toFixed(3),confidence:+r.ratio.toFixed(2)};}
+  window.prSyncAudio=syncAudio;
+  reg('clip.syncAudio','用聲音對齊：把選取的片段（另外錄的聲音、第二台相機）照聲音對齊到另一條軌道的片段','clip（要移動的片段 id，預設選取的）, ref（參考片段 id，不給＝自動找別條軌道上時間重疊最多、有聲音的）',async a=>{
+    const c=P.clips.find(x=>x.id===+(a.clip||P.sel));if(!c)throw new Error('先選一個片段');const ref=a.ref!=null?P.clips.find(x=>x.id===+a.ref):null;if(a.ref!=null&&!ref)throw new Error('找不到參考片段');return syncAudio(c,ref);});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=P.clips.find(x=>x.id===P.sel);if(!hasAudio(c))return;const Pp=$('#props');const h=[...Pp.querySelectorAll('h4')].find(x=>/^聲音/.test(x.textContent.trim()));if(!h)return;
+    const b=uiBtn('用聲音對齊',async()=>{b.disabled=true;toast('正在比對聲音…');try{const r=await syncAudio(c);commit();const ref=P.clips.find(x=>x.id===r.ref);toast('已對齊到「'+(ref&&mediaOf(ref)?mediaOf(ref).name:'參考片段')+'」，'+(Math.abs(r.moved)>=.005?'移動 '+r.moved.toFixed(2)+' 秒':'位置不用動')+(r.in>0.005?'、前面剪掉 '+r.in.toFixed(2)+' 秒':'')+'（相似度 '+r.confidence+' 倍，越高越可靠）');}catch(e){toast(e.message);}b.disabled=false;});
+    b.id='bSyncA';b.title='另外錄的聲音或第二台相機：照聲音自動對齊到別條軌道上的片段（要錄到同一段聲音）';const sec=h.parentNode,box=sec&&sec.querySelector('.dnBox');if(box)box.after(b);else if(sec&&sec.classList.contains('psec'))sec.append(b);else h.after(b);}catch(e){}};
+})();
