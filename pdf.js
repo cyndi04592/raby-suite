@@ -702,10 +702,10 @@ const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
 const hexOf=u8=>'<'+Array.from(u8,b=>b.toString(16).padStart(2,'0')).join('')+'>';
 async function aesEnc(key,data){const iv=rnd(16);return cat(iv,new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv},await aesKey(key,'encrypt'),data)));}
 async function encryptPDF(blob,userPw,lock){const doc=await PDFDoc.load(await blob.arrayBuffer(),'enc');const W=new Writer(),fk=rnd(32),z16=new Uint8Array(16),te=new TextEncoder();
-  const upw=te.encode(String(userPw||'').normalize('NFKC')).subarray(0,127),opw=lock?rnd(32):upw;
+  const upw=te.encode(String(userPw||'').normalize('NFKC')).subarray(0,127),opw=lock&&typeof lock==='object'?te.encode(String(lock.owner||'').normalize('NFKC')).subarray(0,127):lock?rnd(32):upw;
   const uv=rnd(8),uk=rnd(8),U=cat(await hash2B(upw,uv,new Uint8Array(0),6),uv,uk),UE=await aesEncNoPad(await hash2B(upw,uk,new Uint8Array(0),6),z16,fk);
   const ov=rnd(8),ok=rnd(8),O=cat(await hash2B(opw,ov,U,6),ov,ok),OE=await aesEncNoPad(await hash2B(opw,ok,U,6),z16,fk);
-  const P=lock?(0xFFFFFAC4|0):-4,pb=new Uint8Array(16);new DataView(pb.buffer).setInt32(0,P,true);pb.set([255,255,255,255],4);pb.set(enc('Tadb'),8);pb.set(rnd(4),12);const Perms=await aesEncNoPad(fk,z16,pb);
+  const P=lock&&typeof lock==='object'?pdfPermP(lock):lock?(0xFFFFFAC4|0):-4,pb=new Uint8Array(16);new DataView(pb.buffer).setInt32(0,P,true);pb.set([255,255,255,255],4);pb.set(enc('Tadb'),8);pb.set(rnd(4),12);const Perms=await aesEncNoPad(fk,z16,pb);
   const walk=async v=>{if(v instanceof Str)return new Str(enc(hexOf(await aesEnc(fk,strBytes(v.raw)))));if(Array.isArray(v)){const o=[];for(const x of v)o.push(await walk(x));return o;}
     if(v instanceof Map){const o=new Map();for(const[a,b]of v)o.set(a,await walk(b));return o;}if(v instanceof Stream)return new Stream(await walk(v.dict),await aesEnc(fk,v.data));return v;};
   let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
@@ -4290,4 +4290,38 @@ window.pdfA11y=(function(){
     const hint=document.createElement('div');hint.style.cssText='font-size:11px;opacity:.6;margin-top:6px';hint.textContent='用電腦內建的語音，照字在檔案裡的順序念（多欄排版可能跳著念）。';p.append(hint);document.body.append(p);}
   const ref=document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bA11y';b.textContent='無障礙檢查';b.title='檢查螢幕閱讀器能不能正確念這份文件，能修的一鍵修好，也可以朗讀';b.onclick=async()=>{try{toast('檢查中…');show(await check({}));}catch(e){toast(e.message);}};ref.after(b);}
   return{check,fix,read,stop,readUI,guessLang};
+})();
+
+/* ===== v315 權限設定（不用密碼也能打開，限制列印／修改／複製，用權限密碼解開） ===== */
+function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1；第 10 位＝螢幕閱讀器可以讀字 */
+  const pr=o.print||'high';if(pr==='low'||pr==='high')P|=0x4;if(pr==='high')P|=0x800;
+  const ch=o.change||'none';if(ch==='pages')P|=0x400;else if(ch==='forms')P|=0x100;else if(ch==='comments')P|=0x100|0x20;else if(ch==='any')P|=0x8|0x20|0x100|0x400;
+  if(o.copy)P|=0x10;return P|0;}
+(function(){
+  const PR={high:'可以列印',low:'只能低解析列印',none:'不准列印'},CH={none:'不准修改',pages:'只能插入、刪除、旋轉頁面',forms:'只能填表單和簽名',comments:'可以填表單、加註解',any:'可以修改（不能取出頁面）'};
+  function norm(p){if(!p)return null;const o={owner:String(p.owner||p.ownerPassword||''),print:p.print||'high',change:p.change||'none',copy:!!p.copy};
+    if(!PR[o.print])throw new Error('print 要 high／low／none');if(!CH[o.change])throw new Error('change 要 none／pages／forms／comments／any');if(!o.owner)throw new Error('要設一個權限密碼（之後用它解開限制）');return o;}
+  function ui(){if(!$('#permOn'))return null;if(!$('#permOn').checked)return null;return{owner:$('#permPw').value,print:$('#permPrint').value,change:$('#permChg').value,copy:$('#permCopy').checked};}
+  const _m=makeOutPDF;
+  makeOutPDF=async function(o){o=o||{};let perm=o.perm||o.permissions||ui();if(!perm)return _m.apply(this,arguments);perm=norm(perm);
+    if(o.pdfa)throw new Error('長期保存格式（PDF/A）不能加密，請取消權限設定或 PDF/A 其中一個');
+    const pw=o.password||'';if(pw&&pw===perm.owner)throw new Error('權限密碼要跟打開密碼不一樣，不然打開的人就有全部權限');
+    const r=await _m.call(this,{...o,password:'',lock:false,perm:null,permissions:null});const blob=await encryptPDF(r.blob,pw,perm);
+    const msg=r.msg.replace(/，打開要輸入密碼.*$/,'')+(pw?'，打開要輸入密碼':'，不用密碼就能打開')+`；限制：${PR[perm.print]}、${CH[perm.change]}、${perm.copy?'可以複製文字':'不准複製文字'}（用權限密碼可以解開）`;
+    blob.perm={...perm,owner:undefined,P:pdfPermP(perm)};return{blob,msg};};
+  /* 介面：放在「只能看和列印」那列下面 */
+  function addUI(){const lk=$('#pwLock');if(!lk||$('#permOn'))return;const row=lk.closest('.row'),box=el('div','permBox');
+    box.innerHTML=`<div class="row"><label class="chk" title="像 Acrobat 的「權限」：別人不用密碼就能打開看，但不能照你的設定列印、修改、複製"><input type="checkbox" id="permOn"> 設定權限（限制列印、修改、複製）…</label></div>
+    <div id="permOpts" hidden style="padding-left:18px">
+      <div class="row"><label>權限密碼</label><input id="permPw" type="password" autocomplete="new-password" placeholder="解開限制用，跟打開密碼要不一樣" style="flex:1;user-select:text"></div>
+      <div class="row"><label>列印</label><select id="permPrint" style="flex:1">${Object.entries(PR).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="row"><label>修改</label><select id="permChg" style="flex:1">${Object.entries(CH).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="permCopy"> 可以複製文字和圖片</label></div>
+      <div class="hint">打開密碼可以不填（不填＝誰都能打開看）。限制是 PDF 標準的權限，Acrobat、Chrome 等大部分閱讀器會照做，但有些軟體會不理它，不能當成真正的保密；要保密請設打開密碼。</div></div>`;
+    row.after(box);$('#permOn').onchange=()=>{$('#permOpts').hidden=!$('#permOn').checked;if($('#permOn').checked&&lk.checked){lk.checked=false;}};lk.addEventListener('change',()=>{if(lk.checked&&$('#permOn').checked){$('#permOn').checked=false;$('#permOpts').hidden=true;}});}
+  addUI();
+  window.pdfPerm={norm,P:o=>pdfPermP(norm(o))};
+  reg('export.permissions','匯出有權限限制的 PDF（不用密碼也能打開，但限制列印／修改／複製）','owner（權限密碼）, print（high／low／none）, change（none／pages／forms／comments／any）, copy（true／false）, password（打開密碼，可省略）, compress, name, noDownload',async a=>{a=a||{};if(!A.items.length)throw new Error('還沒有加入任何檔案');
+    const perm=norm({owner:a.owner,print:a.print,change:a.change,copy:a.copy});const{blob,msg}=await makeOutPDF({compress:a.compress||'none',password:a.password||'',perm,formFlat:!!a.formFlat});
+    if(!a.noDownload)download(blob,(a.name||'raby-pdf')+'-'+stamp()+'.pdf');window.__pdfLast={blob,msg};toast(msg);return{nocommit:true,result:{bytes:blob.size,P:blob.perm.P,msg}};});
 })();
