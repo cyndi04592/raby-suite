@@ -226,7 +226,7 @@ reg('crop.set','裁切與轉正','aspect（orig、free（自由，搭配 ratio �
 reg('sync.all','把目前這張的調色套用到所有照片（不含裁切）','無',()=>{const p=need();L.photos.forEach(q=>{if(q!==p){const g={sp:q.s.sp,asp:q.s.asp,rot:q.s.rot,flip:q.s.flip,str:q.s.str,zoom:q.s.zoom,cx:q.s.cx,cy:q.s.cy};q.s=Object.assign(cps(p.s),g);}});});
 function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==="object"?args:{});}
 function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,30)){try{runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();render();syncUI();}return{ok,fail};}
-function act(id,args){try{const r=runCmd(id,args);commit();render();syncUI();if(r&&r.then)r.catch(e=>toast(e.message));return r;}catch(e){toast(e.message);}}
+function act(id,args){try{const r=runCmd(id,args);if(r&&r.nocommit)return r.result;commit();render();syncUI();if(r&&r.then)return r.then(x=>x&&x.nocommit?x.result:x,e=>{toast(e.message);throw e;});return r;}catch(e){toast(e.message);}}
 function summary(){const p=cur();return{photoCount:L.photos.length,current:p?{name:p.name,width:p.w,height:p.h,settings:p.s}:null};}
 async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
   const out=await callLLM('你是專業修圖師，在操作一個照片調色軟體。依使用者想要的感覺，輸出要執行的指令清單，只輸出 JSON 陣列，不要其他文字，格式：[{"cmd":"指令id","args":{...}}]。只能用下面列出的指令。你看不到照片本身，只能依文字描述和目前的設定判斷，所以數值要保守、自然，單一項目通常不超過 ±40。想要某種整體風格時，用一個 develop.set 把相關項目一起設定。做不到的事（例如去背、換天空、修掉路人）就不要輸出指令。\n可用指令：\n'+cat,'目前狀態：\n'+JSON.stringify(summary())+'\n\n使用者想要：'+text,2000);
@@ -2156,4 +2156,66 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   function sync(){const p=cur(),id=p&&p.s.prof?p.s.prof.id:'std';chips.forEach(({b},k)=>{b.classList.toggle('on',k===id);b.style.outline=k===id?'2px solid var(--acc,#4da3ff)':'none';b.disabled=!p;});sl.sync();sl.r.style.display=id==='std'?'none':'';thumbs();}
   const _s=syncUI;syncUI=function(){_s.apply(this,arguments);sync();};sync();
   window.lrProfile={list:PROF,find:findP,effLut};
+})();
+
+/* v296 匯出預設：把「大小、格式、品質、銳利化、浮水印、檔名、拍攝資訊」存成一組有名字的設定，
+   一鍵切換，也可以一次用好幾組匯出（每組一個資料夾，打包 ZIP）。存在 localStorage raby-lr-exppre。 */
+(function(){
+  const KEY='raby-lr-exppre';const sl=()=>L.photos.filter(p=>L.sel&&L.sel.has&&L.sel.has(p.id));
+  const BUILT=[
+    {name:'IG 貼文（長邊 1080）',v:{side:'1080',fmt:'jpg',size:{mode:'preset'},exp:{q:90,sharp:'screen',amt:'std',wm:{on:false},name:'suffix'},meta:false}},
+    {name:'網頁／作品集（長邊 2048）',v:{side:'2048',fmt:'jpg',size:{mode:'preset'},exp:{q:85,sharp:'screen',amt:'std',wm:{on:false},name:'suffix'},meta:true}},
+    {name:'客戶看片（浮水印）',v:{side:'99999',fmt:'jpg',size:{mode:'long',long:1600,enlarge:false},exp:{q:80,sharp:'screen',amt:'low',wm:{on:true,text:'© 樣片 PROOF',pos:'mc',size:6,op:35,color:'#ffffff'},name:'suffix'},meta:false}},
+    {name:'列印（原尺寸 300ppi）',v:{side:'99999',fmt:'jpg',size:{mode:'preset',ppi:300},exp:{q:100,sharp:'print',amt:'std',wm:{on:false},name:'suffix'},meta:true}},
+    {name:'印刷 A4（TIFF 300ppi）',v:{side:'99999',fmt:'tiff',size:{mode:'print',cw:29.7,ch:21,ppi:300,enlarge:true},exp:{q:100,sharp:'print',amt:'std',wm:{on:false},name:'suffix'},meta:false}}];
+  const MIME={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/tiff':'tiff'};
+  const mine=()=>{try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return[];}};
+  const saveMine=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));}catch(e){}};
+  const all=()=>[...BUILT.map(p=>({...p,built:true})),...mine()];
+  const find=n=>{const s=String(n||'').trim();return all().find(p=>p.name===s)||all().find(p=>p.name.includes(s)&&s);};
+  const J=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||'null')||d;}catch(e){return d;}};
+  function capture(){const sd=$('#expSide'),fs=$('#expFmt');return{side:sd?(sd.value==='custom'?'99999':sd.value):'99999',fmt:MIME[fs?fs.value:'image/jpeg']||'jpg',size:J('raby_lr_size',{mode:'preset'}),exp:J('raby_lr_exp',{}),meta:localStorage.getItem('raby_lr_meta_exp')!=='0'};}
+  function put(v){const size={...v.size};if(!size.mode)size.mode='preset';
+    CMDS['export.size'].run(size);const sd=$('#expSide');if(sd&&size.mode==='preset'){if(![...sd.options].some(o=>o.value===String(v.side)))sd.append(new Option('長邊 '+v.side,String(v.side)));sd.value=String(v.side||'99999');}
+    CMDS['export.format'].run({format:v.fmt||'jpg'});
+    const e=v.exp||{},a={};if(e.q!=null)a.quality=e.q;if(e.sharp)a.sharpen=e.sharp;if(e.amt)a.amount=e.amt;if(e.name)a.naming=e.name;if(e.base!=null)a.base=e.base;if(e.wm)a.watermark={...e.wm,...(e.wm.op!=null?{opacity:e.wm.op}:{})};CMDS['export.settings'].run(a);
+    if(v.meta!=null&&CMDS['export.metadata'])CMDS['export.metadata'].run({on:!!v.meta});}
+  let curName='';
+  function apply(n){const p=find(n);if(!p)throw new Error('找不到匯出預設「'+n+'」');put(p.v);curName=p.name;refresh();return{name:p.name};}
+  function save(n){n=String(n||'').trim();if(!n)throw new Error('要取一個名字');if(BUILT.some(b=>b.name===n))throw new Error('不能跟內建的名字一樣');const a=mine().filter(p=>p.name!==n);a.push({name:n,v:capture()});saveMine(a);curName=n;refresh();return{name:n,count:a.length};}
+  function del(n){const a=mine(),b=a.filter(p=>p.name!==n);if(a.length===b.length)throw new Error(BUILT.some(x=>x.name===n)?'內建的不能刪':'找不到「'+n+'」');saveMine(b);if(curName===n)curName='';refresh();return{count:b.length};}
+  const safe=s=>String(s).replace(/[\\/:*?"<>|]/g,'_');
+  async function exportWith(names,o){o=o||{};const ps=(names||[]).map(n=>{const p=find(n);if(!p)throw new Error('找不到匯出預設「'+n+'」');return p;});if(!ps.length)throw new Error('至少選一組匯出預設');
+    const list=Array.isArray(o.ids)?L.photos.filter(p=>o.ids.includes(p.id)):(sl().length>1?sl():L.photos);if(!list.length)throw new Error('沒有照片');
+    const keep=capture(),keepName=curName,files=[];let i=0;
+    try{for(const pr of ps){put(pr.v);const used=new Set();for(const p of list){i++;if(o.onProgress)o.onProgress(i,ps.length*list.length);const r=await renderBlob(p);let nm=r.name,k=2;while(used.has(nm)){nm=r.name.replace(/(\.[a-z]+)$/i,'-'+(k++)+'$1');}used.add(nm);files.push({name:(ps.length>1?safe(pr.name)+'/':'')+nm,blob:r.blob});}}}
+    finally{put(keep);curName=keepName;refresh();}
+    const res={files:files.length,presets:ps.map(p=>p.name),photos:list.length,names:files.map(f=>f.name),sizes:files.map(f=>f.blob.size)};
+    if(o.noDownload){res.blobs=files;return res;}
+    if(files.length===1)download(files[0].blob,files[0].name.split('/').pop());else download(await rabyZip(files),(ps.length===1?safe(ps[0].name):'匯出')+'.zip');return res;}
+  window.lrExportPresets={all,apply,save,del,exportWith,capture};
+  // 介面：「匯出設定」標題下面一列
+  let row=null;
+  function refresh(){if(!row)return;const s=row.querySelector('#expPre');s.innerHTML='';s.append(new Option('（目前的設定）',''));
+    const g1=document.createElement('optgroup');g1.label='內建';BUILT.forEach(p=>g1.append(new Option(p.name,p.name)));s.append(g1);const m=mine();if(m.length){const g2=document.createElement('optgroup');g2.label='我的';m.forEach(p=>g2.append(new Option(p.name,p.name)));s.append(g2);}
+    s.value=all().some(p=>p.name===curName)?curName:'';row.querySelector('#expPreDel').style.display=mine().some(p=>p.name===curName)?'':'none';}
+  function build(){const h=[...document.querySelectorAll('h4')].find(x=>x.textContent==='匯出設定');if(!h||row)return;row=el('div','srow');row.id='expPreRow';row.style.cssText='display:flex;gap:6px;align-items:center;flex-wrap:wrap';
+    row.innerHTML='<label>預設</label><select id="expPre" style="flex:1;min-width:120px" title="一鍵換成整組匯出設定"></select><button id="expPreSave" title="把目前的大小、格式、品質、浮水印、檔名存成一組">存</button><button id="expPreDel">刪</button><button id="expPreMulti" title="一次用好幾組匯出，每組一個資料夾">多組匯出…</button>';
+    h.after(row);row.querySelector('#expPre').onchange=e=>{const v=e.target.value;e.target.blur();if(!v){curName='';return;}try{apply(v);toast('匯出設定換成「'+v+'」');}catch(er){toast(er.message);}};
+    row.querySelector('#expPreSave').onclick=async()=>{const n=await rabyAsk('這組匯出設定叫什麼？（大小、格式、品質、銳利化、浮水印、檔名都會記住）',curName&&!BUILT.some(b=>b.name===curName)?curName:'');if(!n)return;try{save(n);toast('已存成「'+n+'」');}catch(er){toast(er.message);}};
+    row.querySelector('#expPreDel').onclick=async()=>{if(!curName)return;if(!await rabyConfirm('刪掉匯出預設「'+curName+'」？'))return;try{del(curName);toast('已刪掉');}catch(er){toast(er.message);}};
+    row.querySelector('#expPreMulti').onclick=multiUI;refresh();}
+  function multiUI(){let d=$('#expMultiDlg');if(d)d.remove();d=document.createElement('dialog');d.id='expMultiDlg';d.className='lrDlg';d.style.cssText='min-width:340px;max-width:420px;color:var(--tx,#eee);background:var(--panel,#1e1e24);border:1px solid var(--line,#333);border-radius:14px;padding:16px';
+    const n=(sl().length>1?sl():L.photos).length;
+    d.innerHTML=`<h3 style="margin:0 0 6px">一次用好幾組匯出</h3><div class="hint" style="opacity:.75;margin-bottom:8px">${n} 張照片 × 勾的組數，每組放一個資料夾，打包成 ZIP。</div><div id="emList" style="display:grid;gap:4px;max-height:260px;overflow:auto"></div><div id="emProg" class="hint" style="margin-top:8px;opacity:.8"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="emCancel">取消</button><button id="emGo" class="pri">匯出</button></div>`;
+    const lst=d.querySelector('#emList');let last=[];try{last=JSON.parse(localStorage.getItem('raby_lr_exppre_last')||'[]');}catch(e){}
+    all().forEach((p,i)=>{const l=document.createElement('label');l.style.cssText='display:flex;gap:6px;align-items:center';const c=document.createElement('input');c.type='checkbox';c.value=p.name;c.checked=last.length?last.includes(p.name):i<2;l.append(c,p.name+(p.built?'':'（我的）'));lst.append(l);});
+    document.body.append(d);d.showModal();d.querySelector('#emCancel').onclick=()=>d.close();
+    d.querySelector('#emGo').onclick=async()=>{const names=[...lst.querySelectorAll('input:checked')].map(c=>c.value);if(!names.length)return toast('至少勾一組');try{localStorage.setItem('raby_lr_exppre_last',JSON.stringify(names));}catch(e){}
+      const g=d.querySelector('#emGo'),pg=d.querySelector('#emProg');g.disabled=true;try{const r=await exportWith(names,{onProgress:(i,t)=>{pg.textContent=`做第 ${i}／${t} 張…`;}});toast(`已匯出 ${r.files} 個檔（${r.presets.length} 組）`);d.close();}catch(er){pg.textContent=er.message;toast(er.message);}finally{g.disabled=false;}};}
+  build();
+  reg('export.preset','匯出預設：換成一組存好的匯出設定，或把目前的存起來／刪掉','action（apply／save／delete／list）, name',a=>{a=a||{};const ac=a.action||(a.name?'apply':'list');
+    if(ac==='list')return{nocommit:true,result:all().map(p=>({name:p.name,built:!!p.built,fmt:p.v.fmt,side:p.v.side,size:p.v.size&&p.v.size.mode}))};
+    if(ac==='apply')return{nocommit:true,result:apply(a.name)};if(ac==='save')return{nocommit:true,result:save(a.name)};if(ac==='delete')return{nocommit:true,result:del(a.name)};throw new Error('action 要是 apply、save、delete、list');});
+  reg('export.withPresets','用一組或好幾組匯出預設一次匯出（每組一個資料夾，ZIP）','names（預設名稱陣列）, ids（照片 id，不給＝選取的或全部）, noDownload',async a=>{a=a||{};const r=await exportWith(Array.isArray(a.names)?a.names:[a.names||a.name],{ids:a.ids,noDownload:a.noDownload});if(r.blobs)delete r.blobs;return{nocommit:true,result:r};});
 })();
