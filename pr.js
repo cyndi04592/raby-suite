@@ -548,9 +548,9 @@ async function decodeAudioOf(m){if(_abufCache.has(m.id))return _abufCache.get(m.
 async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>0.01&&(mediaOf(c)||{}).kind!=='image');if(!cl.length)return null;
   const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){bufs.set(m.id,await decodeAudioOf(m));}if(bufs.get(m.id))any=true;}if(!any)return null;
   const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
-  for(const c0 of cl){const b=bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
+  for(const c0 of cl){const b=bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const X=window.xfInfo?xfInfo(c0,c,b.duration):null;if(X)c=X.c;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
     g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
-    src.connect(g);const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));g.connect(g2);g2.connect(oc.destination);}else g.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
+    src.connect(g);let gx=g;if(X){const g3=oc.createGain();g3.gain.setValueCurveAtTime(X.curve,s,Math.max(.01,e-s));g.connect(g3);gx=g3;}const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));gx.connect(g2);g2.connect(oc.destination);}else gx.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
   return await oc.startRendering();}
 async function waitSeeks(){const dl=performance.now()+3000;for(;;){const pend=[...elMap.values()].map(r=>r.el).filter(e=>e.seeking||(e.readyState<2&&e.src&&e.tagName==='VIDEO'));if(!pend.length||performance.now()>dl)return;
     await Promise.race([...pend.map(e=>new Promise(r=>{const f=()=>{e.removeEventListener('seeked',f);e.removeEventListener('loadeddata',f);r();};e.addEventListener('seeked',f);e.addEventListener('loadeddata',f);})),sleep(300)]);}}
@@ -1432,4 +1432,45 @@ reg('sticker.list','列出可以用的貼圖','',()=>STICKERS.map(s=>({name:s[0]
     try{const tl=await sceneSplit(c,{onProgress:p=>{const n=Math.round(p*100);if(n-last>=10){last=n;toast('正在找換鏡頭的地方… '+n+'%');}}});if(tl.length){commit();toast('切成 '+(tl.length+1)+' 段（換鏡頭 '+tl.length+' 處），不對可以按 Ctrl+Z');}else toast('沒有找到明顯換鏡頭的地方');}catch(e){toast(e.message);}}
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||(mediaOf(c)||{}).kind!=='video'||c.nest)return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
     const b=uiBtn('自動切場景',ui);b.id='bScene';b.title='一支已經剪好的影片，在換鏡頭的地方自動切成很多段（不是 AI，淡入淡出可能抓不到）';sec.append(uiRow('',b));};
+})();
+
+/* v110：聲音交叉淡化（像專業剪輯軟體的「固定功率」聲音轉場）：片段 `c.axf`（秒）＝跟同一條軌道「緊接在前面」那段交叉淡化。
+   匯出（mixAudio）時 `xfInfo()`：前一段往後多播 h 秒、這段往前多播 h 秒（h＝axf/2，受兩邊素材多出來的長度限制），重疊的地方用 sin／cos 曲線（加起來音量不變）；
+   素材沒有多的就在接點各自淡出淡入。預覽沒辦法多播素材以外的部分，所以只在接點前後做音量曲線（近似）。Ctrl+Shift+D＝替選取片段兩端加 0.5 秒。 */
+(function(){
+  const EPS=.03;
+  function trk(c){return P.clips.filter(k=>k.track===c.track&&k.id!==c.id&&k.kind!=='text'&&k.kind!=='nest'&&(k.nest||null)===(c.nest||null));}
+  function prevOf(c){return trk(c).find(k=>Math.abs(k.start+k.dur-c.start)<EPS)||null;}
+  function nextOf(c){return trk(c).find(k=>Math.abs(c.start+c.dur-k.start)<EPS)||null;}
+  window.axfPrev=prevOf;window.axfNext=nextOf;
+  function mdur(c){const m=mediaOf(c);return m&&m.dur?m.dur:0;}
+  /* A 在前、B 在後：可以多播的秒數 */
+  function pairH(A,B){const want=(+B.axf||0)/2;if(!(want>0))return 0;const tailA=(mdur(A)-(A.in+A.dur*A.speed))/A.speed,headB=B.in/B.speed;return Math.max(0,Math.min(want,tailA,headB));}
+  window.xfInfo=function(c0,c,bufDur){const A=prevOf(c0),N=nextOf(c0),inX=A&&c0.axf>0?(+c0.axf):0,outX=N&&N.axf>0?(+N.axf):0;if(!inX&&!outX)return null;
+    const pre=inX?pairH(A,c0):0,post=outX?pairH(c0,N):0;const cc={...c,start:c.start-pre,in:c.in-pre*c.speed,dur:c.dur+pre+post,fadeIn:inX?0:c.fadeIn,fadeOut:outX?0:c.fadeOut};
+    if(cc.in<0){cc.start-=cc.in/c.speed;cc.dur+=cc.in/c.speed;cc.in=0;}
+    const s=cc.start,e=cc.start+cc.dur,n=Math.max(2,Math.ceil((e-s)*200)),cv=new Float32Array(n),j0=c0.start,j1=c0.start+c0.dur;
+    for(let i=0;i<n;i++){const t=s+(e-s)*i/(n-1);let g=1;
+      if(inX){if(pre>.005){const x=(t-(j0-pre))/(2*pre);if(x<1)g*=Math.sin(Math.PI/2*Math.max(0,x));}else{const x=(t-j0)/(inX/2);if(x<1)g*=Math.sin(Math.PI/2*Math.max(0,x));}}
+      if(outX){if(post>.005){const x=((j1+post)-t)/(2*post);if(x<1)g*=Math.sin(Math.PI/2*Math.max(0,x));}else{const x=(j1-t)/(outX/2);if(x<1)g*=Math.sin(Math.PI/2*Math.max(0,x));}}
+      cv[i]=g;}
+    return{c:cc,curve:cv,pre,post};};
+  /* 預覽：接點前後的音量（素材外的部分播不到，近似） */
+  function xfPrev(c,t){let g=1;if(c.axf>0&&prevOf(c)){const h=c.axf/2,x=(t-c.start)/h;if(x<1)g*=Math.sin(Math.PI/2*(.5+.5*Math.max(0,x)));}const N=nextOf(c);if(N&&N.axf>0){const h=N.axf/2,x=(c.start+c.dur-t)/h;if(x<1)g*=Math.sin(Math.PI/2*(.5+.5*Math.max(0,x)));}return g;}
+  const _dk=duckK;duckK=function(c,t){const k=_dk.apply(this,arguments);return c&&!exporting&&(c.axf>0||P.clips.some(n=>n.axf>0))?k*xfPrev(c,t):k;};window.duckK=duckK;
+  function setX(c,sec){c.axf=sec>0?+sec:0;if(!c.axf)delete c.axf;}
+  reg('audio.crossfade','聲音交叉淡化：跟同一條軌道緊接在前面（或後面）的那段聲音慢慢交接','clip（預設選取的）, dur（秒，0＝拿掉，預設 0.5）, side（in＝跟前一段、out＝跟後一段、both＝兩邊，預設 both）',a=>{
+    const c=a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();if(!c||!hasSrc(c))throw new Error('先選一段有聲音的片段');const d=a.dur==null?.5:clamp(+a.dur,0,4),side=a.side||'both';let n=0;
+    if(side!=='out'){const A=prevOf(c);if(A){setX(c,d);n++;}}if(side!=='in'){const N=nextOf(c);if(N&&hasSrc(N)){setX(N,d);n++;}}
+    if(!n)throw new Error('這段前後沒有緊接著的片段（中間有空隙就不能交叉淡化）');return{done:n,dur:d};});
+  addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if((e.ctrlKey||e.metaKey)&&e.shiftKey&&!e.altKey&&rabyKey(e)==='d'){e.preventDefault();e.stopImmediatePropagation();
+      try{const r=runCmd('audio.crossfade',{dur:.5});commit();buildProps();toast('已加 '+r.done+' 個聲音交叉淡化（0.5 秒）');}catch(er){toast(er.message);}}},true);
+  const _b=buildProps;buildProps=function(){_b.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='nest')return;const B=$('#props');const sec=B.querySelector('.psec[data-sec="聲音"]');if(!sec)return;
+    const A=prevOf(c),N=nextOf(c);if(!A&&!N)return;const opts=[['0','不要'],['0.25','0.25 秒'],['0.5','0.5 秒'],['1','1 秒'],['2','2 秒']];
+    if(A)sec.append(uiRow('跟前一段',uiSelect(()=>String(c.axf||0),v=>{setX(c,+v);},opts)));
+    if(N&&hasSrc(N))sec.append(uiRow('跟後一段',uiSelect(()=>String(N.axf||0),v=>{setX(N,+v);setTimeout(()=>{commit();buildTL&&buildTL();},0);},opts)));
+    const h=el('div','hint','交叉淡化：兩段聲音慢慢交接，不會「咔」一下（Ctrl+Shift+D）。匯出時會用到素材多出來的部分；預覽是近似的。');sec.append(h);};
+  /* 時間軸：接點畫一個小 X */
+  const _t=buildTL;buildTL=function(){_t.apply(this,arguments);for(const d of document.querySelectorAll('.clip')){const c=P.clips.find(k=>k.id===+d.dataset.id);if(!c||!(c.axf>0)||!prevOf(c))continue;const m=el('span','axfMark');m.title='聲音交叉淡化 '+c.axf+' 秒';m.style.cssText=`position:absolute;left:${-c.axf/2*P.pps}px;width:${c.axf*P.pps}px;top:0;bottom:0;pointer-events:none;background:linear-gradient(to top right,transparent 46%,rgba(255,220,90,.9) 48%,rgba(255,220,90,.9) 52%,transparent 54%),linear-gradient(to bottom right,transparent 46%,rgba(255,220,90,.9) 48%,rgba(255,220,90,.9) 52%,transparent 54%);z-index:3`;d.style.overflow='visible';d.append(m);}};
+  window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl+Shift+D','聲音交叉淡化（選取片段兩端）']);
 })();
