@@ -1613,3 +1613,43 @@ var aePcReset;
     const rc=el('label');const ri=el('input');ri.type='checkbox';ri.checked=!!g.rnd;ri.onchange=()=>go({round:ri.checked},1);rc.append(ri,' 圓角');box.append(rw('',rc));
     const tip=el('div');tip.style.cssText='font-size:12px;color:var(--mut);line-height:1.5';tip.textContent='大小、位置、透明度、效果照一般圖層調；靈敏度太高會一直頂到最上面。';box.append(tip);P.prepend(box);};
 })();
+/* v271 綠幕／藍幕去背（AE 的影片、圖片圖層，跟 PR v141 同一套算法）：l.key={col,tol,soft,spill,choke,view}（換新物件）。
+   drawLayer 包一層：每格把來源（影片元件或圖片）縮到長邊 1280（匯出時整張，上限 2560）畫到暫存畫布，YCbCr 色度距離算透明度、去色邊、收邊，
+   暫時把 l.img 換成這張（naturalWidth 用 getter），所以位置縮放、遮罩、效果、3D、父子、動態模糊全部照用。快取 key＝來源時間＋設定。 */
+(function(){
+  const hex=h=>{h=(h||'#00ff00').replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');return[0,2,4].map(i=>parseInt(h.substr(i,2),16));};
+  const ycc=(r,g,b)=>[.299*r+.587*g+.114*b,-.168736*r-.331264*g+.5*b,.5*r-.418688*g-.081312*b];
+  function keyData(d,n,K){const[kr,kg,kb]=hex(K.col),[ky,kcb,kcr]=ycc(kr,kg,kb),kc=Math.hypot(kcb,kcr)||1,ux=kcb/kc,uy=kcr/kc;
+    const t0=(K.tol??40)/100*kc,t1=t0+Math.max(1,(K.soft??30)/100*kc),sp=(K.spill??50)/100,ch=(K.choke??0)/100,mask=K.view==='mask';
+    for(let i=0;i<n*4;i+=4){const r=d[i],g=d[i+1],b=d[i+2],y=.299*r+.587*g+.114*b,cb=-.168736*r-.331264*g+.5*b,cr=.5*r-.418688*g-.081312*b;
+      const dc=Math.hypot(cb-kcb,cr-kcr)+Math.abs(y-ky)*.25;let a=dc<=t0?0:dc>=t1?1:(dc-t0)/(t1-t0);a=a*a*(3-2*a);if(ch)a=Math.max(0,Math.min(1,(a-ch)/(1-ch)));
+      if(sp&&a>0){const pr=cb*ux+cr*uy;if(pr>0){const k=pr*Math.min(1.4,sp*2),ncb=cb-ux*k,ncr=cr-uy*k;d[i]=y+1.402*ncr;d[i+1]=y-.344136*ncb-.714136*ncr;d[i+2]=y+1.772*ncb;}}
+      if(mask){const v=a*255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;}else d[i+3]=d[i+3]*a;}}
+  function autoColor(src){const sw=src.naturalWidth||src.videoWidth||src.width,sh=src.naturalHeight||src.videoHeight||src.height;if(!sw||!sh)return null;const w=160,h=Math.max(8,Math.round(160*sh/sw)),k=document.createElement('canvas');k.width=w;k.height=h;const x=k.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);const d=x.getImageData(0,0,w,h).data,S=[];
+    for(let y=0;y<h;y++)for(let X=0;X<w;X++){if(y>h*.12&&y<h*.88&&X>w*.12&&X<w*.88)continue;const i=(y*w+X)*4,[,cb,cr]=ycc(d[i],d[i+1],d[i+2]);if(Math.hypot(cb,cr)>25)S.push([d[i],d[i+1],d[i+2],Math.atan2(cr,cb)]);}
+    if(S.length<20)return null;const bin=s=>Math.floor(((s[3]+Math.PI)/(2*Math.PI))*12)%12,bins=new Array(12).fill(0);S.forEach(s=>bins[bin(s)]++);const bi=bins.indexOf(Math.max(...bins)),Q=S.filter(s=>bin(s)===bi);
+    const med=j=>Q.map(q=>q[j]).sort((a,b)=>a-b)[Q.length>>1];return'#'+[med(0),med(1),med(2)].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');}
+  const KC=new Map();/* 快取放在外面（不放在圖層上，不然自動存檔存不進資料庫） */
+  const mk=()=>{const c=document.createElement('canvas');Object.defineProperty(c,'naturalWidth',{get(){return c.width;}});Object.defineProperty(c,'naturalHeight',{get(){return c.height;}});return c;};
+  function keyed(l){const src=l.img,sw=src.naturalWidth,sh=src.naturalHeight;if(!sw||!sh)return null;const lim=exporting?2560:1280,k=Math.min(1,lim/Math.max(sw,sh)),w=Math.max(1,Math.round(sw*k)),h=Math.max(1,Math.round(sh*k));
+    const key=[l.vid?(l.vid.currentTime||0).toFixed(3):'i',w,h,JSON.stringify(l.key)].join('|'),E=KC.get(l.id);if(E&&E.k===key&&E.src===src)return E.c;
+    const c=E?E.c:mk();c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);const id=x.getImageData(0,0,w,h);keyData(id.data,w*h,l.key);x.putImageData(id,0,0);KC.set(l.id,{c,k:key,src});return c;}
+  const _dl=drawLayer;drawLayer=function(l){if(!l||!l.key||l.key.on===false||!l.img||l.adj||l.pc||l.gen||l.spec)return _dl.apply(this,arguments);if(l.vid&&l.vid.readyState<2)return _dl.apply(this,arguments);/* 影片還沒準備好就不做（不然會把空白畫面記進快取）；還在跳格時先用上一張去背好的 */let c=null;if(l.vid&&l.vid.seeking){const E=KC.get(l.id);c=E&&E.c;}else{try{c=keyed(l);}catch(e){}}if(!c)return _dl.apply(this,arguments);
+    const o=l.img,om=l.mono;l.img=c;l.mono=null;try{return _dl.apply(this,arguments);}finally{l.img=o;l.mono=om;}};
+  const can=l=>l&&l.type==='image'&&l.img&&!l.adj&&!l.pc&&!l.gen&&!l.spec&&!l.nul;
+  function setKey(l,a){if(!can(l))throw new Error('只有影片或圖片圖層可以去背');if(a.off){delete l.key;return{off:true};}
+    let col=a.color;if(col==='auto'||(!col&&!l.key)){col=autoColor(l.img)||'#00b140';}else if(col==='green')col='#00b140';else if(col==='blue')col='#0047bb';
+    const k={...(l.key||{col:'#00b140',tol:40,soft:30,spill:50,choke:0,view:''})};if(col)k.col=col;
+    [['tolerance','tol'],['softness','soft'],['spill','spill'],['choke','choke']].forEach(([a1,b])=>{if(a[a1]!=null)k[b]=Math.max(0,Math.min(100,+a[a1]));});if(a.view!=null)k.view=a.view==='mask'?'mask':'';l.key=k;return{color:k.col};}
+  reg('layer.key','綠幕／藍幕去背（影片、圖片圖層）','layer, color（auto／green／blue／#色碼）, tolerance, softness, spill, choke（0-100）, view（mask＝看黑白遮罩）, off',a=>{a=a||{};const l=a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');const r=setKey(l,a);draw();return r;});
+  window.aeKey={setKey,autoColor};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!can(l))return;
+    const box=el('div','keyBox');box.append(el('h4','','綠幕／藍幕去背'));const run=a=>{try{setKey(l,a);commit();buildProps();draw();}catch(e){toast(e.message);}};
+    if(!l.key){const b=el('button','','開始去背（自動找背景色）');b.id='aeKeyOn';b.onclick=()=>run({color:'auto'});box.append(row('',b));box.append(el('div','hint','背景要是一片接近的綠色或藍色。'));}
+    else{const K=l.key;const au=el('button','','自動找');au.onclick=()=>run({color:'auto'});box.append(row('背景色',uiColor(()=>K.col,v=>{l.key={...l.key,col:v};draw();}),au));
+      [['範圍','tol'],['邊緣柔和','soft'],['去掉色邊','spill'],['收邊','choke']].forEach(([t,k])=>box.append(row(t,uiRange(()=>l.key[k]??0,v=>{l.key={...l.key,[k]:v};draw();},0,100,1))));
+      const vw=el('label','hint');vw.innerHTML='<input type=checkbox> 黑白遮罩';vw.title='白色＝留下來的地方';const vc=vw.querySelector('input');vc.checked=K.view==='mask';vc.onchange=()=>run({view:vc.checked?'mask':''});box.append(row('檢查',vw));
+      const off=el('button','','取消去背');off.onclick=()=>run({off:true});box.append(row('',off));
+      box.append(el('div','hint','不是 AI：主體有跟背景同色的衣服或東西會一起被去掉。'));}
+    const at=P.querySelector('.esBox')||P.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+})();
