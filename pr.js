@@ -600,7 +600,7 @@ async function startExport(){if(!total())return toast('時間軸上還沒有片�
 function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;setTimeout(()=>{try{ex.rec.stop();}catch(e){}},250);}
 
 /* ---------- 專案檔 ---------- */
-const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h})),clips:P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null,seqs:P.seqs||[],seqCur:P.seqCur||1,seqName:P.seqName||'序列 1'});
+const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h,label:m.label||undefined,bin:m.bin||undefined})),bins:P.bins||[],subs:P.subs||[],clips:P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null,seqs:P.seqs||[],seqCur:P.seqCur||1,seqName:P.seqName||'序列 1'});
 function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-pr')throw new Error('不是芮比 PR 的專案檔');pause();P.media.forEach(m=>m.url&&URL.revokeObjectURL(m.url));
   P.media=d.media.map(m=>({...m,missing:true,url:null,thumb:''}));P.clips=d.clips;TRACKS=Array.isArray(d.tracks)&&d.tracks.length?cpTracks(d.tracks):DEF_TRACKS();P.markers=Array.isArray(d.markers)?d.markers.filter(m=>m&&isFinite(m.t)).map(m=>({t:+m.t,name:String(m.name||'標記').slice(0,40)})):[];P.io=d.io&&isFinite(d.io.a)&&isFinite(d.io.b)?{a:+d.io.a,b:+d.io.b}:null;P.sel=null;P.t=0;P.sizeTouched=true;uid=Math.max(0,...P.media.map(m=>m.id),...P.clips.map(c=>c.id))+1;setSize(d.w,d.h,true);hist=[];hi=-1;commit();buildBin();
   if(P.media.length)toast('專案已開啟。請把原本的素材檔再拖進來一次（檔名相同會自動對上）');}
@@ -2919,7 +2919,7 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   reg('source.mark','設定來源素材的入點出點','media（不給＝來源監看裡那個）, in, out（秒；圖片的 out＝長度）, clear',a=>{a=a||{};const m=a.media!=null?P.media.find(x=>x.id===+a.media||x.name===a.media):M;if(!m)throw new Error('找不到素材');if(a.clear)delete SM[m.id];else{SM[m.id]={...(SM[m.id]||{}),...(a.in!=null?{a:+a.in}:{}),...(a.out!=null?{b:+a.out}:{})};}if(m===M)drawBar();return{nocommit:true,result:io(m)};});
   reg('edit.insert','三點剪輯：插入（播放頭插進去，後面往後推）','media（不給＝來源監看裡那個）, in, out, at（秒，不給＝播放頭）, track',a=>({nocommit:true,result:edit('insert',a)}));
   reg('edit.overwrite','三點剪輯：覆蓋（蓋掉播放頭後面那一段）','media, in, out, at, track',a=>({nocommit:true,result:edit('overwrite',a)}));
-  window.prSource={open,close,edit,io,SM};
+  window.prSource={open,close,edit,io,SM,cur:()=>M};
 })();
 /* v293 提取／挖空（像專業剪輯軟體的 Extract ' 和 Lift ;）＋對應畫面：
    用入點出點（I／O，P.io）圍一段：挖空＝所有沒鎖的軌道把那段拿掉、留空白；提取＝拿掉之後後面全部往前補（標記也跟著移）。
@@ -3400,4 +3400,99 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   reg('queue.run','開始匯出佇列（一個一個做，做完打包）','zip（預設 true）, noDownload, clear（做完拿掉，預設 true）',async a=>({nocommit:true,result:await run(a)}));
   reg('queue.open','打開匯出佇列視窗','',()=>{open();return{nocommit:true,result:true};});
   window.prQueue={add,remove,run,list:()=>Q.slice(),open};
+})();
+/* ---------- v347 素材庫整理：資料夾、搜尋、排序、改名、子片段 ----------
+   素材 m.label（顯示的名字，原本的檔名 m.name 不動，重新連結素材照用）、m.bin（資料夾名稱）；P.bins＝資料夾清單（空的也留著）；
+   子片段 P.subs=[{id,of 素材 id,in,out,name,bin}]：素材裡的一段，放到時間軸就是那個素材從 in 到 out 的片段（不是另外的檔案）。
+   都存進專案檔、自動存檔（serialize 那行），不算在復原步驟裡（跟 Premiere 的素材庫一樣另外管）。 */
+(function(){
+  if(!P.bins)P.bins=[];if(!P.subs)P.subs=[];
+  const V={q:'',folder:'',sort:localStorage.getItem('raby_pr_binsort')||'added'};
+  const coll=new Intl.Collator('zh-Hant',{numeric:true,sensitivity:'base'});
+  const nameOf=m=>m.label||m.name;
+  const used=id=>P.clips.filter(c=>c.mid===id).length+((P.seqs||[]).reduce((a,s)=>a+(s.clips||[]).filter(c=>c.mid===id).length,0));
+  const touch=()=>{try{window.__pr.auto.touch();}catch(e){}};
+  const findM=v=>{if(v==null)return null;const m=P.media.find(x=>x.id===+v||x.name===v||x.label===v);if(!m)throw new Error('找不到素材：'+v);return m;};
+  const findS=v=>{const s=P.subs.find(x=>x.id===v||x.name===v);if(!s)throw new Error('找不到子片段：'+v);return s;};
+  let subDrag=null;
+  /* 拖子片段到時間軸：drop 會用 mkClip 做片段，這裡換成子片段的範圍 */
+  const _mk=mkClip;mkClip=function(m,track,start){const c=_mk.apply(this,arguments);if(subDrag&&subDrag.of===m.id){c.in=subDrag.in;c.dur=Math.max(.1,subDrag.out-subDrag.in);}return c;};
+  function rowMatch(nm,bin){if(V.q&&!nm.toLowerCase().includes(V.q.toLowerCase()))return false;if(V.folder==='__none')return!bin;if(V.folder)return bin===V.folder;return true;}
+  function sortKey(a,b){const by=V.sort;if(by==='name')return coll.compare(a.nm,b.nm);if(by==='kind')return(a.kind+'').localeCompare(b.kind+'')||coll.compare(a.nm,b.nm);if(by==='dur')return(b.dur||0)-(a.dur||0);if(by==='used')return b.u-a.u;return a.ord-b.ord;}
+  function tools(){if($('#binTools'))return;const box=$('#binList');if(!box)return;const t=el('div');t.id='binTools';
+    t.innerHTML='<input id="binQ" placeholder="找素材…" title="打名字找"><select id="binFolder" title="資料夾"></select><select id="binSort" title="排序"><option value="added">加入順序</option><option value="name">名稱</option><option value="kind">種類</option><option value="dur">長度</option><option value="used">用得最多</option></select><button id="binNewF" class="mini" title="新資料夾">＋資料夾</button>';
+    box.before(t);const st=el('style');st.textContent='#binTools{display:flex;gap:4px;padding:4px 6px;flex-wrap:wrap}#binTools input{flex:1;min-width:70px}#binTools select{max-width:100px;font-size:12px}.media .uc{font-size:10px;opacity:.55}.media .bn{font-size:10px;color:#8fb7ff}.media.sub{border:1px dashed #8fb7ff66}.media.sub .ic{color:#8fb7ff}.binCtx{position:fixed;z-index:80;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:10px;padding:4px;box-shadow:var(--sh2,0 8px 24px #0008);min-width:170px}.binCtx button{display:block;width:100%;text-align:left;padding:5px 10px;background:none;border:0;color:inherit;border-radius:6px}.binCtx button:hover{background:#ffffff14}.binCtx button[disabled]{opacity:.4}';document.head.append(st);
+    const q=t.querySelector('#binQ'),f=t.querySelector('#binFolder'),s=t.querySelector('#binSort');s.value=V.sort;
+    q.oninput=()=>{V.q=q.value.trim();buildBin();};q.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){q.value='';V.q='';buildBin();q.blur();}};
+    f.onchange=async()=>{if(f.value==='__new'){f.value=V.folder;await newFolder();return;}V.folder=f.value;f.blur();buildBin();};
+    s.onchange=()=>{V.sort=s.value;localStorage.setItem('raby_pr_binsort',V.sort);s.blur();buildBin();};
+    t.querySelector('#binNewF').onclick=newFolder;}
+  async function newFolder(){const n=await rabyAsk('新資料夾名稱（例如：A-roll、B-roll、音樂、Logo）','');if(!n||!n.trim())return;try{folder('create',n.trim());V.folder=n.trim();buildBin();toast('已建立資料夾：'+n.trim()+'（素材右鍵「移到資料夾」）');}catch(e){toast(e.message);}}
+  function fillFolders(){const f=$('#binFolder');if(!f)return;const cnt=b=>P.media.filter(m=>(m.bin||'')===b).length+P.subs.filter(s=>(s.bin||'')===b).length;
+    f.textContent='';f.append(new Option('全部素材',''),new Option('未分類（'+cnt('')+'）','__none'));P.bins.forEach(b=>f.append(new Option('📁 '+b+'（'+cnt(b)+'）',b)));f.append(new Option('＋ 新資料夾…','__new'));
+    if(V.folder&&V.folder!=='__none'&&!P.bins.includes(V.folder))V.folder='';f.value=V.folder;}
+  const _bb=buildBin;buildBin=function(){const r=_bb.apply(this,arguments);try{tools();fillFolders();const box=$('#binList');let ord=0;const items=[];
+      [...box.querySelectorAll('.media')].forEach(row=>{const m=P.media.find(x=>x.id===+row.dataset.mid);ord++;if(!m)return;const nm=nameOf(m),u=used(m.id);
+        const ns=row.querySelector('.nm');if(ns&&m.label&&!m.missing){ns.textContent=m.label;ns.title=m.label+'（檔名：'+m.name+'）';}
+        if(m.bin)row.append(el('span','bn','📁 '+m.bin));if(!u)row.append(el('span','uc','沒用到'));
+        row.oncontextmenu=e=>{e.preventDefault();menu(e,m,null);};items.push({row,nm,kind:m.kind,dur:m.dur,u,ord:m.id,show:rowMatch(nm,m.bin)});});
+      P.subs.forEach((s,i)=>{const m=P.media.find(x=>x.id===s.of);if(!m)return;const row=el('div','media sub');row.draggable=!m.missing;row.dataset.sid=s.id;
+        if(m.thumb){const im=el('img');im.src=m.thumb;im.draggable=false;row.append(im);}else row.append(el('span','ic',m.kind==='audio'?'♪':'✂'));
+        const ns=el('span','nm','✂ '+s.name);ns.title=s.name+'\n子片段：'+nameOf(m)+' 的 '+tcStr(s.in)+'～'+tcStr(s.out)+'\n點兩下＝在來源監看打開，拖到時間軸＝放這一段';row.append(ns,el('span','du',tcStr(s.out-s.in)));if(s.bin)row.append(el('span','bn','📁 '+s.bin));
+        row.ondblclick=()=>{try{window.prSource.SM[m.id]={a:s.in,b:s.out};window.prSource.open(m);}catch(e){toast(e.message);}};
+        row.ondragstart=e=>{subDrag={...s};e.dataTransfer.setData('text/raby-media',String(m.id));e.dataTransfer.effectAllowed='copy';};row.ondragend=()=>setTimeout(()=>{subDrag=null;},0);
+        row.oncontextmenu=e=>{e.preventDefault();menu(e,m,s);};const u=P.clips.filter(c=>c.mid===m.id&&Math.abs((c.in||0)-s.in)<.02).length;
+        items.push({row,nm:s.name,kind:m.kind,dur:s.out-s.in,u,ord:1e6+i,show:rowMatch(s.name,s.bin)});});
+      items.sort(sortKey);items.forEach(it=>{it.row.style.display=it.show?'':'none';box.append(it.row);});
+      const vis=items.filter(i=>i.show).length;$('#binCount').textContent=(vis<items.length?vis+'／':'')+items.length+' 個';
+      if(!vis&&items.length){const p=el('div','hint',V.q?'找不到「'+V.q+'」':'這個資料夾是空的（素材右鍵「移到資料夾」）');p.style.cssText='padding:10px;opacity:.6;font-size:12px';box.append(p);}}catch(e){console.warn(e);}return r;};
+  /* 右鍵選單 */
+  let ctx=null;function menu(e,m,s){if(ctx)ctx.remove();ctx=el('div','binCtx');const A=(t,f,dis)=>{const b=el('button','',t);b.disabled=!!dis;b.onclick=async()=>{ctx.remove();ctx=null;try{await f();}catch(er){toast(er.message);}};ctx.append(b);};
+    if(s){A('在來源監看打開',()=>{window.prSource.SM[m.id]={a:s.in,b:s.out};window.prSource.open(m);},m.missing);A('接到時間軸最後',()=>placeSub(s),m.missing);A('重新命名…',async()=>{const v=await rabyAsk('子片段名稱',s.name);if(v&&v.trim()){renameSub(s.id,v.trim());}});
+      A('移到資料夾…',()=>moveUI([s.id]));A('刪掉這個子片段',()=>{P.subs=P.subs.filter(x=>x!==s);touch();buildBin();toast('已刪掉子片段（時間軸上已經放的不受影響）');});}
+    else{A('在來源監看打開（做子片段）',()=>window.prSource.open(m),m.missing);A('重新命名…',async()=>{const v=await rabyAsk('素材名稱（只改在這裡顯示的名字，原本的檔名不變）',nameOf(m));if(v!=null)rename(m.id,v.trim());});
+      A('移到資料夾…',()=>moveUI([m.id]));const u=used(m.id);A(u?'刪掉素材（用了 '+u+' 次，不能刪）':'刪掉素材（沒用到）',()=>delMedia(m.id),!!u);}
+    document.body.append(ctx);const W=ctx.offsetWidth,H=ctx.offsetHeight;ctx.style.left=Math.min(e.clientX,innerWidth-W-6)+'px';ctx.style.top=Math.min(e.clientY,innerHeight-H-6)+'px';
+    setTimeout(()=>addEventListener('pointerdown',function f(ev){if(ctx&&!ctx.contains(ev.target)){ctx.remove();ctx=null;}removeEventListener('pointerdown',f,true);},true),0);}
+  async function moveUI(ids){const opts=[['','未分類（不放資料夾）'],...P.bins.map(b=>[b,'📁 '+b]),['__new','＋ 新資料夾…']];const v=await rabyChoose('移到哪個資料夾？',opts);if(v==null)return;let to=v;
+    if(v==='__new'){const n=await rabyAsk('新資料夾名稱','');if(!n||!n.trim())return;to=n.trim();folder('create',to);}move(ids,to);toast(to?'已移到「'+to+'」':'已移到未分類');}
+  /* 動作 */
+  function folder(act,name,to){name=String(name||'').trim();if(!name)throw new Error('要給資料夾名稱');
+    if(act==='create'){if(P.bins.includes(name))throw new Error('已經有「'+name+'」資料夾');if(/^__/.test(name))throw new Error('名稱不能用 __ 開頭');P.bins=[...P.bins,name];}
+    else if(act==='rename'){to=String(to||'').trim();if(!P.bins.includes(name))throw new Error('沒有「'+name+'」資料夾');if(!to)throw new Error('要給新名稱');if(P.bins.includes(to))throw new Error('已經有「'+to+'」資料夾');P.bins=P.bins.map(b=>b===name?to:b);P.media.forEach(m=>{if(m.bin===name)m.bin=to;});P.subs.forEach(s=>{if(s.bin===name)s.bin=to;});if(V.folder===name)V.folder=to;}
+    else if(act==='delete'){if(!P.bins.includes(name))throw new Error('沒有「'+name+'」資料夾');P.bins=P.bins.filter(b=>b!==name);P.media.forEach(m=>{if(m.bin===name)delete m.bin;});P.subs.forEach(s=>{if(s.bin===name)delete s.bin;});if(V.folder===name)V.folder='';}
+    else throw new Error('action 要 create／rename／delete');touch();buildBin();return P.bins.slice();}
+  function move(ids,to){to=to?String(to).trim():'';if(to&&!P.bins.includes(to))P.bins=[...P.bins,to];let n=0;
+    ids.forEach(v=>{const s=P.subs.find(x=>x.id===v||x.name===v);if(s){if(to)s.bin=to;else delete s.bin;n++;return;}const m=findM(v);if(to)m.bin=to;else delete m.bin;n++;});touch();buildBin();return n;}
+  function rename(id,name){const m=findM(id);if(!name||name===m.name)delete m.label;else m.label=name;touch();buildBin();try{buildTL&&(window.__tlForce=1,buildTL());}catch(e){}return nameOf(m);}
+  function renameSub(id,name){const s=findS(id);s.name=name;touch();buildBin();return name;}
+  function delMedia(id){const m=findM(id);const u=used(m.id);if(u)throw new Error('這個素材在時間軸上用了 '+u+' 次，先把片段刪掉才能刪素材');P.media=P.media.filter(x=>x!==m);P.subs=P.subs.filter(s=>s.of!==m.id);touch();buildBin();return true;}
+  function makeSub(o){const m=o.media!=null?findM(o.media):window.prSource.cur&&window.prSource.cur();if(!m)throw new Error('先在來源監看打開一個素材（素材庫點兩下）');if(m.kind==='image')throw new Error('圖片不能做子片段');
+    let a=o.in,b=o.out;if(a==null||b==null){const r=window.prSource.io(m);a=a==null?r.a:+a;b=b==null?r.b:+b;}a=Math.max(0,+a);b=Math.min(m.dur||b,+b);if(!(b-a>=.1))throw new Error('子片段至少要 0.1 秒（先用 I／O 標入點出點）');
+    const n=P.subs.filter(s=>s.of===m.id).length+1;const s={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),of:m.id,in:+a.toFixed(3),out:+b.toFixed(3),name:(o.name&&String(o.name).trim())||nameOf(m).replace(/\.[^.]+$/,'')+' 子片段 '+n};
+    if(o.bin||m.bin)s.bin=o.bin||m.bin;if(s.bin&&!P.bins.includes(s.bin))P.bins=[...P.bins,s.bin];P.subs=[...P.subs,s];touch();buildBin();return s;}
+  function placeSub(s,o){o=o||{};const m=P.media.find(x=>x.id===s.of);if(!m||m.missing)throw new Error('子片段的素材找不到（缺檔）');const tr=o.track||(m.kind==='audio'?'A1':'V1');
+    const c=mkClip(m,tr,o.at!=null?+o.at:trackEnd(tr));c.in=s.in;c.dur=Math.max(.1,s.out-s.in);P.clips.push(c);try{place(c,null);}catch(e){}P.sel=c.id;P._lbl='放子片段';commit();return c.id;}
+  /* 來源監看多一顆「做成子片段」 */
+  function addSrcBtn(mon){const ed=mon.querySelector('.ed');if(!ed||ed.querySelector('.mkSub'))return;const b=el('button','mkSub','做成子片段');b.title='把入點到出點這一段存成素材庫裡的子片段（不會另外存檔，放到時間軸就是這一段）';
+    b.onclick=async()=>{try{const m=window.prSource.cur();if(!m)return;const r=window.prSource.io(m);const n=P.subs.filter(s=>s.of===m.id).length+1;const v=await rabyAsk('子片段名稱（'+tcStr(r.a)+'～'+tcStr(r.b)+'）',nameOf(m).replace(/\.[^.]+$/,'')+' 子片段 '+n);if(v==null)return;const s=makeSub({media:m.id,in:r.a,out:r.b,name:v});toast('已做成子片段「'+s.name+'」，在素材庫');}catch(e){toast(e.message);}mon.focus&&mon.focus();};
+    if(window.prSource.cur()&&window.prSource.cur().kind==='image')b.disabled=true;ed.append(b);}
+  new MutationObserver(()=>{const mon=document.querySelector('.srcMon');if(mon&&!mon._subObs){mon._subObs=new MutationObserver(()=>addSrcBtn(mon));mon._subObs.observe(mon,{childList:true});addSrcBtn(mon);}}).observe(document.body,{childList:true});
+  /* 讀專案檔 */
+  const _ds=deserialize;deserialize=function(txt){const r=_ds.apply(this,arguments);try{const d=JSON.parse(txt);P.bins=Array.isArray(d.bins)?d.bins.filter(x=>typeof x==='string'):[];P.subs=Array.isArray(d.subs)?d.subs.filter(s=>s&&isFinite(s.in)&&isFinite(s.out)):[];
+    (d.media||[]).forEach(dm=>{const m=P.media.find(x=>x.id===dm.id);if(m){if(dm.label)m.label=dm.label;if(dm.bin)m.bin=dm.bin;}});buildBin();}catch(e){}return r;};
+  window.prBin={folder,move,rename,renameSub,delMedia,makeSub,placeSub,view:V};
+  const nr=r=>({nocommit:true,result:r});
+  reg('bin.folder','素材庫資料夾：新增／改名／刪除（刪資料夾不會刪素材）','action create/rename/delete, name, to',a=>nr(folder(a.action||'create',a.name,a.to)));
+  reg('bin.move','把素材或子片段移到資料夾','media（id／名稱，或陣列）, folder（空白＝未分類）',a=>nr(move([].concat(a.media),a.folder)));
+  reg('media.rename','改素材在素材庫顯示的名字（原本的檔名不變）','media, name（空白＝回到檔名）',a=>nr(rename(a.media,String(a.name||'').trim())));
+  reg('media.delete','刪掉沒用到的素材','media',a=>nr(delMedia(a.media)));
+  reg('bin.view','素材庫：找名字、只看資料夾、排序','search, folder（"" 全部／"__none" 未分類）, sort added/name/kind/dur/used',a=>{if(a.search!=null)V.q=String(a.search);if(a.folder!=null)V.folder=String(a.folder);if(a.sort){V.sort=a.sort;localStorage.setItem('raby_pr_binsort',V.sort);}const q=$('#binQ');if(q)q.value=V.q;const s=$('#binSort');if(s)s.value=V.sort;buildBin();
+    const vis=[...document.querySelectorAll('#binList .media')].filter(r=>r.style.display!=='none').map(r=>r.querySelector('.nm').textContent);return nr({visible:vis,view:{...V}});});
+  reg('subclip.make','把素材的一段做成子片段（素材庫）','media（不給＝來源監看那個）, in, out（秒，不給＝來源監看的入出點）, name, bin',a=>nr(makeSub(a)));
+  reg('subclip.place','把子片段放到時間軸','subclip（id 或名稱）, at（秒，不給＝接到最後）, track',a=>nr(placeSub(findS(a.subclip),a)));
+  reg('subclip.rename','改子片段名稱','subclip, name',a=>nr(renameSub(findS(a.subclip).id,String(a.name||'').trim()||'子片段')));
+  reg('subclip.delete','刪掉子片段（時間軸上已經放的不受影響）','subclip',a=>{const s=findS(a.subclip);P.subs=P.subs.filter(x=>x!==s);touch();buildBin();return nr(true);});
+  reg('bin.list','列出素材庫（資料夾、素材、子片段）','',()=>nr({bins:P.bins.slice(),media:P.media.filter(m=>!/^ts/.test(String(m.id))).map(m=>({id:m.id,name:nameOf(m),file:m.name,kind:m.kind,bin:m.bin||'',used:used(m.id)})),subs:P.subs.map(s=>({...s}))}));
+  try{buildBin();}catch(e){}
 })();
