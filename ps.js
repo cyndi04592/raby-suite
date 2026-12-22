@@ -3523,3 +3523,48 @@ var drawCrop;
   reg('text.vertical','文字改成直排（由右往左，一行變一欄）或橫排','layer, on（true＝直排、false＝橫排）',a=>{const l=a.layer!=null?S.layers.find(k=>k.id===+a.layer||k.name===a.layer):sel();if(!l||l.type!=='text')throw new Error('請選文字圖層');setVt(l,a.on!==false);dirty();return{vertical:!!l.vt,w:Math.round(l.w),h:Math.round(l.h)};});
   window.psVertical={cols,setVt};
 })();
+/* v239 步驟記錄筆刷＋快照（像修圖師常用的「把某一步之前的樣子刷回來」）：工具 hbr（Y，在修飾筆刷後面）。
+   來源＝某一個步驟記錄（物件參照，不是編號，所以記錄往前丟掉也不會跑掉）：預設＝打開／開新文件時的樣子（commit 包一層：hist 只有一筆時記成 HB.start），也可以選最近的步驟或快照。
+   刷的時候：來源裡同一個 id 的圖層、bmp 一樣大才行；一筆之內每點覆蓋量取最大（st.cov），像素＝刷之前（base）往來源內插，所以不會越刷越重。柔邊用 S.brush.hard，強度用 S.brush.op，有選取範圍只刷裡面。
+   快照 S.snaps=[{id,name,h}]（最多 8 個，只在這次編輯期間，不存檔）。 */
+(function(){
+  const HB={start:null,src:null};S.snaps=S.snaps||[];let sid=1;
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(hist.length===1)HB.start=hist[0];if(!HB.start&&hist.length)HB.start=hist[0];refreshSrc();return r;};
+  if(hist.length)HB.start=hist[0];
+  const srcObj=()=>HB.src||HB.start||hist[0];
+  function srcLayer(l){let h=srcObj();if(!HB.src&&h&&!h.layers.some(x=>x.id===l.id&&x.bmp&&x.bmp.width===l.bmp.width&&x.bmp.height===l.bmp.height)){const f=hist.find(e=>e.layers.some(x=>x.id===l.id&&x.bmp&&x.bmp.width===l.bmp.width&&x.bmp.height===l.bmp.height));if(f)h=f;}if(!h)throw new Error('還沒有步驟記錄');const o=h.layers.find(x=>x.id===l.id);if(!o||!o.bmp)throw new Error('選的那個步驟裡沒有這個圖層（這層是後來才加的）');if(o.bmp.width!==l.bmp.width||o.bmp.height!==l.bmp.height)throw new Error('這層在那個步驟的大小不一樣（縮放、裁切過），刷不回去');return o.bmp;}
+  function begin(l){const s=srcLayer(l);const W=l.bmp.width,H=l.bmp.height;const base=l.bmp;l.bmp=cloneCv(base);
+    const st={l,base,src:s,W,H,cov:new Uint8Array(W*H),last:null,k:l.bmp.width/l.w};if(S.selA){const sc=selSoftIn(l);st.sel=sc.getContext('2d').getImageData(0,0,sc.width,sc.height).data;}
+    st.bctx=base.getContext('2d',{willReadFrequently:true});st.sctx=s.getContext('2d',{willReadFrequently:true});st.tctx=l.bmp.getContext('2d');return st;}
+  function dab(st,c,r,hard,op){const x0=Math.max(0,Math.floor(c.x-r)),y0=Math.max(0,Math.floor(c.y-r)),x1=Math.min(st.W,Math.ceil(c.x+r)),y1=Math.min(st.H,Math.ceil(c.y+r)),w=x1-x0,h=y1-y0;if(w<1||h<1)return;
+    const B=st.bctx.getImageData(x0,y0,w,h),Sd=st.sctx.getImageData(x0,y0,w,h).data,b=B.data,in0=r*Math.min(.99,hard);let any=false;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const d=Math.hypot(x0+x+.5-c.x,y0+y+.5-c.y);if(d>r)continue;let m=d<=in0?1:1-(d-in0)/(r-in0);m=m*m*(3-2*m);const gi=(y0+y)*st.W+x0+x;let v=Math.round(m*op*255);if(st.sel)v=Math.round(v*st.sel[gi*4+3]/255);if(v>st.cov[gi]){st.cov[gi]=v;any=true;}}
+    if(!any)return;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const gi=(y0+y)*st.W+x0+x,a=st.cov[gi]/255;if(!a)continue;const i=(y*w+x)*4;for(let k=0;k<4;k++)b[i+k]=b[i+k]+(Sd[i+k]-b[i+k])*a;}
+    st.tctx.putImageData(B,x0,y0);if(typeof markBox==='function')try{markBox(st.l.bmp,st.base,x0,y0,x1,y1);}catch(e){}}
+  function dabs(st,q,r){const sp=Math.max(1,r*.35),out=[];const p=st.last;if(!p){st.last=q;return[q];}const d=Math.hypot(q.x-p.x,q.y-p.y);if(d<sp)return out;const n=Math.floor(d/sp);for(let i=1;i<=n;i++)out.push({x:p.x+(q.x-p.x)*i/n,y:p.y+(q.y-p.y)*i/n});st.last=out[out.length-1];return out;}
+  /* 工具按鈕 */
+  const ic='<path d="M4 10a6 6 0 1 0 2-4.5"/><path d="M4 3v3h3"/><path d="M10 6.5V10l2.5 1.5"/>';const tip='步驟記錄筆刷 (Y)',hint='把選的那一步（預設＝剛打開的樣子；這層是後來放進來的就用它剛放進來的樣子）刷回來；上方選來源、存快照';
+  TOOLS.push(['hbr','',tip]);ICON.hbr=ic;LABEL.hbr='記錄筆刷';if(typeof HINTS!=='undefined')HINTS.hbr=hint;
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="dodge"]')||tb.querySelector('button[data-t="eraser"]'));if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>記錄筆刷</span>';b.dataset.t='hbr';b.title=tip+'：'+hint;b.append(el('i','kb','Y'));b.onclick=()=>{setTool('hbr');toast(hint);};after?after.after(b):tb.append(b);}
+  const opt=$('#opt'),box=el('span');box.id='hbOpt';box.style.cssText='display:none;gap:8px;align-items:center';box.innerHTML='<label>來源 <select id="hbSrc" style="max-width:220px"></select></label><button id="hbSnap" title="把現在的樣子存成快照，之後可以刷回來">＋快照</button>';if(opt){const g=opt.querySelector('.grow');opt.insertBefore(box,g||null);}
+  function refreshSrc(){const s=$('#hbSrc');if(!s||S.tool!=='hbr')return;const items=[];if(HB.start)items.push([HB.start,'打開時的樣子']);S.snaps.forEach(x=>items.push([x.h,'📷 '+x.name]));for(let i=hist.length-1;i>=Math.max(0,hist.length-25);i--){if(hist[i]===HB.start)continue;items.push([hist[i],(i===hi?'（目前）':'')+'步驟 '+(i+1)+'：'+(hist[i].label||'')]);}
+    s.textContent='';const cur=srcObj();items.forEach(([h,n],j)=>{const o=new Option(n,String(j));o._h=h;if(h===cur)o.selected=true;s.append(o);});s.onchange=()=>{const o=s.options[s.selectedIndex];HB.src=o&&o._h!==HB.start?o._h:null;s.blur();toast('來源：'+(o?o.text:''));};}
+  $('#hbSnap')&&($('#hbSnap').onclick=async()=>{const n=await rabyAsk('快照名字','快照 '+sid);if(n==null)return;snapshot(n);});
+  function snapshot(name){if(!hist[hi])throw new Error('還沒有步驟記錄');const s={id:sid++,name:String(name||('快照 '+sid)).slice(0,30),h:hist[hi]};S.snaps=[...S.snaps,s].slice(-8);refreshSrc();toast('已存快照「'+s.name+'」');return s;}
+  const _st=setTool;setTool=function(t){_st(t);box.style.display=t==='hbr'?'inline-flex':'none';if(t==='hbr'){view.style.cursor='none';refreshSrc();$('#sHint')&&($('#sHint').textContent=hint+'；[ ] 改大小');}};
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;if(e.key.toLowerCase()!=='y')return;e.preventDefault();e.stopImmediatePropagation();setTool('hbr');toast(hint);},true);
+  let st=null;
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='hbr'||e.button||spaceDown)return;e.preventDefault();e.stopImmediatePropagation();const l=sel();
+    if(!l||l.type!=='image'||l.locked){toast(!l?'先在圖層面板選一張圖片':l.locked?'這層鎖住了':'這層不是圖片');return;}
+    try{st=begin(l);}catch(er){toast(er.message);st=null;return;}st.r=Math.max(1,S.brush.size*st.k/2);st.hard=S.brush.hard??1;st.op=S.brush.op??1;try{view.setPointerCapture(e.pointerId);}catch(er){}
+    const q=docToBmp(l,toDoc(e));for(const c of dabs(st,q,st.r))dab(st,c,st.r,st.hard,st.op);dirty();},true);
+  view.addEventListener('pointermove',e=>{if(!st)return;e.stopImmediatePropagation();const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];for(const ev of (evs.length?evs:[e])){const q=docToBmp(st.l,toDoc(ev));for(const c of dabs(st,q,st.r))dab(st,c,st.r,st.hard,st.op);}dirty();},true);
+  view.addEventListener('pointerup',e=>{if(!st)return;e.stopImmediatePropagation();st=null;S._lbl='步驟記錄筆刷';commit();},true);
+  reg('image.historyBrush','步驟記錄筆刷：把某一步（預設＝打開時）的樣子刷回來','layer, points:[[x,y]…]（畫布像素）, size, hardness（0-1）, opacity（0-1）, source（"start"、快照名字、或步驟編號 1 起）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');
+    const keep=HB.src;if(a.source!=null){const s=String(a.source);if(s==='start')HB.src=null;else{const sn=S.snaps.find(x=>x.name===s);if(sn)HB.src=sn.h;else if(/^\d+$/.test(s)&&hist[+s-1])HB.src=hist[+s-1];else throw new Error('找不到這個來源');}}
+    try{const s=begin(l);const r=Math.max(1,(+a.size||S.brush.size)*s.k/2),hd=a.hardness!=null?+a.hardness:.5,op=a.opacity!=null?+a.opacity:1;const pts=(a.points||[]).map(p=>docToBmp(l,{x:+p[0],y:+p[1]}));if(!pts.length)throw new Error('要給 points');
+      pts.forEach(q=>{for(const c of dabs(s,q,r))dab(s,c,r,hd,op);});}finally{if(a.source!=null)HB.src=keep;}S._lbl='步驟記錄筆刷';});
+  reg('history.snapshot','把現在的樣子存成快照（給步驟記錄筆刷當來源）','name',a=>{const s=snapshot(a.name);return{nocommit:true,result:{name:s.name,count:S.snaps.length}};});
+  reg('history.brushSource','設定步驟記錄筆刷的來源','source（"start"、快照名字、或步驟編號 1 起）',a=>{const s=String(a.source??'start');if(s==='start')HB.src=null;else{const sn=S.snaps.find(x=>x.name===s);if(sn)HB.src=sn.h;else if(/^\d+$/.test(s)&&hist[+s-1])HB.src=hist[+s-1];else throw new Error('找不到這個來源');}refreshSrc();return{nocommit:true,result:s};});
+  window.psHistBrush={HB,snapshot};
+})();
