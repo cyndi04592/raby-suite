@@ -3235,3 +3235,52 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
     if(c.f.lv){const b3=uiBtn('取消自動',()=>{run({clip:c.id,reset:true}).catch(e=>toast(e.message));},'拿掉自動調色');b3.id='bAutoColorOff';row.append(b3);}
     const h=sec.querySelector('h4');sec.insertBefore(row,h?h.nextSibling:sec.firstChild);};
 })();
+/* v329 逐字亮起字幕（卡拉 OK／短影音逐字字幕，學剪映、Premiere 字幕的做法，樣式自己配）：
+   c.kara={m:'fill'|'word'|'box',col 亮起顏色,r 用片段多少比例跑完（預設 .92）}。
+   做法：包在 drawText 最外層，畫的時候暫時接手 X.fillText：字的顏色那一筆照常畫，再把「已經念到的那部分」用亮起顏色剪一塊疊上去，
+   所以進出場動畫、打字機、位置大小都照用。時間照字數平均分（中文一字一格、英文一個字照長度），不是聽聲音對時間。 */
+(function(){
+  const CJK=/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\u3000-\u303F\uFF00-\uFFEF]/;
+  function units(s){const u=[];let i=0;while(i<s.length){const ch=s[i];if(/[A-Za-z0-9'’]/.test(ch)){let j=i;while(j<s.length&&/[A-Za-z0-9'’\-.,!?]/.test(s[j]))j++;u.push({a:i,b:j,w:.3+(j-i)*.45});i=j;}else if(/\s/.test(ch)){u.push({a:i,b:i+1,w:0});i++;}else{u.push({a:i,b:i+1,w:CJK.test(ch)&&!/[，。、！？：；「」『』（）]/.test(ch)?1:.25});i++;}}return u;}
+  function total(c){return String(c.text).split('\n').reduce((s,l)=>s+units(l).reduce((q,x)=>q+x.w,0),0);}
+  const MODES=[['none','不要'],['fill','念到的地方變色'],['word','只有現在這個字變色'],['box','現在這個字加色塊']];
+  const PRE=[['黃色',{m:'fill',col:'#ffe600'}],['粉紅',{m:'fill',col:'#ff4fa3'}],['綠色逐字',{m:'word',col:'#3dff7a'}],['色塊',{m:'box',col:'#ff2d55'}]];
+  const norm=(()=>{let cx;return v=>{cx=cx||document.createElement('canvas').getContext('2d');cx.fillStyle='#000';cx.fillStyle=v;return cx.fillStyle;};})();
+  const _dt=drawText;drawText=function(c,X,TT){
+    if(!c||!c.kara||!c.kara.m||c.kara.m==='none')return _dt.apply(this,arguments);
+    const XX=X&&X.save?X:ctx,t=typeof TT==='number'?TT:P.t,k=c.kara,N=total(c);if(!N)return _dt.apply(this,arguments);
+    const p=clamp((t-c.start)/Math.max(.1,c.dur*(k.r||.92)),0,1),pos=p*N;/* pos＝念到第幾「格」（加權） */
+    const base=norm(c.color),hc=k.col||'#ffe600',orig=XX.fillText;let used=0;
+    XX.fillText=function(s,x,y,mw){orig.call(this,s,x,y,mw);if(this.fillStyle!==base)return;
+      const us=units(String(s)),al=this.textAlign,W=this.measureText(s).width,L=al==='center'?x-W/2:al==='right'||al==='end'?x-W:x,me=q=>this.measureText(String(s).slice(0,q)).width;
+      const fh=parseFloat(this.font.match(/(\d+(\.\d+)?)px/)?.[1]||40);
+      let acc=used;for(const u of us){const a0=acc,a1=acc+u.w;acc=a1;if(!u.w)continue;
+        const x0=L+me(u.a),x1=L+me(u.b);
+        if(k.m==='fill'){if(pos<=a0)break;const f=clamp((pos-a0)/u.w,0,1);this.save();this.beginPath();this.rect(x0-1,y-fh,(x1-x0)*f+(f>=1?1:0),fh*2);this.clip();const fs=this.fillStyle;this.fillStyle=hc;orig.call(this,s,x,y,mw);this.fillStyle=fs;this.restore();}
+        else if(pos>=a0&&pos<a1){this.save();const fs=this.fillStyle;
+          if(k.m==='box'){const pd=fh*.12;this.globalAlpha*=.9;this.fillStyle=hc;this.beginPath();this.roundRect(x0-pd,y-fh*.62,x1-x0+pd*2,fh*1.24,fh*.18);this.fill();this.globalAlpha/=.9;this.beginPath();this.rect(x0,y-fh,x1-x0,fh*2);this.clip();this.fillStyle=k.tc||'#ffffff';}
+          else{this.beginPath();this.rect(x0-1,y-fh,x1-x0+2,fh*2);this.clip();this.fillStyle=hc;}
+          orig.call(this,s,x,y,mw);this.fillStyle=fs;this.restore();}}
+      used+=us.reduce((q,x)=>q+x.w,0);};
+    try{return _dt.apply(this,arguments);}finally{XX.fillText=orig;}};
+  function setK(c,a){if(a.off||a.mode==='none'){delete c.kara;return;}const pr=a.preset!=null?PRE.find(x=>x[0]===a.preset):null;if(a.preset!=null&&!pr)throw new Error('沒有這個樣式：'+a.preset+'（有：'+PRE.map(x=>x[0]).join('、')+'）');
+    const k=Object.assign({m:'fill',col:'#ffe600',r:.92},c.kara||{},pr?pr[1]:{});if(a.mode!=null){if(!MODES.some(x=>x[0]===a.mode))throw new Error('mode 只能是 fill、word、box、none');k.m=a.mode;}
+    if(a.color)k.col=hexOk(a.color,k.col);if(a.textColor)k.tc=hexOk(a.textColor,k.tc||'#ffffff');if(a.ratio!=null)k.r=numv(a.ratio,.2,1,k.r);c.kara=k;}
+  reg('text.karaoke','字幕逐字亮起（卡拉 OK）','clip, mode（fill 念到的變色／word 只有現在這個字／box 現在這個字加色塊／none 拿掉）, preset（'+PRE.map(x=>x[0]).join('、')+'）, color, textColor（box 時字的顏色）, ratio（用片段多少比例跑完，0.2-1）, toAll, off',a=>{
+    const list=a.toAll?P.clips.filter(k=>k.kind==='text'):[cmdClip(a)];if(!list.length||list.some(c=>c.kind!=='text'))throw new Error('請選一段字幕');list.forEach(c=>setK(c,a));P._lbl=a.off||a.mode==='none'?'拿掉逐字亮起':'逐字亮起';commit();draw.ok=false;return{nocommit:true,result:{clips:list.length,kara:list[0].kara||null}};});
+  window.prKaraoke={units,total};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind!=='text')return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^字幕/.test(s.dataset.sec||''))||$('#props');
+    const w=el('div','karaBox');w.style.cssText='margin:6px 0;padding:6px;border:1px solid var(--line);border-radius:var(--r2,8px)';
+    const h=el('div','hint','逐字亮起（卡拉 OK）：照字數平均分時間，不是聽聲音對時間；要對準講話請把字幕切短');h.style.cssText='font-size:11px;color:var(--mut);margin-bottom:4px';
+    const g=el('div');g.style.cssText='display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px';
+    PRE.forEach(([n,v])=>{const b=el('button','',n);b.style.cssText=`border-bottom:3px solid ${v.col}`;b.onclick=()=>{setK(c,{preset:n});P._lbl='逐字亮起';commit();buildProps();seek(c.start);if(!P.playing)play();setTimeout(()=>{if(P.playing&&P.t>=c.start+c.dur-.05)pause();},c.dur*1000+300);};g.append(b);});
+    const sm=uiSelect(()=>c.kara?c.kara.m:'none',v=>{if(v==='none')delete c.kara;else c.kara=Object.assign({col:'#ffe600',r:.92},c.kara||{},{m:v});P._lbl='逐字亮起';},MODES);sm.id='karaMode';
+    w.append(h,g,uiRow('方式',sm));
+    if(c.kara){const cc=uiColor(()=>c.kara.col||'#ffe600',v=>{c.kara=Object.assign({},c.kara,{col:v});draw.ok=false;});cc.id='karaCol';
+      const rr=uiRange(()=>Math.round((c.kara.r||.92)*100),v=>{c.kara=Object.assign({},c.kara,{r:v/100});draw.ok=false;},20,100,1);
+      const all=uiBtn('套到全部字幕',()=>{const k=c.kara;P.clips.filter(x=>x.kind==='text').forEach(x=>x.kara=Object.assign({},k));P._lbl='逐字亮起';commit();toast('全部字幕都會逐字亮起');},'所有字幕用一樣的設定');all.id='bKaraAll';
+      w.append(uiRow('亮起顏色',cc),uiRow('跑完 %',rr),all);}
+    const tg=sec.querySelector('.tplGrid');if(tg&&tg.parentNode&&tg.parentNode!==sec)tg.parentNode.after(w);else sec.append(w);refreshProps();};
+  /* 新字幕跟著上一句 */
+  const _at=addText;addText=function(){const base=P.clips.filter(k=>k.kind==='text').pop(),c=_at.apply(this,arguments);if(base&&c&&base.kara)c.kara=Object.assign({},base.kara);return c;};
+})();
