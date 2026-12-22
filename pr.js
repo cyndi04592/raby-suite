@@ -2397,3 +2397,43 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   reg('clip.pitch','改速度時要不要保持音調','clips（id 陣列，預設選取的）, keep（true＝保持音調，false＝跟著速度變）',a=>{const ids=Array.isArray(a.clips)?a.clips.map(Number):[(cmdClip(a)||{}).id];let n=0;
     for(const c of P.clips){if(!ids.includes(c.id))continue;if(a.keep===false)c.pitch='shift';else delete c.pitch;n++;}if(!n)throw new Error('沒有選到片段');commit();buildProps();return n;});
 })();
+
+/* v222 PR 預覽參考線（安全邊距、三分線、中心、短影音 App 介面會蓋住的地方）＋片段標籤顏色
+   參考線：#pv 裡疊一個 SVG（跟 #cv 一樣大，pointer-events:none），只是預覽，匯出不會有。
+   安全邊距＝動作安全 90%、字幕安全 80%（電視的老規矩，現在手機裁切也適用）；短影音介面＝直式 9:16 時，用半透明色塊標出一般短影音 App 的
+   右側按鈕、下方帳號文字、上方標籤、下方選單大概的位置（每個 App 不一樣，是約略值）。
+   標籤顏色：片段 `c.lab`（色碼），時間軸片段上緣一條顏色，屬性面板第一段選色；`clips.byLabel` 列出某個顏色的片段。 */
+(function(){
+  const G=JSON.parse(localStorage.getItem('raby_pr_guides')||'null')||{safe:false,thirds:false,center:false,app:false};
+  const pv=$('#pv'),ns='http://www.w3.org/2000/svg',sv=document.createElementNS(ns,'svg');sv.id='pvGuides';sv.style.cssText='position:absolute;pointer-events:none;z-index:3;display:none;overflow:visible';sv.setAttribute('preserveAspectRatio','none');if(pv)pv.append(sv);
+  const APP=[[.86,.42,.14,.42,'按鈕（愛心、留言、分享）'],[0,.76,.84,.15,'帳號名稱、文字說明'],[0,.92,1,.08,'App 下方選單'],[0,0,1,.075,'上方標籤']];
+  function draw(){const on=G.safe||G.thirds||G.center||G.app;if(!pv||!on){sv.style.display='none';return;}const r=cv.getBoundingClientRect(),pr=pv.getBoundingClientRect();if(!r.width){sv.style.display='none';return;}
+    Object.assign(sv.style,{display:'block',left:(r.left-pr.left)+'px',top:(r.top-pr.top)+'px',width:r.width+'px',height:r.height+'px'});const W=r.width,H=r.height;sv.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    let s='';const ln=(x1,y1,x2,y2,c,d)=>s+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="1" ${d?'stroke-dasharray="5 4"':''}/>`;
+    if(G.app&&Math.abs(P.w/P.h-9/16)<.02){for(const[x,y,w,h,t]of APP){s+=`<rect x="${x*W}" y="${y*H}" width="${w*W}" height="${h*H}" fill="#ff3b6b33" stroke="#ff3b6b99" stroke-dasharray="4 3"/>`;{const cx=(x+w/2)*W,cy=(y+h/2)*H;s+=`<text x="${cx}" y="${cy}" ${w<.3?`transform="rotate(90 ${cx} ${cy})"`:''} fill="#fff" font-size="${Math.max(9,W/34)}" text-anchor="middle" dominant-baseline="middle" style="paint-order:stroke;stroke:#000a;stroke-width:3px">${t}</text>`;}}}
+    if(G.safe){for(const[k,c]of[[.05,'#ffffffaa'],[.1,'#ffd23faa']])s+=`<rect x="${k*W}" y="${k*H}" width="${W*(1-2*k)}" height="${H*(1-2*k)}" fill="none" stroke="${c}" stroke-width="1"/>`;
+      s+=`<text x="${.1*W+4}" y="${.1*H+12}" fill="#ffd23f" font-size="10" style="paint-order:stroke;stroke:#000a;stroke-width:3px">字幕安全範圍</text>`;}
+    if(G.thirds)for(const f of[1/3,2/3]){ln(f*W,0,f*W,H,'#ffffff88',1);ln(0,f*H,W,f*H,'#ffffff88',1);}
+    if(G.center){const z=Math.min(W,H)*.04;ln(W/2-z,H/2,W/2+z,H/2,'#ffffffcc');ln(W/2,H/2-z,W/2,H/2+z,'#ffffffcc');}
+    sv.innerHTML=s;}
+  new ResizeObserver(draw).observe(cv);addEventListener('resize',draw);setInterval(()=>{if(G.safe||G.thirds||G.center||G.app)draw();},1000);
+  function setG(o){Object.assign(G,o);localStorage.setItem('raby_pr_guides',JSON.stringify(G));draw();syncBtn();return{...G};}
+  reg('view.guides','預覽參考線（只是看，不會匯出）：安全邊距、三分線、中心、短影音 App 介面會蓋住的地方','safe, thirds, center, app（true/false）, off（true＝全部關掉）',a=>{if(a.off)return setG({safe:false,thirds:false,center:false,app:false});const o={};for(const k of['safe','thirds','center','app'])if(a[k]!=null)o[k]=!!a[k];return setG(o);});
+  /* 按鈕＋選單 */
+  let btn=null;function syncBtn(){if(btn)btn.classList.toggle('on',!!(G.safe||G.thirds||G.center||G.app));}
+  const ref=$('#bScopes')||$('#bAdjL');if(ref){btn=el('button',ref.className.replace(/\bon\b/,''),'參考線');btn.id='bGuides';btn.title='預覽上顯示安全邊距、三分線、短影音 App 會蓋住的地方（匯出不會有）';
+    btn.onclick=async()=>{const opts=[['safe',(G.safe?'☑ ':'☐ ')+'安全邊距（字幕不要超出黃框）'],['thirds',(G.thirds?'☑ ':'☐ ')+'三分線（構圖）'],['center',(G.center?'☑ ':'☐ ')+'中心十字'],['app',(G.app?'☑ ':'☐ ')+'短影音 App 介面（直式 9:16，約略位置）'],['off','全部關掉']];
+      const v=await rabyChoose('預覽參考線',opts);if(v==null)return;if(v==='off')setG({safe:false,thirds:false,center:false,app:false});else{setG({[v]:!G[v]});if(v==='app'&&G.app&&Math.abs(P.w/P.h-9/16)>.02)toast('短影音介面只在直式 9:16 的畫面顯示');}};ref.after(btn);syncBtn();}
+  draw();
+  /* ---------- 標籤顏色 ---------- */
+  const LABS=[['','無'],['#e5484d','紅'],['#f08c2e','橙'],['#e6c84a','黃'],['#46a758','綠'],['#3fc1c9','青'],['#3e7bfa','藍'],['#8e5cf7','紫'],['#e24fb6','粉紅']];
+  const labOf=v=>{if(!v)return'';const f=LABS.find(x=>x[0]===v||x[1]===v);if(f)return f[0];if(/^#[0-9a-f]{6}$/i.test(v))return v.toLowerCase();throw new Error('沒有這個顏色：'+v);};
+  const _ce=clipEl;clipEl=function(c){const d=_ce.apply(this,arguments);if(c&&c.lab&&d){d.style.boxShadow=`inset 0 3px 0 ${c.lab}`;d.dataset.lab=c.lab;}return d;};
+  reg('clip.label','片段標籤顏色（時間軸上緣一條色，方便分類：例如 A 鏡頭、B 鏡頭、要補的）','clips（id 陣列，預設選取的）, color（紅、橙、黃、綠、青、藍、紫、粉紅 或色碼；空白＝拿掉）',a=>{const ids=Array.isArray(a.clips)?a.clips.map(Number):[(cmdClip(a)||{}).id],v=labOf(a.color||'');let n=0;
+    for(const c of P.clips)if(ids.includes(c.id)){if(v)c.lab=v;else delete c.lab;n++;}if(!n)throw new Error('沒有選到片段');commit();buildProps();return n;});
+  reg('clips.byLabel','列出某個標籤顏色的片段','color',a=>{const v=labOf(a.color||'');return P.clips.filter(c=>(c.lab||'')===v).map(c=>({id:c.id,start:c.start,dur:c.dur,name:c.kind==='text'?c.text:(mediaOf(c)||{}).name}));});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();const box=$('#props');if(!c||!box)return;const row=el('div','labRow');row.style.cssText='display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:2px 0 6px';
+    row.append(el('span','hint','標籤'));LABS.forEach(([v,n])=>{const b=el('button');b.title=n;b.style.cssText=`width:18px;height:18px;min-width:0;padding:0;border-radius:50%;background:${v||'transparent'};border:${(c.lab||'')===v?'2px solid var(--tx)':'1px solid var(--line)'}`;if(!v)b.textContent='×';b.onclick=()=>{try{CMDS['clip.label'].run({color:v});}catch(e){toast(e.message);}};row.append(b);});
+    const first=box.querySelector('.psec')||box.firstElementChild;if(first&&first.parentNode)first.parentNode.insertBefore(row,first);else box.append(row);};
+  window.prGuides={G,draw,setG};
+})();
