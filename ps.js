@@ -1911,7 +1911,7 @@ applyGradient=function(p0,p1,o){o=Object.assign({},GR,o||{});const l0=sel(),onMa
   commit();buildProps();};
 reg('image.gradient','畫漸層（在目前圖片圖層，或正在編輯的遮罩上）','x0,y0,x1,y1（畫布像素，起點到終點）, type（linear 直線、radial 放射、reflect 對稱）, mode（fgbg 前景色到背景色、clear 前景色到透明）, opacity（0-100）, c1, c2（顏色，不給＝前景／背景色）, mask（true＝畫在遮罩上：起點顯示、終點藏起來）',a=>{
   const m0=S.maskEdit;if(a.mask){const l=sel();if(!l||!l.mask)throw new Error('這個圖層沒有遮罩');S.maskEdit=true;}
-  try{applyGradient({x:+a.x0,y:+a.y0},{x:+a.x1,y:+a.y1},{type:a.type||'linear',mode:a.mode||'fgbg',op:a.opacity==null?100:+a.opacity,c1:a.c1,c2:a.c2});}finally{S.maskEdit=m0;}});
+  try{applyGradient({x:+a.x0,y:+a.y0},{x:+a.x1,y:+a.y1},{type:a.type||GR.type||'linear',mode:a.mode||GR.mode||'fgbg',op:a.opacity==null?100:+a.opacity,c1:a.c1,c2:a.c2});}finally{S.maskEdit=m0;}});
 {const opt=$('#opt'),box=el('span');box.id='grOpt';box.style.cssText='display:none;gap:8px;align-items:center';
   box.innerHTML='<select id="grType" title="漸層形狀"><option value="linear">直線</option><option value="radial">放射（從中心往外）</option><option value="reflect">對稱（中間往兩邊）</option></select><select id="grMode" title="顏色"><option value="fgbg">前景色 → 背景色</option><option value="clear">前景色 → 透明</option></select><label>不透明 <input type="range" id="grOp" min="1" max="100" value="100"><span id="grOpV">100</span>%</label>';
   if(opt){const g=opt.querySelector('.grow');opt.insertBefore(box,g||null);}
@@ -3168,4 +3168,64 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
   reg('pattern.define','把選取範圍（沒有就目前圖層）定義成圖樣','name',a=>define(a&&a.name));
   reg('pattern.delete','刪除自己定義的圖樣','pattern（名字或 id）',a=>remove(a.pattern));
   reg('pattern.list','列出圖樣','',()=>window.psPattern.list());
+})();
+/* v197 多色漸層＋漸層預設＋角度／菱形（像影像軟體的漸層編輯器，做法自己寫）：GR.mode='stops' 時用 GR.stops=[[位置0-1,色碼,不透明0-1]]。
+   上方漸層選項多「顏色」預設（日落、海洋、金屬…，自己調的色）＋自訂多色，色條編輯器：點色條加色標、拖色標改位置、點兩下改顏色、拖出色條或右鍵刪；可存成自己的預設（localStorage raby-ps-grads）。
+   形狀多「角度」（繞起點一圈，createConicGradient）和「菱形」（|dx|+|dy|，在畫布大小的暫存上算再貼）。遮罩上畫漸層照舊（只用前景／透明）。 */
+(function(){
+  const PRE=[['日落',[[0,'#2b1055',1],[.45,'#d53369',1],[1,'#ffcc70',1]]],['海洋',[[0,'#0b3866',1],[.5,'#1d8fbd',1],[1,'#a8f0e8',1]]],['金屬金',[[0,'#7a5a1e',1],[.3,'#f6e27a',1],[.5,'#c9a14a',1],[.75,'#fff3b0',1],[1,'#8a6420',1]]],
+    ['銀色',[[0,'#6d6f73',1],[.35,'#f2f3f5',1],[.55,'#a9acb2',1],[.8,'#ffffff',1],[1,'#7b7e84',1]]],['彩虹',[[0,'#ff3b3b',1],[.2,'#ffb02e',1],[.4,'#ffee3b',1],[.6,'#36d66b',1],[.8,'#2f8cff',1],[1,'#9b4dff',1]]],
+    ['霓虹',[[0,'#ff2bd6',1],[.5,'#7b2bff',1],[1,'#00e5ff',1]]],['粉霧',[[0,'#fde2e4',1],[.5,'#fad2e1',1],[1,'#e2ece9',1]]],['森林',[[0,'#0f2f1f',1],[.55,'#3a7d44',1],[1,'#cde77f',1]]],
+    ['黑到透明',[[0,'#000000',1],[1,'#000000',0]]],['白光暈',[[0,'#ffffff',1],[.4,'#ffffff',.6],[1,'#ffffff',0]]]];
+  const user=()=>{try{return JSON.parse(localStorage.getItem('raby-ps-grads')||'[]');}catch(e){return[];}};
+  const allPre=()=>PRE.concat(user().map(u=>[u.name,u.stops,1]));
+  GR.stops=GR.stops||PRE[0][1].map(s=>s.slice());
+  const norm=st=>{const a=(st||[]).map(s=>[Math.max(0,Math.min(1,+s[0]||0)),/^#[0-9a-f]{6}$/i.test(s[1])?s[1]:'#000000',s[2]==null?1:Math.max(0,Math.min(1,+s[2]))]).sort((x,y)=>x[0]-y[0]);if(a.length<2)throw new Error('至少要 2 個色標');return a;};
+  function lutOf(st,smooth){const L=[];for(let i=0;i<256;i++){const t=i/255;let j=0;while(j<st.length-1&&st[j+1][0]<t)j++;const A=st[Math.min(j,st.length-1)],B=st[Math.min(j+1,st.length-1)];
+      let u=B[0]>A[0]?Math.max(0,Math.min(1,(t-A[0])/(B[0]-A[0]))):t<=A[0]?0:1;if(smooth!==false)u=u*u*(3-2*u);const a=hexRgb(A[1]),b=hexRgb(B[1]);L.push([a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u,A[2]+(B[2]-A[2])*u]);}return L;}
+  const css=q=>`rgba(${q[0]|0},${q[1]|0},${q[2]|0},${q[3].toFixed(3)})`;
+  const fill=(g,L,rev)=>{for(let i=0;i<=32;i++){const t=i/32;g.addColorStop(t,css(L[Math.round((rev?1-t:t)*255)]));}};
+  const _ag=applyGradient;applyGradient=function(p0,p1,o){o=Object.assign({},GR,o||{});const l0=sel(),onMask=!!(S.maskEdit&&l0&&l0.mask&&l0.type==='image');
+    const multi=o.mode==='stops'||Array.isArray(o.stops)&&o.useStops,special=o.type==='angle'||o.type==='diamond';if(onMask||(!multi&&!special))return _ag.apply(this,arguments);
+    const l=pixelTarget(true);if(!l)return;let st;if(multi)st=norm(o.stops);else{const c1=o.c1||S.brush.color,c2=o.mode==='clear'?c1:(o.c2||S.brush.color2);st=[[0,c1,1],[1,c2,o.mode==='clear'?0:1]];}
+    const L=lutOf(st,o.smooth),r=Math.hypot(p1.x-p0.x,p1.y-p0.y)||1;
+    editPixels(l,c=>{docT(c,l);c.globalAlpha=clamp((o.op==null?100:o.op)/100,0,1);let g;
+      if(o.type==='diamond'){const W=S.doc.w,H=S.doc.h,k=Math.min(1,2000/Math.max(W,H)),w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k)),t=mk(w,h),x=t.getContext('2d'),id=x.createImageData(w,h),d=id.data;
+        const ang=Math.atan2(p1.y-p0.y,p1.x-p0.x),ca=Math.cos(-ang),sa=Math.sin(-ang);for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const dx=xx/k-p0.x,dy=y/k-p0.y,u=dx*ca-dy*sa,v=dx*sa+dy*ca,q=Math.min(255,Math.round((Math.abs(u)+Math.abs(v))/r*255)),e=L[q],i=(y*w+xx)*4;d[i]=e[0];d[i+1]=e[1];d[i+2]=e[2];d[i+3]=e[3]*255;}
+        x.putImageData(id,0,0);c.imageSmoothingQuality='high';c.drawImage(t,0,0,W,H);return;}
+      if(o.type==='angle'){g=c.createConicGradient(Math.atan2(p1.y-p0.y,p1.x-p0.x),p0.x,p0.y);fill(g,L);}
+      else if(o.type==='radial'){g=c.createRadialGradient(p0.x,p0.y,0,p0.x,p0.y,r);fill(g,L);}
+      else if(o.type==='reflect'){g=c.createLinearGradient(2*p0.x-p1.x,2*p0.y-p1.y,p1.x,p1.y);for(let i=0;i<=32;i++){const t=i/32;g.addColorStop(t,css(L[Math.round(Math.abs(t*2-1)*255)]));}}
+      else{g=c.createLinearGradient(p0.x,p0.y,p1.x,p1.y);fill(g,L);}c.fillStyle=g;c.fillRect(-1e5,-1e5,2e5,2e5);});
+    S._lbl=multi?'多色漸層':'漸層';commit();buildProps();};
+  /* 上方選項：形狀多兩種、顏色多預設和自訂 */
+  const gt=$('#grType'),gm=$('#grMode');if(gt){gt.append(new Option('角度（繞一圈）','angle'),new Option('菱形','diamond'));}
+  const bar=document.createElement('canvas');bar.width=180;bar.height=18;bar.id='grBar';bar.title='點色條加色標；拖色標移動；點兩下改顏色；拖出去或右鍵刪掉';bar.style.cssText='display:none;border-radius:6px;cursor:copy;vertical-align:middle;border:1px solid var(--line,#555)';
+  const saveB=el('button','','存');saveB.title='把目前的多色漸層存成預設';saveB.style.display='none';
+  function fillMode(){if(!gm)return;const v=GR.mode==='stops'?'stops:'+(GR.pre||''):GR.mode;gm.innerHTML='';gm.append(new Option('前景色 → 背景色','fgbg'),new Option('前景色 → 透明','clear'));const og=document.createElement('optgroup');og.label='多色預設';allPre().forEach(([n])=>og.append(new Option(n,'stops:'+n)));gm.append(og,new Option('自訂多色…','stops:'));
+    gm.value=[...gm.options].some(o=>o.value===v)?v:GR.mode==='stops'?'stops:':GR.mode;bar.style.display=GR.mode==='stops'?'inline-block':'none';saveB.style.display=GR.mode==='stops'?'inline-block':'none';drawBar();}
+  function drawBar(){const x=bar.getContext('2d'),W=bar.width,H=bar.height;x.clearRect(0,0,W,H);for(let i=0;i<W;i+=6)for(let j=0;j<H;j+=6){x.fillStyle=((i+j)/6)%2?'#bbb':'#fff';x.fillRect(i,j,6,6);}
+    let st;try{st=norm(GR.stops);}catch(e){return;}const L=lutOf(st,GR.smooth);for(let i=0;i<W;i++){x.fillStyle=css(L[Math.round(i/(W-1)*255)]);x.fillRect(i,0,1,H-6);}
+    st.forEach(s=>{const px=s[0]*(W-1);x.fillStyle=s[1];x.strokeStyle='#000';x.beginPath();x.moveTo(px,H-8);x.lineTo(px-5,H);x.lineTo(px+5,H);x.closePath();x.fill();x.stroke();});}
+  if(gm){gm.onchange=e=>{const v=e.target.value;e.target.blur();if(v.startsWith('stops:')){GR.mode='stops';const n=v.slice(6);const p=allPre().find(q=>q[0]===n);if(p){GR.stops=p[1].map(s=>s.slice());GR.pre=n;}else GR.pre='';}else{GR.mode=v;GR.pre='';}fillMode();};
+    gm.after(bar,saveB);fillMode();}
+  const posOf=e=>{const r=bar.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));};
+  bar.addEventListener('pointerdown',e=>{e.preventDefault();const t=posOf(e),W=bar.getBoundingClientRect().width;let i=GR.stops.findIndex(s=>Math.abs(s[0]-t)*W<6);
+    if(e.button===2){if(i>=0&&GR.stops.length>2){GR.stops.splice(i,1);GR.pre='';fillMode();}return;}
+    if(i<0){const L=lutOf(norm(GR.stops),GR.smooth),q=L[Math.round(t*255)];const hx='#'+[q[0],q[1],q[2]].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');GR.stops.push([t,hx,q[3]]);GR.stops.sort((a,b)=>a[0]-b[0]);i=GR.stops.findIndex(s=>s[0]===t);GR.pre='';fillMode();}
+    const s=GR.stops[i];bar.setPointerCapture(e.pointerId);const y0=e.clientY;
+    const mv=ev=>{s[0]=posOf(ev);if(Math.abs(ev.clientY-y0)>30&&GR.stops.length>2){bar.style.opacity=.5;}else bar.style.opacity=1;GR.pre='';drawBar();};
+    const up=ev=>{bar.removeEventListener('pointermove',mv);bar.removeEventListener('pointerup',up);bar.style.opacity=1;if(Math.abs(ev.clientY-y0)>30&&GR.stops.length>2)GR.stops.splice(GR.stops.indexOf(s),1);GR.stops.sort((a,b)=>a[0]-b[0]);fillMode();};
+    bar.addEventListener('pointermove',mv);bar.addEventListener('pointerup',up);});
+  bar.addEventListener('contextmenu',e=>e.preventDefault());
+  bar.addEventListener('dblclick',e=>{const t=posOf(e),W=bar.getBoundingClientRect().width;const s=GR.stops.find(q=>Math.abs(q[0]-t)*W<8);if(!s)return;const inp=document.createElement('input');inp.type='color';inp.value=s[1];inp.style.cssText='position:fixed;left:-99px;top:0;opacity:0';document.body.append(inp);
+    inp.addEventListener('input',()=>{s[1]=inp.value;GR.pre='';drawBar();});inp.addEventListener('change',()=>{inp.remove();fillMode();});inp.click();});
+  saveB.onclick=async()=>{const n=await rabyAsk('漸層預設名字','我的漸層');if(!n)return;const u=user().filter(x=>x.name!==n);u.push({name:n,stops:norm(GR.stops)});localStorage.setItem('raby-ps-grads',JSON.stringify(u));GR.pre=n;fillMode();toast('已存成漸層預設「'+n+'」');};
+  /* 漸層工具時把不相關的選項（筆刷大小、硬度、魔術棒）藏起來，色條才放得下 */
+  const hideFor=()=>{const on=S.tool==='grad';['oSize','oOp','oHard','oTol','oCont'].forEach(id=>{const e=$('#'+id),lb=e&&e.closest('label');if(lb)lb.style.display=on?'none':'';});const sp=$('#opt .sep');if(sp)sp.style.display=on?'none':'';};
+  const _st2=setTool;setTool=function(t){_st2.apply(this,arguments);hideFor();};
+  window.psGrad={presets:()=>allPre().map(p=>p[0]),lutOf};
+  reg('gradient.stops','設定漸層工具的顏色（多色預設或自訂色標）','preset（日落、海洋、金屬金、銀色、彩虹、霓虹、粉霧、森林、黑到透明、白光暈或自己存的）, stops（[[位置0-1,"#色碼",不透明0-1]…]）, type（linear radial reflect angle diamond）, mode（fgbg clear 回到兩色）',a=>{a=a||{};
+    if(a.preset){const p=allPre().find(q=>q[0]===a.preset);if(!p)throw new Error('沒有這個漸層預設：'+a.preset);GR.stops=p[1].map(s=>s.slice());GR.mode='stops';GR.pre=a.preset;}
+    if(a.stops){GR.stops=norm(a.stops);GR.mode='stops';GR.pre='';}if(a.mode==='fgbg'||a.mode==='clear')GR.mode=a.mode;if(a.type){GR.type=a.type;if(gt)gt.value=a.type;}fillMode();return{mode:GR.mode,type:GR.type,stops:GR.stops};});
 })();
