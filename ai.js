@@ -2382,3 +2382,35 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
     const bb=el('div','btns');bb.append(uiBtn('改回單色',()=>runCmd('fill.freeform',{off:true})));if(S.fpSel>=0&&pts(o).length>2)bb.append(uiBtn('刪掉選的點',()=>{o.fill={...o.fill,fp:pts(o).filter((_,k)=>k!==S.fpSel)};S.fpSel=-1;S._lbl='刪除自由漸層的點';commit();render();buildProps();}));box.append(bb);
     const h=[...P0.querySelectorAll('h4')].find(x=>/^填色/.test(x.textContent));const nxt=h&&[...P0.children].slice([...P0.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P0.append(box);};
 })();
+
+/* v206 AI 分割下方物件、分割為網格（學 Illustrator 物件 > 路徑 裡的做法）
+   divideBelow(刀)：最上面選的封閉形狀當刀，把它下面「外框有碰到、看得到、沒鎖」的單一封閉形狀切成裡面／外面兩塊（顏色照原本），刀本身刪掉。
+   splitGrid(物件,{rows,cols,gx,gy})：照物件外框切成 列×欄 個矩形（樣式照原本、整組群組），原本的刪掉。 */
+(function(){
+  function hit(a,b){return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;}
+  function divideBelow(cutterId){const sel=selObjs();let k=cutterId!=null?byId(+cutterId):null;
+    if(!k){const ok=sel.filter(o=>o.type!=='text'&&o.type!=='image');k=ok.sort((a,b)=>S.objs.indexOf(b)-S.objs.indexOf(a))[0];}
+    if(!k)throw new Error('先選一個封閉的形狀當刀子');const C=flat(k);if(!C)throw new Error('刀子要是單一封閉形狀（矩形、橢圓、封閉路徑）；開放的線不能切');
+    const kb=aabb([k]),ki=S.objs.indexOf(k);let n=0,skip=0;const made=[];
+    for(const o of S.objs.slice(0,ki)){if(!V(o)||Lk(o)||o.isMask||o.type==='text'||o.type==='image'||o.x3of)continue;if(!hit(aabb([o]),kb))continue;
+      const P=flat(o);if(!P){skip++;continue;}const inn=polyBool(P,C,'and'),out=polyBool(P,C,'sub');if(!inn.length||!out.length)continue;
+      const parts=[...inn.map(p=>[p]),...out.map(p=>[p])].map(ps=>{const m=polysToObj(o,ps,'分割');if(o.g!=null)m.g=o.g;m.L=o.L;return m;}).filter(m=>m.subs.length);
+      if(o.g==null){const g=uid++;parts.forEach(m=>m.g=g);}
+      const i=S.objs.indexOf(o);S.objs.splice(i,1,...parts);made.push(...parts);n++;}
+    if(!n)throw new Error(skip?'下面的形狀是複合路徑或線條，沒辦法切；請先拆開複合路徑':'刀子下面沒有碰到可以切的形狀');
+    S.objs=S.objs.filter(o=>o!==k);S.sel=made.map(m=>m.id);S.edit=null;S._lbl='分割下方物件';commit();
+    if(skip)toast('切了 '+n+' 個，'+skip+' 個複合路徑或線條沒切');return{cut:n,pieces:made.length,skipped:skip};}
+  function splitGrid(o,a){a=a||{};o=o||selObjs()[0];if(!o)throw new Error('先選一個物件');if(o.type==='text'||o.type==='image')throw new Error('文字、圖片不能分割為網格');
+    const R=Math.max(1,Math.min(50,Math.round(+a.rows||2))),Cn=Math.max(1,Math.min(50,Math.round(+a.cols||2)));if(R*Cn<2)throw new Error('至少要 2 格');
+    const b=aabb([o]),gx=Math.max(0,+(a.gx!=null?a.gx:a.gutter)||0),gy=Math.max(0,+(a.gy!=null?a.gy:(a.gutter!=null?a.gutter:gx))||0);
+    const cw=(b.w-gx*(Cn-1))/Cn,ch=(b.h-gy*(R-1))/R;if(cw<1||ch<1)throw new Error('間距太大，格子放不下');
+    const g=uid++,out=[];for(let r=0;r<R;r++)for(let c=0;c<Cn;c++){const m=newObj('rect',{x:b.x+c*(cw+gx),y:b.y+r*(ch+gy),w:cw,h:ch,r:0});m.fill=JSON.parse(JSON.stringify(o.fill));m.stroke=JSON.parse(JSON.stringify(o.stroke));m.opacity=o.opacity;m.L=o.L;if(o.sh)m.sh=JSON.parse(JSON.stringify(o.sh));m.g=g;m.name='格子 '+(r+1)+'-'+(c+1);out.push(m);}
+    const i=S.objs.indexOf(o);S.objs.splice(i,1,...out);S.sel=out.map(m=>m.id);S.edit=null;S._lbl='分割為網格';commit();return{cells:out.length,w:+cw.toFixed(2),h:+ch.toFixed(2)};}
+  async function gridUI(){const o=selObjs()[0];if(!o)return toast('先選一個物件（通常是矩形）');const last=S._grid||'2,3,10';
+    const v=await rabyAsk('分割為網格：列數, 欄數, 間距（例如 2,3,10）',last);if(v==null)return;const n=v.split(/[,，\s]+/).map(Number);if(n.length<2||n.some(x=>!isFinite(x)))return toast('請照「列數, 欄數, 間距」輸入');
+    S._grid=v;try{const r=splitGrid(o,{rows:n[0],cols:n[1],gutter:n[2]||0});toast('切成 '+r.cells+' 格，每格 '+r.w+'×'+r.h);}catch(e){toast(e.message);}}
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(null,['分割下方物件（最上面的形狀當刀子）','',()=>{const r=divideBelow();toast('切了 '+r.cut+' 個形狀，共 '+r.pieces+' 塊');}],['分割為網格…','',()=>gridUI()]);
+  reg('path.divideBelow','分割下方物件：最上面的封閉形狀當刀子，把下面碰到的形狀切開','cutter（刀子 id，不給＝選取中最上面的）',a=>divideBelow(a&&a.cutter));
+  reg('object.splitGrid','分割為網格：照物件外框切成列×欄個矩形','object（id）, rows, cols, gutter（間距）, gx, gy',a=>splitGrid(a&&a.object!=null?byId(+a.object):null,a||{}));
+  window.aiDivide={divideBelow,splitGrid,gridUI};
+})();
