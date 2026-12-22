@@ -1020,6 +1020,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     const before=L.photos.length;await addFiles([file]);const np=L.photos[before];if(np){L.cur=np.id;if(typeof render==='function')render();}
     if(typeof commit==='function')commit();return{id:np&&np.id,w:W,h:H,shifts,ref:ps[ref].id};}
   window.mergeHDR=mergeHDR;
+  window.__lrMergeTools={mtb,down,up,lum,loadAt};
   reg('photo.mergeHDR','合併 HDR：把同一個場景不同曝光的照片合成一張（亮部暗部都有細節）','ids（照片 id 陣列，2-9 張；不給＝底片條選取的）, align（false＝不自動對齊）, max（長邊上限，預設 3000）',a=>mergeHDR(a.ids||[...(L.sel||[])],a));
   const ui=async()=>{const ids=L.sel?[...L.sel]:[];if(ids.length<2)return toast('先在底片條按住 Ctrl 點選 2 張以上同一個場景、不同曝光（包圍曝光）的照片');
     toast('合成中…（'+ids.length+' 張）');try{const r=await mergeHDR(ids,{onProgress:m=>toast('合併 HDR：'+m)});const moved=r.shifts.some(s=>s[0]||s[1]);toast('已合成一張新照片加在最後（'+r.w+'×'+r.h+'）'+(moved?'，已自動對齊手持晃動':'')+'。會動的東西（人、樹葉）可能有疊影');}catch(e){toast(e.message);}};
@@ -2634,4 +2635,44 @@ window.lrRedEye=(function(){
     if(a.reset){for(const k of['trr','tra','trs','trx','trY'])p.s[k]=0;}
     let n=0;for(const name in K)if(a[name]!=null){const[k,f]=K[name],v=+a[name];if(isNaN(v))throw new Error(name+' 要是數字');p.s[k]=clamp(Math.round(f(v)),NUM[k][0],NUM[k][1]);n++;}
     if(!n&&!a.reset)throw new Error('要給 rotate、aspect、scale、x、y 其中一個');commit();render();syncUI();return{nocommit:true,result:{rotate:p.s.trr/10,aspect:p.s.tra,scale:100+p.s.trs,x:p.s.trx,y:p.s.trY}};});
+})();
+/* v356 景深合成（像修圖軟體「自動混合圖層＞堆疊影像」，做法自己寫）：同一個構圖、對焦在不同距離拍的 2-15 張（商品、微距、風景前後都要清楚），
+   每一點挑最清楚的那張（亮度拉普拉斯能量、附近平均），權重稍微柔和、往外擴一點蓋住接縫，合成一張全部清楚的新照片加在底片條最後（原本的照片不動）。
+   對齊用 v117 的中間值門檻圖找整張平移（手持輕微晃動可以）。對焦遠近造成的畫面大小變化（呼吸效應）不會修，邊緣可能有一點重影。 */
+(function(){
+  const T=window.__lrMergeTools;if(!T)return;
+  function box(a,W,H,r){if(r<1)return a;const t=new Float32Array(W*H),o=new Float32Array(W*H),n=2*r+1;
+    for(let y=0;y<H;y++){const row=y*W;let s=0;for(let x=-r;x<=r;x++)s+=a[row+Math.min(W-1,Math.max(0,x))];for(let x=0;x<W;x++){t[row+x]=s/n;s+=a[row+Math.min(W-1,x+r+1)]-a[row+Math.max(0,x-r)];}}
+    for(let x=0;x<W;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[Math.min(H-1,Math.max(0,y))*W+x];for(let y=0;y<H;y++){o[y*W+x]=s/n;s+=t[Math.min(H-1,y+r+1)*W+x]-t[Math.max(0,y-r)*W+x];}}return o;}
+  const tick=()=>new Promise(r=>setTimeout(r));
+  async function mergeFocus(ids,o={}){const ps=(ids||[]).map(id=>L.photos.find(p=>p.id===id)).filter(Boolean);if(ps.length<2)throw new Error('先在底片條按住 Ctrl 選 2 張以上同一個構圖、對焦在不同地方的照片');if(ps.length>15)throw new Error('最多 15 張');
+    const r0=(ps[0].ow||ps[0].w)/(ps[0].oh||ps[0].h);if(ps.some(p=>Math.abs((p.ow||p.w)/(p.oh||p.h)-r0)>.02))throw new Error('照片的長寬比例不一樣，不能合成（要同一台相機、同一個構圖）');
+    const lg=Math.min(+o.max||3000,Math.max(ps[0].ow||ps[0].w,ps[0].oh||ps[0].h)),W=Math.round(r0>=1?lg:lg*r0),H=Math.round(r0>=1?lg/r0:lg),N=W*H,prog=o.onProgress||(()=>{});
+    const D=[];for(const p of ps){D.push(await T.loadAt(p,W,H));prog('讀取 '+D.length+'/'+ps.length);await tick();}
+    let G=D.map(d=>T.lum(d,N));const ref=ps.length>>1,shifts=[];
+    if(o.align!==false){const k=Math.min(1,1200/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k);
+      const sm=g=>{const out=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)out[y*w+x]=g[Math.min(H-1,Math.floor(y/k))*W+Math.min(W-1,Math.floor(x/k))];return out;};
+      const sref=sm(G[ref]);for(let i=0;i<D.length;i++){if(i===ref){shifts.push([0,0]);continue;}const[dx,dy]=T.mtb(sref,sm(G[i]),w,h);shifts.push([Math.round(dx/k),Math.round(dy/k)]);}
+      for(let i=0;i<D.length;i++){const[dx,dy]=shifts[i];if(!dx&&!dy)continue;const s=D[i],t=new Uint8ClampedArray(s.length);for(let y=0;y<H;y++){const sy=Math.min(H-1,Math.max(0,y-dy));for(let x=0;x<W;x++){const sx=Math.min(W-1,Math.max(0,x-dx)),a=(y*W+x)*4,b=(sy*W+sx)*4;t[a]=s[b];t[a+1]=s[b+1];t[a+2]=s[b+2];t[a+3]=255;}}D[i]=t;G[i]=T.lum(t,N);}}
+    /* 清楚程度：拉普拉斯平方，附近平均（半徑約長邊 0.4%） */
+    const R=Math.max(2,Math.round(Math.max(W,H)*(+o.radius||.004)));const E=[];
+    for(let n=0;n<D.length;n++){prog('找清楚的地方 '+(n+1)+'/'+D.length);await tick();const g=G[n],e=new Float32Array(N);
+      for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,c=4*g[i]-g[i-1]-g[i+1]-g[i-W]-g[i+W];e[i]=c*c;}E.push(box(box(e,W,H,R),W,H,R));}
+    G=null;
+    /* 每一點：最清楚那張權重大（次方讓它接近「挑一張」），整張很平（沒紋理）的地方各張差不多，自然平均 */
+    const P=+o.sharpness||6,Wt=E.map(()=>new Float32Array(N));
+    for(let i=0;i<N;i++){let m=0;for(const e of E)if(e[i]>m)m=e[i];let s=0;for(let n=0;n<E.length;n++){const v=Math.pow((E[n][i]+1e-9)/(m+1e-9),P);Wt[n][i]=v;s+=v;}for(const w of Wt)w[i]/=s;}
+    const rs=Math.max(1,Math.round(R*.6));for(let n=0;n<Wt.length;n++)Wt[n]=box(Wt[n],W,H,rs);
+    prog('合成');await tick();
+    const out=new Uint8ClampedArray(N*4),used=new Float32Array(D.length);
+    for(let i=0;i<N;i++){let s=0,r=0,g=0,b=0;for(let n=0;n<D.length;n++){const w=Wt[n][i],d=D[n];s+=w;r+=d[i*4]*w;g+=d[i*4+1]*w;b+=d[i*4+2]*w;used[n]+=w;}out[i*4]=r/s;out[i*4+1]=g/s;out[i*4+2]=b/s;out[i*4+3]=255;}
+    const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').putImageData(new ImageData(out,W,H),0,0);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.95)),name=(ps[0].name||'照片').replace(/\.[^.]+$/,'')+'_景深合成.jpg',file=new File([blob],name,{type:'image/jpeg'});
+    const before=L.photos.length;await addFiles([file]);const np=L.photos[before];if(np){L.cur=np.id;if(typeof render==='function')render();}
+    if(typeof commit==='function')commit();return{id:np&&np.id,w:W,h:H,shifts,share:[...used].map(v=>Math.round(v/N*1000)/10)};}
+  window.lrFocusStack={merge:mergeFocus};
+  reg('photo.mergeFocus','景深合成：把對焦在不同地方的照片合成一張全部清楚的照片','ids（照片 id 陣列，2-15 張；不給＝底片條選取的）, align（false＝不自動對齊）, max（長邊上限，預設 3000）, radius（看清楚程度的範圍，長邊比例，預設 .004）, sharpness（挑選的果斷程度，預設 6）',a=>mergeFocus(a.ids||[...(L.sel||[])],a));
+  const ui=async()=>{const ids=L.sel?[...L.sel]:[];if(ids.length<2)return toast('先在底片條按住 Ctrl 點選 2 張以上同一個構圖、對焦在不同地方的照片（腳架拍最好）');
+    toast('景深合成中…（'+ids.length+' 張）');try{const r=await mergeFocus(ids,{onProgress:m=>toast('景深合成：'+m)});const moved=r.shifts.some(s=>s[0]||s[1]);toast('已合成一張新照片加在最後（'+r.w+'×'+r.h+'）'+(moved?'，已自動對齊晃動':'')+'。對焦遠近讓畫面大小變了的話，邊緣可能有一點重影');}catch(e){toast(e.message);}};
+  const ref=document.getElementById('bPano')||document.getElementById('bHdr');if(ref){const b=el('button','','景深合成');b.id='bFocus';b.title='選 2 張以上同一個構圖、對焦在前中後不同地方的照片，合成一張全部清楚的（商品、微距）';b.onclick=ui;ref.after(b);}
 })();
