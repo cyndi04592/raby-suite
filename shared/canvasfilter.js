@@ -110,7 +110,7 @@
       else if(x.k==='lin')lin(f,x.s,x.i);
       else if(x.k==='m')mat(f,x.m);
       else if(x.k==='op'){for(let i=3;i<f.length;i+=4)f[i]*=x.v;}
-      else if(x.k==='shadow'){const c=rgba(x.c);let s=new Float32Array(f.length);for(let i=0;i<f.length;i+=4){s[i]=c[0];s[i+1]=c[1];s[i+2]=c[2];s[i+3]=f[i+3]*c[3];}blurF(s,W,H,x.s/2);s=shift(s,W,H,x.dx,x.dy);f.set(over(f,s));}
+      else if(x.k==='shadow'){const c=rgba(x.c);let s=new Float32Array(f.length);for(let i=0;i<f.length;i+=4){s[i]=c[0];s[i+1]=c[1];s[i+2]=c[2];s[i+3]=f[i+3]*c[3];}blurF(s,W,H,x.s);s=shift(s,W,H,x.dx,x.dy);f.set(over(f,s));}
       else if(x.k==='url'){const o=svgFilter(x.id,f,W,H);if(o!==f)f.set(o);}}}
   /* ---- 接上 canvas ---- */
   for(const P of protos){

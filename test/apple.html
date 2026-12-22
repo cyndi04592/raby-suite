@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>芮比創作套件：Apple 互通測試</title>
+<script>if(/[?&]safari=1/.test(location.search))window.RABY_FORCE_CF=true;</script>
+<script src="../shared/canvasfilter.js?v=417"></script>
+<style>
+body{font:15px/1.6 system-ui,"Microsoft JhengHei",sans-serif;background:#16171b;color:#e8e8ec;margin:0;padding:24px;max-width:960px;margin:auto}
+h1{font-size:22px}h2{font-size:17px;margin:28px 0 8px}
+.r{padding:10px 14px;border-radius:12px;background:#22242a;margin:8px 0}
+.ok{color:#6fe39a}.bad{color:#ff7b7b}.mid{color:#ffd36b}
+.imgs{display:flex;gap:10px;flex-wrap:wrap}.imgs figure{margin:0;background:#22242a;border-radius:12px;padding:8px}
+.imgs canvas,.imgs img{max-width:280px;max-height:220px;display:block;border-radius:8px}
+figcaption{font-size:13px;color:#aab}
+#sum{font-size:18px;font-weight:700}
+a{color:#8ab4ff}
+</style></head><body>
+<h1>Apple 互通測試頁</h1>
+<p>這一頁只做檢查，不會動到你的作品和自動存檔。打開後等幾秒，看最下面的「總結」。</p>
+<div class="r">瀏覽器：<span id="ua"></span></div>
+
+<h2>1. iPhone 照片（HEIC）</h2>
+<div id="heic"></div><div class="imgs" id="heicImgs"></div>
+
+<h2>2. 畫面效果（模糊、陰影、調色）</h2>
+<div id="cf"></div><div class="imgs" id="cfImgs"></div>
+
+<h2>3. 觸控</h2>
+<div id="touch"></div>
+
+<h2>總結</h2>
+<div class="r" id="sum">測試中…</div>
+<pre id="raw" style="font-size:12px;color:#889;white-space:pre-wrap"></pre>
+
+<script src="../shared/heic.js?v=417"></script>
+<script>
+const R={ua:navigator.userAgent};
+document.getElementById('ua').textContent=navigator.userAgent;
+const $=id=>document.getElementById(id);
+function line(el,cls,txt){const d=document.createElement('div');d.className='r';d.innerHTML='<span class="'+cls+'">'+(cls==='ok'?'✅':cls==='bad'?'❌':'⚠️')+'</span> ';d.appendChild(document.createTextNode(txt));$(el).appendChild(d);}
+function fig(el,node,cap){const f=document.createElement('figure');f.appendChild(node);const c=document.createElement('figcaption');c.textContent=cap;f.appendChild(c);$(el).appendChild(f);}
+function px(c,x,y){return Array.from(c.getContext('2d').getImageData(x,y,1,1).data);}
+
+async function heicTest(){
+  R.heic={};
+  R.heic.videoDecoder=typeof VideoDecoder!=='undefined';
+  let hevc=null;
+  if(R.heic.videoDecoder){try{const s=await VideoDecoder.isConfigSupported({codec:'hvc1.1.6.L93.90'});hevc=!!s.supported;}catch(e){hevc=false;}}
+  R.heic.hevcDecoder=hevc;
+  line('heic',hevc?'ok':'bad',hevc?'這台電腦的瀏覽器有 HEVC 解碼器（iPhone 照片解得開）':'這台電腦的瀏覽器沒有 HEVC 解碼器');
+  const files=[['plain.heic','一般 iPhone 照片'],['rot.heic','直拍（要自動轉正）'],['C007.heic','大張照片（分塊拼起來）']];
+  for(const [n,cap] of files){
+    const t0=performance.now();
+    try{
+      const b=await (await fetch(n)).blob();
+      const f=new File([b],n,{type:'image/heic'});
+      let nat=false;try{const bm=await createImageBitmap(f);nat=true;bm.close&&bm.close();}catch(_){}
+      const out=await rabyHeic.convert(f);
+      const url=URL.createObjectURL(out);const img=new Image();img.src=url;await img.decode();
+      const ms=Math.round(performance.now()-t0);
+      R.heic[n]={ok:true,w:img.naturalWidth,h:img.naturalHeight,native:nat,ms,bytes:out.size};
+      line('heic','ok',cap+'：解開了，'+img.naturalWidth+'×'+img.naturalHeight+'，'+ms+' 毫秒'+(nat?'（瀏覽器自己會開）':'（用我們的解碼）'));
+      fig('heicImgs',img,cap+' '+img.naturalWidth+'×'+img.naturalHeight);
+    }catch(e){R.heic[n]={ok:false,err:String(e&&e.message||e)};line('heic','bad',cap+'：'+(e&&e.message||e));}
+  }
+  if(R.heic['rot.heic']&&R.heic['rot.heic'].ok){const r=R.heic['rot.heic'];const tall=r.h>r.w;R.heic.rotOk=tall;line('heic',tall?'ok':'bad',tall?'直拍照片有自動轉正':'直拍照片沒有轉正');}
+}
+
+function cfTest(){
+  R.cf={native:!window.rabyCanvasFilter,polyfilled:!!window.rabyCanvasFilter};
+  line('cf',R.cf.native?'ok':'mid',R.cf.native?'瀏覽器本身就支援畫面效果':'瀏覽器本身不支援，改用我們自己補的做法（Safari 會這樣）');
+  const mk=()=>{const c=document.createElement('canvas');c.width=200;c.height=140;return c;};
+  // blur
+  const a=mk(),x=a.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,200,140);x.filter='blur(6px)';x.fillStyle='#e33';x.fillRect(60,40,80,60);x.filter='none';
+  const edge=px(a,58,70)[1],center=px(a,100,70);
+  const blurOk=edge<250&&edge>120&&center[0]>200&&center[1]<80;R.cf.blur={edge,center,ok:blurOk};
+  line('cf',blurOk?'ok':'bad','模糊：'+(blurOk?'正常':'不正常'));fig('cfImgs',a,'模糊（紅方塊邊緣要是糊的）');
+  // shadow + grayscale
+  const b=mk(),y=b.getContext('2d');y.fillStyle='#fff';y.fillRect(0,0,200,140);y.filter='drop-shadow(8px 8px 4px rgba(0,0,0,.7))';y.fillStyle='#36c';y.fillRect(40,30,90,60);y.filter='none';
+  const sh=px(b,135,95)[0];const shOk=sh<200;R.cf.shadow={sh,ok:shOk};
+  line('cf',shOk?'ok':'bad','陰影：'+(shOk?'正常':'不正常'));fig('cfImgs',b,'陰影（藍方塊右下有灰影）');
+  const c=mk(),z=c.getContext('2d');const s=mk(),sz=s.getContext('2d');sz.fillStyle='#e33';sz.fillRect(0,0,100,140);sz.fillStyle='#3c6';sz.fillRect(100,0,100,140);
+  z.filter='grayscale(1) contrast(1.2)';z.drawImage(s,0,0);z.filter='none';
+  const g=px(c,50,70);const gOk=Math.abs(g[0]-g[1])<6&&Math.abs(g[1]-g[2])<6;R.cf.gray={g,ok:gOk};
+  line('cf',gOk?'ok':'bad','調色（黑白）：'+(gOk?'正常':'不正常'));fig('cfImgs',c,'調色（要變黑白）');
+}
+
+function touchTest(){
+  R.touch={points:navigator.maxTouchPoints||0,pointer:typeof PointerEvent!=='undefined'};
+  line('touch',R.touch.points>0?'ok':'mid',R.touch.points>0?'這台有觸控螢幕（'+R.touch.points+' 點）':'這台沒有觸控螢幕（電腦滑鼠正常，觸控要用 iPad 試）');
+}
+
+(async()=>{
+  try{await heicTest();}catch(e){line('heic','bad',String(e));}
+  try{cfTest();}catch(e){line('cf','bad',String(e));}
+  touchTest();
+  const heicOk=['plain.heic','rot.heic','C007.heic'].every(n=>R.heic[n]&&R.heic[n].ok);
+  const cfOk=R.cf.blur.ok&&R.cf.shadow.ok&&R.cf.gray.ok;
+  R.pass={heic:heicOk,cf:cfOk};
+  $('sum').innerHTML='iPhone 照片：'+(heicOk?'<span class="ok">✅ 可以</span>':'<span class="bad">❌ 不行</span>')+'　畫面效果：'+(cfOk?'<span class="ok">✅ 正常</span>':'<span class="bad">❌ 有問題</span>');
+  $('raw').textContent=JSON.stringify(R);window.__appleTest=R;
+})();
+</script>
+</body></html>
