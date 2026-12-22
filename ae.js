@@ -1938,3 +1938,61 @@ var aePcReset;
   reg('key.move','移動一個關鍵影格的時間或改數值（不會越過前後兩格）','layer, prop, t（原本的秒數）, to（新秒數）, value',a=>move(a));
   reg('key.ease','把關鍵影格的變化方式一次改掉（像 F9 慢進慢出）','layer, t（秒，不給＝播放頭）, prop（不給＝這格所有屬性）, ease（'+EASE.map(x=>x[0]).join('、')+'）',a=>{const e=EASE.some(x=>x[0]===a.ease)?a.ease:'inout';return{nocommit:true,result:ease(e,{layer:a.layer,t:a.t!=null?a.t:C.t,prop:a.prop})};});
 })();
+
+/* ---------- v300 鏡頭光暈（光源、星芒、寬銀幕光條、光圈鬼影，位置可做關鍵影格，自己畫的） ---------- */
+(function(){
+  const PRE={
+    sun:['太陽光（星芒＋彩色光圈）',{c:'#fff1d6',br:100,sz:100,st:35,gh:60,rays:6,ang:15,hl:50,fl:0}],
+    film:['電影寬銀幕（藍色長光條）',{c:'#7fb4ff',br:110,sz:90,st:100,gh:45,rays:0,ang:0,hl:20,fl:0}],
+    soft:['柔光（大片柔和光）',{c:'#ffe9c7',br:80,sz:160,st:0,gh:20,rays:0,ang:0,hl:0,fl:0}],
+    sunset:['夕陽（橘紅暖光）',{c:'#ff9a4a',br:110,sz:120,st:30,gh:55,rays:8,ang:0,hl:40,fl:0}],
+    spark:['閃光（亮白短星芒）',{c:'#ffffff',br:130,sz:60,st:20,gh:0,rays:4,ang:45,hl:0,fl:0}],
+    neon:['霓虹（粉紫光＋閃爍）',{c:'#ff5ad8',br:100,sz:90,st:70,gh:40,rays:0,ang:0,hl:30,fl:35}]};
+  const DEF={k:'sun',...PRE.sun[1]};
+  const hx=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');const n=m?parseInt(m[1],16):0xffffff;return[n>>16&255,n>>8&255,n&255];};
+  const rgba=(c,a)=>`rgba(${c[0]},${c[1]},${c[2]},${Math.max(0,Math.min(1,a))})`;
+  const mix=(a,b,k)=>a.map((v,i)=>Math.round(v+(b[i]-v)*k));
+  const hash=n=>{n=Math.imul(n^61^(n>>>16),9);n^=n>>>4;n=Math.imul(n,0x27d4eb2d);n^=n>>>15;return(n>>>0)/4294967295;};
+  const GH=[[.35,.10,'#ffd27a'],[.55,.05,'#7affc4'],[.8,.16,'#8fb8ff'],[1.15,.07,'#ff9ae0'],[1.45,.22,'#a6ffef'],[1.8,.04,'#ffe08a'],[2.1,.12,'#b19cff']];
+  function render(c2,f,X,Y,U,A,t){const C0=hx(f.c),W=C.w,H=C.h,b=A*f.br/100;if(b<=0)return;
+    let fl=1;if(f.fl>0){const fr=Math.floor(t*24);const n=hash(fr*7+3)*.6+hash(Math.floor(t*6)*13+1)*.4;fl=1-f.fl/100*.75*n;}const B=b*fl;
+    c2.save();c2.globalCompositeOperation='lighter';
+    /* 大柔光 */let g=c2.createRadialGradient(X,Y,0,X,Y,U*1.6);g.addColorStop(0,rgba(C0,.55*B));g.addColorStop(.25,rgba(C0,.22*B));g.addColorStop(1,rgba(C0,0));c2.fillStyle=g;c2.fillRect(X-U*1.6,Y-U*1.6,U*3.2,U*3.2);
+    /* 亮核心 */g=c2.createRadialGradient(X,Y,0,X,Y,U*.28);g.addColorStop(0,rgba([255,255,255],Math.min(1,B)));g.addColorStop(.35,rgba(mix(C0,[255,255,255],.6),.8*B));g.addColorStop(1,rgba(C0,0));c2.fillStyle=g;c2.fillRect(X-U*.3,Y-U*.3,U*.6,U*.6);
+    /* 寬銀幕光條 */if(f.st>0){const L=W*(.35+f.st/100*.9),h=U*(.02+f.st/100*.03);c2.save();c2.translate(X,Y);c2.scale(L/h,1);g=c2.createRadialGradient(0,0,0,0,0,h);g.addColorStop(0,rgba(mix(C0,[255,255,255],.5),.9*B*Math.min(1,f.st/60)));g.addColorStop(.3,rgba(C0,.35*B));g.addColorStop(1,rgba(C0,0));c2.fillStyle=g;c2.fillRect(-h,-h,2*h,2*h);c2.restore();}
+    /* 星芒 */if(f.rays>0){const n=Math.round(f.rays);for(let i=0;i<n;i++){const a=(f.ang+i*360/n)*Math.PI/180,L=U*(i%2?.9:1.35);c2.save();c2.translate(X,Y);c2.rotate(a);
+      g=c2.createLinearGradient(0,0,L,0);g.addColorStop(0,rgba([255,255,255],.7*B));g.addColorStop(.4,rgba(C0,.25*B));g.addColorStop(1,rgba(C0,0));c2.fillStyle=g;const w=U*.018;c2.beginPath();c2.moveTo(0,-w);c2.lineTo(L,0);c2.lineTo(0,w);c2.closePath();c2.fill();c2.restore();}}
+    /* 光環 */if(f.hl>0){const r=U*.9;c2.lineWidth=U*.035;const rg=c2.createRadialGradient(X,Y,r*.9,X,Y,r*1.1);rg.addColorStop(0,rgba(C0,0));rg.addColorStop(.5,rgba(mix(C0,[160,220,255],.3),.18*B*f.hl/100));rg.addColorStop(1,rgba(C0,0));c2.fillStyle=rg;c2.beginPath();c2.arc(X,Y,r*1.1,0,7);c2.fill();}
+    /* 鬼影：沿著光源到畫面中心那條線 */if(f.gh>0){const cx=W/2,cy=H/2,k0=f.gh/100;for(const[p,s,col]of GH){const gx=X+(cx-X)*p*2,gy=Y+(cy-Y)*p*2,r=U*s*1.4,cc=mix(hx(col),C0,.35);
+      g=c2.createRadialGradient(gx,gy,r*.2,gx,gy,r);g.addColorStop(0,rgba(cc,.15*B*k0));g.addColorStop(.85,rgba(cc,.32*B*k0));g.addColorStop(1,rgba(cc,0));c2.fillStyle=g;c2.beginPath();
+      if(s>.15){for(let i=0;i<6;i++){const a=i*Math.PI/3+.3;c2[i?'lineTo':'moveTo'](gx+r*Math.cos(a),gy+r*Math.sin(a));}c2.closePath();}else c2.arc(gx,gy,r,0,7);c2.fill();}}
+    c2.restore();}
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.flr)return _dl.apply(this,arguments);if(ri)return;if(t0<l.in||t0>=l.out){l._bb=null;return;}
+    const s=state(l,t0),W=C.w,H=C.h,X=s.x/100*W,Y=s.y/100*H,U=Math.min(W,H)*.22*(l.flr.sz/100)*Math.max(.05,s.sc);
+    l._bb={x:X,y:Y,w:U*.6,h:U*.6,rot:0};render(ctx,{...DEF,...l.flr},X,Y,U,s.op,t0-l.in);
+    if(!exporting&&C.sel===l.id){ctx.save();ctx.strokeStyle='#ffd24a';ctx.setLineDash([6,5]);ctx.lineWidth=Math.max(2,W/600);ctx.beginPath();ctx.arc(X,Y,U*.3,0,7);ctx.stroke();ctx.restore();}};
+  const N=(v,lo,hi,d)=>{v=+v;return isFinite(v)?Math.max(lo,Math.min(hi,v)):d;};
+  function norm(f,a){f={...DEF,...(f||{})};if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(q=>q[0].startsWith(a.preset));if(!p)throw new Error('沒有這個樣式，可用：'+Object.keys(PRE).join('、'));f={...f,...p[1],k:Object.keys(PRE).find(k=>PRE[k]===p)};}
+    if(a.color)f.c=/^#?[0-9a-f]{6}$/i.test(a.color)?('#'+a.color.replace('#','')):f.c;const m={brightness:['br',0,300],size:['sz',10,400],streak:['st',0,100],ghosts:['gh',0,100],rays:['rays',0,16],angle:['ang',-180,180],halo:['hl',0,100],flicker:['fl',0,100]};
+    for(const k in m)if(a[k]!=null)f[m[k][0]]=N(a[k],m[k][1],m[k][2],f[m[k][0]]);return f;}
+  const find=a=>{const l=cmdLayer(a);if(!l.flr)throw new Error('這不是鏡頭光暈圖層');return l;};
+  function setMove(l,mv){l.kf=l.kf||{};if(!mv||mv==='none'){delete l.kf.x;delete l.kf.y;return;}const t0=l.in,t1=l.out-.001;
+    const P={lr:[[12,30],[88,30]],rl:[[88,30],[12,30]],diag:[[15,15],[80,60]],up:[[50,85],[50,25]]}[mv];if(!P)throw new Error('move 可用 lr／rl／diag／up／none');
+    l.kf.x=[{t:t0,v:P[0][0],e:'inout'},{t:t1,v:P[1][0],e:'inout'}];l.kf.y=[{t:t0,v:P[0][1],e:'inout'},{t:t1,v:P[1][1],e:'inout'}];l.x=P[0][0];l.y=P[0][1];}
+  function add(a){a=a||{};const f=norm(null,{preset:a.preset||'sun',...a});const l=newLayer('shape',{flr:f,nul:false,anIn:'fade',anOut:'fade',inDur:.4,outDur:.4,in:a.start!=null?N(a.start,0,C.dur-.1,0):0,out:C.dur,x:a.x!=null?+a.x:28,y:a.y!=null?+a.y:22,scale:100,rot:0,op:100,fill:'#ffffff',w:10,h:10});
+    l.name='光暈：'+PRE[f.k][0].replace(/（.*/,'');C.layers.push(l);if(a.move)setMove(l,a.move);C.sel=l.id;C.noWelcome=true;return{id:l.id,preset:f.k};}
+  window.aeFlare={PRE,render,add};
+  reg('layer.addFlare','加鏡頭光暈（光源、星芒、寬銀幕光條、彩色光圈；疊在最上面，跟下面的畫面相加變亮）','preset（'+Object.keys(PRE).join('／')+'）, x, y（光源位置 畫面 %）, color, brightness（0-300）, size（10-400）, streak（光條 0-100）, ghosts（光圈 0-100）, rays（星芒數 0-16）, angle, halo（光環）, flicker（閃爍）, move（lr 左到右／rl／diag／up 整段移動）, start',a=>add(a));
+  reg('layer.flare','改鏡頭光暈','layer, preset, color, brightness, size, streak, ghosts, rays, angle, halo, flicker, move（lr／rl／diag／up／none）',a=>{const l=find(a);l.flr=norm(l.flr,a||{});if(a.move!=null)setMove(l,a.move);return l.flr;});
+  const ref=document.getElementById('bGen')||document.getElementById('bNull')||document.getElementById('bCam');if(ref){const b=el('button','','＋光暈');b.id='bFlare';b.title='加鏡頭光暈：太陽光、電影寬銀幕藍光條、柔光、閃光（拖畫面上的光源改位置，位置可以做關鍵影格）';
+    b.onclick=async()=>{const v=await rabyChoose('要哪一種光暈？',Object.entries(PRE).map(([k,p])=>[k,p[0]]));if(!v)return;act('layer.addFlare',{preset:v});toast('已加光暈：在畫面上拖光源改位置；右邊可以換顏色、亮度、光條，也能讓它從左掃到右');};ref.after(b);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||!l.flr)return;const P=$('#props'),f={...DEF,...l.flr};const box=el('div');box.className='flrBox';box.append(el('h4','','鏡頭光暈'));
+    const rw=(t,c)=>{const d=el('div','row');d.style.cssText='display:flex;gap:8px;align-items:center;margin:4px 0';const s=el('span');s.textContent=t;s.style.minWidth='64px';d.append(s,c);return d;};
+    const go=(o,c)=>{try{runCmd('layer.flare',{layer:l.id,...o});draw();if(c){commit();buildProps();}}catch(e){toast(e.message);}};
+    const ps=el('select');ps.id='flrPre';Object.entries(PRE).forEach(([k,p])=>ps.append(new Option(p[0],k)));ps.value=f.k;ps.onchange=()=>{go({preset:ps.value},1);ps.blur();};box.append(rw('樣式',ps));
+    const c=el('input');c.type='color';c.value=f.c;c.oninput=()=>go({color:c.value});c.onchange=()=>commit();box.append(rw('顏色',c));
+    const rg=(t,arg,k,lo,hi)=>{const i=el('input');i.type='range';i.min=lo;i.max=hi;i.value=f[k];i.style.flex='1';i.dataset.k=k;i.oninput=()=>go({[arg]:+i.value});i.onchange=()=>{commit();i.blur();};box.append(rw(t,i));};
+    rg('亮度','brightness','br',0,300);rg('大小','size','sz',10,400);rg('光條','streak','st',0,100);rg('光圈','ghosts','gh',0,100);rg('星芒數','rays','rays',0,16);rg('星芒角度','angle','ang',-180,180);rg('光環','halo','hl',0,100);rg('閃爍','flicker','fl',0,100);
+    const mv=el('select');mv.id='flrMove';[['','位置動畫…'],['lr','從左掃到右'],['rl','從右掃到左'],['diag','斜斜劃過'],['up','往上升'],['none','拿掉位置動畫']].forEach(([v,t])=>mv.append(new Option(t,v)));mv.onchange=()=>{if(mv.value)go({move:mv.value},1);};box.append(rw('移動',mv));
+    box.append(el('p','hint','光暈是「加亮」疊上去的，所以放在最上面、底下有畫面時最好看。光圈會沿著「光源到畫面中心」那條線排，光源移動時光圈跟著反方向跑，像真的鏡頭。位置可以用上面的碼表自己做關鍵影格。'));P.prepend(box);};
+})();
