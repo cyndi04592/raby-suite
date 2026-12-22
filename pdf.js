@@ -3394,3 +3394,61 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('pages.labelClear','拿掉所有頁碼標籤','',()=>{A.items.forEach(x=>delete x.lab);});
   window.pdfLabels={labels,fmt,catPart,srcLabels,setUI};
 })();
+/* v232 全文搜尋（像閱讀器的「進階搜尋」）：Ctrl+F 或上方「搜尋」開 .fdPan2。每頁 pageLines() 取字（快取 SC：item→{sig,rows}），每行把字照位置接起來（字距大於字級 0.2 倍補一個空白），
+   搜尋支援分大小寫、整個字、規則；查詢裡的空白可對到「有或沒有空白」。結果點一下＝打開編輯畫面到那一頁並閃一下框；可以把全部結果加螢光筆或塗黑。 */
+(function(){
+  const SC=new WeakMap();
+  async function rowsOf(it){if(!it||it.src.type!=='pdf')return[];const sig=it.rot+'|'+it.src.page.num;const c=SC.get(it);if(c&&c.sig===sig)return c.rows;const{lines}=await pageLines(it),rows=[];
+    for(const l of lines){if(l.vert)continue;const G=[];for(const r of l.runs){const sc=Math.hypot(r.m0[0],r.m0[1])||1;for(const g of r.g){if(!g.u||/^\s+$/.test(g.u))continue;G.push({u:g.u,p:(g.x-l.x)*l.cos+(g.y-l.y)*l.sin,w:(g.t||0)*sc});}}
+      G.sort((a,b)=>a.p-b.p);let s='',map=[],end=null;for(let i=0;i<G.length;i++){const g=G[i];if(end!=null&&g.p-end>l.size*.2){s+=' ';map.push(-1);}for(let j=0;j<g.u.length;j++){s+=g.u[j];map.push(i);}end=g.p+Math.max(g.w,0);}
+      if(s)rows.push({l,G,s,map});}
+    SC.set(it,{sig,rows});return rows;}
+  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  function makeRe(q,o){q=String(q||'');if(!q.trim())throw new Error('請打要找的字');let src;if(o.regex){src=q;}else{src=q.trim().split(/\s+/).map(esc).join('\\s?');}
+    if(o.whole)src='(?<![A-Za-z0-9_])(?:'+src+')(?![A-Za-z0-9_])';try{return new RegExp(src,'g'+(o.matchCase?'':'i'));}catch(e){throw new Error('找字的規則寫錯了');}}
+  function boxOf(row,a,b){const{l,G,map}=row;let i0=-1,i1=-1;for(let k=a;k<b;k++){if(map[k]>=0){if(i0<0)i0=map[k];i1=map[k];}}if(i0<0)return null;const g0=G[i0],g1=G[i1],u0=g0.p-l.size*.06,u1=g1.p+Math.max(g1.w,l.size*.3)+l.size*.06,cu=(u0+u1)/2,cv=l.size*.33;
+    return{cx:l.x+l.cos*cu-l.sin*cv,cy:l.y+l.sin*cu+l.cos*cv,w:u1-u0,h:l.size*1.25,a:-Math.atan2(l.sin,l.cos)*180/Math.PI};}
+  let hits=[],cur=-1,lastQ=null;
+  async function search(q,o,onP){o=o||{};const re=makeRe(q,o);hits=[];cur=-1;lastQ={q,o};const N=A.items.length;
+    for(let i=0;i<N;i++){const it=A.items[i];const rows=await rowsOf(it);for(const row of rows){re.lastIndex=0;let m;while((m=re.exec(row.s))){if(!m[0].length){re.lastIndex++;continue;}const bx=boxOf(row,m.index,m.index+m[0].length);if(!bx)continue;
+          const a=Math.max(0,m.index-18),b=Math.min(row.s.length,m.index+m[0].length+18);hits.push({i,id:it.id,box:bx,text:m[0],pre:(a>0?'…':'')+row.s.slice(a,m.index),post:row.s.slice(m.index+m[0].length,b)+(b<row.s.length?'…':'')});if(hits.length>=2000)break;}
+        if(hits.length>=2000)break;}if(onP)onP(i+1,N);if(hits.length>=2000)break;}
+    return hits;}
+  function flash(h){const pg=$('#edPage');if(!pg||!E.on)return;pg.querySelectorAll('.fdFlash').forEach(x=>x.remove());const s=E.scale||1,b=h.box,M=E.cssBase||[s,0,0,-s,0,0],X=M[0]*b.cx+M[2]*b.cy+M[4],Y=M[1]*b.cx+M[3]*b.cy+M[5],t=-(b.a||0)*Math.PI/180,ang=Math.atan2(M[1]*Math.cos(t)+M[3]*Math.sin(t),M[0]*Math.cos(t)+M[2]*Math.sin(t))*180/Math.PI,d=document.createElement('div');d.className='fdFlash';
+    d.style.cssText=`position:absolute;left:${X-b.w*s/2}px;top:${Y-b.h*s/2}px;width:${b.w*s}px;height:${b.h*s}px;transform:rotate(${ang}deg);border:2px solid #ff7a00;background:rgba(255,160,0,.28);border-radius:3px;pointer-events:none;z-index:9;transition:opacity 1.2s`;pg.append(d);
+    const sc=$('#edScroll');if(sc){const r=d.getBoundingClientRect(),R=sc.getBoundingClientRect();if(r.top<R.top+40||r.bottom>R.bottom-40)sc.scrollTop+=r.top-R.top-R.height/3;if(r.left<R.left||r.right>R.right)sc.scrollLeft+=r.left-R.left-R.width/3;}
+    setTimeout(()=>{d.style.opacity='0';},1600);setTimeout(()=>d.remove(),3000);}
+  async function go(k){if(!hits.length)return null;cur=((k%hits.length)+hits.length)%hits.length;const h=hits[cur];const i=A.items.findIndex(x=>x.id===h.id);if(i<0)return null;
+    if(!E.on||E.i!==i){if(E.on){E.i=i;await drawEditor(true);}else{openEditor(i);await new Promise(r=>setTimeout(r,60));for(let t=0;t<60&&(!E.res||E.i!==i);t++)await new Promise(r=>setTimeout(r,50));}}
+    await new Promise(r=>setTimeout(r,30));flash(h);if(pan)mark();return h;}
+  function addMarks(kind){let n=0;const by=new Map();hits.forEach(h=>{if(!by.has(h.id))by.set(h.id,[]);by.get(h.id).push(h);});
+    for(const[id,hs]of by){const it=A.items.find(x=>x.id===id);if(!it)continue;const add=hs.map(h=>kind==='redact'?{k:'box',redact:true,color:'#000000',...h.box}:{k:'hl',type:'hl',color:HLC.yellow,rs:[{...h.box,h:h.box.h*.95}],text:h.text});it.marks=[...(it.marks||[]),...add];n+=add.length;}
+    return n;}
+  let pan=null;
+  function ui(){if(pan){pan.hidden=false;pan.querySelector('input').focus();pan.querySelector('input').select();return;}pan=document.createElement('div');pan.className='fdPan2';pan.style.cssText='position:fixed;right:16px;top:96px;width:340px;max-height:78vh;display:flex;flex-direction:column;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;box-shadow:var(--sh3,0 8px 30px #0008);padding:10px;z-index:90;font-size:13px';
+    pan.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px">搜尋整份文件<button class="fdX">✕</button></div><div style="display:flex;gap:4px"><input class="fdQ" type="search" placeholder="要找的字（Enter 找下一個）" style="flex:1;min-width:0"><button class="fdPrev" title="上一個（Shift+Enter）">▲</button><button class="fdNext" title="下一個（Enter）">▼</button></div>'+
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;font-size:12px"><label><input type=checkbox class="fdCase"> 分大小寫</label><label><input type=checkbox class="fdWhole"> 整個字</label><label><input type=checkbox class="fdRe"> 用規則</label></div><div class="fdInfo hint" style="font-size:12px;opacity:.75;margin-bottom:4px"></div><div class="fdList" style="overflow:auto;flex:1;min-height:40px"></div>'+
+      '<div style="display:flex;gap:4px;margin-top:6px"><button class="fdHl" style="flex:1">全部加螢光筆</button><button class="fdRed" style="flex:1">全部塗黑</button></div>';
+    document.body.append(pan);const q=pan.querySelector('.fdQ'),info=pan.querySelector('.fdInfo');
+    const opts=()=>({matchCase:pan.querySelector('.fdCase').checked,whole:pan.querySelector('.fdWhole').checked,regex:pan.querySelector('.fdRe').checked});
+    const run=async()=>{try{info.textContent='搜尋中…';await search(q.value,opts(),(a,b)=>{info.textContent=`搜尋中… ${a}/${b} 頁`;});const pages=new Set(hits.map(h=>h.id)).size;info.textContent=hits.length?`找到 ${hits.length} 處（${pages} 頁）${hits.length>=2000?'，只列前 2000 處':''}`:'沒有找到。掃描檔要先「文字辨識」才找得到字。';list();}catch(e){info.textContent=e.message;hits=[];list();}};
+    let qt=0;const dirty=()=>{clearTimeout(qt);qt=setTimeout(run,350);};q.addEventListener('input',dirty);pan.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=run);
+    q.addEventListener('keydown',async e=>{e.stopPropagation();if(e.key==='Escape'){pan.hidden=true;return;}if(e.key==='Enter'){e.preventDefault();if(!lastQ||lastQ.q!==q.value)await run();go(cur+(e.shiftKey?-1:1));}});
+    pan.querySelector('.fdNext').onclick=()=>go(cur+1);pan.querySelector('.fdPrev').onclick=()=>go(cur-1);pan.querySelector('.fdX').onclick=()=>{pan.hidden=true;};
+    pan.querySelector('.fdHl').onclick=()=>{if(!hits.length)return toast('先搜尋');const n=addMarks('hl');commit();toast(`畫了 ${n} 處螢光筆（匯出成真的註解）`);};
+    pan.querySelector('.fdRed').onclick=async()=>{if(!hits.length)return toast('先搜尋');if(!await rabyConfirm(`把找到的 ${hits.length} 處都塗黑？匯出時這些字會從檔案裡刪掉。`))return;const n=addMarks('redact');commit();toast(`塗黑了 ${n} 處`);};
+    q.focus();}
+  function list(){if(!pan)return;const box=pan.querySelector('.fdList');box.textContent='';let lastI=-1;hits.slice(0,500).forEach((h,k)=>{const i=A.items.findIndex(x=>x.id===h.id);if(i!==lastI){const t=document.createElement('div');t.style.cssText='font-size:11px;opacity:.6;margin:6px 0 2px';t.textContent='第 '+(i+1)+' 頁';box.append(t);lastI=i;}
+      const r=document.createElement('div');r.className='fdHit';r.dataset.k=k;r.style.cssText='padding:4px 6px;border-radius:6px;cursor:pointer;line-height:1.4;word-break:break-all';const a=document.createElement('span');a.textContent=h.pre;const m=document.createElement('b');m.textContent=h.text;m.style.cssText='background:#ffd54a;color:#000;border-radius:2px;padding:0 1px';const c=document.createElement('span');c.textContent=h.post;r.append(a,m,c);r.onclick=()=>go(k);box.append(r);});
+    if(hits.length>500){const t=document.createElement('div');t.className='hint';t.style.fontSize='11px';t.textContent='（還有 '+(hits.length-500)+' 處沒列出，用 ▼ 繼續跳）';box.append(t);}mark();}
+  function mark(){if(!pan)return;pan.querySelectorAll('.fdHit').forEach(r=>{r.style.background=+r.dataset.k===cur?'var(--acc,#e5484d)':'';r.style.color=+r.dataset.k===cur?'#fff':'';});const on=pan.querySelector(`.fdHit[data-k="${cur}"]`);on&&on.scrollIntoView({block:'nearest'});}
+  addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.key==='f'||e.key==='F')){if(document.querySelector('dialog[open]'))return;e.preventDefault();e.stopImmediatePropagation();ui();}
+    else if(e.key==='F3'&&hits.length){e.preventDefault();go(cur+(e.shiftKey?-1:1));}},true);
+  const anchor=$('#bBmView')||$('#bBmAdd');const host=$('#bar2');if(host){const b=document.createElement('button');b.id='bFind';b.textContent='搜尋';b.title='搜尋整份文件（Ctrl+F）：列出每一處、跳到那一頁，可以全部加螢光筆或塗黑';b.onclick=ui;host.prepend(b);}
+  /* 頁面換了（刪頁、改旋轉…）結果就舊了 */
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(hits.length&&hits.some(h=>!A.items.some(x=>x.id===h.id))){hits=hits.filter(h=>A.items.some(x=>x.id===h.id));list();}return r;};
+  reg('find.text','搜尋整份文件的字，回傳每一處（頁、前後文）','text, matchCase, whole（整個字）, regex',async a=>{await search(a.text,{matchCase:!!a.matchCase,whole:!!a.whole,regex:!!a.regex});if(pan)list();return{nocommit:true,result:hits.map(h=>({page:A.items.findIndex(x=>x.id===h.id)+1,text:h.text,context:h.pre+'['+h.text+']'+h.post}))};});
+  reg('find.go','跳到第幾個搜尋結果（打開編輯畫面那一頁並閃一下）','index（從 1 開始）',async a=>{const h=await go((+a.index||1)-1);return{nocommit:true,result:h?{page:A.items.findIndex(x=>x.id===h.id)+1,text:h.text}:null};});
+  reg('find.markAll','把上次搜尋的結果全部加螢光筆或塗黑','as（highlight／redact）',a=>{if(!hits.length)throw new Error('先用 find.text 搜尋');return addMarks(a.as==='redact'?'redact':'hl');});
+  window.pdfFind={search,go,ui,hits:()=>hits};
+})();
