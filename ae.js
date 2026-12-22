@@ -3051,3 +3051,74 @@ var aePcReset;
       box.append(el('div','hint','畫面上的黃色十字＝光源，可以拖。光線是加亮疊上去的（只會變亮），數值不能做關鍵影格；要動起來用「動畫」。'));}
     const at=P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
+
+/* v407 馬賽克、網點、溶解（像動畫軟體風格化的馬賽克、彩色網點、溶解轉場）：l.pxf={k mosaic/halftone/dissolve,sz 方塊或網點大小（以 1920 寬的像素）,
+   ang 網點角度,col 網點顏色（''＝照原本顏色）,bg 網點底色（''＝透明）,edge 溶解邊緣發光色（''＝不要）,fin 開頭幾秒（馬賽克變清楚／溶解出現）,fout 結尾幾秒（變馬賽克／溶解消失）,p}。
+   drawLayer 最外層包一層（跟 v365 同一招）：存畫面→清空→照常畫這層→只處理外框那一塊→原本畫面墊回。溶解用固定亂數，匯出每次一樣。 */
+(function(){
+  const keep=document.createElement('canvas'),T=document.createElement('canvas');
+  const fitTo=(c,w,h)=>{if(c.width!==w||c.height!==h){c.width=w;c.height=h;}};
+  const PRE={mosaic:['馬賽克',{k:'mosaic',sz:28}],mosaicIn:['馬賽克進場（從大方塊變清楚）',{k:'mosaic',sz:80,fin:1}],mosaicOut:['馬賽克離場',{k:'mosaic',sz:80,fout:1}],
+    halftone:['網點（照原本顏色）',{k:'halftone',sz:16,ang:45,col:'',bg:''}],comic:['漫畫黑網點',{k:'halftone',sz:12,ang:45,col:'#111111',bg:'#ffffff'}],
+    pop:['普普紅網點',{k:'halftone',sz:20,ang:15,col:'#e8263f',bg:'#ffe9a8'}],dissolveIn:['溶解出現',{k:'dissolve',sz:6,fin:1.2,edge:'#ffb340'}],
+    dissolveOut:['溶解消失',{k:'dissolve',sz:6,fout:1.2,edge:'#ffb340'}],pixelOut:['方塊溶解消失',{k:'dissolve',sz:40,fout:1,edge:''}]};
+  const K={mosaic:'馬賽克',halftone:'網點',dissolve:'溶解'};
+  const sm=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  const hex=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');return m?[parseInt(m[1].slice(0,2),16),parseInt(m[1].slice(2,4),16),parseInt(m[1].slice(4),16)]:null;};
+  const hash=(a,b,c)=>{let h=Math.imul(a|0,374761393)^Math.imul(b|0,668265263)^Math.imul(c|0,2246822519);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296;};
+  /* 這個時間「效果有多強」：0＝沒有、1＝全效果。溶解時是「還看得到多少」*/
+  function amt(l,t){const G=l.pxf,s=Math.max(0,t-l.in),e=Math.max(0,l.out-t);let a=1;
+    if(G.fin>0&&G.fout>0){if(s<G.fin)a=1-sm(s/G.fin);else if(e<G.fout)a=sm(1-e/G.fout);else a=0;}
+    else if(G.fin>0)a=s<G.fin?1-sm(s/G.fin):0;else if(G.fout>0)a=e<G.fout?sm(1-e/G.fout):0;return a;}
+  function region(l){const b=l._bb;if(!b||!(b.w>0))return null;const c=Math.abs(Math.cos(b.rot*Math.PI/180)),s=Math.abs(Math.sin(b.rot*Math.PI/180)),hw=(b.w*c+b.h*s)/2+4,hh=(b.w*s+b.h*c)/2+4;
+    const x0=Math.max(0,Math.floor(b.x-hw)),y0=Math.max(0,Math.floor(b.y-hh)),x1=Math.min(cv.width,Math.ceil(b.x+hw)),y1=Math.min(cv.height,Math.ceil(b.y+hh));return x1>x0&&y1>y0?{x0,y0,w:x1-x0,h:y1-y0}:null;}
+  function apply(l,t){const G=l.pxf,r=region(l);if(!r)return;const a=amt(l,t),U=cv.width/1920;
+    if(G.k==='mosaic'){if(a<=0)return;const bs=Math.max(1,(G.sz||28)*U*a);if(bs<1.5)return;const w=Math.max(1,Math.round(r.w/bs)),h=Math.max(1,Math.round(r.h/bs));fitTo(T,w,h);const g=T.getContext('2d');g.clearRect(0,0,w,h);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='medium';g.drawImage(cv,r.x0,r.y0,r.w,r.h,0,0,w,h);
+      ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(r.x0,r.y0,r.w,r.h);ctx.imageSmoothingEnabled=false;ctx.drawImage(T,0,0,w,h,r.x0,r.y0,r.w,r.h);ctx.restore();return;}
+    if(G.k==='halftone'){if(a<=0)return;const S=Math.max(3,(G.sz||16)*U),ang=(G.ang??45)*Math.PI/180,ca=Math.cos(ang),sa=Math.sin(ang);const sc=Math.max(1,Math.round(Math.max(r.w,r.h)/S*2));
+      const k=sc/Math.max(r.w,r.h),w=Math.max(1,Math.round(r.w*k)),h=Math.max(1,Math.round(r.h*k));fitTo(T,w,h);const g=T.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,w,h);g.drawImage(cv,r.x0,r.y0,r.w,r.h,0,0,w,h);const d=g.getImageData(0,0,w,h).data;
+      const col=hex(G.col),bg=hex(G.bg),cx=r.x0+r.w/2,cy=r.y0+r.h/2,R=Math.hypot(r.w,r.h)/2+S;ctx.save();ctx.setTransform(1,0,0,1,0,0);
+      /* 原本那層當形狀：底色畫在有東西的地方（照原本透明度），點畫在上面 */
+      fitTo(keep2,r.w,r.h);const k2=keep2.getContext('2d');k2.globalCompositeOperation='copy';k2.drawImage(cv,r.x0,r.y0,r.w,r.h,0,0,r.w,r.h);k2.globalCompositeOperation='source-over';
+      ctx.clearRect(r.x0,r.y0,r.w,r.h);if(bg){ctx.globalAlpha=a;ctx.drawImage(keep2,r.x0,r.y0);ctx.globalCompositeOperation='source-in';ctx.fillStyle=G.bg;ctx.fillRect(r.x0,r.y0,r.w,r.h);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;}
+      if(a<1){ctx.globalAlpha=1-a;ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep2,r.x0,r.y0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;}
+      for(let v=-R;v<=R;v+=S)for(let u=-R;u<=R;u+=S){const x=cx+u*ca-v*sa,y=cy+u*sa+v*ca;if(x<r.x0-S||y<r.y0-S||x>r.x0+r.w+S||y>r.y0+r.h+S)continue;
+        const px=Math.min(w-1,Math.max(0,Math.floor((x-r.x0)*k))),py=Math.min(h-1,Math.max(0,Math.floor((y-r.y0)*k))),i=(py*w+px)*4,al=d[i+3]/255;if(al<.02)continue;
+        const L=(.299*d[i]+.587*d[i+1]+.114*d[i+2])/255,rad=S*.5*Math.SQRT2*Math.sqrt(Math.max(0,col||bg?1-L:L))*Math.sqrt(al)*a;if(rad<.3)continue;
+        ctx.fillStyle=col?G.col:'rgb('+d[i]+','+d[i+1]+','+d[i+2]+')';ctx.beginPath();ctx.arc(x,y,rad,0,Math.PI*2);ctx.fill();}
+      ctx.globalCompositeOperation='destination-in';ctx.drawImage(keep2,r.x0,r.y0);ctx.restore();return;}
+    if(G.k==='dissolve'){const vis=1-a;if(vis>=1)return;const bs=Math.max(1,(G.sz||6)*U),im=ctx.getImageData(r.x0,r.y0,r.w,r.h),d=im.data,ed=hex(G.edge),bw=.06;
+      for(let y=0;y<r.h;y++){const by=Math.floor((y+r.y0)/bs);for(let x=0;x<r.w;x++){const i=(y*r.w+x)*4;if(!d[i+3])continue;const bx=Math.floor((x+r.x0)/bs);
+        /* 兩層雜訊：大塊＋小點，看起來像燒開的邊 */const n=.65*hash(Math.floor(bx/6),Math.floor(by/6),l.id)+.35*hash(bx,by,l.id+7);const th=vis*(1+bw)-bw;
+        if(n>th+bw){d[i+3]=0;continue;}if(ed&&n>th){const f=(n-th)/bw;d[i]=d[i]+(ed[0]-d[i])*f;d[i+1]=d[i+1]+(ed[1]-d[i+1])*f;d[i+2]=d[i+2]+(ed[2]-d[i+2])*f;}}}
+      ctx.putImageData(im,r.x0,r.y0);}}
+  const keep2=document.createElement('canvas');
+  const on=l=>l&&l.pxf&&l.type!=='camera'&&l.type!=='audio'&&!l.nul;
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!on(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fitTo(keep,cv.width,cv.height);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();const r=_dl.apply(this,arguments),bb=l._bb;
+    try{apply(l,t0);}catch(e){}
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='destination-over';ctx.drawImage(keep,0,0);ctx.restore();l._bb=bb;return r;};
+  const num=(v,lo,hi,k)=>{const n=+v;if(!isFinite(n))throw new Error(k+' 要是數字');return Math.max(lo,Math.min(hi,n));};
+  function setPx(l,a){if(!l||l.type==='camera'||l.type==='audio'||l.nul)throw new Error('這種圖層不能加這個效果');a=a||{};if(a.off||a.preset==='none'){delete l.pxf;return{off:true};}
+    let g={...(l.pxf||PRE.mosaic[1])};if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));g={...p[1],p:a.preset};}
+    let cu=false;if(a.kind!=null){if(!K[a.kind])throw new Error('kind 要是 mosaic、halftone、dissolve');g.k=a.kind;cu=true;}
+    const M={size:['sz',1,300],angle:['ang',-180,180],settleIn:['fin',0,10],growOut:['fout',0,10]};for(const k in M)if(a[k]!=null){g[M[k][0]]=num(a[k],M[k][1],M[k][2],k);cu=true;}
+    for(const[k,f]of[['color','col'],['background','bg'],['edge','edge']])if(a[k]!=null){if(a[k]===''||a[k]==='none'||a[k]==='original')g[f]='';else{const c=String(a[k]).startsWith('#')?a[k]:'#'+a[k];if(!hex(c))throw new Error(k+' 要是 #色碼 或 none');g[f]=c.toLowerCase();}cu=true;}
+    if(g.k==='dissolve'&&!(g.fin>0)&&!(g.fout>0))g.fout=1;if(cu&&!a.preset)delete g.p;l.pxf=g;return{...g};}
+  const pick=a=>a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();
+  reg('layer.pixelFx','馬賽克、網點、溶解（可做進場／離場：馬賽克變清楚、溶解出現或消失）','layer, preset（'+Object.keys(PRE).join('／')+'／none）, kind（mosaic／halftone／dissolve）, size（方塊或網點大小，以 1920 寬的像素）, angle（網點角度）, color、background（網點顏色、底色，none＝照原本／透明）, edge（溶解邊緣發光色，none＝不要）, settleIn（開頭幾秒）, growOut（結尾幾秒）, off',
+    a=>{a=a||{};const l=pick(a);if(!l)throw new Error('找不到圖層');const r=setPx(l,a);C._lbl='馬賽克／網點／溶解';draw();return r;});
+  window.aePixelFx={PRE,setPx,amt};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul)return;
+    const box=el('div','pxfBox');box.append(el('h4','','馬賽克、網點、溶解'));const run=a=>{try{setPx(l,a);C._lbl='馬賽克／網點／溶解';commit();buildProps();draw();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aePxf';s.append(new Option('不加','none'));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));if(l.pxf&&!l.pxf.p)s.append(new Option('自訂','custom'));
+    s.value=l.pxf?(l.pxf.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
+    if(l.pxf){const G=l.pxf;const kd=el('select');kd.id='aePxfKind';Object.entries(K).forEach(([k,v])=>kd.append(new Option(v,k)));kd.value=G.k;kd.onchange=()=>{run({kind:kd.value});kd.blur();};box.append(row('種類',kd));
+      const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.pxf||{})[k]??0,v=>{if(l.pxf){l.pxf={...l.pxf,[k]:v};delete l.pxf.p;C._lbl='馬賽克／網點／溶解';draw();}},mn,mx,st)));
+      R(G.k==='halftone'?'網點大小':'方塊大小','sz',1,G.k==='dissolve'?80:160,1);if(G.k==='halftone')R('網點角度','ang',-90,90,1);R('開頭幾秒（變清楚／出現）','fin',0,3,.1);R('結尾幾秒（變效果／消失）','fout',0,3,.1);
+      const cc=(lab,f,id)=>{const c=el('input');c.type='color';c.id=id;c.value=G[f]||'#ffffff';c.onchange=()=>run({[f==='col'?'color':f==='bg'?'background':'edge']:c.value});const n=el('button','',G[f]?'不要':'用');n.onclick=()=>run({[f==='col'?'color':f==='bg'?'background':'edge']:G[f]?'none':c.value});box.append(row(lab,c,n));};
+      if(G.k==='halftone'){cc('網點顏色（不要＝照原本）','col','aePxfCol');cc('底色（不要＝透明）','bg','aePxfBg');}if(G.k==='dissolve')cc('邊緣發光','edge','aePxfEdge');
+      box.append(el('div','hint','開頭／結尾秒數都是 0＝整段都有效果；只設開頭＝進場（馬賽克慢慢變清楚、溶解慢慢出現），只設結尾＝離場。數值不能做關鍵影格。'));}
+    const at=P.querySelector('.rayBox')||P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
