@@ -1766,7 +1766,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   window.prMotionTrack=motionTrack;window.__trackPoint=trackPoint;
   reg('clip.track','動態追蹤：讓選取的貼圖／文字／圖片跟著下面影片裡的某個東西移動（會加位置關鍵影格）','clip（不給＝選取的）, target（要看的影片片段 id，不給＝正下方的影片）, at（從哪個時間的位置開始，不給＝播放頭）, x, y（要跟的地方，畫面寬高 %，不給＝片段現在的中心）, size（找的方塊大小，畫面寬 %，預設 6）',
     async a=>{const O=a&&a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();const r=await motionTrack(O,a||{});buildProps&&buildProps();return r;});
-  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=sel();if(!c||c.kind==='nest'||(window.isAdjClip&&isAdjClip(c)))return;if(!videoUnder(c,clamp(P.t,c.start,c.start+c.dur-.001))&&!videoUnder(c,c.start))return;
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=sel();if(!c||c.kind==='nest'||isAdjClip(c))return;if(!videoUnder(c,clamp(P.t,c.start,c.start+c.dur-.001))&&!videoUnder(c,c.start))return;
     const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面'||s.dataset.sec==='文字')||$('#props');const b=el('button','','跟著影片裡的東西動（追蹤）');b.id='bTrack';
     b.title='先把這個片段放在影片裡要跟的東西上面（播放頭停在那一格），再按這裡：會一格一格找那個東西在哪，自動加位置關鍵影格（不是 AI）';
     b.onclick=async()=>{b.disabled=true;const t=b.textContent;try{const r=await motionTrack(c,{onProgress:p=>{b.textContent='追蹤中 '+Math.round(p*100)+'%';}});commit();buildProps();
@@ -1814,7 +1814,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   window.prSetKey=setKey;
   reg('clip.key','綠幕／藍幕去背：把影片或圖片裡的背景色變透明（可調範圍、邊緣、去掉色邊）','clip（不給＝選取的）, color（"auto" 自動找、"green"、"blue" 或 #色碼）, tolerance（範圍 0-100，預設 40）, softness（邊緣柔和 1-100）, spill（去掉色邊 0-100）, choke（收邊 0-90）, view（"mask" 看黑白遮罩／"result"）, off（true＝取消）',
     async a=>{const c=a&&a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();return await setKey(c,a||{});});
-  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=sel(),B=$('#props');if(!c||!B||c.kind==='text'||c.kind==='nest'||(window.isAdjClip&&isAdjClip(c)))return;const m=mediaOf(c);if(!m||(m.kind!=='video'&&m.kind!=='image'))return;
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=sel(),B=$('#props');if(!c||!B||c.kind==='text'||c.kind==='nest'||isAdjClip(c))return;const m=mediaOf(c);if(!m||(m.kind!=='video'&&m.kind!=='image'))return;
     const sec=el('div','psec'),h=el('h4','','綠幕／藍幕去背');sec.dataset.sec=h.textContent;if(secClosed.has(h.textContent))sec.classList.add('shut');h.title='點一下收起來／打開';h.onclick=()=>{if(sec.classList.toggle('shut'))secClosed.add(h.textContent);else secClosed.delete(h.textContent);};sec.append(h);
     if(!c.key){const b=uiBtn('開始去背（自動找背景色）',async()=>{b.disabled=true;try{const r=await setKey(c,{});commit();buildProps();toast('已去掉背景色 '+r.col+'。邊上還有一圈就拉「範圍」，主體被吃掉就調小');}catch(e){toast(e.message);b.disabled=false;}});b.id='bKey';
       sec.append(el('p','hint','拍在綠色或藍色背景前的影片：把背景變透明，下面軌道的畫面就會露出來。'),uiRow('',b));}
@@ -2128,4 +2128,36 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const cw={...(c.f.cw||{})};[['shadows','sh'],['midtones','mid'],['highlights','hi']].forEach(([n,k])=>{const v=norm(a[n]);if(v)cw[k]=v;});c.f.cw=cw;
     if(a.curve!=null){if(!CURVES[a.curve])throw new Error('沒有這種曲線：'+a.curve);c.f.cvp=a.curve==='none'?undefined:a.curve;}
     if(a.toAll){let n=0;P.clips.forEach(q=>{if(q!==c&&q.f&&kindOf(q)==='v'&&q.kind!=='text'){q.f={...q.f,cw:JSON.parse(JSON.stringify(c.f.cw||{})),cvp:c.f.cvp};n++;}});return n;}return true;});
+})();
+/* v180 替換素材（像 Premiere「以素材取代」、Final Cut「取代」）：選一段，換成素材庫裡另一個（或從電腦選檔），
+   位置、長度、特效、調色、轉場、關鍵影格、字幕動畫都留著；入點照舊（新素材不夠長就從 0 開始，還不夠就把片段縮短並提示）。
+   影片／圖片可以互換，聲音只能換聲音。「全部用到這個素材的片段」＝一次換掉整個專案裡同一個素材（素材換版本時用）。
+   穩定畫面、多機位、自動配長度這些跟原本素材綁在一起的分析結果會拿掉（toast 會講）。 */
+(function(){
+  const grp=k=>k==='audio'?'a':'v';
+  function swap(c,m){const om=mediaOf(c);if(!om)throw new Error('這段沒有素材可以換');if(grp(om.kind)!==grp(m.kind))throw new Error(m.kind==='audio'?'影片、圖片片段不能換成聲音':'聲音片段只能換成聲音');
+    if(c.ramp)throw new Error('這段有變速曲線，先在「時間」取消變速曲線再換');if(c.remix)throw new Error('這段是「音樂自動配長度」做出來的，先刪掉重來再換');
+    const gone=[];if(c.stab){delete c.stab;gone.push('穩定畫面');}if(c.mc){delete c.mc;gone.push('多機位');}
+    c.mid=m.id;let note='';
+    if(m.kind==='image'){c.in=0;}else{const sp=c.speed||1;if((c.in||0)+c.dur*sp>m.dur+1e-3)c.in=0;const avail=(m.dur-(c.in||0))/sp;if(c.dur>avail+1e-3){c.dur=Math.max(.1,avail);note='新素材比較短，這段縮短成 '+c.dur.toFixed(1)+' 秒';}}
+    if(om.kind==='image'&&m.kind==='video'&&c.dur>m.dur/(c.speed||1)){c.dur=m.dur/(c.speed||1);note='新影片比較短，這段縮短成 '+c.dur.toFixed(1)+' 秒';}
+    try{dropEl(c.id);}catch(e){}return{gone,note};}
+  function replace(cs,m){if(!cs.length)throw new Error('先點選要換的片段');if(cs.some(c=>trackLocked(c)))throw new Error('有片段的軌道鎖住了');
+    const before=JSON.stringify(cs);const res=[];try{cs.forEach(c=>res.push(swap(c,m)));}catch(e){const old=JSON.parse(before);cs.forEach((c,i)=>Object.assign(c,old[i]));throw e;}
+    P._lbl='替換素材';commit();buildProps&&buildProps();const gone=[...new Set(res.flatMap(r=>r.gone))],notes=res.map(r=>r.note).filter(Boolean);
+    toast('已換成「'+m.name+'」'+(cs.length>1?'（'+cs.length+' 段）':'')+(gone.length?'；'+gone.join('、')+'要重新做':'')+(notes.length?'；'+notes[0]:''));return{clips:cs.length,media:m.id};}
+  async function pickFile(kind){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=kind==='audio'?'audio/*':'video/*,image/*';i.onchange=()=>res(i.files[0]||null);i.click();});}
+  async function addFile(f){const n0=P.media.length;await importMedia([f]);const m=P.media.length>n0?P.media[P.media.length-1]:P.media.find(x=>x.name===f.name&&!x.missing);if(!m)throw new Error('這個檔案不能用');return m;}
+  async function ui(c){const om=mediaOf(c);if(!om)return toast('這段沒有素材可以換');const g=grp(om.kind),list=P.media.filter(m=>m!==om&&!m.missing&&grp(m.kind)===g);
+    const items=[['__file','從電腦選檔…','加進素材庫再換'],...list.slice(0,30).map(m=>[String(m.id),m.name,(m.kind==='image'?'圖片':m.kind==='audio'?'聲音 ':'影片 ')+(m.kind==='image'?'':m.dur.toFixed(1)+' 秒')])];
+    const n=P.clips.filter(k=>k.mid===om.id).length;const r=await rabyChoose('換成別的素材',items,{hint:'位置、長度、特效、調色、轉場都會留著。',check:n>1?['專案裡用到「'+om.name+'」的 '+n+' 段全部換',false]:undefined});
+    const v=n>1?(r&&r.value):r;if(!v)return;let m=v==='__file'?null:P.media.find(x=>x.id===+v);if(!m){const f=await pickFile(om.kind);if(!f)return;m=await addFile(f);}
+    const cs=n>1&&r.checked?P.clips.filter(k=>k.mid===om.id):[c];replace(cs,m);}
+  window.prReplaceMedia=replace;
+  reg('clip.replaceMedia','替換素材：把片段換成別的素材，位置長度效果都留著','clip（不給＝選取的）, media（素材 id 或檔名）或 url（新檔案）, all（true＝專案裡用到同一個素材的片段全部換）',async a=>{const c=a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();if(!c)throw new Error('先點選要換的片段');
+    let m=null;if(a.url){const b=await (await fetch(a.url)).blob();const nm=a.name||decodeURIComponent(a.url.split('/').pop().split('?')[0])||'素材';m=await addFile(new File([b],nm,{type:b.type}));}
+    else m=P.media.find(x=>x.id===+a.media)||P.media.find(x=>x.name===a.media);if(!m||m.missing)throw new Error('找不到要換成的素材');
+    const om=mediaOf(c);const cs=a.all&&om?P.clips.filter(k=>k.mid===om.id):[c];return replace(cs,m);});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind==='text'||c.kind==='nest'||isAdjClip(c))return;if(!mediaOf(c))return;
+    const sec=$('#props').querySelector('.psec');const body=sec?(sec.querySelector('.pbody')||sec):$('#props');const b=el('button','','換成別的素材…');b.id='bReplace';b.title='把這段換成別的影片／圖片（或聲音），位置、長度、特效、調色都留著';b.onclick=()=>ui(c).catch(e=>toast(e.message));body.append(b);};
 })();
