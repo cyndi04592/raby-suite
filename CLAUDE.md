@@ -563,3 +563,10 @@
   - 指令：`layer.fillOpacity`、`layer.effectVisible`、`layer.filter`、`layer.mergeVisible`、`image.auto`、`edit.copy/paste`、`select.mode`。
   - 還沒有：變形選取範圍、筆刷的流量／平滑化放在選項列、文件分頁、面板拉出來浮動、任意變形的傾斜。
   - 教訓：v420 的第二層選單用滑鼠點沒反應（按下時選單先被關掉），因為測試是用程式 `.click()`。選單、彈出框的測試一定要用真的滑鼠移過去按（/home/user/t/v418/sub.mjs）。
+- AI v422 精簡介面（ai.js 最後一個區塊，跟 PS 同一套 `shared/compact.js`；對照 RA 桌面上的 Illustrator）：
+  - 選單 `aiMenus()`：檔案／編輯／物件／文字／選取／效果／檢視／視窗／AI。新功能照舊 push 進 `MENUS`，再到 `aiMenus()` 用 `mi('開頭的字','短名稱',可不可以用)` 安排位置；沒安排的會自動出現在「物件 → 其他」。改 MENUS 項目名稱時，這裡比對的開頭也要改。不能用的會變灰（N1 要選東西、N2 兩個以上、NT 文字、NP 形狀、NI 圖片）。
+  - 工具 32 個疊成 18 格；填色／外框色 `#swatch` 在工具列最下面，選到物件時顯示並直接改它的顏色。選項列 `syncOpt()` 跟著工具和選到的東西變（文字＝字型粗細大小對齊，選取＝粗細、不透明、對齊）。
+  - 屬性面板 `tidy(P)` 重排原本的列：填色一列、外框一列（其他在「更多外框設定」）、透明度、效果、對齊圖示、形狀運算圖示、快速動作；它用列的標題文字找東西，改標題文字時要一起改。新段落用 h4 開頭，少用的加進 sections 的 `more`。
+  - 圖層的新增、刪除、搬移在圖層面板下面一排圖示和 ⋯（`#lyrbar` 藏起來，按鈕還是原本那幾顆）。Tab 藏面板、F7 圖層、F6 填色、Shift+F6 外觀、Shift+F7 對齊、Ctrl+' 格線。
+  - `rabyCompact.icons` 可以加自己的圖示（路徑字串，或 `<path…>` 開頭的 SVG 內容）。
+  - 測試 /home/user/t/v422（備份 /mnt/project-files/handoff/tests-v422）：leaf.mjs（真的滑鼠把每個選單每一項點一次，rects／text／image／doc）、ui.mjs（工具、選項列、面板、快捷鍵、三種視窗大小）、ba.mjs（前後對照）。放文字要用 `raby.run('text.add')`，自己 newObj 沒有字級會變 NaN。
