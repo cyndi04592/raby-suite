@@ -2946,3 +2946,20 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     const r=filterAdd('mcol',{src:a.ref!=null?String(a.ref):'',lum:a.luminance!=null?+a.luminance:100,ci:a.intensity!=null?+a.intensity:100,fade:+a.fade||0,neut:!!a.neutralize},{noSel:!!a.noSel});if(!r)throw new Error('這層不能加濾鏡');
     S._lbl='配合顏色';return r.i;});
 })();
+/* v172 選取框裡的物件（像 Photoshop「物件選取工具」的做法）：先用選取框（M）大概框住一個東西，按「框裡的物件」，
+   就只在這個框（四周多留 8% 當背景參考）裡跑選取主體（shared/subject.js），結果只留框內，變成點陣選取範圍。畫面上有好幾個東西時，比整張選取主體準。 */
+(function(){
+  function selectObject(r,o){o=o||{};const W=S.doc.w,H=S.doc.h;r={x:Math.max(0,Math.round(r.x)),y:Math.max(0,Math.round(r.y)),w:Math.round(r.w),h:Math.round(r.h)};r.w=Math.min(W-r.x,r.w);r.h=Math.min(H-r.y,r.h);
+    if(!(r.w>=8&&r.h>=8))throw new Error('框太小了，框大一點');const full=mk(W,H);renderDoc(full,1);
+    const m=Math.round(Math.max(r.w,r.h)*.08),x0=Math.max(0,r.x-m),y0=Math.max(0,r.y-m),x1=Math.min(W,r.x+r.w+m),y1=Math.min(H,r.y+r.h+m);
+    const crop=mk(x1-x0,y1-y0);crop.getContext('2d').drawImage(full,-x0,-y0);const res=rabySubject.mask(crop);
+    const out=mk(W,H),ox=out.getContext('2d');if(o.add&&S.selA)ox.drawImage(selToCv(),0,0);
+    const part=mk(W,H),px=part.getContext('2d');px.drawImage(res.cv,x0,y0);px.globalCompositeOperation='destination-in';px.fillRect(r.x,r.y,r.w,r.h);
+    if(o.sub){ox.globalCompositeOperation='destination-out';}ox.drawImage(part,0,0);
+    return setMaskSel(out,res.how==='alpha'?'已選取：照透明背景切出框裡的東西':'已選出框裡的東西（照顏色判斷，不是 AI）。不準的地方用快速選取刷：刷＝加、按住 Alt 刷＝減');}
+  window.selectObject=selectObject;
+  reg('select.object','選取框裡的物件：在一個框裡自動選出主要的東西（畫面上有好幾個東西時用）','x, y, w, h（框，畫布像素；不給＝用目前的矩形／橢圓選取框）, add, sub',a=>{let r;if(a.w!=null)r={x:+a.x||0,y:+a.y||0,w:+a.w,h:+a.h};else{const s=S.selA;if(!s||!(s.kind==='rect'||s.kind==='ellipse')||s.inv)throw new Error('先用選取框（M）框住要選的東西');r={x:s.x,y:s.y,w:s.w,h:s.h};}
+    if(r.w<0){r.x+=r.w;r.w=-r.w;}if(r.h<0){r.y+=r.h;r.h=-r.h;}const ok=selectObject(r,a);if(!ok)throw new Error('框裡找不到明顯的東西');return true;});
+  const orig=selTools;selTools=function(P){orig(P);const s=S.selA;if(!s||!(s.kind==='rect'||s.kind==='ellipse')||s.inv||(S.doc&&s.w>=S.doc.w-1&&s.h>=S.doc.h-1))return;const b=P.querySelector('.btns');if(!b)return;
+    const x=uiBtn('框裡的物件',()=>{toast('正在框裡找…');setTimeout(()=>{try{runCmd('select.object',{});}catch(e){toast(e.message);}},30);},'先用選取框大概框住一個東西（框鬆一點沒關係），按這裡就只選出框裡的那個東西');x.classList.add('pri');b.prepend(x);};
+})();
