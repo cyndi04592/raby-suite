@@ -2988,15 +2988,21 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
    tLinesP／tSpanList 包一層：每行 tspan 用絕對 x、第一行絕對 y，所以形狀移動、改大小後文字自己重排（tParaKey 加上形狀的外框）。轉外框也照這個排法（一行一行轉再合併）。 */
 var aiInShape=(function(){
   const LH=o=>o.size*(o.lh||1.25);
-  function polyOf(o){const sh=o.ish!=null?byId(o.ish):null;if(!sh||!S.objs.includes(sh))return null;let p=null;try{p=flat(sh);}catch(e){}return p&&p.length>2?{sh,p}:null;}
+  function wrapPoly(x){let p=null;if(x.type!=='text'&&x.type!=='image'){try{p=flat(x);}catch(e){p=null;}}if(!p||p.length<3){const b=aabb([x]);p=[{x:b.x,y:b.y},{x:b.x+b.w,y:b.y},{x:b.x+b.w,y:b.y+b.h},{x:b.x,y:b.y+b.h}];}return p;}
+  /* v277 繞圖排文：文字上面（疊放順序比較高）、看得到、有 o.wrap 的物件，字會繞開 */
+  function wraps(o){const i=S.objs.indexOf(o);if(i<0)return[];const out=[];for(let j=i+1;j<S.objs.length;j++){const x=S.objs[j];if(!x.wrap||x.id===o.ish||x.isMask||!V(x))continue;const p=wrapPoly(x);let y0=1e9,y1=-1e9,x0=1e9,x1=-1e9;p.forEach(q=>{y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);});out.push({o:x,p,off:Math.max(0,+(x.wrap.off??10)),y0,y1,x0,x1});}return out;}
+  function polyOf(o){if(o.ish==null&&o.bw>0&&!o.vt){const an=o.anchor||'start',l=o.x-(an==='middle'?o.bw/2:an==='end'?o.bw:0),y0=o.y-o.size*.92;const W=wraps(o).filter(w=>w.x1+w.off>l&&w.x0-w.off<l+o.bw&&w.y1+w.off>y0);if(!W.length)return null;return{sh:null,rect:true,W,p:[{x:l,y:y0},{x:l+o.bw,y:y0},{x:l+o.bw,y:y0+2e5},{x:l,y:y0+2e5}]};}
+    const sh=o.ish!=null?byId(o.ish):null;if(!sh||!S.objs.includes(sh))return null;let p=null;try{p=flat(sh);}catch(e){}return p&&p.length>2?{sh,p,W:wraps(o)}:null;}
   function xs(p,y){const r=[];for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a.y>y)!==(b.y>y))r.push(a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y));}r.sort((a,b)=>a-b);const out=[];for(let i=0;i+1<r.length;i+=2)out.push([r[i],r[i+1]]);return out;}
-  function band(p,y0,y1){let cur=xs(p,y0);for(const y of[(y0+y1)/2,y1]){const nx=xs(p,y),res=[];for(const a of cur)for(const b of nx){const l=Math.max(a[0],b[0]),r=Math.min(a[1],b[1]);if(r>l)res.push([l,r]);}cur=res;}
+  function exSpan(w,y0,y1){const a=y0-w.off,b=y1+w.off;if(w.y1<a||w.y0>b)return null;let mn=1e9,mx=-1e9;for(let k=0;k<=6;k++){const y=a+(b-a)*k/6;for(const s of xs(w.p,y)){mn=Math.min(mn,s[0]);mx=Math.max(mx,s[1]);}}w.p.forEach(q=>{if(q.y>=a&&q.y<=b){mn=Math.min(mn,q.x);mx=Math.max(mx,q.x);}});return mx>mn?[mn-w.off,mx+w.off]:null;}
+  function band(p,y0,y1,W){let cur=xs(p,y0);for(const y of[(y0+y1)/2,y1]){const nx=xs(p,y),res=[];for(const a of cur)for(const b of nx){const l=Math.max(a[0],b[0]),r=Math.min(a[1],b[1]);if(r>l)res.push([l,r]);}cur=res;}
+    if(W)for(const w of W){const e=exSpan(w,y0,y1);if(!e)continue;const res=[];for(const c of cur){if(e[1]<=c[0]||e[0]>=c[1]){res.push(c);continue;}if(e[0]>c[0])res.push([c[0],e[0]]);if(e[1]<c[1])res.push([e[1],c[1]]);}cur=res;}
     let best=null;for(const s of cur)if(!best||s[1]-s[0]>best[1]-best[0])best=s;return best;}
   function bbox(p){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of p){x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}return{x0,y0,x1,y1};}
   /* 排版：回傳 [{s,first,last,para,x0,w,y（基準線）}] */
-  function layout(o){const G=polyOf(o);if(!G)return null;const p=G.p,B=bbox(p),ins=Math.max(0,+o.isi||0),lh=LH(o),asc=o.size*.92,des=o.size*.28;
+  function layout(o){const G=polyOf(o);if(!G)return null;const p=G.p,B=bbox(p),ins=G.rect?0:Math.max(0,+o.isi||0),lh=LH(o),asc=o.size*.92,des=o.size*.28;
     tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>tMeasure.measureText(s).width+sp*s.length;
-    let base=B.y0+ins+asc;const slots=()=>{while(base+des<=B.y1-ins+.01){const b=band(p,base-asc,base+des);if(b&&b[1]-b[0]-ins*2>=o.size*1.05){const r={x0:b[0]+ins,w:b[1]-b[0]-ins*2,y:base};base+=lh;return r;}base+=Math.max(2,lh*.25);}return null;};
+    let base=B.y0+ins+asc;const slots=()=>{while(base+des<=B.y1-ins+.01){const b=band(p,base-asc,base+des,G.W);if(G.rect&&base>B.y0+asc+(G.W.reduce((m,w)=>Math.max(m,w.y1+w.off),0)-B.y0)+o.size*4)return null;if(b&&b[1]-b[0]-ins*2>=o.size*1.05){const r={x0:b[0]+ins,w:b[1]-b[0]-ins*2,y:base};base+=lh;return r;}base+=Math.max(2,lh*.25);}return null;};
     const out=[],raw=String(o.text||'').split('\n');let shown=0,total=0;raw.forEach(s=>total+=s.length);let done=false;
     for(let pi=0;pi<raw.length&&!done;pi++){const para=raw[pi];let slot=slots();if(!slot){done=true;break;}
       if(!para){out.push({s:'',first:true,last:true,para:pi,...slot});continue;}const toks=para.match(/[A-Za-z0-9\u00C0-\u024F'’\-]+\s*|\s+|./gu)||[];let line='',first=true;
@@ -3007,13 +3013,13 @@ var aiInShape=(function(){
         push(false);if(!done)line=t.replace(/^\s+/,'');}
       if(!done&&line!=='')push(true);else if(!done&&out.length&&out[out.length-1].para===pi)out[out.length-1].last=true;}
     o._ovf=Math.max(0,total-shown);return out;}
-  const _lp=tLinesP;tLinesP=function(o){if(o&&o.ish!=null&&!o.vt){const L=layout(o);if(L)return L;}return _lp.apply(this,arguments);};
-  const _sl=tSpanList;tSpanList=function(o){if(!o||o.ish==null||o.vt)return _sl.apply(this,arguments);const L=layout(o);if(!L)return _sl.apply(this,arguments);const R2=v=>Math.round(v*100)/100,an=o.anchor||'start',sp=(o.ls||0)/1000*o.size;
+  const _lp=tLinesP;tLinesP=function(o){if(o&&(o.ish!=null||o.bw>0)&&!o.vt){const L=layout(o);if(L)return L;}return _lp.apply(this,arguments);};
+  const _sl=tSpanList;tSpanList=function(o){if(!o||(o.ish==null&&!(o.bw>0))||o.vt)return _sl.apply(this,arguments);const L=layout(o);if(!L)return _sl.apply(this,arguments);const R2=v=>Math.round(v*100)/100,an=o.anchor||'start',sp=(o.ls||0)/1000*o.size;
     if(!L.length)return[{s:'',a:{x:0,y:-99999}}];let py=null;return L.map(q=>{const x=an==='middle'?q.x0+q.w/2:an==='end'?q.x0+q.w:q.x0;const a={x:R2(x)};if(py==null)a.y=R2(q.y);else a.dy=R2(q.y-py);py=q.y;
       if(o.jus&&an==='start'&&!q.last&&q.s.length>1){const nat=tMeasure.measureText(q.s).width+sp*q.s.length;if(nat>q.w*.6&&nat<q.w){a.textLength=R2(q.w-sp);a.lengthAdjust='spacing';}}return{s:q.s,a};});};
-  const _pk=tParaKey;tParaKey=function(o){const k=_pk.apply(this,arguments);if(o.ish==null)return k;const G=polyOf(o);if(!G)return k+'|nosh';const B=bbox(G.p);return k+'|ish'+[B.x0,B.y0,B.x1,B.y1,G.p.length,o.isi||0,o.font,o.weight,o.italic,o.ls].map(v=>typeof v==='number'?Math.round(v*10):v).join(',');};
+  const _pk=tParaKey;tParaKey=function(o){const k=_pk.apply(this,arguments);if(o.ish==null&&!(o.bw>0))return k;const G=polyOf(o);if(!G)return k+(o.ish!=null?'|nosh':'');const B=bbox(G.p);return k+'|ish'+[B.x0,B.y0,B.x1,B.y1,G.p.length,o.isi||0,o.font,o.weight,o.italic,o.ls,o.size,o.lh,o.bw].map(v=>typeof v==='number'?Math.round(v*10):v).join(',')+'|w'+(G.W||[]).map(w=>[w.x0,w.y0,w.x1,w.y1,w.p.length,w.off].map(v=>Math.round(v)).join(',')).join(';');};
   /* 形狀被移動、改大小時：文字也要重畫（render 只更新被改的物件） */
-  const _r=render;render=function(only){if(Array.isArray(only)&&only.length){const ids=new Set(only.map(o=>o&&o.id!=null?o.id:o));const add=S.objs.filter(t=>t.type==='text'&&t.ish!=null&&ids.has(t.ish)&&!ids.has(t.id));if(add.length)only=only.concat(add);}return _r.call(this,only);};
+  const _r=render;render=function(only){if(Array.isArray(only)&&only.length){const ids=new Set(only.map(o=>o&&o.id!=null?o.id:o));const wr=only.some(o=>o&&typeof o==='object'&&(o.wrap||o._wrapWas));const add=S.objs.filter(t=>t.type==='text'&&!ids.has(t.id)&&((t.ish!=null&&ids.has(t.ish))||(wr&&(t.ish!=null||t.bw>0))));if(add.length)only=only.concat(add);}return _r.call(this,only);};
   /* 轉外框：一行一行轉再合併（段落文字框也一起修好，以前只照換行符號） */
   const _ot=outlineText;outlineText=function(o){if(!o||o.type!=='text'||o.vt||tpOf(o)||!(o.ish!=null||o.bw>0))return _ot.apply(this,arguments);
     const sp=tSpanList(o);let y=o.y;const parts=[];sp.forEach(q=>{if(q.a.y!=null)y=q.a.y;else y+=q.a.dy||0;if(q.s&&q.s.trim())parts.push({s:q.s,x:q.a.x,y});});if(!parts.length)throw new Error('這段文字沒有可以轉的筆畫');
@@ -3042,4 +3048,24 @@ var aiInShape=(function(){
       const b=uiBtn('文字離開形狀',()=>{try{release({});commit();}catch(e){toast(e.message);}});b.id='ishRel';box.append(uiRow('',b));}
     const pb=P.querySelector('.paraBox');if(pb)pb.after(box);else P.append(box);}catch(e){}};
   return{layout,put,release};
+})();
+/* v277 繞圖排文（文字繞開圖片、形狀）：物件 o.wrap={off}（字離它多遠，畫布像素）。排版在 v272 的 aiInShape 裡：
+   段落文字框（bw）或放進形狀的文字，下面疊放順序比較低、範圍有碰到的時候，每一行扣掉繞圖物件在這行（上下各加 off）佔掉的左右範圍，取剩下最寬的一段排字；整行都被擋住就往下跳。
+   繞圖物件：形狀、路徑用真的外形（flat），圖片、文字用外框。只有放在文字上面的物件才會讓字繞開（跟原本軟體一樣）。 */
+(function(){
+  function targets(a){if(a&&a.objects)return a.objects.map(i=>byId(+i)).filter(Boolean);return selObjs().filter(o=>o.type!=='text'||!(o.bw>0||o.ish!=null));}
+  function setWrap(a){a=a||{};const L=targets(a);if(!L.length)throw new Error('先選要讓字繞開的圖片或形狀（它要放在段落文字上面）');const on=a.on!==false;
+    L.forEach(o=>{if(on)o.wrap={off:Math.max(0,Math.min(500,a.offset!=null?+a.offset:(o.wrap?o.wrap.off:12)))};else delete o.wrap;});
+    let ok=0;if(on)S.objs.forEach(t=>{if(t.type==='text'&&(t.bw>0||t.ish!=null)&&L.some(o=>S.objs.indexOf(o)>S.objs.indexOf(t)))ok++;});
+    S._lbl=on?'繞圖排文':'釋放繞圖排文';return{objects:L.map(o=>o.id),texts:ok};}
+  reg('object.textWrap','繞圖排文：段落文字會繞開選取的圖片或形狀','objects（id 陣列，不給＝選取的）, on（false＝釋放）, offset（字離物件多遠，畫布像素，預設 12）',a=>{const r=setWrap(a);if(a&&a.on!==false&&!r.texts)toast('要有段落文字框（拖曳建立的文字）或放進形狀的文字，而且在這個物件下面，字才會繞開');return r;});
+  const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['繞圖排文：字繞開選取的物件','',()=>{try{const r=setWrap({});commit();if(!r.texts)toast('要有段落文字框（用文字工具拖曳建立）在這個物件下面，字才會繞開');}catch(e){toast(e.message);}}],['釋放繞圖排文','',()=>{try{setWrap({on:false});commit();}catch(e){toast(e.message);}}]);
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const P=$('#props');const L=selObjs();if(!P||L.length!==1||P.querySelector('.wrapBox'))return;const o=L[0];if(o.type==='text'&&(o.bw>0||o.ish!=null))return;
+    const box=document.createElement('div');box.className='wrapBox';box.style.cssText='margin:6px 0;padding:6px 0;border-top:1px solid var(--line,#333)';
+    const lb=document.createElement('label');lb.style.cssText='font-size:12px;display:flex;gap:6px;align-items:center';lb.innerHTML='<input type=checkbox id=aiWrap> 繞圖排文（下面的段落文字繞開它）';const cb=lb.querySelector('input');cb.checked=!!o.wrap;
+    cb.onchange=()=>{try{setWrap({on:cb.checked});commit();buildProps();}catch(e){toast(e.message);}};box.append(lb);
+    if(o.wrap){const n=document.createElement('input');n.type='number';n.id='aiWrapOff';n.min=0;n.max=500;n.value=o.wrap.off;n.style.width='64px';n.onchange=()=>{o.wrap={off:Math.max(0,+n.value||0)};commit();n.blur();};box.append(uiRow('間距',n));
+      const tip=document.createElement('div');tip.style.cssText='font-size:11px;opacity:.7';tip.textContent='字會排在它左右比較寬的那一邊；物件要放在文字上面（疊放順序）。';box.append(tip);}
+    P.append(box);}catch(e){}};
+  window.aiWrap={setWrap};
 })();
