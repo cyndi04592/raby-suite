@@ -1504,3 +1504,41 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   /* 時間軸上顯示成「◐ 調整圖層」 */
   const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);if(!isAdjClip(c))return;d.classList.add('adjL');if(d.firstChild&&d.firstChild.nodeType===3)d.firstChild.nodeValue='◐ 調整圖層';d.style.background='repeating-linear-gradient(135deg,#6b5bd6 0 8px,#5a4bc4 8px 16px)';});return r;};
 })();
+/* v121 示波器（調色用，像專業剪輯軟體的波形圖／向量圖／直方圖）：從預覽畫面縮到 256 寬取樣，每 0.2 秒更新一次（只在打開時算）。
+   波形：橫軸＝畫面左到右、直軸＝亮度 0-100（可切 RGB 三色並排）；向量圖：顏色的色相／濃度（中心＝灰，膚色線在左上 123°）；直方圖：紅綠藍＋亮度。
+   調色工作區預設打開，開關記在 localStorage raby_pr_scopes。 */
+(function(){
+  const MODES=[['wave','波形'],['parade','RGB 波形'],['vec','向量圖'],['hist','直方圖']];let mode=localStorage.getItem('raby_pr_scopes_m')||'wave',on=null,timer=0;
+  const box=el('div','scopes');box.style.cssText='position:absolute;right:8px;bottom:8px;z-index:6;width:300px;background:#000c;border:1px solid #ffffff22;border-radius:12px;padding:6px;display:none;backdrop-filter:blur(4px)';
+  const tabs=el('div');tabs.style.cssText='display:flex;gap:3px;margin-bottom:4px;align-items:center';MODES.forEach(([k,n])=>{const b=el('button','',n);b.dataset.m=k;b.style.cssText='font-size:11px;padding:2px 7px';b.onclick=()=>{mode=k;localStorage.setItem('raby_pr_scopes_m',k);sync();upd();};tabs.append(b);});
+  const x=el('button','','✕');x.title='關掉示波器';x.style.cssText='margin-left:auto;font-size:11px;padding:2px 7px';x.onclick=()=>show(false);tabs.append(x);
+  const sc=document.createElement('canvas');sc.width=576;sc.height=320;sc.style.cssText='width:288px;height:160px;display:block;border-radius:8px;background:#050506';box.append(tabs,sc);
+  const pv=$('#pv');if(pv)pv.append(box);
+  const smp=document.createElement('canvas'),sx=smp.getContext('2d',{willReadFrequently:true});
+  function sync(){tabs.querySelectorAll('button[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));}
+  function grab(){const c=$('#cv');if(!c||!c.width)return null;const w=(mode==='wave'||mode==='parade')?576:256,h=Math.max(8,Math.round(w*c.height/c.width*(w>256?.45:1)));if(smp.width!==w||smp.height!==h){smp.width=w;smp.height=h;}sx.drawImage(c,0,0,w,h);return{d:sx.getImageData(0,0,w,h).data,w,h};}
+  function upd(){if(!on)return;const g=grab();if(!g)return;const c=sc.getContext('2d'),W=sc.width,H=sc.height,{d,w,h}=g;c.globalCompositeOperation='source-over';c.fillStyle='#050506';c.fillRect(0,0,W,H);
+    const grid=(n)=>{c.strokeStyle='#ffffff1c';c.lineWidth=1;for(let i=0;i<=n;i++){const y=Math.round(8+(H-16)*i/n)+.5;c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();}};
+    if(mode==='wave'||mode==='parade'){grid(4);const img=c.getImageData(0,0,W,H),o=img.data,P=mode==='parade',cols=P?3:1,cw=W/cols,yy=v=>Math.round(8+(H-16)*(1-v/255));
+      const add=(px,py,r,g2,b,k)=>{const i=(py*W+px)*4;o[i]=Math.min(255,o[i]+r*k);o[i+1]=Math.min(255,o[i+1]+g2*k);o[i+2]=Math.min(255,o[i+2]+b*k);o[i+3]=255;};const k=Math.max(24,Math.round(6000/h));
+      for(let yq=0;yq<h;yq++)for(let xq=0;xq<w;xq++){const i=(yq*w+xq)*4,r=d[i],g2=d[i+1],b=d[i+2];
+        if(!P){const L=r*.2126+g2*.7152+b*.0722,px=Math.min(W-1,Math.floor(xq*W/w));add(px,yy(L),.55,1,.6,k);}
+        else{const px=Math.floor(xq*cw/w);add(Math.min(W-1,px),yy(r),1,.15,.15,k);add(Math.min(W-1,px+cw|0),yy(g2),.15,1,.15,k);add(Math.min(W-1,px+2*cw|0),yy(b),.2,.35,1,k);}}
+      c.putImageData(img,0,0);c.fillStyle='#ffffff66';c.font='18px sans-serif';c.fillText('100',4,22);c.fillText('0',4,H-12);}
+    else if(mode==='vec'){const cx=W/2,cy=H/2,R=H/2-10;c.strokeStyle='#ffffff26';c.beginPath();c.arc(cx,cy,R,0,7);c.stroke();c.beginPath();c.arc(cx,cy,R*.5,0,7);c.stroke();
+      const sk=123*Math.PI/180;c.strokeStyle='#ffb48a66';c.beginPath();c.moveTo(cx,cy);c.lineTo(cx+Math.cos(sk)*R,cy-Math.sin(sk)*R);c.stroke();
+      const tg=[['R',[255,0,0]],['Y',[255,255,0]],['G',[0,255,0]],['C',[0,255,255]],['B',[0,0,255]],['M',[255,0,255]]],uv=(r,g2,b)=>{const u=-.1146*r-.3854*g2+.5*b,v=.5*r-.4542*g2-.0458*b;return[u/255,v/255];};
+      c.fillStyle='#ffffff88';c.font='16px sans-serif';for(const[n,[r,g2,b]]of tg){const[u,v]=uv(r,g2,b);c.fillText(n,cx+u*R*1.75-5,cy-v*R*1.75+6);}
+      const img=c.getImageData(0,0,W,H),o=img.data;for(let i=0;i<d.length;i+=4){const[u,v]=uv(d[i],d[i+1],d[i+2]),px=Math.round(cx+u*R*1.75),py=Math.round(cy-v*R*1.75);for(let q=0;q<4;q++){const qx=px+(q&1),qy=py+(q>>1);if(qx<0||qy<0||qx>=W||qy>=H)continue;const j=(qy*W+qx)*4;o[j]=Math.min(255,o[j]+d[i]*.3+40);o[j+1]=Math.min(255,o[j+1]+d[i+1]*.3+40);o[j+2]=Math.min(255,o[j+2]+d[i+2]*.3+40);o[j+3]=255;}}
+      c.putImageData(img,0,0);}
+    else{const hs=[new Float32Array(256),new Float32Array(256),new Float32Array(256),new Float32Array(256)];for(let i=0;i<d.length;i+=4){hs[0][d[i]]++;hs[1][d[i+1]]++;hs[2][d[i+2]]++;hs[3][Math.round(d[i]*.2126+d[i+1]*.7152+d[i+2]*.0722)]++;}
+      let mx=1;for(const a of hs)for(let i=2;i<254;i++)mx=Math.max(mx,a[i]);c.globalCompositeOperation='lighter';
+      [['#ff3b3b99',0],['#3bff5a99',1],['#3b7bff99',2]].forEach(([col,k])=>{c.fillStyle=col;c.beginPath();c.moveTo(0,H);for(let i=0;i<256;i++)c.lineTo(i*W/255,H-Math.min(1,hs[k][i]/mx)*(H-10));c.lineTo(W,H);c.fill();});
+      c.globalCompositeOperation='source-over';c.strokeStyle='#ffffffcc';c.lineWidth=2;c.beginPath();for(let i=0;i<256;i++){const y=H-Math.min(1,hs[3][i]/mx)*(H-10);i?c.lineTo(i*W/255,y):c.moveTo(0,y);}c.stroke();}}
+  function show(v,auto){on=!!v;box.style.display=on?'block':'none';if(!auto)try{localStorage.setItem('raby_pr_scopes',on?'1':'0');}catch(e){}clearInterval(timer);if(on){sync();upd();timer=setInterval(()=>{if(!document.hidden)upd();},200);}const b=$('#bScopes');if(b)b.classList.toggle('on',on);}
+  window.prScopes={show,upd,get on(){return on;},set mode(m){mode=m;sync();upd();},get mode(){return mode;}};
+  reg('view.scopes','打開／關掉示波器（波形、RGB 波形、向量圖、直方圖）','on（true/false，不給＝切換）, mode（wave、parade、vec、hist）',a=>{if(a.mode){if(!MODES.some(m=>m[0]===a.mode))throw new Error('mode 只能是 '+MODES.map(m=>m[0]).join('、'));mode=a.mode;localStorage.setItem('raby_pr_scopes_m',mode);}show(a.on==null?!on:!!a.on);return{on,mode};});
+  const ref=$('#bAdjL')||$('#bSticker');if(ref){const b=el('button',ref.className,'示波器');b.id='bScopes';b.title='調色用：看亮度波形、顏色向量圖、直方圖';b.onclick=()=>show(!on);ref.after(b);}
+  const _ws=setWs;setWs=function(w){const r=_ws.apply(this,arguments);const s=localStorage.getItem('raby_pr_scopes');if(w==='color'&&s!=='0')show(true,true);else if(w!=='color'&&s!=='1')show(false,true);return r;};
+  const s0=localStorage.getItem('raby_pr_scopes');if(s0==='1'||(s0!=='0'&&document.body.dataset.ws==='color'))show(true,true);
+})();
