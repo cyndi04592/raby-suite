@@ -4944,3 +4944,70 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     const res=_fx.apply(this,arguments);const h=[...P.querySelectorAll('h4')].reverse().find(x=>/圖層樣式/.test(x.textContent));if(h)h.after(b);else P.append(b);return res;};
   window.psStyleSel={copy,paste,clear,border,similar,get clip(){return CLIP;}};
 })();
+/* v381 色相／飽和度：只調某個顏色＋在畫面上拖（像影像軟體色相飽和度的「編輯範圍」和目標調整工具，做法自己寫）。
+   資料沿用 PSD 讀進來的 p.bands：[開始漸變,完全作用開始,完全作用結束,結束漸變（色相度數）,色相,飽和度,明暗,顏色鍵]，運算是原本 adjustCanvas 的 bandW。 */
+(()=>{
+  const COLS=[['re','紅色',0],['ye','黃色',60],['gr','綠色',120],['cy','青色',180],['bl','藍色',240],['ma','洋紅',300]];
+  const nameOf=k=>(COLS.find(c=>c[0]===k)||[,'自訂'])[1];
+  const rangeOf=(c,w)=>{w=w==null?30:w;const h=c-15;return[(h-w+720)%360,(h+720)%360,(h+30+720)%360,(h+30+w+720)%360];};
+  const keyOf=q=>{if(q[7])return q[7];const mid=((q[1]+((q[2]-q[1]+360)%360)/2)+360)%360;let best=null,bd=1e9;for(const c of COLS){const d=Math.min(Math.abs(mid-c[2]),360-Math.abs(mid-c[2]));if(d<bd){bd=d;best=c[0];}}return bd<=20?best:null;};
+  const isHs=l=>l&&l.type==='adjust'&&l.adj&&l.adj.k==='hs';
+  function bandOf(l,k){return (l.adj.p.bands||[]).find(q=>keyOf(q)===k)||null;}
+  function setBand(l,k,v,live){const p=l.adj.p,B=(p.bands||[]).map(q=>q.slice());let i=B.findIndex(q=>keyOf(q)===k);
+    const c=COLS.find(x=>x[0]===k);if(!c)throw new Error('顏色要 red、yellow、green、cyan、blue、magenta（或 紅色、黃色…）');
+    let q=i>=0?B[i]:[...rangeOf(c[2]),0,0,0,k];q[7]=k;
+    if(v.hue!=null)q[4]=Math.max(-180,Math.min(180,+v.hue));if(v.sat!=null)q[5]=Math.max(-100,Math.min(100,+v.sat));if(v.light!=null)q[6]=Math.max(-100,Math.min(100,+v.light));
+    if(v.width!=null){const w=Math.max(5,Math.min(90,+v.width));const r=rangeOf(c[2],w);q[0]=r[0];q[3]=r[3];}
+    if(i>=0)B[i]=q;else B.push(q);const B2=B.filter(q=>q[4]||q[5]||q[6]);
+    const np={...p};if(B2.length)np.bands=B2;else delete np.bands;l.adj={...l.adj,p:np};
+    if(typeof touch==='function')touch(l);else dirty();if(!live){S._lbl='色相／飽和度：'+c[1];commit();}}
+  const K2={red:'re',yellow:'ye',green:'gr',cyan:'cy',blue:'bl',magenta:'ma','紅':'re','紅色':'re','黃':'ye','黃色':'ye','綠':'gr','綠色':'gr','青':'cy','青色':'cy','藍':'bl','藍色':'bl','洋紅':'ma',re:'re',ye:'ye',gr:'gr',cy:'cy',bl:'bl',ma:'ma'};
+  /* 下面圖層合起來的小圖（取顏色用） */
+  function below(l){const v=l.visible;l.visible=false;const k=Math.min(1,600/Math.max(S.doc.w,S.doc.h)),w=Math.max(1,Math.round(S.doc.w*k)),h=Math.max(1,Math.round(S.doc.h*k)),c=mk(w,h);try{renderDoc(c,k);}finally{l.visible=v;}c._k=k;return c;}
+  function colorAt(c,x,y){const X=Math.max(0,Math.min(c.width-2,Math.floor(x*c._k)-1)),Y=Math.max(0,Math.min(c.height-2,Math.floor(y*c._k)-1)),d=c.getContext('2d').getImageData(X,Y,3,3).data;let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;r+=d[i];g+=d[i+1];b+=d[i+2];n++;}return n?[r/n,g/n,b/n]:[128,128,128];}
+  function pickKey(rgb){const[h,s]=rgb2hsl(rgb[0]/255,rgb[1]/255,rgb[2]/255);const H=h*360;let best='re',bd=1e9;for(const c of COLS){const d=Math.min(Math.abs(H-c[2]),360-Math.abs(H-c[2]));if(d<bd){bd=d;best=c[0];}}return{k:best,sat:s};}
+  /* 兩條色條：上＝原本、下＝調過之後 */
+  function strips(l){const cv=el('canvas');cv.width=464;cv.height=36;cv.style.cssText='width:232px;height:18px;display:block;border-radius:4px;margin:4px 0 2px';
+    const x=cv.getContext('2d'),im=x.createImageData(464,36),d=im.data,p=l.adj.p,BD=p.bands&&p.bands.length?p.bands:null,k=S.hsCol;
+    for(let X=0;X<464;X++){const h=X/464;const[r0,g0,b0]=hsl2rgb(h,1,.5);let hh=h+(p.hue||0)/360,ss=1,ll=.5;
+      if(BD)for(const q of BD){const w=bandW(h,q);hh+=q[4]/360*w;}const[r1,g1,b1]=hsl2rgb(((hh%1)+1)%1,ss,ll);
+      const sel=k&&k!=='all'&&bandOf(l,k)?bandW(h,bandOf(l,k)):k&&k!=='all'?bandW(h,[...rangeOf(COLS.find(c=>c[0]===k)[2])]):0;
+      for(let Y=0;Y<36;Y++){const i=(Y*464+X)*4;const top=Y<16,mid=Y>=16&&Y<20;const[r,g,b]=top?[r0,g0,b0]:[r1,g1,b1];
+        d[i]=mid?(sel?255*sel:40):r*255;d[i+1]=mid?(sel?220*sel:40):g*255;d[i+2]=mid?(sel?80*sel:40):b*255;d[i+3]=255;}}
+    x.putImageData(im,0,0);return cv;}
+  let pick=false;
+  const _as=adjSection;adjSection=function(P,l){const n0=P.children.length;const r=_as.apply(this,arguments);if(!isHs(l)||l.adj.p.cz)return r;
+    const added=[...P.children].slice(n0);S.hsCol=S.hsCol||'all';const k=S.hsCol;
+    for(const e of added){const lb=e.querySelector&&e.querySelector(':scope>label');if(k!=='all'&&e.classList&&e.classList.contains('row')&&lb&&['色相','飽和度','明暗'].includes(lb.textContent))e.style.display='none';
+      if(e.tagName==='P'&&/從 PSD 帶進來時，還有只調某些顏色/.test(e.textContent))e.style.display='none';if(e.tagName==='BUTTON'&&/清掉只調某些顏色/.test(e.textContent))e.style.display='none';}
+    const box=el('div','hsEd');box.style.cssText='margin:6px 0 8px';
+    const s=el('select');s.id='hsCol';const o0=el('option','','全圖');o0.value='all';s.append(o0);
+    COLS.forEach(([kk,n])=>{const q=bandOf(l,kk),o=el('option','',n+(q&&(q[4]||q[5]||q[6])?' ●':''));o.value=kk;s.append(o);});
+    const other=(l.adj.p.bands||[]).filter(q=>!keyOf(q));if(other.length){const o=el('option','','PSD 自訂範圍（'+other.length+'）');o.disabled=true;s.append(o);}
+    s.value=k;s.onchange=()=>{S.hsCol=s.value;s.blur();buildProps();};box.append(uiRow('調整範圍',s));
+    const pk=uiBtn(pick?'✓ 在畫面上拖（點顏色後左右拖）':'在畫面上拖（左右＝飽和度，Ctrl＝色相）',()=>{pick=!pick;toast(pick?'在畫面上按住要調的顏色左右拖：往右更鮮豔、往左更淡；按住 Ctrl 拖改色相':'已關掉在畫面上拖');buildProps();},'像目標調整工具：點畫面上的顏色，自動切到那個顏色的範圍');pk.id='hsPick';box.append(pk);
+    box.append(strips(l));
+    if(k!=='all'){const q=bandOf(l,k)||[0,0,0,0,0,0,0];const mkR=(lab,idx,min,max,key)=>{const w=el('span');w.style.cssText='display:flex;align-items:center;gap:6px';const i=el('input');i.type='range';i.min=min;i.max=max;i.value=q[idx]||0;i.dataset.hs=key;const v=el('span','val',String(q[idx]||0));
+        i.oninput=()=>{v.textContent=i.value;setBand(l,k,{[key]:+i.value},true);};i.onchange=()=>{setBand(l,k,{[key]:+i.value});buildProps();};w.append(i,v);return uiRow(lab,w);};
+      box.append(mkR('色相',4,-180,180,'hue'),mkR('飽和度',5,-100,100,'sat'),mkR('明暗',6,-100,100,'light'));
+      const cur=bandOf(l,k),wd=cur?Math.round(((cur[1]-cur[0]+360)%360)):30;const w=el('span');w.style.cssText='display:flex;align-items:center;gap:6px';const wi=el('input');wi.type='range';wi.min=5;wi.max=90;wi.value=wd;wi.dataset.hs='width';const wv=el('span','val',wd+'°');
+      wi.oninput=()=>{wv.textContent=wi.value+'°';if(bandOf(l,k))setBand(l,k,{width:+wi.value},true);};wi.onchange=()=>{if(bandOf(l,k)){setBand(l,k,{width:+wi.value});buildProps();}};w.append(wi,wv);box.append(uiRow('邊緣漸變',w));
+      box.append(uiBtn('這個顏色歸零',()=>{setBand(l,k,{hue:0,sat:0,light:0});buildProps();}));}
+    if((l.adj.p.bands||[]).length)box.append(uiBtn('全部顏色歸零',()=>{const np={...l.adj.p};delete np.bands;l.adj={...l.adj,p:np};S._lbl='色相／飽和度：顏色歸零';commit();buildProps();}));
+    const tip=added.find(e=>e.tagName==='P');if(tip)tip.after(box);else P.append(box);return r;};
+  view.parentNode.addEventListener('pointerdown',e=>{if(!pick||e.button!==0||e.target!==view)return;const l=sel();if(!isHs(l)){pick=false;return;}e.stopPropagation();e.preventDefault();
+    const d=toDoc(e),c=below(l),rgb=colorAt(c,d.x,d.y),pk=pickKey(rgb);S.hsCol=pk.k;buildProps();const q=bandOf(l,pk.k)||[0,0,0,0,0,0,0],h0=q[4]||0,s0=q[5]||0,cx=e.clientX,ctrl=e.ctrlKey||e.metaKey;
+    const mv=ev=>{const dx=ev.clientX-cx;if(ctrl)setBand(l,pk.k,{hue:Math.round(h0+dx*.5)},true);else setBand(l,pk.k,{sat:Math.round(s0+dx*.4)},true);};
+    const up=()=>{window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);setBand(l,pk.k,{},false);buildProps();};
+    window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);},true);
+  reg('adjustLayer.hueColor','色相／飽和度只調某個顏色（例如只讓藍天更藍、只讓綠葉變黃）','layer（不給＝選取的色相／飽和度圖層；沒有就新加一個）, color（red、yellow、green、cyan、blue、magenta 或中文）, hue（-180～180）, sat（-100～100）, light（-100～100）, width（邊緣漸變 5-90 度）, pick（{x,y} 畫布座標＝照那一點的顏色決定 color）, reset（true＝這個顏色歸零；"all"＝全部）, list',a=>{a=a||{};
+    let l=a.layer!=null?S.layers.find(q=>q.id===a.layer||q.name===a.layer):sel();
+    if(a.list){if(!isHs(l))throw new Error('先選一個色相／飽和度調整圖層');return (l.adj.p.bands||[]).map(q=>({color:keyOf(q)||'custom',name:keyOf(q)?nameOf(keyOf(q)):'自訂',hue:q[4],sat:q[5],light:q[6],width:Math.round((q[1]-q[0]+360)%360)}));}
+    if(!isHs(l)){if(a.layer!=null)throw new Error('這不是色相／飽和度調整圖層');l=addAdjust('hs');S.sel=l.id;}
+    if(a.reset==='all'){const np={...l.adj.p};delete np.bands;l.adj={...l.adj,p:np};S._lbl='色相／飽和度：顏色歸零';commit();buildProps();return [];}
+    let k;if(a.pick){const c=below(l);k=pickKey(colorAt(c,+a.pick.x,+a.pick.y)).k;}else k=K2[String(a.color||'').toLowerCase()]||K2[a.color];
+    if(!k)throw new Error('color 要 red、yellow、green、cyan、blue、magenta（或 紅色、黃色…），或用 pick:{x,y}');
+    if(a.reset)setBand(l,k,{hue:0,sat:0,light:0});else setBand(l,k,{hue:a.hue,sat:a.sat,light:a.light,width:a.width});
+    S.hsCol=k;buildProps();const q=bandOf(l,k);return {layer:l.id,color:k,name:nameOf(k),hue:q?q[4]:0,sat:q?q[5]:0,light:q?q[6]:0};});
+  window.psHueColor={setBand,bandOf,keyOf,get pick(){return pick;},set pick(v){pick=!!v;}};
+})();
