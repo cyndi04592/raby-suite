@@ -492,7 +492,15 @@ window.__lr.auto=auto;
 (function(){
   const HC=new Map();/* 照片 id → {key,cv} */
   function patch(c,x0,y0,w,h){return c.getImageData(x0,y0,w,h);}
-  function heal1(x,W,H,o){const R=Math.max(3,o.r*Math.max(W,H)),tx=o.x*W,ty=o.y*H,sx=o.sx*W,sy=o.sy*H,P=Math.ceil(R*1.45),bx=Math.round(tx-P),by=Math.round(ty-P),sw=P*2+1;
+  /* v109：「找相像的紋理拼上」（m:'fill'）：目標附近 3 倍半徑的方塊用 pmInpaint（shared/inpaint.js）補圓圈，工作範圍長邊上限 420，邊緣跟舊的一樣 smoothstep 羽化 */
+  function fill1(x,W,H,o){const R=Math.max(3,o.r*Math.max(W,H)),tx=o.x*W,ty=o.y*H,P=Math.ceil(R*3.2),bx=Math.max(0,Math.round(tx-P)),by=Math.max(0,Math.round(ty-P)),bw=Math.min(W,Math.round(tx+P))-bx,bh=Math.min(H,Math.round(ty+P))-by;if(bw<8||bh<8||typeof pmInpaint!=='function')return false;
+    const k=Math.min(1,420/Math.max(bw,bh)),sw=Math.max(8,Math.round(bw*k)),sh=Math.max(8,Math.round(bh*k)),c=document.createElement('canvas');c.width=sw;c.height=sh;const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(x.canvas,bx,by,bw,bh,0,0,sw,sh);
+    const id=g.getImageData(0,0,sw,sh),hole=new Uint8Array(sw*sh),cx=(tx-bx)*k,cy=(ty-by)*k,rr=R*k+1.5;for(let j=0;j<sh;j++)for(let i=0;i<sw;i++)if(Math.hypot(i+.5-cx,j+.5-cy)<rr)hole[j*sw+i]=1;
+    if(!pmInpaint(id.data,sw,sh,hole,{}))return false;g.putImageData(id,0,0);const b=document.createElement('canvas');b.width=bw;b.height=bh;const bg=b.getContext('2d',{willReadFrequently:true});bg.imageSmoothingQuality='high';bg.drawImage(c,0,0,bw,bh);
+    const F=bg.getImageData(0,0,bw,bh).data,T=x.getImageData(bx,by,bw,bh),t=T.data,ox=tx-bx,oy=ty-by;
+    for(let j=0;j<bh;j++)for(let i=0;i<bw;i++){const d=Math.hypot(i+.5-ox,j+.5-oy);if(d>=R)continue;const a=d<R*.75?1:1-(d-R*.75)/(R*.25),w=a*a*(3-2*a),q=(j*bw+i)*4;for(let ch=0;ch<3;ch++)t[q+ch]=t[q+ch]*(1-w)+F[q+ch]*w;}
+    x.putImageData(T,bx,by);return true;}
+  function heal1(x,W,H,o){if(o.m==='fill'&&fill1(x,W,H,o))return;const R=Math.max(3,o.r*Math.max(W,H)),tx=o.x*W,ty=o.y*H,sx=o.sx*W,sy=o.sy*H,P=Math.ceil(R*1.45),bx=Math.round(tx-P),by=Math.round(ty-P),sw=P*2+1;
     const T=patch(x,bx,by,sw,sw),S=patch(x,Math.round(sx-P),Math.round(sy-P),sw,sw),t=T.data,sd=S.data;
     /* 外圈（R 到 1.4R）的平均色差，用來把補上的顏色調得跟周圍一樣亮 */
     const m=[0,0,0];let n=0;for(let j=0;j<sw;j++)for(let i=0;i<sw;i++){const d=Math.hypot(i-P,j-P);if(d>R&&d<R*1.4){const q=(j*sw+i)*4;if(t[q+3]&&sd[q+3]){for(let c=0;c<3;c++)m[c]+=t[q+c]-sd[q+c];n++;}}}
@@ -518,23 +526,24 @@ window.__lr.auto=auto;
   function toPhoto(e){const p=cur(),r=view.getBoundingClientRect(),g=geomM(p,p.s,1800),vx=(e.clientX-r.left)/r.width*g.w,vy=(e.clientY-r.top)/r.height*g.h,pt=g.M.inverse().transformPoint(new DOMPoint(vx,vy));return[(pt.x+p.w/2)/p.w,(pt.y+p.h/2)/p.h];}
   function toView(p,x,y){const r=view.getBoundingClientRect(),s=stage.getBoundingClientRect(),g=geomM(p,p.s,1800),pt=g.M.transformPoint(new DOMPoint(x*p.w-p.w/2,y*p.h-p.h/2));return[r.left-s.left+pt.x/g.w*r.width,r.top-s.top+pt.y/g.h*r.height,r.width/g.w*geomScale(g)];}
   const geomScale=g=>Math.hypot(g.M.a,g.M.b);
-  L.heal={on:false,size:3,sel:null};
-  reg('heal.spot','去除雜物：把照片上一個小東西（灰塵、痘痘、電線頭）用旁邊乾淨的地方補掉','x, y（照片上的位置 0-1，指的是目前畫面）, size（大小，照片長邊的 %，預設 3）, sx, sy（自己指定來源位置，不給就自動找）',a=>{const p=need();const r=clamp(+(a.size||L.heal.size),.3,20)/100;
+  L.heal={on:false,size:3,sel:null,mode:localStorage.getItem('raby_lr_healm')||'fill'};
+  reg('heal.spot','去除雜物：把照片上一個小東西（灰塵、痘痘、電線頭）用旁邊乾淨的地方補掉','x, y（照片上的位置 0-1，指的是目前畫面）, size（大小，照片長邊的 %，預設 3）, sx, sy（自己指定來源位置，不給就自動找）, mode（fill＝找相像的紋理拼上，copy＝從旁邊複製一塊）',a=>{const p=need();const r=clamp(+(a.size||L.heal.size),.3,20)/100;
     let x,y;if(a.photoX!=null){x=+a.photoX;y=+a.photoY;}else{const g=geomM(p,p.s,1800),pt=g.M.inverse().transformPoint(new DOMPoint((+a.x)*g.w,(+a.y)*g.h));x=(pt.x+p.w/2)/p.w;y=(pt.y+p.h/2)/p.h;}
-    if(!(x>=0&&x<=1&&y>=0&&y<=1))throw new Error('位置不在照片裡');let src;if(a.sx!=null){const g=geomM(p,p.s,1800),pt=g.M.inverse().transformPoint(new DOMPoint((+a.sx)*g.w,(+a.sy)*g.h));src={x:(pt.x+p.w/2)/p.w,y:(pt.y+p.h/2)/p.h};}else src=autoSrc(p,p.s,x,y,r);
-    p.s.sp=[...(p.s.sp||[]),{x,y,r,sx:src.x,sy:src.y}];L.heal.sel=p.s.sp.length-1;});
+    if(!(x>=0&&x<=1&&y>=0&&y<=1))throw new Error('位置不在照片裡');let src;if(a.sx!=null){const g=geomM(p,p.s,1800),pt=g.M.inverse().transformPoint(new DOMPoint((+a.sx)*g.w,(+a.sy)*g.h));src={x:(pt.x+p.w/2)/p.w,y:(pt.y+p.h/2)/p.h};}else if((a.mode||L.heal.mode)==='fill')src={x,y};else src=autoSrc(p,p.s,x,y,r);
+    const m=a.sx==null&&(a.mode||L.heal.mode)==='fill'?{m:'fill'}:{};p.s.sp=[...(p.s.sp||[]),{x,y,r,sx:src.x,sy:src.y,...m}];L.heal.sel=p.s.sp.length-1;});
   reg('heal.clear','把這張的去除雜物全部還原','index（只刪第幾個，從 0 開始；不給＝全部）',a=>{const p=need();if(a.index!=null){const sp=(p.s.sp||[]).slice();sp.splice(+a.index,1);p.s.sp=sp.length?sp:null;}else p.s.sp=null;L.heal.sel=null;});
   /* 面板 */
   const P=$('#panel'),h=el('h4','','去除雜物'),box=el('div','hlBox');const before=[...P.querySelectorAll('h4')].find(x=>x.textContent==='局部調整（遮罩）');P.insertBefore(h,before);P.insertBefore(box,before);
   const tg=el('button','','開始去除雜物（Q）');tg.style.cssText='width:100%;margin:2px 0 6px';tg.onclick=()=>toggle();box.append(tg);
   const sz=slider('大小',1,15,()=>L.heal.size,v=>{L.heal.size=v;});ctl._hsz=sz;box.append(sz.r);
-  const info=el('p','hint','打開後點照片上的灰塵、痘痘、雜物，會自動找旁邊乾淨的地方補上；拖虛線圈可以換來源，選到的按 Delete 刪。只是用照片上其他地方補，不是 AI，花紋複雜的地方可能要換來源。');box.append(info);
+  const mr=el('div','');mr.style.cssText='display:flex;gap:6px;align-items:center;margin:4px 0';const ms=el('select','');[['fill','找相像的紋理拼上（建議）'],['copy','從旁邊複製一塊（可拖來源）']].forEach(([v,t])=>{const op=el('option','',t);op.value=v;ms.append(op);});ms.value=L.heal.mode;ms.onchange=()=>{L.heal.mode=ms.value;localStorage.setItem('raby_lr_healm',ms.value);ms.blur();};mr.append(el('span','','補法'),ms);box.append(mr);
+  const info=el('p','hint','打開後點照片上的灰塵、痘痘、雜物就會補掉。「找相像的紋理拼上」會從附近拼出自然的紋理；「從旁邊複製一塊」可以拖虛線圈換來源。選到的按 Delete 刪。都是用照片上其他地方補，不是 AI。');box.append(info);
   const clr=el('button','','全部還原');clr.onclick=()=>act('heal.clear',{});box.append(clr);
   function toggle(on){L.heal.on=on==null?!L.heal.on:on;if(L.heal.on&&!cur()){L.heal.on=false;return toast('請先加入照片');}tg.classList.toggle('pri',L.heal.on);tg.textContent=L.heal.on?'完成（Q）':'開始去除雜物（Q）';view.classList.toggle('picking',L.heal.on);if(L.heal.on){L.mkSel=null;window.__lr.buildMk&&__lr.buildMk();}upd();}
   const NS='http://www.w3.org/2000/svg',ov=document.createElementNS(NS,'svg');ov.id='hlOv';stage.append(ov);const E=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;};
   function upd(){ov.textContent='';const p=cur();if(!L.heal.on||!p||!p.s.sp||L.before){return;}p.s.sp.forEach((o,i)=>{const[tx,ty,k]=toView(p,o.x,o.y),[sx,sy]=toView(p,o.sx,o.sy),R=o.r*Math.max(p.w,p.h)*k,on=i===L.heal.sel;
-      const g=E('g',{class:'hs'+(on?' on':'')});g.append(E('line',{x1:tx,y1:ty,x2:sx,y2:sy,class:'hl'}),E('circle',{cx:sx,cy:sy,r:R,class:'hsrc'}),E('circle',{cx:tx,cy:ty,r:R,class:'htgt'}));g.dataset.i=i;ov.append(g);
-      g.querySelector('.htgt').dataset.k='t';g.querySelector('.hsrc').dataset.k='s';});}
+      const g=E('g',{class:'hs'+(on?' on':'')});if(o.m==='fill')g.append(E('circle',{cx:tx,cy:ty,r:R,class:'htgt'}));else g.append(E('line',{x1:tx,y1:ty,x2:sx,y2:sy,class:'hl'}),E('circle',{cx:sx,cy:sy,r:R,class:'hsrc'}),E('circle',{cx:tx,cy:ty,r:R,class:'htgt'}));g.dataset.i=i;ov.append(g);
+      g.querySelector('.htgt').dataset.k='t';const hs=g.querySelector('.hsrc');if(hs)hs.dataset.k='s';});}
   window.__lr.healUpd=upd;
   ov.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('g.hs');if(!g)return;e.preventDefault();e.stopPropagation();const i=+g.dataset.i,k=e.target.dataset.k,p=cur();L.heal.sel=i;upd();if(k!=='s'&&k!=='t')return;
     const o0={...p.s.sp[i]},s0=toPhoto(e);ov.setPointerCapture(e.pointerId);const mv=ev=>{const q=toPhoto(ev),sp=p.s.sp.slice(),o={...o0};if(k==='s'){o.sx=o0.sx+q[0]-s0[0];o.sy=o0.sy+q[1]-s0[1];}else{o.x=o0.x+q[0]-s0[0];o.y=o0.y+q[1]-s0[1];}sp[i]=o;p.s.sp=sp;render();},
