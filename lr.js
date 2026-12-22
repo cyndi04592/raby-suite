@@ -139,7 +139,7 @@ async function fullPh(p,side){const big=Math.max(p.ow||p.w,p.oh||p.h);if(!p.file
   return{id:'full'+p.id,bm,w:bm.width,h:bm.height};}
 async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,fp=await fullPh(p,side);let src;try{src=geom(fp||p,p.s,Math.min(side,GX.max));}finally{if(fp){fp.bm.close();window.healDrop&&healDrop(fp.id);}}GX.upload(src);GX.draw(p.s,false);
   const out=document.createElement('canvas');out.width=src.width;out.height=src.height;const b=GX.pixels(),x=out.getContext('2d'),id=x.createImageData(src.width,src.height),rw=src.width*4;for(let y=0;y<src.height;y++)id.data.set(b.subarray((src.height-1-y)*rw,(src.height-y)*rw),y*rw);x.putImageData(id,0,0);
-  const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,.93));return{blob,name:p.name+'-調色.'+(fmt==='image/png'?'png':'jpg')};}
+  if(window.lrPost)await lrPost(out,p);const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,window.lrQ?lrQ():.93)),ext=fmt==='image/png'?'png':'jpg';return{blob,name:window.lrName?lrName(p,ext):p.name+'-調色.'+ext};}
 async function exportOne(p){const r=await renderBlob(p);download(r.blob,r.name);}
 async function exportAll(all){const list=all?L.photos:[cur()].filter(Boolean);if(!list.length)return toast('還沒有加入照片');try{for(const p of list){await exportOne(p);if(list.length>1)await new Promise(r=>setTimeout(r,350));}toast(list.length>1?`已匯出 ${list.length} 張（瀏覽器若詢問，請允許下載多個檔案）`:'已匯出');}catch(e){toast('匯出失敗：'+e.message);}}
 
@@ -894,4 +894,36 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   reg('develop.perspective','透視校正','vertical（-100～100）, horizontal（-100～100）',a=>{const p=cur();if(!p)throw new Error('先選一張照片');if(a.vertical!=null)p.s.pv=clamp(+a.vertical,-100,100);if(a.horizontal!=null)p.s.ph=clamp(+a.horizontal,-100,100);commit();render();syncUI();});
   const lab=[...document.querySelectorAll('label')].find(x=>x.textContent==='垂直透視（往上拍變梯形）');const row=lab&&lab.parentElement;
   if(row){const b=el('button','','自動');b.title='自動找牆、柱子這種直線，把往上拍的梯形拉直';b.style.marginLeft='4px';b.onclick=()=>{try{const v=run();toast(v==null?'這張找不到夠多的直線（牆、柱子、窗框），請用滑桿自己調':v===0?'看起來已經是直的了':'已自動拉直垂直線（不滿意可以拉滑桿微調）');}catch(e){toast(e.message);}};row.append(b);}
+})();
+/* v105：匯出設定（像 Lightroom 的匯出視窗）：JPG 品質、輸出銳利化（螢幕／列印 × 低／標準／高，用非銳利遮罩）、浮水印（文字、九宮格位置、大小、透明度、白／黑）、
+   檔名（原名-調色／跟原本一樣／自訂名稱＋序號）。設定存在 localStorage raby_lr_exp，所有照片共用。 */
+(function(){
+  const DEF={q:93,sharp:'none',amt:'std',wm:{on:false,text:'© ',pos:'br',size:3,op:70,color:'#ffffff'},name:'suffix',base:'作品'};
+  const load=()=>{try{const o=JSON.parse(localStorage.getItem('raby_lr_exp')||'{}');return{...DEF,...o,wm:{...DEF.wm,...(o.wm||{})}};}catch(e){return{...DEF};}};let X=load();const save=()=>localStorage.setItem('raby_lr_exp',JSON.stringify(X));
+  window.lrQ=()=>clamp(X.q,30,100)/100;
+  window.lrName=(p,ext)=>{const base=String(p.name||'photo');if(X.name==='orig')return base+'.'+ext;if(X.name==='custom'){const i=L.photos.indexOf(p)+1,n=String(Math.max(1,i)).padStart(String(L.photos.length).length<2?2:String(L.photos.length).length,'0');return(X.base||'作品')+'-'+n+'.'+ext;}return base+'-調色.'+ext;};
+  function sharpen(c,r,k){const W=c.width,H=c.height,x=c.getContext('2d'),b=document.createElement('canvas');b.width=W;b.height=H;const bx=b.getContext('2d');bx.filter=`blur(${r}px)`;bx.drawImage(c,0,0);
+    const o=x.getImageData(0,0,W,H),bl=bx.getImageData(0,0,W,H).data,d=o.data;for(let i=0;i<d.length;i+=4)for(let j=0;j<3;j++){const v=d[i+j],df=v-bl[i+j];if(Math.abs(df)<2)continue;d[i+j]=Math.max(0,Math.min(255,v+df*k));}x.putImageData(o,0,0);}
+  function watermark(c){const w=X.wm,x=c.getContext('2d'),S0=Math.min(c.width,c.height),fs=Math.max(8,S0*clamp(+w.size||3,1,15)/100),m=S0*.03;x.save();x.font=`600 ${fs}px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif`;
+    const t=String(w.text||'').trim();if(!t){x.restore();return;}const tw=x.measureText(t).width,ps=w.pos||'br',hx=ps[1]==='l'?'l':ps[1]==='r'?'r':'c',vy=ps[0];x.globalAlpha=clamp(+w.op||70,5,100)/100;x.fillStyle=w.color||'#fff';x.textBaseline='middle';
+    const X0=hx==='l'?m:hx==='r'?c.width-m-tw:(c.width-tw)/2,Y0=vy==='t'?m+fs/2:vy==='b'?c.height-m-fs/2:c.height/2;x.shadowColor=(w.color||'#fff').toLowerCase()==='#000000'?'rgba(255,255,255,.35)':'rgba(0,0,0,.35)';x.shadowBlur=fs*.15;x.fillText(t,X0,Y0);x.restore();}
+  window.lrPost=async(c)=>{if(X.sharp!=='none'){const long=Math.max(c.width,c.height),r=(X.sharp==='print'?1.1:.7)*Math.max(1,long/3000),k={low:.35,std:.6,high:1}[X.amt]||.6;sharpen(c,r,k);}if(X.wm.on)watermark(c);};
+  reg('export.settings','匯出設定：品質、輸出銳利化、浮水印、檔名','quality（30-100）, sharpen（none、screen、print）, amount（low、std、high）, watermark（{on,text,pos:tl/tc/tr/ml/mc/mr/bl/bc/br,size,opacity,color}）, naming（suffix、orig、custom）, base（自訂名稱）',a=>{
+    if(a.quality!=null)X.q=clamp(+a.quality,30,100);if(a.sharpen)X.sharp=a.sharpen;if(a.amount)X.amt=a.amount;if(a.watermark){X.wm={...X.wm,...a.watermark};if(a.watermark.opacity!=null)X.wm.op=+a.watermark.opacity;delete X.wm.opacity;}if(a.naming)X.name=a.naming;if(a.base!=null)X.base=String(a.base);save();return X;});
+  function ui(){let d=$('#lrExpDlg');if(d)d.remove();d=document.createElement('dialog');d.id='lrExpDlg';d.className='lrDlg';d.style.cssText='min-width:360px;max-width:440px;color:var(--tx,#eee);background:var(--panel,#1e1e24);border:1px solid var(--line,#333);border-radius:14px;padding:16px';
+    const P9=[['tl','左上'],['tc','上中'],['tr','右上'],['ml','左中'],['mc','正中'],['mr','右中'],['bl','左下'],['bc','下中'],['br','右下']].map(([v,t])=>`<option value="${v}">${t}</option>`).join('');
+    d.innerHTML=`<h3 style="margin:0 0 10px">匯出設定</h3>
+      <div class="srow"><label>JPG 品質</label><input type="range" id="xq" min="30" max="100"><span id="xqv"></span></div>
+      <div class="srow"><label>輸出銳利化</label><select id="xs"><option value="none">不要</option><option value="screen">給螢幕看（IG、網站）</option><option value="print">給列印</option></select><select id="xa"><option value="low">低</option><option value="std">標準</option><option value="high">高</option></select></div>
+      <div class="srow"><label><input type="checkbox" id="xw"> 浮水印</label><input id="xwt" style="flex:1" placeholder="© 你的名字"></div>
+      <div class="srow"><label>位置</label><select id="xwp">${P9}</select><label>大小</label><input type="range" id="xws" min="1" max="12" step=".5" style="width:80px"></div>
+      <div class="srow"><label>透明度</label><input type="range" id="xwo" min="10" max="100" style="width:110px"><select id="xwc"><option value="#ffffff">白字</option><option value="#000000">黑字</option></select></div>
+      <div class="srow"><label>檔名</label><select id="xn"><option value="suffix">原本的名字-調色</option><option value="orig">跟原本一樣</option><option value="custom">自訂名字＋序號</option></select><input id="xb" style="width:110px" placeholder="例如 婚禮"></div>
+      <div style="font-size:11px;color:var(--mut,#999);margin:6px 0">設定會記住，之後每次匯出（這張、全部、選取的）都照這個。浮水印和銳利化只加在匯出的檔案上，不會改到畫面。</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px"><button id="xc">取消</button><button id="xok" class="pri">好</button></div>`;
+    document.body.append(d);const $d=q=>d.querySelector(q);$d('#xq').value=X.q;$d('#xqv').textContent=X.q;$d('#xq').oninput=e=>$d('#xqv').textContent=e.target.value;$d('#xs').value=X.sharp;$d('#xa').value=X.amt;$d('#xw').checked=X.wm.on;$d('#xwt').value=X.wm.text;$d('#xwp').value=X.wm.pos;$d('#xws').value=X.wm.size;$d('#xwo').value=X.wm.op;$d('#xwc').value=X.wm.color;$d('#xn').value=X.name;$d('#xb').value=X.base;
+    $d('#xc').onclick=()=>d.close();$d('#xok').onclick=()=>{runCmd('export.settings',{quality:+$d('#xq').value,sharpen:$d('#xs').value,amount:$d('#xa').value,watermark:{on:$d('#xw').checked,text:$d('#xwt').value,pos:$d('#xwp').value,size:+$d('#xws').value,opacity:+$d('#xwo').value,color:$d('#xwc').value},naming:$d('#xn').value,base:$d('#xb').value});d.close();toast('匯出設定已記住');};
+    d.addEventListener('close',()=>d.remove());d.showModal();}
+  window.lrExpUI=ui;
+  const er=$('#expSide')&&$('#expSide').parentNode;if(er&&!$('#bExpMore')){const b=document.createElement('button');b.id='bExpMore';b.textContent='更多…';b.title='品質、輸出銳利化、浮水印、檔名';b.onclick=ui;er.append(b);}
 })();
