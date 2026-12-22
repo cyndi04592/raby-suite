@@ -2917,3 +2917,49 @@ var aePcReset;
       const tip=el('div','hint');tip.textContent='投影、光暈不會被上色；整層填一個顏色＝Logo 反白、剪影。數值不能做關鍵影格。';box.append(tip);}
     const at=P.querySelector('.gfBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(fn=>{try{fn();}catch(e){}});};
 })();
+
+/* v395 關鍵影格小幫手（像動畫軟體的「關鍵影格輔助」：時間反轉、拉長壓縮時間、表達式轉成關鍵影格），做法自己寫：
+   關鍵影格 l.kf[屬性]=[{t,v,e}]，e 是「這一格到下一格」的變化方式，所以倒過來時每段的變化方式要搬到另一端並且反過來（先快後慢↔先慢後快、曲線照中心對稱）。 */
+(function(){
+  const revE=e=>{if(!e||e==='inout'||e==='linear'||e==='hold')return e;if(e==='in')return'out';if(e==='out')return'in';if(e==='back')return'cb:0.36,0,0.66,-0.56';
+    const m=/^cb:(.*)$/.exec(e);if(m){const p=m[1].split(',').map(Number);if(p.length===4&&p.every(isFinite))return'cb:'+[1-p[2],1-p[3],1-p[0],1-p[1]].map(x=>+x.toFixed(4)).join(',');}return e;};
+  const propsOf=(l,ps)=>{const all=Object.keys(l.kf||{}).filter(k=>l.kf[k]&&l.kf[k].length);if(!ps)return all;const want=(Array.isArray(ps)?ps:[ps]).map(String);const bad=want.filter(k=>!all.includes(k));if(bad.length)throw new Error('這些屬性沒有關鍵影格：'+bad.join('、'));return want;};
+  const Rt=t=>Math.round(t*C.fps)/C.fps;
+  function reverse(l,o){o=o||{};const ps=propsOf(l,o.props);const n=ps.reduce((s,k)=>s+l.kf[k].length,0);if(n<2)throw new Error('至少要有 2 個關鍵影格才能倒過來');
+    let a=Infinity,b=-Infinity;for(const k of ps)for(const f of l.kf[k]){a=Math.min(a,f.t);b=Math.max(b,f.t);}
+    if(o.from!=null)a=+o.from;if(o.to!=null)b=+o.to;if(!(b>a))throw new Error('範圍不對');
+    for(const k of ps){const arr=l.kf[k].map(f=>({...f}));const ins=arr.filter(f=>f.t>=a-1e-6&&f.t<=b+1e-6),out=arr.filter(f=>!(f.t>=a-1e-6&&f.t<=b+1e-6));
+      /* 每段（i→i+1）的變化方式原本記在 i，倒過來後那段變成從 i+1 開始，所以改記在新的那一格 */
+      const rev=ins.map((f,i)=>({t:+(a+b-f.t).toFixed(4),v:f.v,e:i>0?revE(ins[i-1].e||'inout'):(f.e||'inout')}));
+      if(rev.length)rev[0].e=ins[ins.length-1].e||'inout';
+      l.kf[k]=[...out,...rev].sort((p,q)=>p.t-q.t);}
+    return{props:ps,from:+a.toFixed(3),to:+b.toFixed(3),keys:n};}
+  function stretch(l,o){o=o||{};const pct=+o.percent;if(!(pct>=10&&pct<=1000))throw new Error('百分比要在 10～1000 之間');const ps=propsOf(l,o.props);if(!ps.length)throw new Error('這個圖層沒有關鍵影格');
+    let a=Infinity;for(const k of ps)for(const f of l.kf[k])a=Math.min(a,f.t);const an=o.anchor==='playhead'?C.t:o.anchor!=null&&isFinite(+o.anchor)?+o.anchor:a;
+    let cut=0,mx=0;for(const k of ps){const seen=new Set();l.kf[k]=l.kf[k].map(f=>({...f,t:Math.max(0,Rt(an+(f.t-an)*pct/100))})).filter(f=>{const key=f.t.toFixed(4);if(seen.has(key)){cut++;return false;}seen.add(key);return true;}).sort((p,q)=>p.t-q.t);for(const f of l.kf[k])mx=Math.max(mx,f.t);}
+    return{props:ps,anchor:+an.toFixed(3),percent:pct,merged:cut,lastKey:+mx.toFixed(3),pastEnd:mx>l.out+1e-6};}
+  function rdp(P,tol){if(P.length<3)return P;const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const st=[[0,P.length-1]];
+    while(st.length){const[i,j]=st.pop();let md=0,mi=-1;for(let k=i+1;k<j;k++){const u=(P[k][0]-P[i][0])/(P[j][0]-P[i][0]);const d=Math.abs(P[k][1]-(P[i][1]+(P[j][1]-P[i][1])*u));if(d>md){md=d;mi=k;}}if(md>tol&&mi>0){keep[mi]=1;st.push([i,mi],[mi,j]);}}return P.filter((_,k)=>keep[k]);}
+  const TOL={x:.05,y:.05,scale:.2,rot:.1,op:.3};
+  function bake(l,o){o=o||{};const ex=l.ex||{};let ps=o.props?(Array.isArray(o.props)?o.props:[o.props]).map(String):Object.keys(ex);if(!ps.length)throw new Error('這個圖層沒有表達式（可以給 props 把任何屬性每格取樣成關鍵影格）');
+    const a=o.from!=null?+o.from:l.in,b=o.to!=null?+o.to:l.out;if(!(b>a))throw new Error('範圍不對');const step=1/(o.fps||C.fps);const res={};
+    for(const k of ps){const S=[];for(let t=a;t<=b+1e-6;t+=step)S.push([Rt(t),val(l,k,t)]);if(S.some(s=>typeof s[1]!=='number'||!isFinite(s[1])))throw new Error('「'+k+'」不是數字，不能變成關鍵影格');
+      const tol=o.tolerance!=null?+o.tolerance:(TOL[k]??.1);const K=rdp(S,tol);
+      if(l.ex&&l.ex[k]){const e={...l.ex};delete e[k];if(Object.keys(e).length)l.ex=e;else delete l.ex;}
+      const keep=(l.kf[k]||[]).filter(f=>f.t<a-1e-6||f.t>b+1e-6);l.kf[k]=[...keep,...K.map(([t,v])=>({t,v:+v.toFixed(4),e:'linear'}))].sort((p,q)=>p.t-q.t);res[k]=K.length;}
+    return{keys:res,from:+a.toFixed(3),to:+b.toFixed(3)};}
+  window.aeKeyAssist={reverse,stretch,bake,revE};
+  const go=(fn,lbl)=>a=>{const l=cmdLayer(a);const r=fn(l,a);C._lbl=lbl;return r;};
+  reg('key.reverse','把關鍵影格倒過來（動畫倒著播，變化方式也跟著反過來）','layer, props（不給＝全部有關鍵影格的屬性）, from, to（秒，不給＝第一格到最後一格）',go(reverse,'關鍵影格倒過來'));
+  reg('key.stretch','把關鍵影格的時間拉長或壓縮（動畫變慢／變快）','layer, percent（200＝慢一倍、50＝快一倍）, anchor（first＝第一格不動、playhead、或秒數）, props',go(stretch,'拉長／壓縮動畫時間'));
+  reg('key.bake','把表達式（或任何屬性）每格取樣變成關鍵影格，之後可以自己改','layer, props（不給＝所有表達式）, from, to, tolerance（誤差，越小格子越多）',go(bake,'表達式轉成關鍵影格'));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const box=document.querySelector('#props .kcBox');if(!l||!box)return;
+    const hasK=Object.keys(l.kf||{}).some(k=>l.kf[k]&&l.kf[k].length),hasE=l.ex&&Object.keys(l.ex).length;const w=el('div','kaBox');
+    const b1=el('button','','倒過來');b1.id='bKeyRev';b1.title='整段動畫倒著播（進場變出場）';b1.disabled=!hasK;
+    b1.onclick=()=>{try{const r=reverse(l);C._lbl='關鍵影格倒過來';commit();buildProps();toast('已把 '+r.keys+' 個關鍵影格倒過來');}catch(e){toast(e.message);}};
+    const b2=el('button','','拉長／壓縮…');b2.id='bKeyStr';b2.title='動畫整段變慢或變快（第一格不動）';b2.disabled=!hasK;
+    b2.onclick=async()=>{const v=await rabyAsk('動畫時間變成幾 %？（200＝慢一倍、50＝快一倍）','200');if(v==null)return;try{const r=stretch(l,{percent:parseFloat(v)});C._lbl='拉長／壓縮動畫時間';commit();buildProps();toast('動畫時間 '+r.percent+'%'+(r.merged?'，有 '+r.merged+' 格疊在一起被併掉':'')+(r.pastEnd?'（最後一格超過圖層結尾）':''));}catch(e){toast(e.message);}};
+    const b3=el('button','','表達式變關鍵影格');b3.id='bKeyBake';b3.title='把公式算出來的動作每格記成關鍵影格，之後可以手動改';b3.disabled=!hasE;
+    b3.onclick=()=>{try{const r=bake(l);C._lbl='表達式轉成關鍵影格';commit();buildProps();toast('已轉成關鍵影格：'+Object.entries(r.keys).map(([k,n])=>k+' '+n+' 格').join('、'));}catch(e){toast(e.message);}};
+    w.append(row('小幫手',b1,b2),row('',b3));box.append(w);};
+})();
