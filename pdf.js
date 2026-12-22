@@ -3000,3 +3000,70 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     const[,PH]=itemSize(it);const m=add(i,{t,p0:[f[0],PH-f[1]],p1:[to[0],PH-to[1]],color:a.color||'#e11d48',w:a.width||2,text:a.text});return{page:i+1,type:t};});
   reg('shape.list','列出頁面上的標註圖形','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach(m=>{if(m.k==='shp')out.push({page:i+1,type:m.t,from:[m.p0[0],PH-m.p0[1]],to:[m.p1[0],PH-m.p1[1]],color:m.color,text:m.text||''});});});return{nocommit:true,result:out};});
 })();
+/* v190 印前檢查（像出版軟體的 Preflight，做法自己寫）：送印前檢查每頁：紙張大小（大小不一）、有沒有出血框、圖片實際解析度（放在頁面上的大小算，低於 150 紅、低於門檻黃）、
+   RGB 圖片和 RGB 色（rg/RG/DeviceRGB）、特別色（Separation／DeviceN）、沒有內嵌的字型、透明效果（SMask、ca/CA<1、混合模式）、註解表單（印出來可能不見）。
+   只是「檢查和提醒」，不改檔案；RGB 可以用匯出的「印刷用（CMYK）」轉。 */
+(function(){
+  const R=(doc,v)=>doc.res(v);
+  const dn=t=>{try{return decodeURIComponent(t.replace(/#([0-9a-f]{2})/gi,'%$1'));}catch(e){return t.replace(/#20/g,' ');}};
+  function csName(doc,cs){cs=R(doc,cs);if(cs instanceof Name)return cs.s;if(Array.isArray(cs)){const h=R(doc,cs[0]);if(h instanceof Name){if(h.s==='ICCBased'){const s=R(doc,cs[1]),n=s&&s.dict?nnum(R(doc,s.dict.get('N')),3):3;return n===4?'DeviceCMYK':n===1?'DeviceGray':'DeviceRGB';}
+        if(h.s==='Indexed')return csName(doc,cs[1]);if(h.s==='Separation'){const nm=R(doc,cs[1]);return 'Sep:'+(nm instanceof Name?nm.s:'?');}if(h.s==='DeviceN'){const ns=R(doc,cs[1]);return 'Sep:'+(Array.isArray(ns)?ns.map(x=>{x=R(doc,x);return x instanceof Name?x.s:'?';}).join('+'):'?');}return h.s;}}return '';}
+  async function checkPage(it,idx,o,acc){const pg=it.src.page,doc=pg.doc,P={page:idx+1,issues:[]};const add=(lv,t)=>P.issues.push({lv,t});
+    const [w,h]=itemSize(it);P.mm=[Math.round(w/72*25.4),Math.round(h/72*25.4)];
+    if(!pg.dict.get('BleedBox')&&!pg.dict.get('TrimBox')&&!pg.inh.BleedBox)acc.noBleed++;
+    const seenX=new Set(),fonts=acc.fonts;let rgbOps=0,trans=false;const spots=acc.spots;
+    const scanOps=async(bytes,res)=>{if(!bytes)return;let ops;try{ops=parseContent(bytes);}catch(e){return;}const csr=R(doc,res&&R(doc,res).get&&R(doc,res).get('ColorSpace'));
+      for(const x of ops){const op=x.op;if(op==='rg'||op==='RG'){const a=x.args||x.a||[];if(!(a.length>=3&&a[0]===a[1]&&a[1]===a[2]))rgbOps++;}
+        else if((op==='cs'||op==='CS')&&(x.args||x.a||[])[0] instanceof Name){const n=(x.args||x.a)[0].s;let c=n;if(csr instanceof Map&&csr.has(n))c=csName(doc,csr.get(n));if(c==='DeviceRGB'||c==='CalRGB')rgbOps++;if(c.startsWith('Sep:'))c.slice(4).split('+').forEach(s=>s!=='All'&&s!=='None'&&spots.add(s));}}};
+    const walk=async(res,depth)=>{res=R(doc,res);if(!(res instanceof Map)||depth>6)return;
+      const fd=R(doc,res.get('Font'));if(fd instanceof Map)for(const[,fr]of fd){const f=R(doc,fr);if(!(f instanceof Map))continue;const key=fr instanceof Ref?fr.n:f;if(acc.seenF.has(key))continue;acc.seenF.add(key);
+        const st=R(doc,f.get('Subtype')),bn=R(doc,f.get('BaseFont')),name=bn instanceof Name?bn.s.replace(/^[A-Z]{6}\+/,''):'(沒有名字)';if(st instanceof Name&&st.s==='Type3')continue;
+        let d=f;if(st instanceof Name&&st.s==='Type0'){const df=R(doc,f.get('DescendantFonts'));d=Array.isArray(df)?R(doc,df[0]):null;}const desc=d instanceof Map?R(doc,d.get('FontDescriptor')):null;
+        const emb=desc instanceof Map&&(desc.get('FontFile')||desc.get('FontFile2')||desc.get('FontFile3'));const fi=fonts.get(name)||{name,emb:true,pages:new Set()};if(!emb)fi.emb=false;fi.pages.add(idx+1);fonts.set(name,fi);}
+      const eg=R(doc,res.get('ExtGState'));if(eg instanceof Map)for(const[,er]of eg){const e=R(doc,er);if(!(e instanceof Map))continue;const ca=nnum(R(doc,e.get('ca')),1),CA=nnum(R(doc,e.get('CA')),1),sm=R(doc,e.get('SMask')),bm=R(doc,e.get('BM'));
+        if(ca<1||CA<1||(sm&&!(sm instanceof Name&&sm.s==='None'))||(bm instanceof Name&&!/^(Normal|Compatible)$/.test(bm.s)))trans=true;}
+      const cs=R(doc,res.get('ColorSpace'));if(cs instanceof Map)for(const[,c]of cs){const n=csName(doc,c);if(n.startsWith('Sep:'))n.slice(4).split('+').forEach(s=>s!=='All'&&s!=='None'&&spots.add(s));}
+      const xo=R(doc,res.get('XObject'));if(xo instanceof Map)for(const[,ref]of xo){const s=R(doc,ref);if(!(s instanceof Stream)||seenX.has(s))continue;seenX.add(s);const sub=R(doc,s.dict.get('Subtype'));
+        if(sub instanceof Name&&sub.s==='Form'){await walk(s.dict.get('Resources')||res,depth+1);await scanOps(await sBytes(doc,s),s.dict.get('Resources')||res);}
+        else if(sub instanceof Name&&sub.s==='Image'){if(R(doc,s.dict.get('ImageMask'))===true)continue;const c=csName(doc,s.dict.get('ColorSpace'));if(s.dict.get('SMask'))trans=true;
+          if(c==='DeviceRGB'||c==='CalRGB')acc.rgbImg.add(s);else if(c==='DeviceCMYK')acc.cmykImg.add(s);if(c.startsWith('Sep:'))c.slice(4).split('+').forEach(x=>spots.add(x));}}};
+    await walk(pg.inh.Resources,0);try{const po=await pageOps(pg);await scanOps(po.bytes,pg.inh.Resources);}catch(e){}
+    /* 圖片實際解析度：照放在頁面上的大小 */
+    let low=[];try{const rr=await renderPage(pg,.15,{collect:true});for(const q of rr.imgs||[]){const m=q.ctm,wi=Math.hypot(m[0],m[1])/72,hi=Math.hypot(m[2],m[3])/72;if(wi<.2||hi<.2||!q.iw)continue;
+        const ppi=Math.round(Math.min(q.iw/wi,q.ih/hi));acc.imgN++;if(ppi<acc.minPpi.v)acc.minPpi={v:ppi,page:idx+1};if(ppi<o.ppi)low.push({ppi,w:Math.round(wi*25.4),h:Math.round(hi*25.4)});}}catch(e){}
+    for(const l of low)add(l.ppi<150?'bad':'warn',`圖片解析度 ${l.ppi} ppi（放 ${l.w}×${l.h} 公釐）`);
+    if(rgbOps)add('warn',`有 ${rgbOps} 處用 RGB 顏色（文字或圖形）`);if(trans){acc.transPages.push(idx+1);}
+    const an=R(doc,pg.dict.get('Annots'));if(Array.isArray(an)){const n=an.map(a=>R(doc,a)).filter(a=>a instanceof Map&&!nameIs(R(doc,a.get('Subtype')),'Link')).length;if(n)add('info',`有 ${n} 個註解／表單欄位（印刷廠可能印不出來，可以在匯出時壓平）`);}
+    return P;}
+  async function preflight(o={}){o=Object.assign({ppi:300},o);const idx=pagesOf(o.pages||'all');const acc={fonts:new Map(),seenF:new Set(),spots:new Set(),rgbImg:new Set(),cmykImg:new Set(),imgN:0,minPpi:{v:1e9,page:0},noBleed:0,transPages:[]};
+    const pages=[];const sizes=new Map();
+    for(const i of idx){const it=A.items[i];if(!it)continue;if(it.src.type!=='pdf'){const[w,h]=itemSize(it);const P={page:i+1,mm:[Math.round(w/72*25.4),Math.round(h/72*25.4)],issues:[]};if(it.src.type==='img'&&!it.src.blank){P.issues.push({lv:'info',t:'整頁是加進來的圖片（RGB）'});acc.rgbImgPages=(acc.rgbImgPages||0)+1;}pages.push(P);}
+      else pages.push(await checkPage(it,i,o,acc));const P=pages[pages.length-1],k=P.mm.join('×');sizes.set(k,(sizes.get(k)||0)+1);if(o.onProgress)o.onProgress(pages.length,idx.length);}
+    const sum=[];const S=(lv,t)=>sum.push({lv,t});
+    if(sizes.size>1)S('warn','頁面大小不一樣：'+[...sizes].map(([k,n])=>`${k} 公釐 ${n} 頁`).join('、'));else if(sizes.size)S('ok','頁面大小都一樣：'+[...sizes.keys()][0]+' 公釐');
+    if(acc.noBleed)S('warn',`${acc.noBleed} 頁沒有出血設定（滿版的底色、照片切邊可能會露白；要的話在原始設計檔加 3 公釐出血再匯出）`);else if(pages.length)S('ok','有出血框');
+    if(acc.imgN){if(acc.minPpi.v<150)S('bad',`有圖片解析度太低：最低 ${acc.minPpi.v} ppi（第 ${acc.minPpi.page} 頁），印出來會糊`);else if(acc.minPpi.v<o.ppi)S('warn',`最低圖片解析度 ${acc.minPpi.v} ppi（第 ${acc.minPpi.page} 頁），印刷建議 ${o.ppi}`);else S('ok',`${acc.imgN} 張圖片解析度都在 ${o.ppi} ppi 以上`);}
+    const rgbP=pages.filter(p=>p.issues.some(x=>/RGB 顏色/.test(x.t))).length;
+    if(acc.rgbImg.size||rgbP||acc.rgbImgPages)S('warn',`有 RGB 顏色：${acc.rgbImg.size+(acc.rgbImgPages||0)} 張 RGB 圖片、${rgbP} 頁有 RGB 文字或圖形（可以在匯出勾「印刷用（轉成 CMYK 四色）」）`);else S('ok','沒有 RGB 顏色'+(acc.cmykImg.size?`（${acc.cmykImg.size} 張 CMYK 圖片）`:''));
+    if(acc.spots.size)S('info','有特別色：'+[...acc.spots].map(dn).join('、')+'（要跟印刷廠確認是不是真的要印特別色）');
+    const bad=[...acc.fonts.values()].filter(f=>!f.emb);if(bad.length)S('bad',`${bad.length} 個字型沒有內嵌：`+bad.slice(0,8).map(f=>`${f.name}（第 ${[...f.pages].slice(0,3).join('、')} 頁）`).join('、')+'；印刷廠沒有這些字會換成別的字，請在原始檔內嵌字型或轉外框');
+    else if(acc.fonts.size)S('ok',`${acc.fonts.size} 個字型都有內嵌`);
+    if(acc.transPages.length)S('info',`第 ${acc.transPages.slice(0,10).join('、')}${acc.transPages.length>10?'…':''} 頁有透明效果（半透明、陰影、混合模式），舊的印刷流程可能要先平面化`);
+    const nAn=pages.filter(p=>p.issues.some(x=>/註解/.test(x.t))).length;if(nAn)S('info',`${nAn} 頁有註解或表單欄位`);
+    const score=sum.some(x=>x.lv==='bad')?'bad':sum.some(x=>x.lv==='warn')?'warn':'ok';
+    return{score,summary:sum,pages:pages.filter(p=>p.issues.length),fonts:[...acc.fonts.values()].map(f=>({name:f.name,embedded:f.emb,pages:[...f.pages]})),spots:[...acc.spots].map(dn),images:acc.imgN,minPpi:acc.imgN?acc.minPpi.v:null};}
+  function show(r){const dl=document.createElement('dialog');dl.className='pfDlg';dl.style.cssText='max-width:640px;width:92vw;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px';
+    const ic={ok:'✅',warn:'⚠️',bad:'⛔',info:'ℹ️'},col={ok:'#7c7',warn:'#eb5',bad:'#f66',info:'#8bf'};const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const head={ok:'看起來可以送印',warn:'可以印，但有幾個地方建議確認',bad:'有會影響印刷品質的問題'}[r.score];
+    dl.innerHTML=`<h3 style="margin:0 0 6px">印前檢查：<span style="color:${col[r.score]}">${head}</span></h3><p style="opacity:.7;font-size:12px;margin:0 0 10px">只檢查、不改檔案。正式顏色和裁切以印刷廠打樣為準。</p>
+      <div>${r.summary.map(x=>`<div style="padding:5px 0;border-bottom:1px solid var(--line,#333)">${ic[x.lv]} ${esc(x.t)}</div>`).join('')}</div>
+      ${r.pages.length?`<details style="margin-top:10px"><summary>每頁細節（${r.pages.length} 頁）</summary><div style="max-height:240px;overflow:auto;font-size:12px">${r.pages.map(p=>`<div style="margin:6px 0"><b>第 ${p.page} 頁</b>（${p.mm.join('×')} 公釐）${p.issues.map(x=>`<div style="color:${col[x.lv]}">${ic[x.lv]} ${esc(x.t)}</div>`).join('')}</div>`).join('')}</div></details>`:''}
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">${r.summary.some(x=>/RGB/.test(x.t)&&x.lv!=='ok')&&document.getElementById('cmykOut')?'<button data-cmyk>匯出時轉成 CMYK</button>':''}<button data-x class="pri">好</button></div>`;
+    document.body.append(dl);dl.querySelector('[data-x]').onclick=()=>{dl.close();dl.remove();};const cb=dl.querySelector('[data-cmyk]');if(cb)cb.onclick=()=>{const c=document.getElementById('cmykOut');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));toast('已勾「印刷用（轉成 CMYK 四色）」，匯出時會轉');dl.close();dl.remove();};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  window.pdfPreflight=preflight;
+  reg('preflight.run','印前檢查（解析度、RGB、字型內嵌、出血、特別色、透明）','pages（"all"、"selected"、"1-3"）, ppi（解析度門檻，預設 300）, show（true＝跳出報告）',async a=>{const r=await preflight(a||{});if(a&&a.show)show(r);return{nocommit:true,result:r};});
+  const mb=document.getElementById('bMeta');if(mb){const b=document.createElement('button');b.id='bPreflight';b.textContent='印前檢查';b.title='送印前檢查：圖片解析度、RGB 顏色、字型有沒有內嵌、出血、特別色';b.style.marginLeft='6px';
+    b.onclick=async()=>{if(!A.items.length)return toast('請先加入 PDF');b.disabled=true;const t=b.textContent;try{const r=await preflight({onProgress:(n,m)=>{b.textContent=`檢查中 ${n}/${m}`;}});show(r);}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t;}};
+    (document.getElementById('bAtt')||mb).after(b);}
+})();
