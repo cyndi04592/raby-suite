@@ -284,7 +284,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
     P.append(uiRow('',uiBtn('轉成外框',()=>{try{outlineText(o);commit();toast('已轉成外框，可以用錨點工具改字形');}catch(e){toast(e.message);}},'Ctrl+Shift+O：變成可以改形狀的路徑')));}
   if(paintable.length){const p=paintable[0],ap=f=>paintable.forEach(f);
     P.append(el('h4','','填色'));
-    P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無'],['free','自由漸層（拖圓點）'],...(p.fill.t==='pat'?[['pat','花紋（在下面「花紋填色」調）']]:[])])));
+    P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無'],['free','自由漸層（拖圓點）'],['mesh','漸層網格（拖網格點）'],...(p.fill.t==='pat'?[['pat','花紋（在下面「花紋填色」調）']]:[])])));
     if(p.fill.t!=='none'&&!(p.fill.t!=='solid'&&p.fill.st&&p.fill.st.length>2))P.append(uiRow('顏色',uiColor(()=>p.fill.c,v=>{ap(x=>x.fill.c=v);S.style.fill=v;$('#oFill').value=v;}),...(p.fill.t!=='solid'?[uiColor(()=>p.fill.c2,v=>ap(x=>x.fill.c2=v))]:[])));
     if(p.fill.t==='lin')P.append(uiRow('角度',uiRange(()=>p.fill.a,v=>ap(x=>x.fill.a=v),0,360,1)));
     if(p.fill.t==='lin'||p.fill.t==='rad')stopsUI(P,paintable);
@@ -4003,4 +4003,75 @@ var aiThread=(function(){
     d.showModal();}
   window.aiData.ui=ui;
   try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['資料合併（名片、員工證一次做很多張）…','',ui]);}catch(e){}
+})();
+
+/* v390 AI 漸層網格（像向量軟體的「漸層網格」，做法自己寫）：fill={t:'mesh',mp:[[[u,v,'#色碼']…（欄+1 個）]…（列+1 列）],c}（u,v＝物件外框裡 0-1 的位置）。
+   畫法：網格點的位置和顏色都用 Catmull-Rom 在兩個方向平滑內插（網格線是彎的、顏色是連續的），在長邊 256 的小畫布切成 96×96 個小四邊形畫好當 PNG，
+   gradDefs 包一層輸出跟自由漸層一樣的 pattern（所以畫面、SVG、PNG 一樣，PDF 變圖片），最後剪在物件形狀裡。
+   操作：選取／直接選取工具選到網格物件時畫網格線和點：拖點＝移動、點＝選這點（右邊改顏色）、Alt 點形狀裡面＝在那裡加一條橫線＋一條直線（顏色取那裡目前的混色）。 */
+(function(){
+  const CACHE=new Map();const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));const toHex=c=>'#'+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+  const isHex=v=>/^#[0-9a-f]{6}$/i.test(String(v||''));
+  function mix(h,t,k){const a=hx(h),b=hx(t);return toHex(a.map((v,i)=>v+(b[i]-v)*k));}
+  function defGrid(o,R,Cn){const c=isHex(o.fill.c)?o.fill.c:(o.fill.st&&o.fill.st[0]&&isHex(o.fill.st[0][1])?o.fill.st[0][1]:'#4d7cff');const g=[];
+    for(let j=0;j<=R;j++){const row=[];for(let i=0;i<=Cn;i++){const u=i/Cn,v=j/R,d=Math.hypot(u-.42,v-.38);row.push([u,v,d<.25?mix(c,'#ffffff',.55*(1-d/.25)):mix(c,'#000000',Math.min(.35,(d-.25)*.6))]);}g.push(row);}return g;}
+  const grid=o=>o.fill.mp&&o.fill.mp.length>1?o.fill.mp:(o.fill.mp=defGrid(o,3,3));
+  const nodeV=n=>{const c=hx(n[2]);return[n[0],n[1],c[0],c[1],c[2]];};
+  const cr=(p0,p1,p2,p3,f)=>{const f2=f*f,f3=f2*f;return p0.map((_,k)=>.5*(2*p1[k]+(-p0[k]+p2[k])*f+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*f2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*f3));};
+  /* 用參數 s（0..欄）t（0..列）求位置和顏色 */
+  function evalG(V,s,t){const R=V.length-1,Cn=V[0].length-1,cl=(v,m)=>Math.max(0,Math.min(m,v));const i=Math.min(Cn-1,Math.floor(s)),j=Math.min(R-1,Math.floor(t)),fs=s-i,ft=t-j;
+    const rowAt=jj=>{const r=V[cl(jj,R)],p=k=>{if(k<0)return r[0].map((v,q)=>2*v-r[1][q]);if(k>Cn)return r[Cn].map((v,q)=>2*v-r[Cn-1][q]);return r[k];};return cr(p(i-1),p(i),p(i+1),p(i+2),fs);};
+    const rw=k=>{if(k<0){const a=rowAt(0),b=rowAt(1);return a.map((v,q)=>2*v-b[q]);}if(k>R){const a=rowAt(R),b=rowAt(R-1);return a.map((v,q)=>2*v-b[q]);}return rowAt(k);};
+    const o=cr(rw(j-1),rw(j),rw(j+1),rw(j+2),ft);for(let k=2;k<5;k++)o[k]=Math.max(0,Math.min(255,o[k]));return o;}
+  const vals=o=>grid(o).map(r=>r.map(nodeV));
+  function raster(o,bw,bh){const G=grid(o),M=Math.max(bw,bh)||1,ar=[(bw||1)/M,(bh||1)/M],k=JSON.stringify([G,ar.map(v=>+v.toFixed(2))]);if(CACHE.has(k))return CACHE.get(k);
+    const V=G.map(r=>r.map(nodeV)),R=V.length-1,Cn=V[0].length-1,N=256,w=Math.max(8,Math.round(N*ar[0])),h=Math.max(8,Math.round(N*ar[1])),cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d');
+    x.fillStyle=G[0][0][2];x.fillRect(0,0,w,h);const S1=96,P=[];for(let b=0;b<=S1;b++){const row=[];for(let a=0;a<=S1;a++)row.push(evalG(V,a/S1*Cn,b/S1*R));P.push(row);}
+    x.lineJoin='round';x.lineWidth=1.2;for(let b=0;b<S1;b++)for(let a=0;a<S1;a++){const q=[P[b][a],P[b][a+1],P[b+1][a+1],P[b+1][a]],c=evalG(V,(a+.5)/S1*Cn,(b+.5)/S1*R),col=`rgb(${c[2]|0},${c[3]|0},${c[4]|0})`;
+      x.beginPath();q.forEach((p,n)=>n?x.lineTo(p[0]*w,p[1]*h):x.moveTo(p[0]*w,p[1]*h));x.closePath();x.fillStyle=col;x.strokeStyle=col;x.fill();x.stroke();}
+    const u=cv.toDataURL('image/png');if(CACHE.size>200)CACHE.clear();CACHE.set(k,u);return u;}
+  const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){if(!V(o)||o.type==='image'||!o.fill||o.fill.t!=='mesh')continue;const b=boxOf(o);
+      s+=`<pattern id="g${o.id}" patternUnits="objectBoundingBox" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="${raster(o,b.w,b.h)}" x="0" y="0" width="1" height="1" preserveAspectRatio="none"/></pattern>`;}return s;};
+  const elOf=o=>content.querySelector(`[data-id="${o.id}"]`);
+  function toDoc(o,u,v){const e=elOf(o);if(!e)return null;const bb=e.getBBox(),p=svg.createSVGPoint();p.x=bb.x+u*bb.width;p.y=bb.y+v*bb.height;return p.matrixTransform(overlay.getScreenCTM().inverse().multiply(e.getScreenCTM()));}
+  function toUV(o,cx,cy){const e=elOf(o);if(!e)return null;const bb=e.getBBox(),p=svg.createSVGPoint();p.x=cx;p.y=cy;const q=p.matrixTransform(e.getScreenCTM().inverse());return[(q.x-bb.x)/(bb.width||1),(q.y-bb.y)/(bb.height||1)];}
+  const target=()=>{const l=selObjs();return l.length===1&&l[0].fill&&l[0].fill.t==='mesh'&&(S.tool==='select'||S.tool==='direct')?l[0]:null;};
+  S.mpSel=null;
+  /* 找參數：在網格上取樣，找最靠近 (u,v) 的 (s,t) */
+  function paramAt(o,u,v){const V=vals(o),R=V.length-1,Cn=V[0].length-1,n=24;let best=[0,0],bd=1e9;for(let b=0;b<=n*R;b++)for(let a=0;a<=n*Cn;a++){const p=evalG(V,a/n,b/n),d=(p[0]-u)**2+(p[1]-v)**2;if(d<bd){bd=d;best=[a/n,b/n];}}return best;}
+  function addLine(o,u,v){const V=vals(o),G=grid(o),[s,t]=paramAt(o,u,v),R=V.length-1,Cn=V[0].length-1;const node=(ss,tt)=>{const p=evalG(V,ss,tt);return[+p[0].toFixed(4),+p[1].toFixed(4),toHex(p.slice(2))];};
+    if(Cn>=12||R>=12)throw new Error('網格最多 12×12 格');
+    const ci=Math.min(Cn-1,Math.floor(s)),fs=s-ci,ri=Math.min(R-1,Math.floor(t)),ft=t-ri;const nG=[];const cols=[];for(let i=0;i<=Cn;i++){cols.push(i);if(i===ci&&fs>.04&&fs<.96)cols.push(s);}
+    const rows=[];for(let j=0;j<=R;j++){rows.push(j);if(j===ri&&ft>.04&&ft<.96)rows.push(t);}
+    if(cols.length===Cn+1&&rows.length===R+1)throw new Error('太靠近現有的網格線了，點遠一點');
+    for(const tt of rows){const r=[];for(const ss of cols){if(Number.isInteger(ss)&&Number.isInteger(tt))r.push(G[tt][ss].slice());else r.push(node(ss,tt));}nG.push(r);}
+    o.fill={...o.fill,mp:nG};const ri2=rows.indexOf(t)>=0?rows.indexOf(t):rows.findIndex(x=>x>t)-1,ci2=cols.indexOf(s)>=0?cols.indexOf(s):cols.findIndex(x=>x>s)-1;return[Math.max(0,ri2),Math.max(0,ci2)];}
+  const _ov=drawOverlay;drawOverlay=function(){const r=_ov.apply(this,arguments);const o=target();if(!o)return r;const u=1/S.zoom,V=vals(o),R=V.length-1,Cn=V[0].length-1,n=16;
+    const line=pts=>{const q=pts.map(p=>toDoc(o,p[0],p[1])).filter(Boolean);if(q.length<2)return;overlay.append(sv('path',{d:'M'+q.map(p=>p.x.toFixed(2)+' '+p.y.toFixed(2)).join('L'),fill:'none',stroke:'#4da3ff','stroke-width':u,'pointer-events':'none',opacity:.85}));};
+    for(let j=0;j<=R;j++){const a=[];for(let k=0;k<=n*Cn;k++)a.push(evalG(V,k/n,j));line(a);}for(let i=0;i<=Cn;i++){const a=[];for(let k=0;k<=n*R;k++)a.push(evalG(V,i,k/n));line(a);}
+    grid(o).forEach((row,j)=>row.forEach((p,i)=>{const q=toDoc(o,p[0],p[1]);if(!q)return;const on=S.mpSel&&S.mpSel[0]===j&&S.mpSel[1]===i;overlay.append(sv('rect',{x:q.x-4.5*u,y:q.y-4.5*u,width:9*u,height:9*u,fill:p[2],stroke:on?'#4da3ff':'#ffffff','stroke-width':(on?2.5:1.5)*u,'pointer-events':'none'}));}));return r;};
+  function hitPt(o,e){const G=grid(o);for(let j=G.length-1;j>=0;j--)for(let i=G[j].length-1;i>=0;i--){const q=toDoc(o,G[j][i][0],G[j][i][1]);if(!q)continue;const p=svg.createSVGPoint();p.x=q.x;p.y=q.y;const s=p.matrixTransform(overlay.getScreenCTM());if(Math.hypot(s.x-e.clientX,s.y-e.clientY)<9)return[j,i];}return null;}
+  svg.addEventListener('pointerdown',e=>{const o=target();if(!o||e.button!==0)return;const h=hitPt(o,e);
+    if(!h){if(e.altKey&&e.target.closest&&e.target.closest(`[data-id="${o.id}"]`)){const uv=toUV(o,e.clientX,e.clientY);if(!uv)return;try{S.mpSel=addLine(o,uv[0],uv[1]);S._lbl='漸層網格加線';commit();}catch(er){toast(er.message);}render();buildProps();e.stopPropagation();e.preventDefault();}return;}
+    e.stopPropagation();e.preventDefault();S.mpSel=h;let moved=false;const[j,i]=h;const mv=ev=>{const uv=toUV(o,ev.clientX,ev.clientY);if(!uv)return;moved=true;const G=grid(o).map(r=>r.map(p=>p.slice()));G[j][i][0]=+Math.max(-.5,Math.min(1.5,uv[0])).toFixed(4);G[j][i][1]=+Math.max(-.5,Math.min(1.5,uv[1])).toFixed(4);o.fill={...o.fill,mp:G};render();};
+    const up=()=>{window.removeEventListener('pointermove',mv,true);window.removeEventListener('pointerup',up,true);if(moved){S._lbl='移動漸層網格的點';commit();}render();buildProps();};
+    window.addEventListener('pointermove',mv,true);window.addEventListener('pointerup',up,true);render();buildProps();},true);
+  const objsOf=a=>Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):a.object!=null?[byId(+a.object)].filter(Boolean):selObjs();
+  function setMesh(objs,a){let n=0;if(a.color!=null&&!isHex(a.color))throw new Error('color 要是 #色碼');for(const o of objs){if(o.type==='image')continue;
+      if(a.off){if(o.fill.t==='mesh'){o.fill={...o.fill,t:'solid',c:grid(o)[0][0][2]};n++;}continue;}
+      let G=null;if(Array.isArray(a.grid)){G=a.grid.map(r=>r.map(p=>[+(+p[0]).toFixed(4),+(+p[1]).toFixed(4),isHex(p[2])?p[2]:(()=>{throw new Error('網格點顏色要是 #色碼');})()]));if(G.length<2||G.some(r=>r.length!==G[0].length||r.length<2))throw new Error('grid 每一列點數要一樣，至少 2×2 個點');}
+      else if(a.rows!=null||a.cols!=null||o.fill.t!=='mesh'){const R=Math.max(1,Math.min(12,+a.rows||3)),Cn=Math.max(1,Math.min(12,+a.cols||+a.rows||3));if(a.color&&!isHex(a.color))throw new Error('color 要是 #色碼');const tmp={fill:{...o.fill,c:a.color||o.fill.c}};G=defGrid(tmp,R,Cn);}
+      o.fill={...o.fill,t:'mesh',mp:G||grid(o)};n++;}return n;}
+  reg('fill.mesh','漸層網格：在形狀裡放一張可以拖點、每點各自顏色的網格，做出立體、光澤的陰影','rows, cols（格數 1-12，預設 3）, color（主色，預設原本填色；中間會自動亮一點、邊緣暗一點）, grid（[[[u,v,"#色碼"]…]…] 直接給每個點）, off（true＝改回單色）, objects 或 object',a=>{a=a||{};const objs=objsOf(a);const n=setMesh(objs,a);if(!n)throw new Error('沒有選到可以填色的物件');S.mpSel=null;S._lbl=a.off?'拿掉漸層網格':'漸層網格';commit();render();buildProps();return objs.map(o=>({id:o.id,rows:grid(o).length-1,cols:grid(o)[0].length-1}));});
+  reg('mesh.point','改漸層網格的一個點：位置或顏色','object, row, col（從 0 算）, u, v（外框裡 0-1，可超出一點）, color',a=>{const o=objsOf(a)[0];if(!o||o.fill.t!=='mesh')throw new Error('先選一個有漸層網格的物件');const G=grid(o).map(r=>r.map(p=>p.slice())),j=+a.row,i=+a.col;
+    if(!G[j]||!G[j][i])throw new Error('沒有第 '+j+' 列第 '+i+' 個點（共 '+G.length+' 列 '+G[0].length+' 個點）');if(a.color!=null){if(!isHex(a.color))throw new Error('color 要是 #色碼');G[j][i][2]=a.color;}
+    if(a.u!=null)G[j][i][0]=+Math.max(-.5,Math.min(1.5,+a.u)).toFixed(4);if(a.v!=null)G[j][i][1]=+Math.max(-.5,Math.min(1.5,+a.v)).toFixed(4);o.fill={...o.fill,mp:G};S.mpSel=[j,i];S._lbl=a.color!=null&&a.u==null&&a.v==null?'改漸層網格顏色':'移動漸層網格的點';commit();render();buildProps();return G[j][i];});
+  reg('mesh.addLine','在漸層網格上加一條橫線和一條直線（經過這個位置）','object, u, v（外框裡 0-1）',a=>{const o=objsOf(a)[0];if(!o||o.fill.t!=='mesh')throw new Error('先選一個有漸層網格的物件');const r=addLine(o,+a.u,+a.v);S.mpSel=r;S._lbl='漸層網格加線';commit();render();buildProps();return{rows:grid(o).length-1,cols:grid(o)[0].length-1,selected:r};});
+  window.aiMesh={raster,evalG,grid,addLine,colorAt:(o,u,v)=>{const[s,t]=paramAt(o,u,v);return toHex(evalG(vals(o),s,t).slice(2));}};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs().filter(o=>o.type!=='image');if(!l.length)return;const o=l[0],P0=$('#props');if(o.fill.t!=='mesh'){S.mpSel=null;return;}const G=grid(o);
+    const box=el('div','meshBox');box.append(el('h4','','漸層網格'));const info=el('div','',`${G.length-1} 列 × ${G[0].length-1} 欄`);info.style.cssText='font-size:11px;color:var(--mut,#999)';box.append(info);
+    if(S.mpSel&&G[S.mpSel[0]]&&G[S.mpSel[0]][S.mpSel[1]]){const[j,i]=S.mpSel,c=el('input');c.type='color';c.id='meshCol';c.value=G[j][i][2];c.oninput=()=>{const N=grid(o).map(r=>r.map(p=>p.slice()));N[j][i][2]=c.value;o.fill={...o.fill,mp:N};render();};c.onchange=()=>{S._lbl='改漸層網格顏色';commit();};box.append(uiRow('這個點的顏色',c));}
+    const t=el('div','',S.tool==='select'||S.tool==='direct'?'點網格上的小方塊選點改顏色、拖曳移動；Alt 點形狀裡面＝在那裡加一條橫線和直線':'切到選取工具（V）就能拖網格點');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';box.append(t);
+    const bb=el('div','btns');bb.append(uiBtn('重新做 3×3',()=>runCmd('fill.mesh',{rows:3,cols:3,color:G[0][0][2]})),uiBtn('改回單色',()=>runCmd('fill.mesh',{off:true})));box.append(bb);
+    const h=[...P0.querySelectorAll('h4')].find(x=>/^填色/.test(x.textContent));const nxt=h&&[...P0.children].slice([...P0.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P0.append(box);};
 })();
