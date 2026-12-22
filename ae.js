@@ -1036,3 +1036,43 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   reg('layer.addAdjust','加一個調整圖層（模糊、暗角、黑白、調色套在下面所有圖層）','blur（以 1920 寬的像素）、vignette（0-100）、mono（0-100）、sepia、invert、color（{brightness,contrast,saturation,hue}）',a=>add(a||{}).id);
   reg('layer.adjust','改調整圖層','layer, blur, vignette, mono, sepia, invert, color',a=>{const l=a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');set(l,a);});
 })();
+/* v199 跟著音樂動（像動態設計軟體的「聲音轉成關鍵影格」，做法自己寫）：l.ar={src（聲音或影片圖層 id）,prop（scale 大小／op 透明度／y 往上跳／x 左右／rot 旋轉）,amt（強度）,band（all 全部／bass 低音鼓點／high 高音）,rel（放開速度 0.05-1 秒）}。
+   聲音用 OfflineAudioContext 解碼（低音＝BiquadFilter lowpass 150Hz、高音＝highpass 3000Hz），每 1/60 秒算 RMS，除以第 97 百分位變成 0-1，上升立刻跟、下降照 rel 慢慢掉（不會一閃一閃）。
+   不是關鍵影格：state() 最外層包一層即時加上去，所以換音樂、改強度都馬上變；表達式、抖動、父子照用。 */
+(function(){
+  const ENV=new Map(),BUSY=new Set();const FR=60;
+  const key=(s,band)=>s.id+'|'+band+'|'+(s.vfile?s.vfile.name+s.vfile.size:'');
+  async function build(s,band){const k=key(s,band);if(ENV.has(k))return ENV.get(k);if(!s.vfile)throw new Error('來源圖層沒有聲音檔');
+    const buf=await s.vfile.arrayBuffer(),dc=new OfflineAudioContext(1,48000,48000);let ab;try{ab=await dc.decodeAudioData(buf);}catch(e){throw new Error('這個檔案讀不到聲音');}
+    const sr=22050,n=Math.max(1,Math.ceil(ab.duration*sr)),oc=new OfflineAudioContext(1,n,sr),src=oc.createBufferSource();src.buffer=ab;let node=src;
+    if(band==='bass'){const f=oc.createBiquadFilter();f.type='lowpass';f.frequency.value=150;f.Q.value=.7;node.connect(f);node=f;}else if(band==='high'){const f=oc.createBiquadFilter();f.type='highpass';f.frequency.value=3000;node.connect(f);node=f;}
+    node.connect(oc.destination);src.start();const out=(await oc.startRendering()).getChannelData(0),hop=Math.round(sr/FR),m=Math.ceil(out.length/hop),e=new Float32Array(m);
+    for(let i=0;i<m;i++){let q=0,c=0;for(let j=i*hop,J=Math.min(out.length,j+hop*2);j<J;j++){q+=out[j]*out[j];c++;}e[i]=c?Math.sqrt(q/c):0;}
+    const so=Array.from(e).sort((a,b)=>a-b),ref=so[Math.floor(so.length*.97)]||so[so.length-1]||1,flo=so[Math.floor(so.length*.2)]||0;
+    for(let i=0;i<m;i++)e[i]=Math.max(0,Math.min(1,(e[i]-flo)/Math.max(1e-6,ref-flo)));ENV.set(k,e);return e;}
+  function envAt(l,t){const a=l.ar,s=C.layers.find(q=>q.id===a.src);if(!s||!s.vfile)return 0;const e=ENV.get(key(s,a.band||'bass'));
+    if(!e){const k=key(s,a.band||'bass');if(!BUSY.has(k)){BUSY.add(k);build(s,a.band||'bass').then(()=>{BUSY.delete(k);draw();}).catch(()=>BUSY.delete(k));}return 0;}
+    if(t<s.in||t>=s.out||s.mute)return 0;const spd=window.aeSpd?aeSpd(s):1,st=window.aeVT?aeVT(s,t):(s.vin||0)+(t-s.in)*spd;if(!(st>=0))return 0;
+    const rel=Math.max(.05,Math.min(1,a.rel==null?.25:a.rel)),dec=Math.exp(-1/(FR*rel)),i1=Math.min(e.length-1,Math.floor(st*FR));if(i1<0)return 0;
+    let v=0;for(let i=Math.max(0,i1-Math.ceil(FR*rel*4));i<=i1;i++)v=Math.max(e[i],v*dec);return v;}
+  const _st=state;state=function(l,t){const s=_st.apply(this,arguments);if(!l||!l.ar||!l.ar.src)return s;const k=envAt(l,t);if(!k)return s;const A=(l.ar.amt==null?40:l.ar.amt)/100,p=l.ar.prop||'scale';
+    if(p==='scale')s.sc*=1+A*k;else if(p==='op')s.op=Math.max(0,Math.min(1,s.op*(1-A+A*k)));else if(p==='y')s.y-=A*k*15;else if(p==='x')s.x+=A*k*15;else if(p==='rot')s.rot+=A*k*30;return s;};
+  const _enc=rabyFast.encode;rabyFast.encode=async function(o){const ls=C.layers.filter(l=>l.ar&&l.ar.src);for(const l of ls){const s=C.layers.find(q=>q.id===l.ar.src);if(s&&s.vfile)try{await build(s,l.ar.band||'bass');}catch(e){}}return _enc.apply(this,arguments);};
+  const srcs=()=>C.layers.filter(l=>l.vfile&&(l.type==='audio'||l.vid));
+  async function set(a){const l=a.layer!=null?C.layers.find(q=>q.id===a.layer||q.name===a.layer):sel();if(!l)throw new Error('先選一個圖層');
+    if(a.off){delete l.ar;commit();buildProps();return{off:true};}
+    let s=a.source!=null?C.layers.find(q=>q.id===a.source||q.name===a.source):(l.ar&&C.layers.find(q=>q.id===l.ar.src))||srcs()[0];if(!s||!s.vfile)throw new Error('沒有聲音：先用「＋圖片／影片／音樂」放一首音樂');if(s===l&&l.type==='audio')throw new Error('聲音圖層本身看不到，要選畫面上的圖層');
+    const o=l.ar||{};const ar={src:s.id,prop:['scale','op','y','x','rot'].includes(a.prop)?a.prop:(o.prop||'scale'),amt:a.amount!=null?Math.max(0,Math.min(200,+a.amount)):(o.amt==null?40:o.amt),band:['all','bass','high'].includes(a.band)?a.band:(o.band||'bass'),rel:a.release!=null?Math.max(.05,Math.min(1,+a.release)):(o.rel==null?.25:o.rel)};
+    const e=await build(s,ar.band);l.ar=ar;commit();buildProps();draw();let pk=0;for(let i=1;i<e.length-1;i++)if(e[i]>.6&&e[i]>=e[i-1]&&e[i]>e[i+1])pk++;return{source:s.id,prop:ar.prop,band:ar.band,peaks:pk,seconds:+(e.length/FR).toFixed(2)};}
+  window.aeAudioReact={set,envAt,build};
+  reg('layer.audioReact','跟著音樂動：圖層隨音樂的鼓點／音量變大、跳、閃','layer（圖層 id 或名字，不給＝選取的）, source（聲音或影片圖層，不給＝第一個有聲音的）, prop（scale 大小、op 透明度、y 往上跳、x 左右、rot 旋轉）, amount（強度 0-200，預設 40）, band（bass 低音鼓點、all 全部、high 高音）, release（放開速度秒 0.05-1）, off（true＝停掉）',a=>set(a));
+  const LBL={scale:'變大',op:'閃（透明度）',y:'往上跳',x:'左右晃',rot:'轉一下'},BAND={bass:'低音鼓點',all:'全部聲音',high:'高音（鈸、人聲 S 音）'};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='audio'||l.type==='camera')return;const P=$('#props'),box=el('div');box.className='arBox';const h=el('h4');h.textContent='跟著音樂動';box.append(h);
+    const S=srcs();if(!S.length){const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999)';t.textContent='先放一首音樂（＋圖片／影片／音樂），就能讓這層跟著鼓點跳';box.append(t);}
+    else{const go=async a=>{try{const r=await set({layer:l.id,...a});if(r&&r.peaks!=null)toast(`找到約 ${r.peaks} 個重拍`);}catch(e){toast(e.message);}};
+      const on=el('select');on.append(new Option('不跟音樂',''));Object.entries(LBL).forEach(([v,t])=>on.append(new Option(t,v)));on.value=l.ar?l.ar.prop:'';on.onchange=()=>{on.blur();on.value?go({prop:on.value}):set({layer:l.id,off:true});};box.append(row('跟著',on));
+      if(l.ar){const ss=el('select');S.forEach(q=>ss.append(new Option(q.name||('圖層 '+q.id),q.id)));ss.value=l.ar.src;ss.onchange=()=>{ss.blur();go({source:+ss.value||ss.value});};box.append(row('哪個聲音',ss));
+        const bs=el('select');Object.entries(BAND).forEach(([v,t])=>bs.append(new Option(t,v)));bs.value=l.ar.band;bs.onchange=()=>{bs.blur();go({band:bs.value});};box.append(row('聽',bs));
+        const mk=(k,t,mn,mx,st)=>{const r=el('input');r.type='range';r.min=mn;r.max=mx;r.step=st;r.value=l.ar[k];r.oninput=()=>{l.ar={...l.ar,[k]:+r.value};draw();};r.onchange=()=>{commit();r.blur();};box.append(row(t,r));};mk('amt','強度',0,200,1);mk('rel','放開',.05,1,.05);}}
+    const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/^抖動$/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
