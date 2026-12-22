@@ -216,8 +216,10 @@ const ADJ={
  gm:{n:'漸層對應',p:[['lo','暗部顏色','#1b1464'],['mid','中間顏色','#ff4d8d'],['hi','亮部顏色','#fff3b0']]},
  vib:{n:'自然飽和度',p:[['vib','自然飽和度（先加淡的顏色）',-100,100,0],['sat','飽和度',-100,100,0]]},
  cb:{n:'色彩平衡',p:[['sr','暗部：青 ↔ 紅',-100,100,0],['sg','暗部：洋紅 ↔ 綠',-100,100,0],['sb','暗部：黃 ↔ 藍',-100,100,0],['mr','中間調：青 ↔ 紅',-100,100,0],['mg','中間調：洋紅 ↔ 綠',-100,100,0],['mb','中間調：黃 ↔ 藍',-100,100,0],['hr','亮部：青 ↔ 紅',-100,100,0],['hg','亮部：洋紅 ↔ 綠',-100,100,0],['hb','亮部：黃 ↔ 藍',-100,100,0],['pl','保持明暗','chk',true]]},
+ sc:{n:'選取顏色（只調某一類顏色的油墨）',p:[['abs','絕對（調得比較重）','chk',false]]},
  pf:{n:'相片濾鏡（加一層色調）',p:[['col','濾鏡顏色','#ec8a00'],['den','濃度（%）',0,100,25],['pl','保持明暗','chk',true]]},
  cm:{n:'色版混合器',p:[['rr','紅色輸出：用多少紅',-200,200,100],['rg','紅色輸出：用多少綠',-200,200,0],['rb','紅色輸出：用多少藍',-200,200,0],['gr','綠色輸出：用多少紅',-200,200,0],['gg','綠色輸出：用多少綠',-200,200,100],['gb','綠色輸出：用多少藍',-200,200,0],['br','藍色輸出：用多少紅',-200,200,0],['bg','藍色輸出：用多少綠',-200,200,0],['bb','藍色輸出：用多少藍',-200,200,100],['mono','變黑白（用紅色輸出那排）','chk',false]]}};
+const SC_COLS=[['re','紅色'],['ye','黃色'],['gr','綠色'],['cy','青色'],['bl','藍色'],['ma','洋紅'],['wh','白色'],['ne','中間灰'],['bk','黑色']];
 const adjDef=a=>a.length===3?a[2]:a[2]==='chk'?a[3]:a[4];
 function adjDefaults(k){const p={};ADJ[k].p.forEach(a=>{p[a[0]]=adjDef(a);});return p;}
 function monoCurve(xs,ys){const n=xs.length,d=[],m=[];for(let i=0;i<n-1;i++)d.push((ys[i+1]-ys[i])/(xs[i+1]-xs[i]));m.push(d[0]);for(let i=1;i<n-1;i++)m.push(d[i-1]*d[i]<=0?0:(d[i-1]+d[i])/2);m.push(d[n-2]);
@@ -266,6 +268,14 @@ function adjustCanvas(snap,adj){const W=snap.width,H=snap.height,o=mk(W,H),x=o.g
       if(p.pl){const d2=(r*.299+g*.587+b*.114)-(R*.299+G*.587+B*.114);R+=d2;G+=d2;B+=d2;}d[i]=R;d[i+1]=G;d[i+2]=B;}}
   else if(adj.k==='pf'){const c=hexRgb(p.col),k=p.den/100;for(let i=0;i<N;i+=4){const r=d[i],g=d[i+1],b=d[i+2];let R=r*(1-k)+r*c[0]/255*k*1.6,G=g*(1-k)+g*c[1]/255*k*1.6,B=b*(1-k)+b*c[2]/255*k*1.6;
       if(p.pl){const L0=r*.299+g*.587+b*.114,L1=R*.299+G*.587+B*.114;if(L1>0){const m=L0/L1;R*=m;G*=m;B*=m;}}d[i]=R;d[i+1]=G;d[i+2]=B;}}
+  else if(adj.k==='sc'){/* v118 選取顏色：每一點先算它屬於紅黃綠青藍洋紅／白／中性灰／黑各多少（權重），
+      再照該顏色的 青洋紅黃黑 滑桿改油墨量（油墨＝1−色版值）。相對＝照原本油墨多少按比例增減（沒有油墨的就不變），絕對＝直接加減。 */
+    const V=p.v||{},ab=!!p.abs,cls=SC_COLS.map(c=>(V[c[0]]||[0,0,0,0]).map(x=>(+x||0)/100)),on=cls.map(a=>a.some(x=>x));
+    if(on.some(x=>x))for(let i=0;i<N;i+=4){if(!d[i+3])continue;const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),md=r+g+b-mx-mn;
+      const W=[r===mx&&r>md?mx-md:0,b===mn&&b<md?md-mn:0,g===mx&&g>md?mx-md:0,r===mn&&r<md?md-mn:0,b===mx&&b>md?mx-md:0,g===mn&&g<md?md-mn:0,mn>.5?(mn-.5)*2:0,Math.max(0,1-(Math.abs(mx-.5)+Math.abs(mn-.5))),mx<.5?(.5-mx)*2:0];
+      let I=[1-r,1-g,1-b];const I0=I.slice();
+      for(let k=0;k<9;k++){const w=W[k];if(!w||!on[k])continue;const a=cls[k];for(let c=0;c<3;c++){const s2=a[c]+a[3];if(!s2)continue;I[c]+=ab?w*s2*(s2>0?1-I0[c]:1):w*s2*I0[c];}}
+      d[i]=(1-I[0])*255;d[i+1]=(1-I[1])*255;d[i+2]=(1-I[2])*255;}}
   else if(adj.k==='cm'){for(let i=0;i<N;i+=4){const r=d[i],g=d[i+1],b=d[i+2],R=(p.rr*r+p.rg*g+p.rb*b)/100;if(p.mono){d[i]=d[i+1]=d[i+2]=R;continue;}d[i]=R;d[i+1]=(p.gr*r+p.gg*g+p.gb*b)/100;d[i+2]=(p.br*r+p.bg*g+p.bb*b)/100;}}
   else if(adj.k==='hs'){const H0=p.hue/360,Sa=p.sa/100,L=p.li/100,BD=p.bands&&p.bands.length?p.bands:null;
     if(!BD&&!p.cz){/* v56：最常見的情況（不只調某個顏色）不配置陣列、直接算，快 4 倍以上 */
@@ -542,6 +552,8 @@ function adjSection(P,l){const A=ADJ[l.adj.k];P.append(el('h4','',A.n+'（調整
     P.append(uiBtn('清掉只調某些顏色的設定',()=>{delete pp.bands;commit();buildProps();}));}
   if(l.adj.k==='lv'&&pp.chs){const t=el('p','','這個色階從 PSD 帶進來時，紅、綠、藍各自也有調整，已一起套用。');t.style.cssText='color:var(--mut);font-size:12px;margin:2px 0 6px';P.append(t);
     P.append(uiBtn('清掉紅綠藍各自的調整',()=>{delete pp.chs;commit();buildProps();}));}
+  if(l.adj.k==='sc'){S.scCol=S.scCol||'re';const sel=el('select');SC_COLS.forEach(([k,n])=>{const o=el('option','',n+((pp.v&&pp.v[k]&&pp.v[k].some(x=>x))?' ●':''));o.value=k;sel.append(o);});sel.value=S.scCol;sel.onchange=()=>{S.scCol=sel.value;sel.blur();buildProps();};P.append(uiRow('顏色',sel));
+    const cur=()=>((l.adj.p.v||{})[S.scCol]||[0,0,0,0]);['青','洋紅','黃','黑'].forEach((n,j)=>P.append(uiRow(n,uiRange(l,()=>cur()[j],v=>{const a=cur().slice();a[j]=v;l.adj.p={...l.adj.p,v:{...(l.adj.p.v||{}),[S.scCol]:a}};},-100,100,1))));}
   A.p.forEach(a=>{if(a.length===3)P.append(uiRow(a[1],uiColor(l,()=>l.adj.p[a[0]],v=>l.adj.p[a[0]]=v)));else if(a[2]==='chk')P.append(uiRow('',uiCheck(l,()=>l.adj.p[a[0]],v=>l.adj.p[a[0]]=v,a[1])));else P.append(uiRow(a[1],uiRange(l,()=>l.adj.p[a[0]]??adjDef(a),v=>l.adj.p[a[0]]=v,a[2],a[3],a[5]||1)));});
   const b=el('div','btns');b.append(uiBtn('重設',()=>{l.adj.p=adjDefaults(l.adj.k);commit();buildProps();}),uiBtn(l.amask?'換成目前的選取範圍':'只套用在選取範圍',()=>adjMaskFromSel(l),'先選出範圍；範圍外保持原樣'));
   if(l.amask)b.append(uiBtn('移除範圍限制',()=>{l.amask=null;commit();buildProps();}));P.append(b);
@@ -1166,7 +1178,7 @@ reg('layer.set','改圖層的位置、大小、旋轉、透明度、名稱、顯
 reg('layer.delete','刪除圖層','layer',a=>{const l=cmdLayer(a);S.layers.splice(idxOf(l),1);if(S.sel===l.id)S.sel=null;});
 reg('layer.duplicate','複製圖層','layer',a=>{const l=cmdLayer(a),n=cp(l);n.id=uid++;n.name=l.name+' 複本';n.x+=20;n.y+=20;S.layers.splice(idxOf(l)+1,0,n);S.sel=n.id;});
 
-reg('adjustLayer.add','新增調整圖層（套在下面所有圖層上，不改原圖）','kind（bc 亮度對比、hs 色相飽和度、bw 黑白、inv 反相、lv 色階、cv 曲線、ex 曝光度、tm 色溫、th 臨界值、po 色調分離、gm 漸層對應、vib 自然飽和度、cb 色彩平衡、pf 相片濾鏡、cm 色版混合器）, params（物件，例如 {br:20,ct:10}）, name',a=>{addAdjust(a.kind,a.params,a.name);});
+reg('adjustLayer.add','新增調整圖層（套在下面所有圖層上，不改原圖）','kind（bc 亮度對比、hs 色相飽和度、bw 黑白、inv 反相、lv 色階、cv 曲線、ex 曝光度、tm 色溫、th 臨界值、po 色調分離、gm 漸層對應、vib 自然飽和度、cb 色彩平衡、pf 相片濾鏡、cm 色版混合器、sc 選取顏色（params:{abs,v:{re:[青,洋紅,黃,黑],ye,gr,cy,bl,ma,wh,ne,bk}} 各 -100～100）), params（物件，例如 {br:20,ct:10}）, name',a=>{addAdjust(a.kind,a.params,a.name);});
 reg('adjustLayer.set','改調整圖層的參數','layer, params（物件）, strength（0到1）',a=>{const l=cmdLayer(a);if(l.type!=='adjust')throw new Error('這不是調整圖層');Object.assign(l.adj.p,a.params||{});if(a.strength!=null)l.opacity=num(a.strength,0,1,1);});
 reg('adjustLayer.limitToSelection','讓調整圖層只作用在目前選取範圍','layer',a=>{const l=cmdLayer(a);if(l.type!=='adjust')throw new Error('這不是調整圖層');if(!S.selA)throw new Error('請先選出範圍');l.amask=selToCv();S.selA=null;});
 reg('group.make','把圖層放進新群組','layers（圖層 id 陣列，不填就用目前選取的）, name',a=>{const g=makeGroup(a.layers);if(a.name)g.name=String(a.name).slice(0,40);});
