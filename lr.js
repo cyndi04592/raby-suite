@@ -91,7 +91,7 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
     draw(s,bypass){const f=(n,v)=>gl.uniform1f(U(n),v);f('exp_',s.exp/100);for(const k of['con','hi','sh','wh','bl','temp','tint','vib','sat','clar','sharp','vig','grain','fade'])f(k,s[k]/100);for(const k of['smask','nr','cnr','tex','dz','ldist','lca','pv','ph'])f(k,(s[k]||0)/100);f('bw',s.bw?1:0);f('bypass',bypass?1:0);gl.uniform1fv(U('hs'),s.hs.map(v=>v/100));gl.uniform1fv(U('hl'),s.hl.map(v=>v/100));gl.uniform1fv(U('hh'),(s.hh||D.hh).map(v=>v/100));
       const g=s.cg||D.cg,Z=['sh','mid','hi','gl'];gl.uniform4fv(U('cgh'),Z.map(z=>g[z][0]));gl.uniform4fv(U('cgs'),Z.map(z=>g[z][1]/100));gl.uniform4fv(U('cgl'),Z.map(z=>g[z][2]/100));gl.uniform2f(U('cgb'),g.bal/100,g.blend/100);
       const cm=calMat(s.cal);f('calOn',cm?1:0);if(cm)gl.uniformMatrix3fv(U('calM'),false,cm);
-      const cvk=s.cv?JSON.stringify(s.cv):'';f('cvOn',cvk?1:0);if(cvk&&cvk!==lutKey){lutKey=cvk;const A=curveLut(s.cv.rgb),C=['r','g','b'].map(k=>curveLut(s.cv[k])),b=new Uint8Array(1024);for(let x=0;x<256;x++){const v=A[x];for(let j=0;j<3;j++){const i=Math.min(255,Math.round(v)),fr=v-Math.floor(v);const lo=C[j][Math.floor(v)],hi=C[j][Math.min(255,Math.floor(v)+1)];b[x*4+j]=Math.round(lo+(hi-lo)*fr);}b[x*4+3]=255;}
+      const cv_=window.lrEffCv?lrEffCv(s):s.cv,cvk=cv_?JSON.stringify(cv_):'';f('cvOn',cvk?1:0);if(cvk&&cvk!==lutKey){lutKey=cvk;const A=curveLut(cv_.rgb),C=['r','g','b'].map(k=>curveLut(cv_[k])),b=new Uint8Array(1024);for(let x=0;x<256;x++){const v=A[x];for(let j=0;j<3;j++){const i=Math.min(255,Math.round(v)),fr=v-Math.floor(v);const lo=C[j][Math.floor(v)],hi=C[j][Math.min(255,Math.floor(v)+1)];b[x*4+j]=Math.round(lo+(hi-lo)*fr);}b[x*4+3]=255;}
         gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,b);gl.activeTexture(gl.TEXTURE0);}
       const pc=s.pc;f('pcOn',pc?1:0);f('pcVis',pc&&L.pcVis?1:0);if(pc){f('pcH',pc.h);f('pcS',pc.s);f('pcR',pc.r||30);gl.uniform3f(U('pcD'),(pc.dh||0)/100,(pc.ds||0)/100,(pc.dl||0)/100);}const mk=(s.mk||[]).slice(0,6),n=mk.length;f('mN',n);f('mShow',L.mkShow&&L.mkSel!=null&&L.mkSel<n&&!bypass&&canvas.id==='view'?L.mkSel:-1);f('asp',canvas.width/canvas.height);
       if(n){const A=[],B=[],E=[],F=[],R=[];for(let i=0;i<6;i++){const m=mk[i];if(!m){A.push(0,0,0,0);B.push(0,0,0,0);E.push(0,0,0,0);F.push(0,0,0,0);R.push(0,1);continue;}const a=m.a||{};
@@ -1354,4 +1354,36 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const fmt=$('#expFmt');if(fmt&&fmt.parentNode){const lab=el('label');lab.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0';lab.title='JPG 會帶原本的相機、鏡頭、光圈快門、拍攝時間，加上星等、顏色標籤、關鍵字（Lightroom、相簿 App 看得到）';
     const c=el('input');c.type='checkbox';c.id='expMeta';c.checked=ON;c.onchange=()=>{ON=c.checked;try{localStorage.setItem('raby_lr_meta_exp',ON?'1':'0');}catch(e){}c.blur();};lab.append(c,document.createTextNode('帶拍攝資訊、星等、關鍵字'));const host=fmt.closest('.row,.srow,div')||fmt.parentNode;host.after(lab);}
   reg('export.metadata','匯出 JPG 時要不要帶拍攝資訊（Exif）、星等、顏色標籤、關鍵字（XMP）','on',a=>{ON=a.on!=null?!!a.on:!ON;try{localStorage.setItem('raby_lr_meta_exp',ON?'1':'0');}catch(e){}const c=$('#expMeta');if(c)c.checked=ON;return ON;});
+})();
+/* v184 參數曲線（像 Lightroom 曲線的「區域」：亮部、亮色調、暗色調、陰影四個滑桿＋三個分界）：
+   `s.pcv={hi,li,da,sh（-100～100）,s1,s2,s3（分界 0-255，預設 64／128／192）}`。每一區中間放一個控制點，往上下移（最多約 ±區域寬的 45%），
+   用跟點曲線一樣的單調三次內插（curveLut）做成表，再接上原本的「全部」點曲線（先參數、後點曲線，跟 Lightroom 一樣），
+   合成後取 33 個點當成 rgb 曲線交給著色器（`lrEffCv(s)`，第 94 行用它）；紅綠藍各自的點曲線照舊。 */
+(function(){
+  const DEF={hi:0,li:0,da:0,sh:0,s1:64,s2:128,s3:192};const active=p=>p&&(p.hi||p.li||p.da||p.sh);
+  function paramPts(p){p={...DEF,...p};const s1=clamp(p.s1,10,p.s2-10),s2=clamp(p.s2,s1+10,p.s3-10),s3=clamp(p.s3,s2+10,245),edges=[0,s1,s2,s3,255],amt=[p.sh,p.da,p.li,p.hi];
+    const pts=[[0,0]];for(let i=0;i<4;i++){const c=(edges[i]+edges[i+1])/2,w=edges[i+1]-edges[i];pts.push([c,c+clamp(amt[i],-100,100)/100*w*.45]);}pts.push([255,255]);
+    for(let i=1;i<pts.length;i++)pts[i][1]=Math.max(pts[i][1],pts[i-1][1]+.5);for(let i=pts.length-2;i>=0;i--)pts[i][1]=Math.min(pts[i][1],pts[i+1][1]-.5);pts[0][1]=0;pts[pts.length-1][1]=255;return pts;}
+  function paramLut(p){return curveLut(paramPts(p));}
+  window.lrEffCv=function(s){if(!active(s.pcv))return s.cv;const P=paramLut(s.pcv),R=curveLut(s.cv&&s.cv.rgb),pts=[];for(let x=0;x<=256;x+=8){const xx=Math.min(255,x),v=P[xx],i=Math.floor(v),f=v-i;pts.push([xx,+(R[i]+(R[Math.min(255,i+1)]-R[i])*f).toFixed(2)]);}return{...(s.cv||{}),rgb:pts};};
+  window.lrParamLut=paramLut;
+  reg('develop.paramCurve','參數曲線：用亮部、亮色調、暗色調、陰影四個區域調曲線（不用拉點）','highlights, lights, darks, shadows（-100～100）, split1, split2, split3（分界 0-255，預設 64、128、192）, reset（true）',a=>{const s=need().s;if(a.reset){delete s.pcv;return;}
+    const p={...DEF,...(s.pcv||{})};const M={highlights:'hi',lights:'li',darks:'da',shadows:'sh',split1:'s1',split2:'s2',split3:'s3'};for(const k in M)if(a[k]!=null){const v=+a[k];if(!isFinite(v))throw new Error(k+' 要是數字');p[M[k]]=k.startsWith('split')?clamp(Math.round(v),10,245):clamp(Math.round(v),-100,100);}
+    if(!(p.s1<p.s2&&p.s2<p.s3))throw new Error('分界要由小到大');s.pcv=active(p)||p.s1!==64||p.s2!==128||p.s3!==192?p:undefined;if(!s.pcv)delete s.pcv;});
+  /* 介面：曲線編輯器下面加一組滑桿；畫曲線時多畫一條虛線＝合起來的實際效果 */
+  const ROWS=[['hi','亮部'],['li','亮色調'],['da','暗色調'],['sh','陰影']];let live=null;
+  const _cu=curveUI;curveUI=function(){return addBox(_cu.apply(this,arguments));};function addBox(w){if(!w||w.querySelector('.pcvBox'))return w;const box=el('div','pcvBox');box.style.cssText='margin-top:8px';box.append(el('div','cvLab','區域（參數曲線）'));const rs={};
+    ROWS.forEach(([k,t])=>{const r=el('input');r.type='range';r.min=-100;r.max=100;r.step=1;r.dataset.k=k;const v=el('span','pcvV','0');v.style.cssText='width:34px;text-align:right;font-variant-numeric:tabular-nums';
+      r.oninput=()=>{const p=cur();if(!p)return;p.s.pcv={...DEF,...(p.s.pcv||{}),[k]:+r.value};v.textContent=r.value;render();drawCurve();};r.onchange=()=>{const p=cur();if(p&&!active(p.s.pcv)&&p.s.pcv&&p.s.pcv.s1===64&&p.s.pcv.s2===128&&p.s.pcv.s3===192)delete p.s.pcv;commit();r.blur();};
+      r.ondblclick=()=>{r.value=0;r.oninput();r.onchange();};const row=el('div','pcvRow');row.style.cssText='display:grid;grid-template-columns:56px 1fr 34px;gap:6px;align-items:center;font-size:12px;margin:2px 0';row.append(el('span','',t),r,v);box.append(row);rs[k]=[r,v];});
+    const sp=el('div','pcvSp');sp.style.cssText='display:grid;grid-template-columns:56px 1fr 1fr 1fr;gap:4px;align-items:center;font-size:12px;margin-top:4px';sp.append(el('span','','分界'));
+    ['s1','s2','s3'].forEach(k=>{const r=el('input');r.type='range';r.style.minWidth='0';r.style.width='100%';r.min=10;r.max=245;r.step=1;r.title='拖動改變區域的範圍（點兩下還原）';r.oninput=()=>{const p=cur();if(!p)return;const q={...DEF,...(p.s.pcv||{})};q[k]=+r.value;if(!(q.s1<q.s2&&q.s2<q.s3)){r.value=(p.s.pcv||DEF)[k];return;}p.s.pcv=q;render();drawCurve();};
+      r.onchange=()=>{commit();r.blur();};r.ondblclick=()=>{r.value=DEF[k];r.oninput();r.onchange();};sp.append(r);rs[k]=[r];});
+    const h=el('p','hint','先調區域再調上面的點曲線（兩個會疊在一起，虛線＝合起來的樣子）。點兩下滑桿＝歸零。');box.append(sp,h);w.append(box);live=rs;sync();return w;}
+  document.querySelectorAll('.curve').forEach(addBox);
+  function sync(){if(!live)return;const p=cur(),q={...DEF,...((p&&p.s.pcv)||{})};for(const k in live){const [r,v]=live[k];if(document.activeElement===r)continue;r.value=q[k];if(v)v.textContent=q[k];}try{drawCurve();}catch(e){}}
+  const _su=syncUI;syncUI=function(){const r=_su.apply(this,arguments);sync();return r;};
+  const _dc=drawCurve;drawCurve=function(){const r=_dc.apply(this,arguments);const cv=$('#cvCanvas'),p=cur();if(!cv||!p||!active(p.s.pcv)||cvCh!=='rgb')return r;const x=cv.getContext('2d'),W=cv.width,e=lrEffCv(p.s).rgb,l=curveLut(e);
+    x.save();x.strokeStyle='#ffd166';x.lineWidth=3;x.setLineDash([10,7]);x.beginPath();for(let i=0;i<256;i++){const px=i/255*W,py=W-l[i]/255*W;i?x.lineTo(px,py):x.moveTo(px,py);}x.stroke();
+    const q={...DEF,...p.s.pcv};x.setLineDash([4,6]);x.strokeStyle='#ffffff40';x.lineWidth=2;[q.s1,q.s2,q.s3].forEach(s=>{const px=s/255*W;x.beginPath();x.moveTo(px,0);x.lineTo(px,W);x.stroke();});x.restore();return r;};
 })();
