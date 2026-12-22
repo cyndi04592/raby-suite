@@ -1297,3 +1297,61 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const st=()=>{const box=document.getElementById('mkBox');if(!box)return setTimeout(st,300);new MutationObserver(()=>setTimeout(addRow)).observe(box,{childList:true,subtree:false});addRow();};st();
   const _bm=window.__lr&&window.__lr.buildMk;if(_bm)window.__lr.buildMk=function(){const r=_bm.apply(this,arguments);setTimeout(addRow);return r;};
 })();
+/* v178 顏色標籤、關鍵字、匯出帶拍攝資訊（攝影師整理照片的習慣）：
+   - 標籤：6 紅、7 黃、8 綠、9 藍（再按一次拿掉），紫色用指令／選單；關鍵字：逗號分隔。存在 localStorage `raby-lr-meta`（「檔名|大小」為鍵，跟旗標星等一樣，不放進調整，所以同步、複製調色不會帶到）。
+   - 底片條上方：顏色篩選＋找關鍵字（跟旗標篩選一起作用，格狀檢視也照用 lrVisible）；縮圖下緣有顏色條。
+   - 匯出 JPG：抄原檔的 Exif（相機、鏡頭、光圈快門、拍攝時間），方向改成 1（畫面已經轉正），再加 XMP（星等、標籤、關鍵字，不要的照片星等 -1），Lightroom、Bridge、相簿 App 看得到。 */
+(function(){
+  const KEY='raby-lr-meta';let M={};try{M=JSON.parse(localStorage.getItem(KEY)||'{}');}catch(e){}
+  const idOf=p=>p.name+'|'+(p.file&&p.file.size||'');const get=p=>M[idOf(p)]||{};
+  const put=(p,o)=>{const k=idOf(p),v={...(M[k]||{}),...o};if(!v.c)delete v.c;if(!v.k||!v.k.length)delete v.k;if(Object.keys(v).length)M[k]=v;else delete M[k];};
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(M));}catch(e){toast('瀏覽器存不下了，關鍵字可能沒存到');}};
+  const LAB=[['red','紅','#e5484d','6','Red'],['yellow','黃','#f5c518','7','Yellow'],['green','綠','#30a46c','8','Green'],['blue','藍','#3e7bfa','9','Blue'],['purple','紫','#8e4ec6','','Purple']];
+  const labOf=c=>LAB.find(x=>x[0]===c);
+  L.lab=L.lab||'';L.kw=L.kw||'';
+  const match=p=>{const m=get(p);if(L.lab==='none'&&m.c)return false;if(L.lab&&L.lab!=='none'&&m.c!==L.lab)return false;if(L.kw){const q=L.kw.trim().toLowerCase();if(q&&!(m.k||[]).some(k=>k.toLowerCase().includes(q))&&!p.name.toLowerCase().includes(q))return false;}return true;};
+  const _v=window.lrVisible||(()=>L.photos);window.lrVisible=()=>_v().filter(match);
+  function targets(){return L.sel&&L.sel.size>1?L.photos.filter(p=>L.sel.has(p.id)):L.photos.filter(p=>p.id===L.cur);}
+  function setLabel(list,c,toggle){const all=toggle&&list.every(p=>get(p).c===c);list.forEach(p=>put(p,{c:all?undefined:c||undefined}));save();buildStrip();return all?null:c;}
+  const norm=s=>String(s).split(/[,，、;；\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>x.slice(0,40));
+  function setKw(list,o){list.forEach(p=>{let k=[...(get(p).k||[])];if(o.set)k=norm(o.set);if(o.add)norm(o.add).forEach(x=>{if(!k.includes(x))k.push(x);});if(o.remove){const r=norm(o.remove);k=k.filter(x=>!r.includes(x));}put(p,{k:k.slice(0,50)});});save();buildStrip();}
+  window.lrMeta={get,setLabel,setKw,idOf};
+  /* 篩選列 */
+  const row=el('div');row.id='lrMetaRow';row.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 8px 0;align-items:center;min-width:0';
+  const ls=el('select');ls.id='lrLab';ls.title='只看某個顏色標籤';ls.style.cssText='font-size:12px;flex:1 1 100%;min-width:0';ls.append(new Option('所有顏色',''));LAB.forEach(x=>ls.append(new Option('● '+x[1]+(x[3]?'（'+x[3]+'）':''),x[0])));ls.append(new Option('沒有標籤','none'));ls.value=L.lab;
+  const kw=el('input');kw.id='lrKw';kw.type='search';kw.placeholder='找關鍵字、檔名';kw.style.cssText='font-size:12px;flex:1;min-width:0';kw.value=L.kw;
+  const kb=el('button','','關鍵字…');kb.title='幫選取的照片加關鍵字（多張一起加）';kb.style.cssText='font-size:12px;flex:0 0 auto';
+  const after=()=>{buildStrip();const v=lrVisible();if(v.length&&!v.some(p=>p.id===L.cur)){L.cur=v[0].id;syncUI();render();}};
+  ls.onchange=()=>{L.lab=ls.value;ls.blur();after();};let kt=0;kw.oninput=()=>{clearTimeout(kt);kt=setTimeout(()=>{L.kw=kw.value;after();},200);};kw.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'||e.key==='Escape')kw.blur();};
+  kb.onclick=async()=>{const t=targets();if(!t.length)return toast('先選照片');const cur=t.length===1?(get(t[0]).k||[]).join(', '):'';
+    const v=await rabyAsk(t.length===1?'這張照片的關鍵字（逗號分隔，例如：婚禮, 新娘, 戶外）':'要加給這 '+t.length+' 張的關鍵字（逗號分隔；前面加 - ＝拿掉，例如：-草稿）',cur);if(v==null)return;
+    if(t.length===1)setKw(t,{set:v});else{const ws=norm(v),add=ws.filter(x=>x[0]!=='-'),rm=ws.filter(x=>x[0]==='-').map(x=>x.slice(1));setKw(t,{add:add.join(','),remove:rm.join(',')});}toast('已更新關鍵字');};
+  row.append(ls,kw,kb);const fs=$('#lrFilter');if(fs&&fs.parentNode)fs.after(row);else{const w=$('#stripWrap');if(w)w.insertBefore(row,$('#strip'));}
+  const _bs=buildStrip;buildStrip=function(){_bs.apply(this,arguments);let n=0,any=L.lab||L.kw;document.querySelectorAll('#strip .th').forEach(d=>{const p=L.photos.find(q=>q.id===+d.dataset.id);if(!p)return;const m=get(p);
+      if(any&&!match(p)){d.style.display='none';return;}if(d.style.display!=='none')n++;
+      if(m.c){const lb=labOf(m.c);const b=el('span','lab');b.style.cssText=`position:absolute;left:0;right:0;bottom:0;height:4px;background:${lb?lb[2]:'#888'}`;d.append(b);}
+      if(m.k&&m.k.length)d.title=(d.title?d.title+'\n':'')+'關鍵字：'+m.k.join('、');});
+    if(any&&L.photos.length){const c=$('#count');if(c&&!/篩出/.test(c.textContent))c.textContent+=`（篩出 ${n} 張）`;}};
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||L.cropMode||L.pick)return;if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    const k=e.key;const lb=LAB.find(x=>x[3]===k);if(!lb||!L.photos.length)return;e.preventDefault();e.stopImmediatePropagation();const t=window.__lrSurvey?L.photos.filter(p=>p.id===L.cur):targets();const r=setLabel(t,lb[0],true);toast(r?'標成'+lb[1]+'色':'已拿掉'+lb[1]+'色標籤');},true);
+  reg('photo.label','顏色標籤','ids（不給＝選取的或目前這張）, color（red、yellow、green、blue、purple、none）',a=>{const list=Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):targets();if(!list.length)throw new Error('沒有照片');const c=a.color==='none'||!a.color?'':String(a.color);if(c&&!labOf(c))throw new Error('顏色只能是 red、yellow、green、blue、purple、none');setLabel(list,c,false);return list.length;});
+  reg('photo.keywords','照片關鍵字','ids, set（整個換掉）, add, remove（逗號分隔或陣列）',a=>{const list=Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):targets();if(!list.length)throw new Error('沒有照片');const j=v=>Array.isArray(v)?v.join(','):v;setKw(list,{set:a.set!=null?j(a.set):null,add:a.add!=null?j(a.add):null,remove:a.remove!=null?j(a.remove):null});return list.map(p=>({id:p.id,keywords:get(p).k||[]}));});
+  reg('photo.find','用顏色標籤、關鍵字篩選','label（顏色、none、空白＝全部）, keyword（空白＝全部）',a=>{if(a.label!=null){L.lab=String(a.label||'');ls.value=L.lab;}if(a.keyword!=null){L.kw=String(a.keyword||'');kw.value=L.kw;}after();return lrVisible().map(p=>p.id);});
+  /* 匯出 JPG 帶拍攝資訊和 XMP */
+  let ON=true;try{ON=localStorage.getItem('raby_lr_meta_exp')!=='0';}catch(e){}
+  const u8=s=>new TextEncoder().encode(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  function exifSeg(buf){const d=new Uint8Array(buf);if(d[0]!==0xFF||d[1]!==0xD8)return null;let i=2;while(i+4<d.length&&d[i]===0xFF){const mk=d[i+1],len=d[i+2]<<8|d[i+3];if(mk===0xDA||mk===0xD9)break;
+      if(mk===0xE1&&d[i+4]===0x45&&d[i+5]===0x78&&d[i+6]===0x69&&d[i+7]===0x66&&d[i+8]===0&&d[i+9]===0){const seg=d.slice(i,i+2+len),t=10,le=seg[t]===0x49,r16=o=>le?seg[t+o]|seg[t+o+1]<<8:seg[t+o]<<8|seg[t+o+1],r32=o=>le?(seg[t+o]|seg[t+o+1]<<8|seg[t+o+2]<<16|seg[t+o+3]<<24)>>>0:((seg[t+o]<<24)|seg[t+o+1]<<16|seg[t+o+2]<<8|seg[t+o+3])>>>0;
+        try{const ifd=r32(4),n=r16(ifd);for(let k=0;k<n;k++){const e=ifd+2+k*12;if(r16(e)===0x0112){const o=t+e+8;if(le){seg[o]=1;seg[o+1]=0;}else{seg[o]=0;seg[o+1]=1;}}}}catch(er){}return seg;}
+      i+=2+len;}return null;}
+  function xmpSeg(p){const m=get(p),r=p.rt||{},rating=r.f===-1?-1:(r.st||0),lb=m.c&&labOf(m.c);if(!rating&&!lb&&!(m.k&&m.k.length))return null;
+    const xml=`<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"${rating?` xmp:Rating="${rating}"`:''}${lb?` xmp:Label="${lb[4]}"`:''}>${m.k&&m.k.length?`<dc:subject><rdf:Bag>${m.k.map(k=>`<rdf:li>${esc(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>`:''}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+    const hd=u8('http://ns.adobe.com/xap/1.0/\0'),body=u8(xml),len=2+hd.length+body.length;if(len>65535)return null;const s=new Uint8Array(2+len);s[0]=0xFF;s[1]=0xE1;s[2]=len>>8;s[3]=len&255;s.set(hd,4);s.set(body,4+hd.length);return s;}
+  async function inject(blob,p){const d=new Uint8Array(await blob.arrayBuffer());if(d[0]!==0xFF||d[1]!==0xD8)return blob;let ex=null;try{if(p.file&&/jpe?g$/i.test(p.file.type||p.file.name||''))ex=exifSeg(await p.file.slice(0,262144).arrayBuffer());}catch(e){}const xm=xmpSeg(p);if(!ex&&!xm)return blob;
+    let at=2;if(d[2]===0xFF&&d[3]===0xE0)at=4+(d[4]<<8|d[5]);const parts=[d.subarray(0,at)];if(ex)parts.push(ex);if(xm)parts.push(xm);parts.push(d.subarray(at));return new Blob(parts,{type:'image/jpeg'});}
+  window.lrMetaInject=inject;
+  const _rb=renderBlob;renderBlob=async function(p){const r=await _rb.apply(this,arguments);if(ON&&r&&r.blob&&r.blob.type==='image/jpeg'){try{r.blob=await inject(r.blob,p);}catch(e){}}return r;};
+  const fmt=$('#expFmt');if(fmt&&fmt.parentNode){const lab=el('label');lab.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0';lab.title='JPG 會帶原本的相機、鏡頭、光圈快門、拍攝時間，加上星等、顏色標籤、關鍵字（Lightroom、相簿 App 看得到）';
+    const c=el('input');c.type='checkbox';c.id='expMeta';c.checked=ON;c.onchange=()=>{ON=c.checked;try{localStorage.setItem('raby_lr_meta_exp',ON?'1':'0');}catch(e){}c.blur();};lab.append(c,document.createTextNode('帶拍攝資訊、星等、關鍵字'));const host=fmt.closest('.row,.srow,div')||fmt.parentNode;host.after(lab);}
+  reg('export.metadata','匯出 JPG 時要不要帶拍攝資訊（Exif）、星等、顏色標籤、關鍵字（XMP）','on',a=>{ON=a.on!=null?!!a.on:!ON;try{localStorage.setItem('raby_lr_meta_exp',ON?'1':'0');}catch(e){}const c=$('#expMeta');if(c)c.checked=ON;return ON;});
+})();
