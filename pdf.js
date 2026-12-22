@@ -4742,3 +4742,82 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
     if(a.dry)return{nocommit:true,result:{count:await count(a.find,o)}};const r=await replaceAll(a.find,a.replace,o);if(!r.count)throw new Error('找不到「'+a.find+'」'+(r.vertical?'（只有直排的字，不能改）':''));A._lbl=`取代文字（${r.count} 處）`;if(E.on)setTimeout(()=>drawEditor(true),0);return r;});
   window.pdfReplace={replaceAll,count};
 })();
+/* v357 表單資料匯出／匯入＋一次產生很多份（像「匯出／匯入表單資料」和合併列印，做法自己寫）：
+   填好的值存成 CSV／JSON／XFDF（Acrobat 也讀得懂）；把 XFDF／JSON／CSV 的資料填回來；
+   貼一張表（第一列＝欄位名稱，一列一份），每列填好匯出一份 PDF（可以固定成文字），打包 ZIP。 */
+(function(){
+  const formDocs=()=>[...new Set(A.items.filter(i=>i.src.type==='pdf').map(i=>i.src.page.doc))].filter(d=>formOf(d));
+  const docOf=file=>{const ds=formDocs().filter(d=>!file||d.name===file);if(!ds.length)throw new Error('沒有可以填的表單（要原本就有表單欄位的 PDF；自己做的表單欄位請先匯出再打開）');return ds[0];};
+  const fillable=d=>formOf(d).fields.filter(f=>f.kind!=='push'&&f.kind!=='sig');
+  function values(file){const d=docOf(file),o={};for(const f of fillable(d)){const v=fieldVal(d,f);o[f.name]=f.kind==='check'?!!v:(v==null?'':v);}return{doc:d,values:o};}
+  const csvCell=v=>{v=v===true?'是':v===false?'':String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+  const xesc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+  function toXfdf(d,o){/* 欄位名稱有 . 的照階層寫 */const root={};for(const[k,v]of Object.entries(o)){let n=root;const ps=k.split('.');ps.forEach((p,i)=>{n.k=n.k||{};n.k[p]=n.k[p]||{};n=n.k[p];if(i===ps.length-1)n.v=v;});}
+    const f=d.fields?'':'',w=(n,name,ind)=>{let s=ind+'<field name="'+xesc(name)+'">';if(n.v!==undefined){const fl=fillable(d).find(x=>x.name&&x.name.endsWith(name));let v=n.v;if(v===true)v=(fl&&fl.widgets&&fl.widgets[0]&&fl.widgets[0].on)||'Yes';if(v===false)v='Off';s+='<value>'+xesc(v)+'</value>';}
+      if(n.k)s+='\n'+Object.entries(n.k).map(([k,c])=>w(c,k,ind+'  ')).join('\n')+'\n'+ind;return s+'</field>';};
+    return'<?xml version="1.0" encoding="UTF-8"?>\n<xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve">\n <f href="'+xesc(d.name||'form.pdf')+'"/>\n <fields>\n'+Object.entries(root.k||{}).map(([k,c])=>w(c,k,'  ')).join('\n')+'\n </fields>\n</xfdf>\n';}
+  function parseCsv(t){t=String(t||'').replace(/^\uFEFF/,'');const line=t.split(/\r?\n/)[0]||'',sep=[',','\t',';'].map(s=>[s,line.split(s).length]).sort((a,b)=>b[1]-a[1])[0][0];
+    const rows=[];let row=[],cur='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;continue;}
+      if(c==='"')q=true;else if(c===sep){row.push(cur);cur='';}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(cur);cur='';if(row.some(x=>x!==''))rows.push(row);row=[];}else cur+=c;}
+    row.push(cur);if(row.some(x=>x!==''))rows.push(row);if(rows.length<2)throw new Error('資料至少要兩列：第一列是欄位名稱，下面一列一份');
+    const head=rows[0].map(h=>h.trim());return{head,rows:rows.slice(1).map(r=>{const o={};head.forEach((h,i)=>{if(h)o[h]=(r[i]??'').trim();});return o;})};}
+  function parseXfdf(t){const x=new DOMParser().parseFromString(t,'application/xml');if(x.querySelector('parsererror'))throw new Error('XFDF 格式不對');const o={};
+    const walk=(el,pre)=>{for(const f of el.children){if(f.localName!=='field')continue;const n=(pre?pre+'.':'')+f.getAttribute('name');const v=[...f.children].find(c=>c.localName==='value');if(v)o[n]=v.textContent;walk(f,n);}};
+    const fs=[...x.getElementsByTagName('*')].find(e=>e.localName==='fields');if(!fs)throw new Error('XFDF 裡沒有欄位');walk(fs,'');return o;}
+  /* 把一組值套到表單（寬鬆：勾選認「是／Yes／true／1／打勾」，單選、下拉不分大小寫；找不到的欄位、不合的選項回報不中斷） */
+  function apply(d,vals,o={}){const F=formOf(d),f0=fillsOf(d),miss=[],bad=[];let n=0;
+    for(const[k0,v0]of Object.entries(vals)){const k=String(k0).trim();if(!k||k==='檔名')continue;const f=F.fields.find(x=>x.name===k);if(!f||f.kind==='push'||f.kind==='sig'){miss.push(k);continue;}if(f.ro)continue;
+      const v=v0==null?'':v0;
+      if(f.kind==='check'){f0[k]=v===true||/^(是|yes|true|1|on|y|v|✓|✔|x|打勾|勾)$/i.test(String(v).trim())||(f.widgets[0]&&String(v)===f.widgets[0].on);}
+      else if(f.kind==='radio'){const s=String(v).trim();if(!s){f0[k]='';}else{const w=f.widgets.find(w=>w.on===s)||f.widgets.find(w=>w.on.toLowerCase()===s.toLowerCase());if(!w){bad.push(k+'＝'+s);continue;}f0[k]=w.on;}}
+      else if(f.kind==='combo'||f.kind==='list'){const s=String(v).trim();const p=f.opt.find(p=>p[0]===s||p[1]===s)||f.opt.find(p=>String(p[0]).toLowerCase()===s.toLowerCase()||String(p[1]).toLowerCase()===s.toLowerCase());if(!p&&s&&f.kind==='list'){bad.push(k+'＝'+s);continue;}f0[k]=p?p[0]:s;}
+      else f0[k]=String(v);n++;}
+    if(E.on)renderFormDom(true);return{filled:n,missing:miss,invalid:bad};}
+  function exportData(o={}){const{doc,values:v}=values(o.file),fmt=(o.format||'csv').toLowerCase(),base=(o.name||(doc.name||'表單').replace(/\.pdf$/i,'')+'-資料');let blob,ext;
+    if(fmt==='json'){blob=new Blob([JSON.stringify(v,null,2)],{type:'application/json'});ext='json';}
+    else if(fmt==='xfdf'){blob=new Blob([toXfdf(doc,v)],{type:'application/vnd.adobe.xfdf'});ext='xfdf';}
+    else{const ks=Object.keys(v);blob=new Blob(['\uFEFF'+ks.map(csvCell).join(',')+'\r\n'+ks.map(k=>csvCell(v[k])).join(',')+'\r\n'],{type:'text/csv'});ext='csv';}
+    if(!o.noDownload)download(blob,base+'.'+ext);return{blob,name:base+'.'+ext,fields:Object.keys(v).length,values:v};}
+  async function textOf(a){if(a.text!=null)return String(a.text);if(a.file)return await a.file.text();if(a.url){const r=await fetch(a.url);if(!r.ok)throw new Error('讀不到 '+a.url);return await r.text();}throw new Error('沒有資料');}
+  async function importData(a={}){const t=await textOf(a),s=t.trim();let vals;
+    if(s.startsWith('<'))vals=parseXfdf(s);else if(s.startsWith('{'))vals=JSON.parse(s);else{const c=parseCsv(s),i=Math.max(1,+a.row||1);if(i>c.rows.length)throw new Error('資料只有 '+c.rows.length+' 列');vals=c.rows[i-1];}
+    const d=docOf(a.file);A._lbl='匯入表單資料';const r=apply(d,vals);return r;}
+  function rowsSel(spec,n){if(!spec)return[...Array(n).keys()];const out=new Set();for(const p of String(spec).split(/[,，、\s]+/)){if(!p)continue;const m=p.match(/^(\d+)\s*[-~－]\s*(\d+|end)?$/);if(m){const a=+m[1],b=m[2]&&m[2]!=='end'?+m[2]:n;for(let i=a;i<=b;i++)if(i>=1&&i<=n)out.add(i-1);}else if(+p>=1&&+p<=n)out.add(+p-1);}return[...out].sort((a,b)=>a-b);}
+  const safe=s=>String(s).replace(/[\\/:*?"<>|\r\n]+/g,'_').trim().slice(0,80);
+  async function mailMerge(a={}){const c=parseCsv(await textOf({text:a.csv,url:a.url,file:a.file})),d=docOf(a.fileName),F=formOf(d);
+    const known=new Set(F.fields.map(f=>f.name)),unknown=c.head.filter(h=>h&&h!=='檔名'&&!known.has(h));if(!c.head.some(h=>known.has(h)))throw new Error('資料第一列的名稱跟表單欄位都對不上。表單欄位：'+fillable(d).map(f=>f.name).join('、'));
+    const idx=rowsSel(a.rows,c.rows.length);if(!idx.length)throw new Error('沒有要做的列');if(idx.length>500)throw new Error('一次最多 500 份');
+    const keep=new Map([...A.fills].map(([k,v])=>[k,{...v}])),out=[],used=new Set(),bad=[],prog=a.onProgress||(()=>{});const base=a.name||(d.name||'表單').replace(/\.pdf$/i,'');
+    try{for(let n=0;n<idx.length;n++){const r=c.rows[idx[n]];A.fills=new Map([...keep].map(([k,v])=>[k,{...v}]));const res=apply(d,r);if(res.invalid.length)bad.push('第 '+(idx[n]+1)+' 列：'+res.invalid.join('、'));
+        const{blob}=await makeOutPDF({compress:a.compress||'normal',formFlat:!!a.flatten,password:a.password,lock:a.lock});
+        let nm=safe(r['檔名']||'')||(base+'-'+String(idx[n]+1).padStart(String(c.rows.length).length,'0'));let k=nm,j=2;while(used.has(k))k=nm+'-'+(j++);used.add(k);out.push({name:k+'.pdf',blob});prog((n+1)+'/'+idx.length);await new Promise(r=>setTimeout(r));}}
+    finally{A.fills=keep;if(E.on)renderFormDom(true);}
+    let file;if(out.length===1&&a.zip===false)file=out[0];else if(a.zip===false){if(!a.noDownload)for(const f of out)download(f.blob,f.name);}else{file={name:base+'-'+out.length+'份.zip',blob:await rabyZip(out)};}
+    if(file&&!a.noDownload)download(file.blob,file.name);return{count:out.length,unknown,invalid:bad,files:out.map(f=>f.name),zip:file&&file.name,size:file&&file.blob.size};}
+  /* 介面 */
+  function dlg(){const old=document.querySelector('dialog.fdDlg');if(old)old.remove();let d;try{d=docOf();}catch(e){return toast(e.message);}
+    const D=document.createElement('dialog');D.className='fdDlg';D.style.cssText='width:min(640px,94vw);border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--tx);padding:16px';
+    const names=fillable(d).map(f=>f.name);
+    D.innerHTML=`<h3 style="margin:0 0 8px">表單資料</h3><div style="color:var(--mut);font-size:13px">「${xesc(d.name||'')}」有 ${names.length} 個欄位：${xesc(names.join('、'))}</div>
+      <h4 style="margin:12px 0 4px">存出填好的資料</h4><div><button data-x="csv">CSV（Excel 打得開）</button> <button data-x="json">JSON</button> <button data-x="xfdf">XFDF（Acrobat 匯入用）</button></div>
+      <h4 style="margin:12px 0 4px">填回來</h4><div><button class="fdImp">選 CSV／JSON／XFDF 檔…</button> <span style="color:var(--mut);font-size:12px">CSV 用第一列名稱、第二列的值</span></div>
+      <h4 style="margin:12px 0 4px">一次產生很多份（合併列印）</h4><div style="color:var(--mut);font-size:12px">從 Excel／Google 試算表複製貼上：第一列＝欄位名稱，一列一份；可加一欄「檔名」。勾選框填「是」。</div>
+      <textarea class="fdCsv" rows="6" style="width:100%;box-sizing:border-box;margin-top:4px;font-family:monospace"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><button class="fdHead">填入標題列</button><button class="fdPick">選 CSV 檔…</button><label><input type="checkbox" class="fdFlat" checked> 固定成文字（別人不能再改）</label><span class="fdInfo" style="color:var(--mut);font-size:12px"></span></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="fdClose">關閉</button><button class="fdGo primary">產生 PDF（ZIP）</button></div>`;
+    document.body.append(D);D.showModal();const ta=D.querySelector('.fdCsv'),info=D.querySelector('.fdInfo');ta.value=localStorage.getItem('raby_pdf_merge')||'';
+    const chk=()=>{localStorage.setItem('raby_pdf_merge',ta.value);if(!ta.value.trim()){info.textContent='';return;}try{const c=parseCsv(ta.value),un=c.head.filter(h=>h&&h!=='檔名'&&!names.includes(h));info.textContent=c.rows.length+' 份'+(un.length?'，對不上的欄位：'+un.join('、'):'，欄位都對得上');info.style.color=un.length?'#e5484d':'var(--mut)';}catch(e){info.textContent=e.message;}};ta.oninput=chk;chk();
+    D.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{try{const r=exportData({format:b.dataset.x});toast('已存出 '+r.name);}catch(e){toast(e.message);}});
+    const pick=(acc,cb)=>{const i=document.createElement('input');i.type='file';i.accept=acc;i.onchange=()=>i.files[0]&&cb(i.files[0]);i.click();};
+    D.querySelector('.fdImp').onclick=()=>pick('.csv,.json,.xfdf,.xml,.txt',async f=>{try{const r=await importData({file:f});commit();toast('填了 '+r.filled+' 個欄位'+(r.missing.length?'，表單裡沒有：'+r.missing.join('、'):'')+(r.invalid.length?'，選項不對：'+r.invalid.join('、'):''));}catch(e){toast(e.message);}});
+    D.querySelector('.fdPick').onclick=()=>pick('.csv,.txt,.tsv',async f=>{ta.value=await f.text();chk();});
+    D.querySelector('.fdHead').onclick=()=>{ta.value=names.concat(['檔名']).join(',')+'\n'+(ta.value.split(/\r?\n/).slice(1).join('\n'));chk();};
+    D.querySelector('.fdClose').onclick=()=>D.close();
+    D.querySelector('.fdGo').onclick=async()=>{const b=D.querySelector('.fdGo');b.disabled=true;try{const r=await mailMerge({csv:ta.value,flatten:D.querySelector('.fdFlat').checked,onProgress:m=>b.textContent='產生中 '+m});toast('做好 '+r.count+' 份'+(r.unknown.length?'；對不上的欄位沒填：'+r.unknown.join('、'):'')+(r.invalid.length?'；'+r.invalid.slice(0,3).join('；'):''));D.close();}catch(e){toast(e.message);}finally{b.disabled=false;b.textContent='產生 PDF（ZIP）';}};}
+  window.pdfFormData={values,exportData,importData,mailMerge,parseCsv,parseXfdf,ui:dlg};
+  reg('form.exportData','把填好的表單值存出來（CSV／JSON／XFDF）','format（csv／json／xfdf）, file（檔名，可省略）, name, noDownload',a=>{const r=exportData(a);window.raby.lastResult={name:r.name,fields:r.fields,values:r.values};return'nocommit';});
+  reg('form.importData','把 CSV／JSON／XFDF 的資料填回表單','text 或 url 或 file, row（CSV 第幾份，預設 1）, file（PDF 檔名，可省略）',async a=>{const r=await importData(a);window.raby.lastResult=r;});
+  reg('form.mailMerge','用一張表一次產生很多份填好的 PDF（一列一份）','csv（或 url／file；第一列＝欄位名稱，可加「檔名」欄）, rows（"1-3, 5"）, flatten（true＝固定成文字）, compress, password, lock, name, zip（false＝分開下載）, noDownload',async a=>{const r=await mailMerge(a);window.raby.lastResult=r;return'nocommit';});
+  reg('form.dataPanel','打開表單資料視窗','',()=>{dlg();return'nocommit';});
+  const ref=document.getElementById('bA11y')||document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bFormData';b.textContent='表單資料';b.title='把填好的表單存成 CSV／XFDF、匯入資料，或用一張表一次產生很多份填好的 PDF';b.onclick=dlg;ref.after(b);}
+})();
