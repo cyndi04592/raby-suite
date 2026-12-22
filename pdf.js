@@ -4553,3 +4553,78 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
     const F=await frame(it);return{nocommit:true,result:addStroke(i,a.points.map(p=>mapp(F.inv,+p[0],+p[1])),{color:a.color,width:a.width,merge:a.merge})};});
   window.pdfAddImage=addImage;window.pdfPen={addStroke,PEN};
 })();
+/* v339 留言壓平（像 Acrobat「壓平」／列印時「文件和標記」：把螢光筆、便利貼、圖形、審閱章、文字框、測量等留言的外觀直接畫進頁面內容，
+   別人就不能再改、刪，印出來和每種閱讀器看起來都一樣）。做法：做好的 PDF 重讀，每頁原本的內容不動（Contents 參照照抄、包 q Q），
+   每個有外觀（AP N，有狀態時照 AS）的留言註解另外做成表單物件（原本的 BBox、Matrix、Resources），照 Rect 換算位置畫上去（跟 v27 表單壓平同一套算法），
+   註解拿掉；連結、表單欄位留著；隱藏的不畫；沒有外觀的留言（有些舊檔的便利貼）沒辦法畫，照實算在 skipped。
+   Catalog（書籤、頁碼標籤、附件、圖層、語言、表單…）和文件資訊照抄（頁面參照用 pageMap 對到新頁）。
+   匯出區「留言印在頁面上（壓平）」`#flatAnnOut` → `A.flatAnn`，buildPDF 包一層（opt.flatAnn 時做），所以密碼、CMYK 等匯出也吃得到。 */
+(function(){
+  const KEEP=new Set(['Link','Widget','Popup']);
+  async function flatten(blob,o){o=o||{};const notes=o.notes||'flatten';const doc=await PDFDoc.load(await blob.arrayBuffer(),'flat');const R=v=>doc.res(v);
+    const W=new Writer(),pageMap=new Map(),pagesNum=W.alloc();doc.pages.forEach(pg=>{if(pg.num!=null)pageMap.set(pg.num,W.alloc());});
+    const cp=makeCopier(W,doc,pageMap,null),kids=[];let done=0,skipped=0,removed=0,synthN=0;const kinds={};
+    for(const pg of doc.pages){const nn=pg.num!=null?pageMap.get(pg.num):W.alloc();kids.push(nn);const d=new Map(pg.dict);d.delete('Parent');d.set('Parent',new NewRef(pagesNum));
+      for(const k of['Resources','MediaBox','CropBox','Rotate'])if(!d.has(k)&&pg.inh&&pg.inh[k]!=null)d.set(k,pg.inh[k]);
+      const an=R(d.get('Annots'));const keep=[],gone=new Set(),xo=[];let draw='';
+      if(Array.isArray(an)){for(const ar of an){const a=R(ar);if(!(a instanceof Map)){continue;}const st=R(a.get('Subtype')),t=st instanceof Name?st.s:'';
+          if(KEEP.has(t)){keep.push(ar);continue;}
+          const fl=nnum(R(a.get('F')),0);if(fl&2||fl&32){gone.add(ar instanceof Ref?ar.n:-1);removed++;continue;}
+          if(t==='Text'&&notes==='keep'){keep.push(ar);continue;}if(t==='Text'&&notes==='remove'){gone.add(ar instanceof Ref?ar.n:-1);removed++;continue;}
+          let ap=R(a.get('AP')),n=ap instanceof Map?R(ap.get('N')):null;if(n instanceof Map&&!(n instanceof Stream)){const as=R(a.get('AS'));n=as instanceof Name?R(n.get(as.s)):null;}
+          const rect=narr(doc,a.get('Rect'));if(!rect){skipped++;keep.push(ar);continue;}
+          if(!(n instanceof Stream)){const sy=synth(doc,a,t,rect);if(!sy){skipped++;keep.push(ar);continue;}
+            const xn=W.stream(`/Type /XObject /Subtype /Form /BBox [${rect.map(fx).join(' ')}] /Resources << /ExtGState << /G0 << /BM /Multiply >> /G1 << /ca ${fx(sy.op)} /CA ${fx(sy.op)} >> >> >> /Filter /FlateDecode`,await deflate(enc(sy.ops)));
+            const nm='RabyFA'+(xo.length+1);xo.push([nm,xn]);draw+=`/${nm} Do\n`;done++;synthN++;kinds[t]=(kinds[t]||0)+1;gone.add(ar instanceof Ref?ar.n:-1);continue;}
+          let body;try{body=await decodeStream(n);}catch(e){skipped++;keep.push(ar);continue;}
+          const bb=narr(doc,n.dict.get('BBox'))||[0,0,1,1],fm=narr(doc,n.dict.get('Matrix'))||MID;
+          const pts=[[bb[0],bb[1]],[bb[2],bb[1]],[bb[0],bb[3]],[bb[2],bb[3]]].map(p=>mapp(fm,p[0],p[1])),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),bx0=Math.min(...xs),by0=Math.min(...ys),bw=Math.max(...xs)-bx0||1,bh=Math.max(...ys)-by0||1;
+          const rx0=Math.min(rect[0],rect[2]),ry0=Math.min(rect[1],rect[3]),sx=Math.abs(rect[2]-rect[0])/bw,sy=Math.abs(rect[3]-rect[1])/bh;
+          const dd=['/Type /XObject /Subtype /Form','/BBox ['+bb.map(fx).join(' ')+']'];if(fm!==MID)dd.push('/Matrix ['+fm.map(fx).join(' ')+']');
+          const rs=R(n.dict.get('Resources'));if(rs instanceof Map){const out=[];ser(rs,out,cp.mapRef);dd.push('/Resources '+out.join(''));}
+          const grp=R(n.dict.get('Group'));if(grp instanceof Map){const out=[];ser(grp,out,cp.mapRef);dd.push('/Group '+out.join(''));}
+          dd.push('/Filter /FlateDecode');const xn=W.stream(dd.join(' '),await deflate(body));const nm='RabyFA'+(xo.length+1);xo.push([nm,xn]);
+          draw+=`q ${[sx,0,0,sy,rx0-bx0*sx,ry0-by0*sy].map(fx).join(' ')} cm /${nm} Do Q\n`;done++;kinds[t]=(kinds[t]||0)+1;gone.add(ar instanceof Ref?ar.n:-1);}
+        const k2=keep.filter(ar=>{if(!(ar instanceof Ref))return true;const a=R(ar);if(a instanceof Map&&nameIs(R(a.get('Subtype')),'Popup')){const p=a.get('Parent');if(p instanceof Ref&&gone.has(p.n))return false;}return true;});
+        if(k2.length){/* 留下的註解：拿掉 Popup 的 Parent 指向已壓平的、/P 指回頁面用 pageMap */d.set('Annots',k2);}else d.delete('Annots');}
+      if(xo.length){let res=R(d.get('Resources'));res=res instanceof Map?new Map(res):new Map();let X=R(res.get('XObject'));X=X instanceof Map?new Map(X):new Map();xo.forEach(([nm,xn])=>X.set(nm,new NewRef(xn)));res.set('XObject',X);d.set('Resources',res);
+        let cs=d.get('Contents');const arr=Array.isArray(R(cs))?R(cs):cs?[cs]:[];const q0=W.stream('',enc('q\n')),q1=await zStream(W,'Q\n'+draw);d.set('Contents',[new NewRef(q0),...arr,new NewRef(q1)]);}
+      const out=[];ser(d,out,cp.mapRef);W.set(nn,out);}
+    W.set(pagesNum,[`<< /Type /Pages /Kids [${kids.map(n=>n+' 0 R').join(' ')}] /Count ${kids.length} >>`]);
+    const root=R(doc.trailer.get('Root'));const cat=new Map();if(root instanceof Map)for(const [k,v] of root)if(k!=='Pages')cat.set(k,v);cat.set('Type',new Name('Catalog'));cat.set('Pages',new NewRef(pagesNum));
+    const co=[];ser(cat,co,cp.mapRef);const cn=W.add(co);const info=R(doc.trailer.get('Info'));let inN;if(info instanceof Map){const io=[];ser(info,io,cp.mapRef);inN=W.add(io);}else inN=W.add(['<< /Producer (Raby PDF) >>']);
+    await cp.flush();const b=W.build(cn,inN);for(const k of Object.keys(blob))if(!(k in b))b[k]=blob[k];b.flatAnn={done,skipped,removed,kinds,drawnByUs:synthN};window.__pdfFlatLast=b.flatAnn;return b;}
+  /* 沒有外觀的留言（例如別的程式加的）自己照標準欄位畫：螢光筆／底線／刪除線（QuadPoints）、便利貼圖示、方框、圓圈、線、折線、手寫 */
+  function synth(doc,a,t,rect){const R=v=>doc.res(v),col=narr(doc,a.get('C')),ic=narr(doc,a.get('IC'));const cs=v=>!v||!v.length?null:v.length===1?fx(v[0])+' g':v.length===4?v.map(fx).join(' ')+' k':v.slice(0,3).map(fx).join(' ')+' rg';
+    const CS=v=>{const x=cs(v);return x?x.replace(/ g$/,' G').replace(/ k$/,' K').replace(/ rg$/,' RG'):null;};const op=nnum(R(a.get('CA')),1);
+    const bs=R(a.get('BS'));let w=bs instanceof Map?nnum(R(bs.get('W')),1):1;const bd=narr(doc,a.get('Border'));if(bd&&bd.length>2&&!(bs instanceof Map))w=bd[2];
+    const [x0,y0,x1,y1]=[Math.min(rect[0],rect[2]),Math.min(rect[1],rect[3]),Math.max(rect[0],rect[2]),Math.max(rect[1],rect[3])];let o='';
+    if(/^(Highlight|Underline|StrikeOut|Squiggly)$/.test(t)){const q=narr(doc,a.get('QuadPoints'));const c=col||[1,1,0];if(!q||q.length<8)return null;
+      for(let i=0;i+7<q.length;i+=8){const P=[[q[i],q[i+1]],[q[i+2],q[i+3]],[q[i+4],q[i+5]],[q[i+6],q[i+7]]];
+        if(t==='Highlight')o+=`/G0 gs ${cs(c)} ${P[0].map(fx).join(' ')} m ${P[1].map(fx).join(' ')} l ${P[3].map(fx).join(' ')} l ${P[2].map(fx).join(' ')} l h f\n`;
+        else{const k=t==='StrikeOut'?.45:.1,h=Math.hypot(P[0][0]-P[2][0],P[0][1]-P[2][1]),A2=[P[2][0]+(P[0][0]-P[2][0])*k,P[2][1]+(P[0][1]-P[2][1])*k],B2=[P[3][0]+(P[1][0]-P[3][0])*k,P[3][1]+(P[1][1]-P[3][1])*k];o+=`${CS(c)} ${fx(Math.max(.6,h/14))} w ${A2.map(fx).join(' ')} m ${B2.map(fx).join(' ')} l S\n`;}}
+      return{ops:o,op};}
+    if(t==='Text'){const c=col||[1,.85,.2];return{ops:`q 1 0 0 1 ${fx(x0)} ${fx(y1-18)} cm ${cs(c)} 0.25 0.22 0.1 RG 0.8 w\n${NOTE_OPS}\nQ\n`,op};}
+    const st=c=>(CS(c||[0,0,0]))+' '+fx(w)+' w ';
+    if(t==='Square'||t==='Circle'){if(!col&&!ic)return null;const h=w/2,X0=x0+h,Y0=y0+h,X1=x1-h,Y1=y1-h,fill=ic?cs(ic)+' ':'',paint=ic&&col&&w>0?'B':ic?'f':'S';
+      if(t==='Square')return{ops:`/G1 gs ${fill}${col?st(col):''}${fx(X0)} ${fx(Y0)} ${fx(X1-X0)} ${fx(Y1-Y0)} re ${paint}\n`,op};
+      const cx=(X0+X1)/2,cy=(Y0+Y1)/2,rx=(X1-X0)/2,ry=(Y1-Y0)/2,k=.5523;o=`${fx(cx+rx)} ${fx(cy)} m ${fx(cx+rx)} ${fx(cy+ry*k)} ${fx(cx+rx*k)} ${fx(cy+ry)} ${fx(cx)} ${fx(cy+ry)} c ${fx(cx-rx*k)} ${fx(cy+ry)} ${fx(cx-rx)} ${fx(cy+ry*k)} ${fx(cx-rx)} ${fx(cy)} c ${fx(cx-rx)} ${fx(cy-ry*k)} ${fx(cx-rx*k)} ${fx(cy-ry)} ${fx(cx)} ${fx(cy-ry)} c ${fx(cx+rx*k)} ${fx(cy-ry)} ${fx(cx+rx)} ${fx(cy-ry*k)} ${fx(cx+rx)} ${fx(cy)} c h ${paint}\n`;
+      return{ops:`/G1 gs ${fill}${col?st(col):''}`+o,op};}
+    const line=pts=>pts.length<4?'':`${fx(pts[0])} ${fx(pts[1])} m `+(()=>{let s='';for(let i=2;i+1<pts.length;i+=2)s+=`${fx(pts[i])} ${fx(pts[i+1])} l `;return s;})();
+    if(t==='Line'){const L=narr(doc,a.get('L'));if(!L)return null;return{ops:`/G1 gs 1 J ${st(col)}${line(L)}S\n`,op};}
+    if(t==='PolyLine'||t==='Polygon'){const V=narr(doc,a.get('Vertices'));if(!V)return null;return{ops:`/G1 gs 1 j ${st(col)}${ic&&t==='Polygon'?cs(ic)+' ':''}${line(V)}${t==='Polygon'?(ic?'h B':'h S'):'S'}\n`,op};}
+    if(t==='Ink'){const IL=R(a.get('InkList'));if(!Array.isArray(IL))return null;IL.forEach(s=>{const v=narr(doc,s);if(v)o+=line(v)+'S\n';});return o?{ops:`/G1 gs 1 J 1 j ${st(col)}\n`+o,op}:null;}
+    return null;}
+  window.pdfFlattenAnnots=flatten;
+  const _b=buildPDF;buildPDF=async function(items,opt){window.__pdfFlatLast=null;const r=await _b.apply(this,arguments);if(!opt||!opt.flatAnn)return r;return flatten(r,{notes:opt.flatNotes});};
+  const KN={Highlight:'螢光筆',Underline:'底線',StrikeOut:'刪除線',Text:'便利貼',Square:'方框',Circle:'圓圈',Line:'線',PolyLine:'折線',Polygon:'多邊形',Stamp:'章',FreeText:'文字框',Ink:'手寫'};
+  const say=f=>{if(!f)return'';const p=Object.entries(f.kinds).map(([k,n])=>(KN[k]||k)+' '+n).join('、');return '已把 '+f.done+' 個留言印在頁面上'+(p?'（'+p+'）':'')+(f.skipped?'；'+f.skipped+' 個沒有外觀，照原本留著':'');};
+  reg('export.flattenComments','匯出時把留言、螢光筆、圖形、章、文字框壓平印在頁面上（別人不能再改、刪）','notes（flatten 便利貼圖示也印上去／remove 便利貼拿掉／keep 便利貼留著當留言）, compress, password, name, noDownload',async a=>{a=a||{};if(!A.items.length)throw new Error('還沒有加入任何檔案');
+    const k0=A.flatAnn,n0=A.flatNotes;A.flatAnn=true;A.flatNotes=a.notes||'flatten';try{const{blob}=await makeOutPDF({compress:a.compress||'none',password:a.password||'',lock:!!a.lock,formFlat:!!a.formFlat});
+      if(!a.noDownload)download(blob,(a.name||($('#outName')&&$('#outName').value.trim())||'raby-pdf')+'-壓平-'+stamp()+'.pdf');toast(say(blob.flatAnn||window.__pdfFlatLast)||'已匯出');
+      const fa=blob.flatAnn||window.__pdfFlatLast||{};return{nocommit:true,result:{bytes:blob.size,...fa}};}finally{A.flatAnn=k0;A.flatNotes=n0;}});
+  const C0=CMDS['export.pdf'];if(C0){const run0=C0.run;C0.params+='、flatComments（true＝留言壓平印在頁面上）';C0.run=async a=>{if(!a||!a.flatComments)return run0(a);const k0=A.flatAnn;A.flatAnn=true;try{return await run0({...a,flatComments:undefined});}finally{A.flatAnn=k0;}};}
+  const ex=$('#formFlat'),rowF=ex&&ex.closest('.row');if(rowF){const r=el('div','row');r.innerHTML='<label class="chk" title="螢光筆、便利貼、圖形、審閱章、文字框、測量這些留言直接畫進頁面，收到的人不能再改、刪（連結和表單欄位不會動）"><input type="checkbox" id="flatAnnOut"> 留言印在頁面上（壓平，不能再改）</label>';rowF.after(r);
+    const cb=r.querySelector('input');cb.onchange=()=>{A.flatAnn=cb.checked;A.flatNotes='flatten';};}
+  const _mk=makeOutPDF;makeOutPDF=async function(o){const r=await _mk.apply(this,arguments);if(A.flatAnn&&r&&r.blob&&(r.blob.flatAnn||window.__pdfFlatLast)){const m=say(r.blob.flatAnn||window.__pdfFlatLast);if(m)setTimeout(()=>toast(m),2400);}return r;};
+})();
