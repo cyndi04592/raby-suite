@@ -1962,3 +1962,23 @@ function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=
   reg('path.roundCorners','轉角變圓：把路徑的尖角變成圓弧（矩形就改圓角）','radius（像素）, objects（id 陣列，不給＝選取的；直接選取工具選了錨點就只改那一個）',a=>roundSel(a.radius,a.objects));
   const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(['轉角變圓…','',()=>roundUI()]);
 })();
+/* v122 主要物件（像專業向量軟體的「關鍵物件」）：選了好幾個物件後，再點一下其中一個（不拖曳）＝把它設成主要物件（粗框），
+   之後「互相對齊」都對齊它、它自己不動；「間距一樣」給了數字時也以它為準往兩邊排。再點一次或改選取就取消。 */
+(function(){
+  S.keyObj=null;let pd=null;
+  const unitOf=o=>o?(o.g?'g'+o.g:'o'+o.id):null,keyList=()=>{if(!S.keyObj)return null;const l=selObjs().filter(o=>unitOf(o)===S.keyObj);return l.length?l:null;};
+  svg.addEventListener('pointerdown',e=>{pd=null;if(S.tool!=='select'||e.button!==0||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey)return;let o=null;try{o=hitObj(e,toDoc(e));}catch(er){}
+    if(o&&S.sel.includes(o.id)&&alignUnits(selObjs()).length>1)pd={u:unitOf(o),x:e.clientX,y:e.clientY};},true);
+  addEventListener('pointerup',e=>{const p=pd;pd=null;if(!p||Math.hypot(e.clientX-p.x,e.clientY-p.y)>3)return;setTimeout(()=>{if(alignUnits(selObjs()).length<2)return;S.keyObj=S.keyObj===p.u?null:p.u;render();buildProps();toast(S.keyObj?'已設成主要物件：對齊時其他物件會對齊它':'已取消主要物件');},0);});
+  const _r=drawOverlay;drawOverlay=function(){const r=_r.apply(this,arguments);if(S.keyObj){const l=keyList();if(!l||alignUnits(selObjs()).length<2)S.keyObj=null;else{const b=aabb(l);overlay.append(sv('rect',{x:b.x,y:b.y,width:b.w,height:b.h,fill:'none',stroke:'#31a8ff','stroke-width':3,'vector-effect':'non-scaling-stroke','pointer-events':'none'}));}}return r;};
+  const _al=alignSel;alignSel=function(m,to){const kl=keyList();if(!kl||to==='board')return _al.apply(this,arguments);const ref=aabb(kl),list=selObjs();
+    for(const u of alignUnits(list)){if(unitOf(u[0])===S.keyObj)continue;const b=aabb(u);let dx=0,dy=0;if(m==='l')dx=ref.x-b.x;if(m==='c')dx=ref.x+ref.w/2-(b.x+b.w/2);if(m==='r')dx=ref.x+ref.w-(b.x+b.w);if(m==='t')dy=ref.y-b.y;if(m==='m')dy=ref.y+ref.h/2-(b.y+b.h/2);if(m==='b')dy=ref.y+ref.h-(b.y+b.h);for(const o of u)translate(o,clone(o),dx,dy);}commit();};
+  const _sp=spaceEven;spaceEven=function(ax,gap){const kl=keyList();if(!kl||gap==null||gap==='')return _sp.apply(this,arguments);const k=ax==='h'?'x':'y',s=ax==='h'?'w':'h',g=+gap;
+    const it=alignUnits(selObjs()).map(u=>({u,b:aabb(u)})).sort((p,q)=>p.b[k]-q.b[k]),ki=it.findIndex(t=>unitOf(t.u[0])===S.keyObj);if(ki<0)return _sp.apply(this,arguments);
+    const mv=(t,d)=>{for(const o of t.u)translate(o,clone(o),ax==='h'?d:0,ax==='h'?0:d);};
+    let pos=it[ki].b[k]+it[ki].b[s];for(let i=ki+1;i<it.length;i++){const t=it[i];mv(t,pos+g-t.b[k]);pos+=g+t.b[s];}
+    pos=it[ki].b[k];for(let i=ki-1;i>=0;i--){const t=it[i];mv(t,pos-g-t.b[s]-t.b[k]);pos-=g+t.b[s];}};
+  reg('objects.keyObject','設定主要物件（對齊、間距以它為準）','object（物件 id，要在目前選取裡；不給或 null＝取消）',a=>{if(a.object==null){S.keyObj=null;render();return null;}const o=byId(a.object);if(!o||!S.sel.includes(o.id))throw new Error('主要物件要在目前選取的物件裡');S.keyObj=unitOf(o);render();buildProps();return S.keyObj;});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');if(!P)return;const r=[...P.querySelectorAll('.row,.uiRow,div')].find(d=>d.firstChild&&d.firstChild.textContent==='互相對齊');if(!r)return;
+    const t=el('div','',S.keyObj?'對齊主要物件（藍色粗框，它不會動）。再點一下它取消。':'提示：選好後再點其中一個＝設成主要物件，其他會對齊它。');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';r.after(t);};
+})();
