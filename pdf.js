@@ -705,7 +705,7 @@ async function encryptPDF(blob,userPw,lock){const doc=await PDFDoc.load(await bl
   const upw=te.encode(String(userPw||'').normalize('NFKC')).subarray(0,127),opw=lock?rnd(32):upw;
   const uv=rnd(8),uk=rnd(8),U=cat(await hash2B(upw,uv,new Uint8Array(0),6),uv,uk),UE=await aesEncNoPad(await hash2B(upw,uk,new Uint8Array(0),6),z16,fk);
   const ov=rnd(8),ok=rnd(8),O=cat(await hash2B(opw,ov,U,6),ov,ok),OE=await aesEncNoPad(await hash2B(opw,ok,U,6),z16,fk);
-  const P=lock?(0xFFFFF8C4|0):-4,pb=new Uint8Array(16);new DataView(pb.buffer).setInt32(0,P,true);pb.set([255,255,255,255],4);pb.set(enc('Tadb'),8);pb.set(rnd(4),12);const Perms=await aesEncNoPad(fk,z16,pb);
+  const P=lock?(0xFFFFFAC4|0):-4,pb=new Uint8Array(16);new DataView(pb.buffer).setInt32(0,P,true);pb.set([255,255,255,255],4);pb.set(enc('Tadb'),8);pb.set(rnd(4),12);const Perms=await aesEncNoPad(fk,z16,pb);
   const walk=async v=>{if(v instanceof Str)return new Str(enc(hexOf(await aesEnc(fk,strBytes(v.raw)))));if(Array.isArray(v)){const o=[];for(const x of v)o.push(await walk(x));return o;}
     if(v instanceof Map){const o=new Map();for(const[a,b]of v)o.set(a,await walk(b));return o;}if(v instanceof Stream)return new Stream(await walk(v.dict),await aesEnc(fk,v.data));return v;};
   let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
@@ -891,6 +891,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     }else{const im=it.src;let num=imgObj.get(im);if(!num){let jd=im.jpeg,jw=im.w,jh=im.h;if(cmp){try{const bm=await createImageBitmap(new Blob([im.jpeg],{type:'image/jpeg'})),j=await jpegOf(bm,im.w,im.h,cmp);if(j.data.length<jd.length*.9){jd=j.data;jw=j.w;jh=j.h;}}catch(e){}}num=W.stream(`/Type /XObject /Subtype /Image /Width ${jw} /Height ${jh} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,jd);imgObj.set(im,num);}
       const g=imgGeom(im,opt.img);box=[0,0,g.PW,g.PH];rot=it.rot%360;dict.set('MediaBox',box);resources=new Map([['XObject',new Map([['RabyIm',new NewRef(num)]])],['Font',new Map()],['ExtGState',new Map()]]);
       contents=[new NewRef(W.stream('',enc(`q ${fx(g.dw)} 0 0 ${fx(g.dh)} ${fx((g.PW-g.dw)/2)} ${fx((g.PH-g.dh)/2)} cm /RabyIm Do Q\n`)))];}
+    if(window.pdfPageHook)pdfPageHook(dict,opt,it);
     if(it.crop&&window.cropCalc){box=cropCalc(box,rot,it.crop);dict.set('CropBox',box);}
     let fitT=null;if(it.fit&&window.fitCalc){fitT=fitCalc(box,rot,it.fit);dict.delete('CropBox');dict.set('MediaBox',fitT.box);dict.delete('Annots');}
     let fflat='';if(doc&&(opt.formFlat||fitT)&&formOf(doc)){const r=await flattenWidgets(W,doc,it.src.page,cp,resources,dict,S);fflat=r;}
@@ -1673,10 +1674,10 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,orep:i.orep&&i.orep.length?i.orep:undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,orep:i.orep&&i.orep.length?i.orep:undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,a11y:A.a11y||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
   load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.toc?{toc:x.toc}:{}),...(x.orep?{orep:x.orep}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
-    if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
+    if(s.data.meta)A.meta={...s.data.meta};if(s.data.a11y)A.a11y={...s.data.a11y};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
 /* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
@@ -4216,4 +4217,77 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     document.body.append(d);d.showModal();}
   window.pdfPrintMarks.ui=dlg;
   const ref=document.getElementById('bImpose')||document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bMarks';b.textContent='印刷標記';b.title='加裁切線、對位標記、色彩導表、出血，給印刷廠用';b.className=ref.className;b.onclick=dlg;ref.after(b);}
+})();
+/* v309 無障礙檢查＋朗讀（像 Acrobat 的「輔助工具檢查」和「朗讀」，做法自己寫）。
+   檢查：文件標題、語言、結構標籤（我們匯出的檔沒有標籤，照實講）、每頁有沒有可讀的字（掃描檔）、書籤（20 頁以上）、Tab 順序、表單欄位說明、字能不能正確複製、圖片替代文字。
+   能修的：標題（猜第一頁最大的字）、語言（看字裡中文多不多）、Tab 順序＝照結構（每頁 /Tabs /S），匯出時寫進去（A.a11y）。密碼「只能看和列印」也一律允許輔助工具讀字（P 加 bit 10）。 */
+window.pdfA11y=(function(){
+  if(!A.a11y)A.a11y={lang:'',tabs:false};
+  const _ac=window.pdfAttachCat;window.pdfAttachCat=async function(W,items,opt,hasOl){const a=_ac?await _ac.apply(this,arguments):'';const L=(opt&&opt.a11y&&opt.a11y.lang)||(opt&&opt.a11y?srcLang(items):'');return a+(L&&/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(L)?` /Lang (${L})`:'');};
+  const _ph=window.pdfPageHook;window.pdfPageHook=function(dict,opt,it){if(_ph)_ph.apply(this,arguments);if(opt&&opt.a11y&&opt.a11y.tabs)dict.set('Tabs',new Name('S'));};
+  const pdfItems=()=>A.items.filter(it=>it.src&&it.src.type==='pdf');
+  function srcLang(items){for(const it of items||[]){if(!it.src||it.src.type!=='pdf')continue;const d=it.src.page.doc;try{const root=d.res(d.trailer.get('Root')),l=root instanceof Map?root.get('Lang'):null;const t=l?txtOf(d.res(l)):'';if(t)return t;}catch(e){}}return'';}
+  async function linesOf(it){try{return(await pageLines(it)).lines;}catch(e){return[];}}
+  function guessLang(txt){const t=txt.replace(/\s/g,'');if(!t)return'';const cjk=(t.match(/[\u3400-\u9fff]/g)||[]).length,kana=(t.match(/[\u3040-\u30ff]/g)||[]).length,hang=(t.match(/[\uac00-\ud7af]/g)||[]).length,lat=(t.match(/[A-Za-z]/g)||[]).length;
+    if(kana>t.length*.05)return'ja';if(hang>t.length*.1)return'ko';if(cjk>lat*.3){const simp=(t.match(/[这们来时说个为国会对学发现动经过开进还没样东车长门见问间实头题机关点体电话]/g)||[]).length,trad=(t.match(/[這們來時說個為國會對學發現動經過開進還沒樣東車長門見問間實頭題機關點體電話]/g)||[]).length;return simp>trad?'zh-CN':'zh-TW';}return lat?'en':'';}
+  function guessTitle(L){let best=null;for(const l of L){if(l.inv||l.vert||Math.abs(l.sin)>.05)continue;const t=l.text.trim();if(t.length<2||t.length>80)continue;if(!best||l.size>best.size+.5)best=l;}return best?best.text.trim():'';}
+  async function check(o){o=o||{};const R=[],add=(id,lv,t,fix)=>R.push({id,lv,t,fix:fix||null});const items=A.items;if(!items.length)throw new Error('請先加入檔案');
+    const first=items[0]&&items[0].src&&items[0].src.type==='pdf'?await linesOf(items[0]):[];
+    const T=String(A.meta&&A.meta.title||'').trim();if(T)add('title','ok',`文件標題：「${T}」（閱讀器和瀏覽器分頁會顯示它，不是檔名）`);else add('title','fail','沒有文件標題：螢幕閱讀器會念檔名',{title:guessTitle(first)||(A.files&&A.files[0]&&String(A.files[0].name||'').replace(/\.[^.]+$/,''))||'文件'});
+    /* 每頁可讀的字 */let all='',noText=[],bad=0,imgs=0,pagesDone=0;const lim=Math.min(items.length,+o.maxPages||200);
+    for(let i=0;i<lim;i++){const it=items[i];if(!it.src||it.src.type!=='pdf'){if(!it.src||!it.src.blank)noText.push(i+1);continue;}const L=await linesOf(it);const vis=L.filter(l=>!l.inv);const txt=L.map(l=>l.text).join(' ');all+=txt+' ';if(!txt.trim())noText.push(i+1);
+      bad+=(txt.match(/\uFFFD/g)||[]).length;try{const r=await renderPage(it.src.page,.12,{rot:it.rot,annots:false,collect:true});imgs+=(r.imgs||[]).length;}catch(e){}pagesDone++;if(!vis.length&&L.length)all+='';}
+    const lang=A.a11y.lang||srcLang(items);if(lang)add('lang','ok',`文件語言：${lang}${A.a11y.lang?'':'（沿用原檔）'}（螢幕閱讀器照這個語言發音）`);else add('lang','fail','沒有設定文件語言：螢幕閱讀器可能用錯的語言念',{lang:guessLang(all)||'zh-TW'});
+    if(noText.length)add('text','fail',`${noText.length} 頁沒有可以讀的字（第 ${noText.slice(0,12).join('、')}${noText.length>12?'…':''} 頁），可能是掃描檔或圖片：要先文字辨識，螢幕閱讀器才念得出來`);else add('text','ok','每一頁都有可以讀的字');
+    if(bad)add('uni','warn',`有 ${bad} 個字對不到正確的文字（複製出來或念出來會是亂碼），通常是原檔字型沒有對照表`);else add('uni','ok','字都能正確對到文字（可以複製、念）');
+    const tagged=new Set();for(const it of pdfItems()){const d=it.src.page.doc;if(tagged.has(d))continue;try{const root=d.res(d.trailer.get('Root'));if(root instanceof Map&&root.get('StructTreeRoot'))tagged.add(d);}catch(e){}}
+    add('tags','warn',tagged.size?'原本的檔案有結構標籤（標題、段落、表格、閱讀順序），匯出後標籤會不見：要完整無障礙請保留原檔，或在 Word 用「另存 PDF（含標籤）」重新產生':'沒有結構標籤：螢幕閱讀器照內容順序念，標題、表格、清單分不出來（這裡還不能加標籤，要從 Word 原檔匯出有標籤的 PDF）');
+    if(imgs)add('alt','warn',`有 ${imgs} 張圖片沒有替代文字（替代文字要放在結構標籤裡，這裡還做不到）`);
+    const ol=window.pdfOutlineTree?(()=>{try{return pdfOutlineTree(items,{...A}).length;}catch(e){return 0;}})():0;if(items.length>20&&!ol)add('bm','warn',`有 ${items.length} 頁但沒有書籤：長文件要有書籤才好跳（右邊「書籤」區加，或做目錄頁）`);else add('bm','ok',items.length>20?'有書籤':'頁數不多，不一定要書籤');
+    let nf=0,noTU=0;for(const d of new Set(pdfItems().map(it=>it.src.page.doc))){const f=formOf(d);if(!f)continue;for(const x of f.fields){if(x.ft==='push')continue;nf++;let tu=null;try{const fd=x.ref?d.res(x.ref):null;tu=fd instanceof Map?fd.get('TU'):null;}catch(e){}if(!tu)noTU++;}}
+    for(const it of items)for(const m of it.marks||[])if(m.k==='fld'){nf++;noTU++;}
+    if(nf){if(noTU)add('tu','warn',`${noTU} 個表單欄位沒有說明文字（螢幕閱讀器只會念欄位名稱）`);else add('tu','ok','表單欄位都有說明');}
+    const srcTabs=pdfItems().length&&pdfItems().every(it=>{const t=it.src.page.dict.get('Tabs');return t instanceof Name&&t.s==='S';});if(A.a11y.tabs||srcTabs)add('tabs','ok','Tab 順序：照文件結構'+(A.a11y.tabs?'':'（沿用原檔）'));else add('tabs','warn','沒有設定 Tab 順序（按 Tab 在連結、表單欄位之間跳的順序可能亂跳）',{tabs:true});
+    add('sec','ok','密碼保護不會擋螢幕閱讀器（「只能看和列印」也允許輔助工具讀字）');
+    const sc={fail:0,warn:0,ok:0};R.forEach(x=>{if(sc[x.lv]!=null)sc[x.lv]++;});return{items:R,score:sc,pages:pagesDone,fixable:R.filter(x=>x.fix).length};}
+  function fix(r,which){const done=[];for(const x of r.items){if(!x.fix)continue;if(which&&!which.includes(x.id))continue;if(x.fix.title!=null&&!String(A.meta.title||'').trim()){A.meta={...A.meta,title:x.fix.title};done.push('標題');}if(x.fix.lang){A.a11y={...A.a11y,lang:x.fix.lang};done.push('語言');}if(x.fix.tabs){A.a11y={...A.a11y,tabs:true};done.push('Tab 順序');}}return done;}
+  reg('a11y.check','無障礙檢查：標題、語言、標籤、掃描頁、書籤、Tab 順序、表單說明、亂碼字','maxPages（最多檢查幾頁，預設 200）、show（true＝跳出報告）',async a=>{const r=await check(a||{});if(a&&a.show)show(r);return{nocommit:true,result:r};});
+  reg('a11y.fix','無障礙：把能修的修好（標題、語言、Tab 順序），匯出時寫進檔案','which（["title","lang","tabs"]，不給＝全部）、title、lang（例如 zh-TW、en）',async a=>{a=a||{};const r=await check({});if(a.title)r.items.find(x=>x.id==='title').fix={title:String(a.title)};if(a.lang){const l=r.items.find(x=>x.id==='lang');l.fix={lang:String(a.lang)};if(A.a11y.lang)A.a11y={...A.a11y,lang:String(a.lang)};}
+    const done=fix(r,a.which);return{nocommit:true,result:{fixed:done,title:A.meta.title,lang:A.a11y.lang,tabs:A.a11y.tabs}};});
+  /* 朗讀：照內容順序念（看不見的辨識字也念），用瀏覽器內建的語音 */
+  const RD={on:false,q:[],page:0};
+  async function textOfPage(i){const it=A.items[i];if(!it||!it.src||it.src.type!=='pdf')return'';const L=await linesOf(it);return L.map(l=>l.text.trim()).filter(Boolean).join('\n');}
+  function voices(){try{return speechSynthesis.getVoices().map(v=>({name:v.name,lang:v.lang}));}catch(e){return[];}}
+  async function read(o){o=o||{};stop();const from=Math.max(0,(+o.page||1)-1),to=o.toEnd?A.items.length:from+1;const chunks=[];for(let i=from;i<to;i++){const t=await textOfPage(i);if(t)chunks.push({page:i+1,t});}
+    if(!chunks.length)throw new Error('這幾頁沒有可以念的字（掃描檔要先文字辨识）'.replace('识','識'));RD.on=true;RD.q=chunks;
+    const lang=A.a11y.lang||guessLang(chunks.map(c=>c.t).join(' '))||'zh-TW';if(typeof speechSynthesis==='undefined')return{pages:chunks.map(c=>c.page),chars:chunks.reduce((s,c)=>s+c.t.length,0),spoken:false};
+    const vs=speechSynthesis.getVoices(),v=(o.voice&&vs.find(x=>x.name===o.voice))||vs.find(x=>x.lang&&x.lang.replace('_','-').toLowerCase()===lang.toLowerCase())||vs.find(x=>x.lang&&x.lang.toLowerCase().startsWith(lang.slice(0,2).toLowerCase()));
+    for(const c of chunks)for(const part of c.t.split(/(?<=[。！？.!?\n])/)){const s=part.trim();if(!s)continue;const u=new SpeechSynthesisUtterance(s);u.lang=lang;if(v)u.voice=v;u.rate=Math.max(.5,Math.min(2,+o.rate||1));u.onstart=()=>{RD.page=c.page;const e=document.getElementById('rdNow');if(e)e.textContent=`正在念第 ${c.page} 頁`;};speechSynthesis.speak(u);}
+    return{pages:chunks.map(c=>c.page),chars:chunks.reduce((s,c)=>s+c.t.length,0),lang,voice:v?v.name:'',spoken:true};}
+  function stop(){RD.on=false;try{speechSynthesis.cancel();}catch(e){}const e=document.getElementById('rdNow');if(e)e.textContent='';}
+  reg('read.aloud','朗讀：用電腦的語音念出頁面上的字','page（從第幾頁，預設 1）、toEnd（true＝一直念到最後）、rate（速度 0.5-2）、voice（語音名稱）',async a=>({nocommit:true,result:await read(a||{})}));
+  reg('read.stop','停止朗讀','',()=>{stop();return{nocommit:true,result:true};});
+  reg('read.voices','電腦裡可以用的語音','',()=>({nocommit:true,result:voices()}));
+  reg('read.text','取出某一頁要念的字（照內容順序）','page',async a=>({nocommit:true,result:await textOfPage(Math.max(0,(+(a&&a.page)||1)-1))}));
+  /* 報告視窗 */
+  function show(r){document.querySelectorAll('dialog.a11yDlg').forEach(d=>d.remove());const dl=document.createElement('dialog');dl.className='a11yDlg';dl.style.cssText='max-width:640px;width:92vw;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px';
+    const h=document.createElement('h3');h.textContent=`無障礙檢查：${r.score.fail} 個要修、${r.score.warn} 個提醒、${r.score.ok} 個通過`;h.style.margin='0 0 10px';dl.append(h);
+    const ul=document.createElement('div');const IC={ok:'✅',warn:'⚠️',fail:'❌'};for(const x of r.items){const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-size:13px;line-height:1.5';const ic=document.createElement('span');ic.textContent=IC[x.lv]||'•';const t=document.createElement('span');t.textContent=x.t+(x.fix?(x.fix.title!=null?`（建議：「${x.fix.title}」）`:x.fix.lang?`（建議：${x.fix.lang}）`:''):'');row.append(ic,t);ul.append(row);}dl.append(ul);
+    const bar=document.createElement('div');bar.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap';
+    if(r.fixable){const b=document.createElement('button');b.id='a11yFix';b.className='pri';b.textContent=`修好能修的（${r.fixable} 項）`;b.onclick=async()=>{const done=fix(r);toast(done.length?`已設定：${done.join('、')}，匯出時會寫進檔案`:'沒有要修的');dl.close();dl.remove();try{show(await check({}));}catch(e){}};bar.append(b);}
+    const rd=document.createElement('button');rd.id='a11yRead';rd.textContent='朗讀這份文件…';rd.onclick=()=>{dl.close();dl.remove();readUI();};bar.append(rd);
+    const c=document.createElement('button');c.textContent='關閉';c.onclick=()=>{dl.close();dl.remove();};bar.append(c);dl.append(bar);document.body.append(dl);dl.showModal();}
+  function readUI(){document.querySelectorAll('.rdPan').forEach(d=>d.remove());const p=document.createElement('div');p.className='rdPan';p.style.cssText='position:fixed;right:16px;bottom:16px;z-index:60;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:12px;box-shadow:0 8px 30px #0008;font-size:13px;width:280px';
+    const t=document.createElement('div');t.textContent='朗讀';t.style.cssText='font-weight:600;margin-bottom:8px';p.append(t);
+    const row=(lab,elx)=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:6px;align-items:center;margin:5px 0';const s=document.createElement('span');s.textContent=lab;s.style.minWidth='52px';r.append(s,elx);p.append(r);};
+    const pg=document.createElement('input');pg.type='number';pg.min=1;pg.max=A.items.length;pg.value=Math.max(1,(A.items.findIndex(it=>A.sel.has(it.id))+1)||1);pg.id='rdPage';pg.style.width='64px';row('從第幾頁',pg);
+    const rt=document.createElement('select');rt.id='rdRate';[['.8','慢'],['1','一般'],['1.3','快'],['1.6','很快']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;rt.append(o);});rt.value=localStorage.getItem('raby_pdf_rdrate')||'1';rt.onchange=()=>{localStorage.setItem('raby_pdf_rdrate',rt.value);rt.blur();};row('速度',rt);
+    const vs=document.createElement('select');vs.id='rdVoice';const fillV=()=>{vs.textContent='';const o0=document.createElement('option');o0.value='';o0.textContent='自動（照文件語言）';vs.append(o0);voices().forEach(v=>{const o=document.createElement('option');o.value=v.name;o.textContent=`${v.name}（${v.lang}）`;vs.append(o);});};fillV();try{speechSynthesis.onvoiceschanged=fillV;}catch(e){}vs.style.maxWidth='190px';row('語音',vs);
+    const now=document.createElement('div');now.id='rdNow';now.style.cssText='min-height:18px;opacity:.75;margin:4px 0';p.append(now);
+    const bar=document.createElement('div');bar.style.cssText='display:flex;gap:6px;flex-wrap:wrap';const mk=(id,l,f)=>{const b=document.createElement('button');b.id=id;b.textContent=l;b.onclick=f;bar.append(b);return b;};
+    mk('rdThis','念這一頁',async()=>{try{await read({page:+pg.value,rate:+rt.value,voice:vs.value});}catch(e){toast(e.message);}});mk('rdAll','念到最後',async()=>{try{await read({page:+pg.value,toEnd:true,rate:+rt.value,voice:vs.value});}catch(e){toast(e.message);}});
+    mk('rdStop','停止',()=>stop());mk('rdClose','關閉',()=>{stop();p.remove();});p.append(bar);
+    const hint=document.createElement('div');hint.style.cssText='font-size:11px;opacity:.6;margin-top:6px';hint.textContent='用電腦內建的語音，照字在檔案裡的順序念（多欄排版可能跳著念）。';p.append(hint);document.body.append(p);}
+  const ref=document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bA11y';b.textContent='無障礙檢查';b.title='檢查螢幕閱讀器能不能正確念這份文件，能修的一鍵修好，也可以朗讀';b.onclick=async()=>{try{toast('檢查中…');show(await check({}));}catch(e){toast(e.message);}};ref.after(b);}
+  return{check,fix,read,stop,readUI,guessLang};
 })();
