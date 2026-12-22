@@ -1746,3 +1746,46 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   reg('develop.curvePoint','在照片上的某一點改曲線（像曲線的「在照片上拖曳」）','x, y（照片上的位置 0-1）, delta（往上＝變亮，0-255 的單位）, channel（rgb／r／g／b）',a=>curvePoint(+a.x,+a.y,a.delta,a.channel));
   window.lrHistDrag={histAdjust,curvePoint,ZONES};
 })();
+/* v243 參考照片（像相片管理軟體的「參照檢視」）＋照參考配合曝光和顏色：
+   先把一張調好的照片設成參考（`L.refId`），換到別張時畫面左下角浮一個 `#refPan` 顯示參考照片（照它自己的調整畫出來），
+   下面寫「目前這張跟參考比」：亮多少格（Lab 亮度換算約略的格數）、偏暖／偏冷、偏綠／偏洋紅。
+   「配合參考」＝每張照片輪流二分搜尋曝光（對亮度 L*）、色溫（對 b*）、色調（對 a*）三輪，算的是整張平均（160px），不懂主體，所以參考跟目標的內容差很多時（例如白牆 vs 夜景）會配得怪，要照實講。 */
+(function(){
+  const lab=(r,g,b)=>{const f=v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);};const R=f(r),G=f(g),B=f(b);let X=(R*.4124+G*.3576+B*.1805)/.95047,Y=R*.2126+G*.7152+B*.0722,Z=(R*.0193+G*.1192+B*.9505)/1.08883;
+    const h=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;const fx=h(X),fy=h(Y),fz=h(Z);return[116*fy-16,500*(fx-fy),200*(fy-fz)];};
+  async function meanLab(p,s,side=160){if(window.brushPreload)await brushPreload(s);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)throw new Error('這台電腦的瀏覽器不能做調色預覽');
+    const src=geom(p,s,side);GX.upload(src);GX.draw(s,false);const c=document.createElement('canvas');c.width=src.width;c.height=src.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(GX.canvas,0,0,c.width,c.height);
+    const d=x.getImageData(0,0,c.width,c.height).data;let L=0,A=0,B=0,n=0,LA=0,n2=0;for(let i=0;i<d.length;i+=4){const q=lab(d[i],d[i+1],d[i+2]);L+=q[0];/* 顏色只看沒有爆掉、沒有死黑的地方 */if(q[0]>4&&q[0]<97){A+=q[1];B+=q[2];n2++;}n++;}
+    return[L/n,n2?A/n2:0,n2?B/n2:0];}
+  const ev=(a,b)=>{/* L* 差換成約略的格數：Y 比例的 log2 */const y=v=>v>8?Math.pow((v+16)/116,3):v/903.3;return Math.log2(Math.max(1e-4,y(a))/Math.max(1e-4,y(b)));};
+  async function bs(p,s,key,goal,idx,lo,hi,steps=9){const f=async v=>{s[key]=v;return (await meanLab(p,s))[idx];};const flo=await f(lo),fhi=await f(hi),up=fhi>=flo;
+    for(let k=0;k<steps;k++){const m=(lo+hi)/2,v=await f(m);if((v<goal)===up)lo=m;else hi=m;}s[key]=Math.round((lo+hi)/2);return s[key];}
+  async function matchRef(ids,refId,o={}){const ref=L.photos.find(p=>p.id===(refId!=null?+refId:L.refId));if(!ref)throw new Error('先設一張參考照片');
+    const list=(ids&&ids.length?ids.map(Number):(L.sel&&L.sel.length>1?[...L.sel]:[L.cur])).map(id=>L.photos.find(p=>p.id===id)).filter(p=>p&&p!==ref);if(!list.length)throw new Error('先換到要配合的照片（或多選幾張），參考照片自己不用配');
+    const g=await meanLab(ref,ref.s),out=[];
+    for(const p of list){const s=cps(p.s),from={exp:s.exp||0,temp:s.temp||0,tint:s.tint||0};
+      for(let r=0;r<(o.color===false?1:3);r++){await bs(p,s,'exp',g[0],0,-300,300);if(o.color===false)break;await bs(p,s,'temp',g[2],2,-100,100,8);await bs(p,s,'tint',g[1],1,-100,100,8);}
+      const got=await meanLab(p,s);p.s.exp=s.exp;if(o.color!==false){p.s.temp=s.temp;p.s.tint=s.tint;}
+      out.push({id:p.id,name:p.name,from,to:{exp:p.s.exp,temp:p.s.temp,tint:p.s.tint},diff:{L:+(got[0]-g[0]).toFixed(1),a:+(got[1]-g[1]).toFixed(1),b:+(got[2]-g[2]).toFixed(1)}});}
+    commit();buildStrip();syncUI();render();upd(true);return{ref:ref.name,goal:g.map(v=>+v.toFixed(1)),photos:out};}
+  let pan=null,refKey='',statT=0;
+  function panel(){if(pan)return pan;pan=el('div','refPan');pan.id='refPan';pan.style.cssText='position:absolute;left:10px;bottom:10px;z-index:30;width:30%;min-width:180px;max-width:420px;background:rgba(18,19,22,.92);border:1px solid #444;border-radius:12px;padding:8px;color:#eee;font-size:12px;box-shadow:0 6px 24px #0008';
+    pan.innerHTML='<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><b style="flex:1" class="rpN">參考照片</b><select class="rpSz"><option value="22">小</option><option value="30" selected>中</option><option value="45">大</option></select><button class="rpX" title="關閉參考照片">✕</button></div><canvas class="rpC" style="width:100%;border-radius:6px;display:block;background:#000"></canvas><div class="rpS" style="margin:6px 0;line-height:1.5"></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="rpM">配合參考（曝光＋顏色）</button><button class="rpE">只配曝光</button></div>';
+    pan.querySelector('.rpX').onclick=()=>setRef(null);pan.querySelector('.rpSz').onchange=e=>{pan.style.width=e.target.value+'%';e.target.blur();};
+    const go=async c=>{try{toast('配合中…');const r=await matchRef(null,null,{color:c});const p=r.photos[0];toast(r.photos.length>1?`已配合 ${r.photos.length} 張`:`曝光 ${p.to.exp}、色溫 ${p.to.temp}、色調 ${p.to.tint}`);}catch(e){toast(e.message);}};
+    pan.querySelector('.rpM').onclick=()=>go(true);pan.querySelector('.rpE').onclick=()=>go(false);$('#stage').append(pan);return pan;}
+  async function upd(force){const ref=L.photos.find(p=>p.id===L.refId);if(!ref||L.cur===L.refId){if(pan)pan.style.display='none';return;}const P=panel();P.style.display='';
+    const k=ref.id+'|'+JSON.stringify(ref.s);if(force||k!==refKey){refKey=k;P.querySelector('.rpN').textContent='參考：'+ref.name;const src=geom(ref,ref.s,800);if(!GX)GX=makeGL(document.createElement('canvas'));GX.upload(src);GX.draw(ref.s,false);const c=P.querySelector('.rpC');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);}
+    const p=cur();if(!p)return;const [a,b]=await Promise.all([meanLab(ref,ref.s),meanLab(p,p.s)]);const e=ev(b[0],a[0]),db=b[2]-a[2],da=b[1]-a[1];
+    const t=[Math.abs(e)<.1?'亮度差不多':`比參考${e>0?'亮':'暗'} ${Math.abs(e).toFixed(1)} 格`,Math.abs(db)<1.5?'冷暖差不多':`偏${db>0?'暖（黃）':'冷（藍）'} ${Math.abs(db).toFixed(1)}`,Math.abs(da)<1.5?'':`偏${da>0?'洋紅':'綠'} ${Math.abs(da).toFixed(1)}`].filter(Boolean);
+    P.querySelector('.rpS').textContent='目前這張：'+t.join('，');P.dataset.ev=e.toFixed(2);P.dataset.db=db.toFixed(2);P.dataset.da=da.toFixed(2);}
+  function setRef(id){L.refId=id==null?null:+id;if(L.refId==null&&pan){pan.remove();pan=null;}refKey='';upd(true);const b=$('#bRef');if(b)b.classList.toggle('on',L.refId!=null);}
+  const _r=render;render=function(){const r=_r.apply(this,arguments);if(L.refId!=null){clearTimeout(statT);statT=setTimeout(()=>upd(false).catch(()=>{}),350);}return r;};
+  reg('view.reference','設定參考照片：之後換到別張時，畫面左下角會顯示參考照片和「比參考亮／暗、偏暖／冷」','id（照片 id；不給＝目前這張；null 或 off:true＝關掉）',a=>{if(a.off||a.id===null)setRef(null);else{const id=a.id!=null?+a.id:L.cur;if(!L.photos.some(p=>p.id===id))throw new Error('找不到這張照片');setRef(id);}return{ref:L.refId};});
+  reg('develop.matchReference','照參考照片配合曝光（和色溫色調）：輪流試算讓整張平均亮度、冷暖、綠洋紅跟參考一樣','ids（不給＝多選的或目前這張）, ref（參考照片 id，不給＝已設的參考）, color（false＝只配曝光）',a=>matchRef(a.ids,a.ref,{color:a.color}));
+  const anchor=document.getElementById('bMatchExp')||document.getElementById('bSync');if(anchor){const b=el('button','','參考照片');b.id='bRef';b.title='把目前這張設成參考照片，換到別張時可以對照、一鍵配合曝光和顏色（Shift+R）';
+    b.onclick=async()=>{if(!cur())return toast('請先加入照片');if(L.refId==null){setRef(L.cur);toast('已設成參考照片：換到別張就會在左下角對照');return;}
+      const v=await rabyChoose('參考照片',[['set','把目前這張設成參考','換掉原本的參考'],['off','關掉參考照片','']]);if(v==='set'){setRef(L.cur);toast('已設成參考照片');}else if(v==='off')setRef(null);};anchor.after(b);}
+  document.addEventListener('keydown',e=>{if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&(e.key==='R'||e.key==='r')&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')){if(!cur())return;e.preventDefault();e.stopImmediatePropagation();setRef(L.refId===L.cur?null:L.cur);toast(L.refId!=null?'已設成參考照片':'關掉參考照片');}},true);
+  window.lrRef={meanLab,matchRef,setRef,upd};
+})();
