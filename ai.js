@@ -3110,3 +3110,99 @@ var aiInShape=(function(){
   window.aiPuppetUI=ui;
   const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('自由扭曲'));m[1].splice(i>=0?i+1:m[1].length,0,['操控彎曲（釘釘子拖彎）…','',()=>ui()]);}
 })();
+
+/* v289 路徑工具組（像專業向量軟體的「增加錨點／移除錨點／反轉路徑方向」和平滑工具）
+   增加錨點＝每段曲線在中間（t=0.5）用 de Casteljau 切開，形狀完全不變。
+   移除錨點（保留形狀）＝把前後兩段併成一段：兩端把手方向不變，長度用最小平方法讓新曲線最貼近原本那兩段。
+   平滑工具＝在路徑上刷過的地方把取樣點做幾輪拉普拉斯平滑，再用 fitNodes 重畫（刷過的地方錨點會變少、抖動消失）。 */
+(function(){
+  const bez=(a,b,t)=>{const m=1-t;return{x:m*m*m*a.x+3*m*m*t*a.ox+3*m*t*t*b.ix+t*t*t*b.x,y:m*m*m*a.y+3*m*m*t*a.oy+3*m*t*t*b.iy+t*t*t*b.y};};
+  const segs=s=>s.closed?s.nodes.length:s.nodes.length-1;
+  function targets(ids){const l=ids&&ids.length?ids.map(byId).filter(Boolean):selObjs();return l.filter(o=>['path','rect','ellipse'].includes(o.type)&&!o.isMask&&!Lk(o));}
+  function asPath(o){if(o.type==='path')return o;const p=toPath(o);const i=S.objs.indexOf(o);if(i>=0)S.objs[i]=p;return p;}
+  // 增加錨點
+  function addAnchors(o){o=asPath(o);let n=0;o.subs=o.subs.map(s=>{const N0=s.nodes,out=[],k=segs(s);
+    for(let i=0;i<N0.length;i++){const a={...N0[i]};out.push(a);if(i>=k)continue;const b=N0[(i+1)%N0.length];
+      const P0=[a.x,a.y],P1=[a.ox,a.oy],P2=[b.ix,b.iy],P3=[b.x,b.y],mid=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2];
+      const Q0=mid(P0,P1),Q1=mid(P1,P2),Q2=mid(P2,P3),R0=mid(Q0,Q1),R1=mid(Q1,Q2),X=mid(R0,R1);
+      a.ox=Q0[0];a.oy=Q0[1];out.push({x:X[0],y:X[1],ix:R0[0],iy:R0[1],ox:R1[0],oy:R1[1],t:'s',_nb:R2(Q2)});n++;}
+    // 下一個錨點的 in 把手換成切開後的
+    for(let i=0;i<out.length;i++)if(out[i]._nb){const nx=out[(i+1)%out.length];nx.ix=out[i]._nb[0];nx.iy=out[i]._nb[1];delete out[i]._nb;}
+    return{...s,nodes:out};});return{o,n};}
+  const R2=p=>[p[0],p[1]];
+  // 移除錨點（保留形狀）
+  function removeAnchor(o,si,ni){o=asPath(o);const s=o.subs[si];if(!s)throw new Error('找不到這條路徑');const nd=s.nodes,L=nd.length;if(ni<0||ni>=L)throw new Error('找不到這個錨點');
+    if(L<=2||(s.closed&&L<=3)){throw new Error('錨點太少，不能再拿掉');}
+    if(!s.closed&&(ni===0||ni===L-1)){nd.splice(ni,1);const e=ni===0?nd[0]:nd[nd.length-1];if(ni===0){e.ix=e.x;e.iy=e.y;}else{e.ox=e.x;e.oy=e.y;}return o;}
+    const a=nd[(ni-1+L)%L],b=nd[ni],c=nd[(ni+1)%L];
+    // 原本兩段的取樣（依弧長大概分配 t）
+    const pts=[];for(let j=0;j<=24;j++)pts.push(bez(a,b,j/24));for(let j=1;j<=24;j++)pts.push(bez(b,c,j/24));
+    let len=[0];for(let i=1;i<pts.length;i++)len.push(len[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y));const T=len.map(v=>v/(len[len.length-1]||1));
+    let t1=[a.ox-a.x,a.oy-a.y];if(Math.hypot(...t1)<1e-6)t1=[b.x-a.x,b.y-a.y];let t2=[c.ix-c.x,c.iy-c.y];if(Math.hypot(...t2)<1e-6)t2=[b.x-c.x,b.y-c.y];
+    const nz=v=>{const l=Math.hypot(v[0],v[1])||1;return[v[0]/l,v[1]/l];};t1=nz(t1);t2=nz(t2);
+    // Schneider generateBezier：解 α1、α2
+    const solve=()=>{let C00=0,C01=0,C11=0,X0=0,X1=0;pts.forEach((p,i)=>{const t=T[i],m=1-t,B0=m*m*m,B1=3*m*m*t,B2=3*m*t*t,B3=t*t*t;const A1=[t1[0]*B1,t1[1]*B1],A2=[t2[0]*B2,t2[1]*B2];
+      C00+=A1[0]*A1[0]+A1[1]*A1[1];C01+=A1[0]*A2[0]+A1[1]*A2[1];C11+=A2[0]*A2[0]+A2[1]*A2[1];const tx=p.x-(a.x*(B0+B1)+c.x*(B2+B3)),ty=p.y-(a.y*(B0+B1)+c.y*(B2+B3));X0+=A1[0]*tx+A1[1]*ty;X1+=A2[0]*tx+A2[1]*ty;});
+    const det=C00*C11-C01*C01,d=Math.hypot(c.x-a.x,c.y-a.y);let al1=det?(X0*C11-X1*C01)/det:d/3,al2=det?(C00*X1-C01*X0)/det:d/3;if(!(al1>1e-3)||!(al2>1e-3)){al1=al2=d/3;}
+      return[al1,al2];};
+    let AL=solve();for(let r=0;r<6;r++){const A={x:a.x,y:a.y,ox:a.x+t1[0]*AL[0],oy:a.y+t1[1]*AL[0]},Cn={x:c.x,y:c.y,ix:c.x+t2[0]*AL[1],iy:c.y+t2[1]*AL[1]};
+      // Newton：每個取樣點找新曲線上最近的 t
+      pts.forEach((p,i)=>{let t=T[i];for(let k=0;k<3;k++){const m=1-t,q=bez(A,Cn,t),d1x=3*(m*m*(A.ox-A.x)+2*m*t*(Cn.ix-A.ox)+t*t*(Cn.x-Cn.ix)),d1y=3*(m*m*(A.oy-A.y)+2*m*t*(Cn.iy-A.oy)+t*t*(Cn.y-Cn.iy)),
+        d2x=6*(m*(Cn.ix-2*A.ox+A.x)+t*(Cn.x-2*Cn.ix+A.ox)),d2y=6*(m*(Cn.iy-2*A.oy+A.y)+t*(Cn.y-2*Cn.iy+A.oy)),nu=(q.x-p.x)*d1x+(q.y-p.y)*d1y,de=d1x*d1x+d1y*d1y+(q.x-p.x)*d2x+(q.y-p.y)*d2y;if(Math.abs(de)<1e-9)break;t=Math.min(1,Math.max(0,t-nu/de));}T[i]=t;});
+      AL=solve();}
+    const al1=AL[0],al2=AL[1];
+    a.ox=a.x+t1[0]*al1;a.oy=a.y+t1[1]*al1;c.ix=c.x+t2[0]*al2;c.iy=c.y+t2[1]*al2;nd.splice(ni,1);return o;}
+  // 反轉方向
+  function reverse(o){o=asPath(o);o.subs=o.subs.map(s=>{let n=s.nodes.map(q=>({...q,ix:q.ox,iy:q.oy,ox:q.ix,oy:q.iy})).reverse();if(s.closed&&n.length)n=[n[n.length-1],...n.slice(0,-1)];return{...s,nodes:n};});return o;}
+  // 平滑
+  function sampleSub(s){const n=s.nodes,out=[],k=segs(s);for(let i=0;i<k;i++){const a=n[i],b=n[(i+1)%n.length];const L=Math.hypot(a.ox-a.x,a.oy-a.y)+Math.hypot(b.ix-a.ox,b.iy-a.oy)+Math.hypot(b.x-b.ix,b.y-b.iy);const m=Math.max(2,Math.min(300,Math.ceil(L/1.5)));for(let j=0;j<m;j++)out.push(bez(a,b,j/m));}
+    if(!s.closed&&n.length)out.push({x:n[n.length-1].x,y:n[n.length-1].y});return out;}
+  function fitOpen(pts,tol,deg){const back=pts.slice(1,-1).reverse(),nd=fitNodes(pts.concat(back),tol,deg);if(nd.length<2)return null;const st=pts[0],en=pts[pts.length-1];
+    let i0=0,b=1e18;nd.forEach((q,i)=>{const d=Math.hypot(q.x-st.x,q.y-st.y);if(d<b){b=d;i0=i;}});const r=nd.slice(i0).concat(nd.slice(0,i0));let i1=1,b1=1e18;r.forEach((q,i)=>{if(!i)return;const d=Math.hypot(q.x-en.x,q.y-en.y);if(d<b1){b1=d;i1=i;}});
+    const out=r.slice(0,i1+1).map(q=>({...q}));out[0]={...out[0],x:st.x,y:st.y,ix:st.x,iy:st.y,t:'c'};const L=out[out.length-1];Object.assign(L,{x:en.x,y:en.y,ox:en.x,oy:en.y,t:'c'});return out.length>=2?out:null;}
+  function smooth(o,brush,rad,str){o=asPath(o);let hit=0;
+    o.subs=o.subs.map(s=>{const p=sampleSub(s);if(p.length<4)return s;const w=p.map(q=>{let m=0;for(const b of brush){const d=Math.hypot(q.x-b.x,q.y-b.y);if(d<rad)m=Math.max(m,1-d/rad);}return Math.min(1,m*1.6);});
+      if(!w.some(v=>v>0))return s;hit++;const n=p.length,cl=s.closed;
+      // 沿著路徑做高斯平均（σ＝筆刷半徑的一部分，照強度），刷到的點往平均值拉
+      const sg=Math.max(1.5,rad*(.08+.32*str/100)),hw=Math.ceil(2.5*sg/1.5),c=p.map(q=>({...q}));
+      for(let i=0;i<n;i++){if(!w[i])continue;if(!cl&&(i===0||i===n-1))continue;let sx=0,sy=0,sw=0;for(let j=-hw;j<=hw;j++){let k=i+j;if(cl)k=(k%n+n)%n;else if(k<0||k>=n)continue;const g=Math.exp(-(j*j*2.25)/(2*sg*sg));sx+=c[k].x*g;sy+=c[k].y*g;sw+=g;}
+        const pin=cl?1:Math.min(1,i/hw,(n-1-i)/hw);p[i].x+=(sx/sw-p[i].x)*w[i]*pin;p[i].y+=(sy/sw-p[i].y)*w[i]*pin;}
+      const tol=Math.max(.35,rad*.02*(.5+str/100)),nd=cl?fitNodes(p,tol,55):fitOpen(p,tol,55);return nd&&nd.length>=2?{...s,nodes:nd}:s;});
+    return{o,hit};}
+  const count=o=>(o.subs||[]).reduce((a,s)=>a+s.nodes.length,0);
+  window.aiPathTools={addAnchors,removeAnchor,reverse,smooth};
+  reg('path.addAnchors','增加錨點：每段中間加一個錨點（形狀不變）','objects（id 陣列，不給＝選取的）',a=>{const l=targets(a.objects);if(!l.length)throw new Error('先選路徑、矩形或圓形');let n=0;l.forEach(o=>n+=addAnchors(o).n);S._lbl='增加錨點';return{added:n};});
+  reg('path.removeAnchor','移除錨點但保留形狀（前後兩段併成一段，曲線盡量貼近原本）','object（不給＝正在編輯的）, sub（第幾條子路徑，從 0）, index（第幾個錨點，從 0；不給＝直接選取工具選的那個）',a=>{
+    const o=byId(a.object!=null?a.object:S.edit)||selObjs()[0];if(!o)throw new Error('先用直接選取工具（A）點一個錨點');let si=a.sub,ni=a.index;if(ni==null){if(!S.node||o.id!==S.edit)throw new Error('先用直接選取工具（A）點一個錨點');si=S.node.si;ni=S.node.ni;}
+    removeAnchor(o,+si||0,+ni);S.node=null;S._lbl='移除錨點';return{anchors:count(byId(o.id))};});
+  reg('path.reverse','反轉路徑方向（箭頭、沿路徑文字、寬度點會換到另一頭）','objects',a=>{const l=targets(a.objects);if(!l.length)throw new Error('先選路徑');l.forEach(reverse);S._lbl='反轉路徑方向';return{count:l.length};});
+  reg('path.smooth','平滑：把刷過那段路徑的抖動抹平（錨點會變少）','object（不給＝選取的第一個路徑）, points（[[x,y]] 畫布座標，刷過的位置；不給＝整條）, radius（筆刷半徑畫布像素，預設 20）, strength（0-100，預設 50）',a=>{
+    const o=a.object!=null?byId(a.object):targets()[0];if(!o||!['path','rect','ellipse'].includes(o.type))throw new Error('先選要平滑的路徑');const before=count(o.type==='path'?o:toPath(o));
+    let br=a.points&&a.points.length?a.points.map(p=>({x:+p[0],y:+p[1]})):null,rad=+a.radius||20;if(!br){const b=aabb([o]);br=[{x:b.x+b.w/2,y:b.y+b.h/2}];rad=Math.hypot(b.w,b.h);}
+    const r=smooth(o,br,rad,a.strength==null?50:+a.strength);if(!r.hit)throw new Error('刷過的地方沒有碰到這條路徑');S._lbl='平滑路徑';return{before,after:count(r.o)};});
+  /* 平滑工具 */
+  const SM={r:+localStorage.getItem('raby_ai_smr')||20,s:+localStorage.getItem('raby_ai_sms')||50};
+  const ic='<path d="M3 14c3-1 4-6 7-6s4 4 7 3"/><path d="M12 3l3 3-5 5H7V8z" stroke-width="1.3"/>';
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="shaper"]')||tb.querySelector('button[data-t="pencil"]'));
+  if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>平滑</span>';
+    b.dataset.t='smooth';b.title='平滑：選好路徑後在上面刷，抖動的線會變順、錨點變少（[ ] 改大小）';b.setAttribute('aria-label',b.title);b.onclick=()=>setTool('smooth');after?after.after(b):tb.append(b);}
+  Object.assign(LABEL,{smooth:'平滑'});Object.assign(HINTS,{smooth:'先選路徑，在上面來回刷：抖的地方會變順（[ ] 改筆刷大小，Alt＋[ ] 改強度）'});
+  let D=null,ring=null;
+  function showRing(e){if(S.tool!=='smooth'){ring&&ring.remove();ring=null;return;}if(!ring){ring=document.createElement('div');ring.className='smRing';ring.style.cssText='position:fixed;pointer-events:none;border:1.5px solid #4da3ff;border-radius:50%;z-index:40;box-shadow:0 0 0 1px #0006';document.body.append(ring);}
+    const d=SM.r*S.zoom*2;Object.assign(ring.style,{width:d+'px',height:d+'px',left:(e.clientX-d/2)+'px',top:(e.clientY-d/2)+'px'});}
+  svg.addEventListener('pointermove',e=>{showRing(e);if(!D)return;e.stopImmediatePropagation();const p=toDoc(e);const q=D.pts[D.pts.length-1];if(Math.hypot(p.x-q.x,p.y-q.y)<SM.r*.25)return;D.pts.push(p);},true);
+  svg.addEventListener('pointerleave',()=>{ring&&ring.remove();ring=null;});
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='smooth'||e.button!==0||spaceDown||e.ctrlKey||e.metaKey)return;e.stopImmediatePropagation();const l=targets();if(!l.length){toast('先用選取工具選一條路徑，再換平滑工具刷');return;}
+    svg.setPointerCapture(e.pointerId);D={pts:[toDoc(e)],ids:l.map(o=>o.id)};},true);
+  svg.addEventListener('pointerup',e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;let n=0,bf=0,af=0;
+    for(const id of d.ids){const o=byId(id);if(!o)continue;bf+=count(o.type==='path'?o:toPath(o));const r=smooth(o,d.pts,SM.r,SM.s);if(r.hit){n++;af+=count(r.o);}else af+=count(r.o);}
+    if(!n){toast('刷的地方沒有碰到選取的路徑');render();return;}S._lbl='平滑路徑';commit();buildProps&&buildProps();toast('錨點 '+bf+' → '+af);},true);
+  addEventListener('keydown',e=>{if(S.tool!=='smooth')return;const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))return;
+    if(e.key==='['||e.key===']'){e.preventDefault();e.stopImmediatePropagation();const up=e.key===']';if(e.altKey){SM.s=clamp(SM.s+(up?10:-10),0,100);localStorage.setItem('raby_ai_sms',SM.s);toast('平滑強度 '+SM.s);}else{SM.r=clamp(Math.round(SM.r*(up?1.25:.8)),3,400);localStorage.setItem('raby_ai_smr',SM.r);toast('筆刷 '+SM.r);}}},true);
+  /* 選單 */
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(null,['增加錨點（每段中間加一個）','',()=>{runCmd('path.addAnchors',{});commit();}],
+    ['移除錨點（保留形狀）','-',()=>{runCmd('path.removeAnchor',{});commit();}],['反轉路徑方向','',()=>{runCmd('path.reverse',{});commit();}],['平滑工具（刷過的地方變順）','',()=>setTool('smooth')]);
+  // 直接選取工具選了錨點時按 -（減號）＝移除錨點保留形狀
+  addEventListener('keydown',e=>{if(e.key!=='-'||e.ctrlKey||e.metaKey||e.altKey)return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(S.tool!=='direct'||!S.node||!byId(S.edit))return;
+    e.preventDefault();e.stopImmediatePropagation();try{runCmd('path.removeAnchor',{});commit();toast('已移除錨點（形狀盡量不變）');}catch(er){toast(er.message);}},true);
+})();
