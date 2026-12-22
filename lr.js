@@ -1335,7 +1335,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   function setLabel(list,c,toggle){const all=toggle&&list.every(p=>get(p).c===c);list.forEach(p=>put(p,{c:all?undefined:c||undefined}));save();buildStrip();return all?null:c;}
   const norm=s=>String(s).split(/[,，、;；\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>x.slice(0,40));
   function setKw(list,o){list.forEach(p=>{let k=[...(get(p).k||[])];if(o.set)k=norm(o.set);if(o.add)norm(o.add).forEach(x=>{if(!k.includes(x))k.push(x);});if(o.remove){const r=norm(o.remove);k=k.filter(x=>!r.includes(x));}put(p,{k:k.slice(0,50)});});save();buildStrip();}
-  window.lrMeta={get,setLabel,setKw,idOf};
+  window.lrMeta={get,setLabel,setKw,idOf,put:(p,o)=>{put(p,o);save();}};
   /* 篩選列 */
   const row=el('div');row.id='lrMetaRow';row.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 8px 0;align-items:center;min-width:0';
   const ls=el('select');ls.id='lrLab';ls.title='只看某個顏色標籤';ls.style.cssText='font-size:12px;flex:1 1 100%;min-width:0';ls.append(new Option('所有顏色',''));LAB.forEach(x=>ls.append(new Option('● '+x[1]+(x[3]?'（'+x[3]+'）':''),x[0])));ls.append(new Option('沒有標籤','none'));ls.value=L.lab;
@@ -1364,8 +1364,9 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
       if(mk===0xE1&&d[i+4]===0x45&&d[i+5]===0x78&&d[i+6]===0x69&&d[i+7]===0x66&&d[i+8]===0&&d[i+9]===0){const seg=d.slice(i,i+2+len),t=10,le=seg[t]===0x49,r16=o=>le?seg[t+o]|seg[t+o+1]<<8:seg[t+o]<<8|seg[t+o+1],r32=o=>le?(seg[t+o]|seg[t+o+1]<<8|seg[t+o+2]<<16|seg[t+o+3]<<24)>>>0:((seg[t+o]<<24)|seg[t+o+1]<<16|seg[t+o+2]<<8|seg[t+o+3])>>>0;
         try{const ifd=r32(4),n=r16(ifd);for(let k=0;k<n;k++){const e=ifd+2+k*12;if(r16(e)===0x0112){const o=t+e+8;if(le){seg[o]=1;seg[o+1]=0;}else{seg[o]=0;seg[o+1]=1;}}}}catch(er){}return seg;}
       i+=2+len;}return null;}
-  function xmpSeg(p){const m=get(p),r=p.rt||{},rating=r.f===-1?-1:(r.st||0),lb=m.c&&labOf(m.c);if(!rating&&!lb&&!(m.k&&m.k.length))return null;
-    const xml=`<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"${rating?` xmp:Rating="${rating}"`:''}${lb?` xmp:Label="${lb[4]}"`:''}>${m.k&&m.k.length?`<dc:subject><rdf:Bag>${m.k.map(k=>`<rdf:li>${esc(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>`:''}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+  function xmpSeg(p){const m=get(p),r=p.rt||{},rating=r.f===-1?-1:(r.st||0),lb=m.c&&labOf(m.c),X=(window.lrMetaExtra&&lrMetaExtra(p))||{};if(!rating&&!lb&&!(m.k&&m.k.length)&&!X.title&&!X.desc&&!X.creator&&!X.rights)return null;
+    const alt=(t,v)=>v?`<dc:${t}><rdf:Alt><rdf:li xml:lang="x-default">${esc(v)}</rdf:li></rdf:Alt></dc:${t}>`:'';
+    const xml=`<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmpRights="http://ns.adobe.com/xap/1.0/rights/"${rating?` xmp:Rating="${rating}"`:''}${lb?` xmp:Label="${lb[4]}"`:''}${X.rights?' xmpRights:Marked="True"':''}${X.url?` xmpRights:WebStatement="${esc(X.url)}"`:''}>${m.k&&m.k.length?`<dc:subject><rdf:Bag>${m.k.map(k=>`<rdf:li>${esc(k)}</rdf:li>`).join('')}</rdf:Bag></dc:subject>`:''}${alt('title',X.title)}${alt('description',X.desc)}${X.creator?`<dc:creator><rdf:Seq><rdf:li>${esc(X.creator)}</rdf:li></rdf:Seq></dc:creator>`:''}${alt('rights',X.rights)}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
     const hd=u8('http://ns.adobe.com/xap/1.0/\0'),body=u8(xml),len=2+hd.length+body.length;if(len>65535)return null;const s=new Uint8Array(2+len);s[0]=0xFF;s[1]=0xE1;s[2]=len>>8;s[3]=len&255;s.set(hd,4);s.set(body,4+hd.length);return s;}
   async function inject(blob,p){const d=new Uint8Array(await blob.arrayBuffer());if(d[0]!==0xFF||d[1]!==0xD8)return blob;let ex=null;try{if(p.file&&/jpe?g$/i.test(p.file.type||p.file.name||''))ex=exifSeg(await p.file.slice(0,262144).arrayBuffer());}catch(e){}const xm=xmpSeg(p);if(!ex&&!xm)return blob;
     let at=2;if(d[2]===0xFF&&d[3]===0xE0)at=4+(d[4]<<8|d[5]);const parts=[d.subarray(0,at)];if(ex)parts.push(ex);if(xm)parts.push(xm);parts.push(d.subarray(at));return new Blob(parts,{type:'image/jpeg'});}
@@ -2218,4 +2219,61 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
     if(ac==='list')return{nocommit:true,result:all().map(p=>({name:p.name,built:!!p.built,fmt:p.v.fmt,side:p.v.side,size:p.v.size&&p.v.size.mode}))};
     if(ac==='apply')return{nocommit:true,result:apply(a.name)};if(ac==='save')return{nocommit:true,result:save(a.name)};if(ac==='delete')return{nocommit:true,result:del(a.name)};throw new Error('action 要是 apply、save、delete、list');});
   reg('export.withPresets','用一組或好幾組匯出預設一次匯出（每組一個資料夾，ZIP）','names（預設名稱陣列）, ids（照片 id，不給＝選取的或全部）, noDownload',async a=>{a=a||{};const r=await exportWith(Array.isArray(a.names)?a.names:[a.names||a.name],{ids:a.ids,noDownload:a.noDownload});if(r.blobs)delete r.blobs;return{nocommit:true,result:r};});
+})();
+
+/* v302 照片資訊（標題、說明）、版權範本、匯出批次改名（像 Lightroom 的「中繼資料」面板＋檔名範本）：
+   標題／說明存在 v178 的 `raby-lr-meta`（t、d，跟星等關鍵字一樣不放進調整）；版權範本 localStorage `raby_lr_copy`={on,creator,rights,url}；
+   匯出 JPG 時寫進 XMP（dc:title、dc:description、dc:creator、dc:rights、xmpRights:Marked、WebStatement），Windows 檔案內容、Lightroom、相簿 App 都看得到。
+   改名範本 localStorage `raby_lr_rename`={on,tpl,start,digits}，代換 {檔名}{序號}{日期}{時間}{相機}{星等}{標題}{作者}，包 lrName（v105）。 */
+(function(){
+  const LS=(k,d)=>{try{return{...d,...JSON.parse(localStorage.getItem(k)||'{}')};}catch(e){return{...d};}},SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
+  let CP=LS('raby_lr_copy',{on:false,creator:'',rights:'© {年} ',url:''}),RN=LS('raby_lr_rename',{on:false,tpl:'{日期}-{序號}',start:1,digits:3});
+  const M=()=>window.lrMeta;const get=p=>M()?M().get(p):{};
+  const yr=()=>String(new Date().getFullYear());const fill=s=>String(s||'').replace(/\{年\}/g,yr()).trim();
+  window.lrMetaExtra=p=>{const m=get(p),o={title:m.t||'',desc:m.d||''};if(CP.on){o.creator=fill(CP.creator);o.rights=fill(CP.rights);o.url=fill(CP.url);}return o;};
+  function targets(ids){if(Array.isArray(ids))return ids.map(i=>L.photos.find(p=>p.id===+i)).filter(Boolean);return L.sel&&L.sel.size>1?L.photos.filter(p=>L.sel.has(p.id)):L.photos.filter(p=>p.id===L.cur);}
+  function setMeta(list,o){if(!list.length)throw new Error('沒有選照片');list.forEach(p=>{const v={};if(o.title!=null)v.t=String(o.title).slice(0,200)||undefined;if(o.caption!=null)v.d=String(o.caption).slice(0,2000)||undefined;M().put(p,v);});return list.length;}
+  const pad=(n,d)=>String(n).padStart(Math.max(0,d|0),'0');
+  function dateOf(p){const s=p.exif&&(p.exif.DateTimeOriginal||p.exif.time||p.exif.date);const m=s&&String(s).match(/(\d{4})[:\-/](\d\d)[:\-/](\d\d)[ T](\d\d):(\d\d):(\d\d)/);if(m)return m.slice(1);
+    const d=new Date(p.file&&p.file.lastModified||Date.now());return[d.getFullYear(),pad(d.getMonth()+1,2),pad(d.getDate(),2),pad(d.getHours(),2),pad(d.getMinutes(),2),pad(d.getSeconds(),2)].map(String);}
+  const camOf=p=>{const e=p.exif||{};const k=Object.keys(e).find(k=>/^model$/i.test(k));return k?String(e[k]).trim():'';};
+  const clean=s=>String(s).replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'_').replace(/\s+/g,' ').trim().slice(0,120);
+  function nameOf(p,idx,o){o=o||RN;const d=dateOf(p),m=get(p),r=p.rt||{};const base=String(p.name||'photo').replace(/\.[^.]+$/,'');
+    let s=String(o.tpl||'{檔名}').replace(/\{檔名\}/g,base).replace(/\{序號\}/g,pad((+o.start||1)+idx,+o.digits||0)).replace(/\{日期\}/g,d[0]+d[1]+d[2]).replace(/\{時間\}/g,d[3]+d[4]+d[5])
+      .replace(/\{相機\}/g,camOf(p)).replace(/\{星等\}/g,r.st?r.st+'星':'').replace(/\{標題\}/g,m.t||'').replace(/\{作者\}/g,fill(CP.creator));s=clean(s).replace(/([-_.])(?:\s*[-_.])+/g,'$1').replace(/^[-_ .]+|[-_ .]+$/g,'');return s||base;}
+  const idxOf=p=>{const v=(window.lrVisible?lrVisible():L.photos);let i=v.indexOf(p);if(i<0)i=L.photos.indexOf(p);return Math.max(0,i);};
+  const _ln=window.lrName;window.lrName=function(p,ext){if(!RN.on)return _ln?_ln.apply(this,arguments):p.name+'-調色.'+ext;return nameOf(p,idxOf(p))+'.'+ext;};
+  /* 匯出前先讀拍攝日期（改名範本用到 {日期}{時間}{相機} 時） */
+  const _rb=renderBlob;renderBlob=async function(p){if(RN.on&&/\{(日期|時間|相機)\}/.test(RN.tpl)&&p&&p.exif===undefined&&p.file&&window.lrExif){try{p.exif=await lrExif.readExif(p.file);}catch(e){p.exif=null;}}return _rb.apply(this,arguments);};
+  window.lrInfo={setMeta,nameOf,get copyright(){return{...CP};},get rename(){return{...RN};}};
+  reg('photo.metadata','照片標題、說明（匯出 JPG 時寫進檔案）','ids（不給＝選取的或目前這張）, title, caption',a=>setMeta(targets(a.ids),a||{}));
+  reg('photo.metadataGet','看照片的標題、說明','id',a=>{const p=a&&a.id!=null?L.photos.find(x=>x.id===+a.id):L.photos.find(x=>x.id===L.cur);if(!p)throw new Error('沒有這張照片');const m=get(p);return{nocommit:true,result:{title:m.t||'',caption:m.d||'',keywords:m.k||[]}};});
+  reg('metadata.copyright','版權範本：匯出 JPG 時自動寫上作者、版權、網址（{年}＝今年）','on, creator, rights, url',a=>{a=a||{};if(a.on!=null)CP.on=!!a.on;['creator','rights','url'].forEach(k=>{if(a[k]!=null)CP[k]=String(a[k]).slice(0,200);});if(a.creator!=null&&a.on==null)CP.on=true;SV('raby_lr_copy',CP);return{nocommit:true,result:{...CP}};});
+  reg('export.rename','匯出時用範本改檔名','on, template（{檔名}{序號}{日期}{時間}{相機}{星等}{標題}{作者}）, start, digits；回傳前 3 張的檔名',a=>{a=a||{};if(a.template!=null){RN.tpl=String(a.template).slice(0,120);if(a.on==null)RN.on=true;}if(a.on!=null)RN.on=!!a.on;if(a.start!=null)RN.start=Math.max(0,Math.round(+a.start)||0);if(a.digits!=null)RN.digits=Math.max(0,Math.min(6,Math.round(+a.digits)||0));SV('raby_lr_rename',RN);
+    const v=(window.lrVisible?lrVisible():L.photos).slice(0,3);return{nocommit:true,result:{...RN,preview:v.map((p,i)=>nameOf(p,i))}};});
+  /* 介面 */
+  async function dlg(){const list=targets();if(!list.length)return toast('先選照片');document.querySelector('.mdDlg')?.remove();const d=document.createElement('dialog');d.className='mdDlg';d.style.cssText='width:min(460px,94vw);background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r4,14px);padding:16px';
+    const same=k=>{const vs=[...new Set(list.map(p=>get(p)[k]||''))];return vs.length===1?vs[0]:null;};const t0=same('t'),d0=same('d');
+    d.innerHTML=`<h3 style="margin:0 0 8px">照片資訊${list.length>1?`（${list.length} 張）`:''}</h3>
+      <label style="display:grid;gap:4px;margin:6px 0">標題<input id="mdT" maxlength="200"></label><label style="display:grid;gap:4px;margin:6px 0">說明<textarea id="mdD" rows="3" maxlength="2000"></textarea></label>
+      <h4 style="margin:12px 0 4px">版權範本（所有照片）</h4><label><input type="checkbox" id="mdCp"> 匯出時寫上作者和版權</label>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 8px;align-items:center;margin-top:6px"><span>作者</span><input id="mdCr"><span>版權</span><input id="mdRt" placeholder="© {年} 你的名字"><span>網址</span><input id="mdUrl" placeholder="https://…"></div>
+      <h4 style="margin:12px 0 4px">匯出時改檔名</h4><label><input type="checkbox" id="mdRn"> 用範本改名</label>
+      <div style="display:flex;gap:6px;margin-top:6px"><input id="mdTpl" style="flex:1"><label>起始 <input id="mdSt" type="number" style="width:56px"></label><label>位數 <input id="mdDg" type="number" min="0" max="6" style="width:44px"></label></div>
+      <div id="mdTok" style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0"></div><div id="mdPrev" class="hint" style="opacity:.8;font-size:12px"></div>
+      <p class="hint" style="font-size:12px;opacity:.7">標題、說明、版權只寫進 JPG（PNG、TIFF、WebP 不帶）。檔名不能用 \\ / : * ? " < > |，會換成 _。</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button id="mdNo">取消</button><button id="mdOk" class="pri">好</button></div>`;
+    document.body.append(d);const $d=s=>d.querySelector(s);$d('#mdT').value=t0??'';$d('#mdT').placeholder=t0==null?'（每張不一樣，不改就留空）':'';$d('#mdD').value=d0??'';$d('#mdD').placeholder=d0==null?'（每張不一樣，不改就留空）':'';
+    $d('#mdCp').checked=CP.on;$d('#mdCr').value=CP.creator;$d('#mdRt').value=CP.rights;$d('#mdUrl').value=CP.url;$d('#mdRn').checked=RN.on;$d('#mdTpl').value=RN.tpl;$d('#mdSt').value=RN.start;$d('#mdDg').value=RN.digits;
+    ['{檔名}','{序號}','{日期}','{時間}','{相機}','{星等}','{標題}','{作者}'].forEach(tk=>{const b=document.createElement('button');b.textContent=tk;b.style.fontSize='12px';b.onclick=()=>{const i=$d('#mdTpl');const p=i.selectionStart??i.value.length;i.value=i.value.slice(0,p)+tk+i.value.slice(i.selectionEnd??p);i.focus();prev();};$d('#mdTok').append(b);});
+    const prev=()=>{const o={tpl:$d('#mdTpl').value,start:+$d('#mdSt').value||0,digits:+$d('#mdDg').value||0};const v=(window.lrVisible?lrVisible():L.photos).slice(0,3);$d('#mdPrev').textContent='例如：'+v.map((p,i)=>nameOf(p,i,o)+'.jpg').join('、');};
+    ['#mdTpl','#mdSt','#mdDg'].forEach(s=>$d(s).oninput=prev);prev();
+    $d('#mdNo').onclick=()=>{d.close();d.remove();};
+    $d('#mdOk').onclick=()=>{const o={};const T=$d('#mdT').value,D=$d('#mdD').value;if(t0!=null||T)o.title=T;if(d0!=null||D)o.caption=D;if(Object.keys(o).length)setMeta(list,o);
+      CMDS['metadata.copyright'].run({on:$d('#mdCp').checked,creator:$d('#mdCr').value,rights:$d('#mdRt').value,url:$d('#mdUrl').value});
+      CMDS['export.rename'].run({on:$d('#mdRn').checked,template:$d('#mdTpl').value,start:$d('#mdSt').value,digits:$d('#mdDg').value});d.close();d.remove();toast('已存照片資訊'+(RN.on?'，匯出會用範本改名':''));};
+    d.showModal();setTimeout(()=>$d('#mdT').focus(),30);}
+  window.lrInfo.ui=dlg;
+  const mr=$('#lrMetaRow');if(mr){const b=el('button','','資訊…');b.id='lrInfoEd';b.title='照片標題、說明、版權範本、匯出改檔名（Ctrl+Alt+Shift+I）';b.style.cssText='font-size:12px;padding:2px 8px';b.onclick=()=>dlg();mr.append(b);}
+  addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.altKey&&e.shiftKey&&rabyKey(e)==='i'){const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;e.preventDefault();dlg();}},true);
 })();
