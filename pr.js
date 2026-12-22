@@ -3885,3 +3885,36 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   window.prCompare={set,setRef,state,strip,back};
   reg('view.compare','調色前後對照（預覽用，匯出不會有）','on, mode（split 分割／side 並排／ref 跟參考畫面）, pos（分割線 0-1）, setRef（true＝目前這格設成參考）',a=>{a=a||{};if(a.setRef)setRef();const r=set({on:a.on!=null?a.on:(a.mode||a.pos!=null||a.setRef?true:!CS.on),mode:a.mode||(a.setRef&&!a.mode?'ref':undefined),pos:a.pos});return{nocommit:true,result:r};});
 })();
+
+/* v394 補上所有空隙＋刪掉空的軌道＋跳到上／下一個空隙（像剪輯軟體的「關閉空隙」「刪除空軌道」），做法自己寫：
+   每條軌道照時間排（巢狀裡的成員跟著巢狀走，不另外算），片段一個接一個往前靠，鎖住的軌道不動；影片 1 本來就會自動靠攏。 */
+(function(){
+  const EPS=.04;
+  const top=tr=>P.clips.filter(k=>k.track===tr&&!k.nest).sort((a,b)=>a.start-b.start);
+  function gapsOf(tr,lead){const cs=top(tr),g=[];let cur=0,first=true;for(const k of cs){if(k.start-cur>EPS&&(lead||!first))g.push({track:tr,a:cur,b:k.start});cur=Math.max(cur,k.start+k.dur);first=false;}return g;}
+  function list(o){o=o||{};const lead=o.lead!==false;const ts=TRACKS.filter(t=>t.kind!=='t'&&(!o.tracks||o.tracks.includes(t.id)));return ts.flatMap(t=>gapsOf(t.id,lead).map(g=>({...g,len:+(g.b-g.a).toFixed(3)})));}
+  function closeAll(o){o=o||{};const lead=o.lead!==false;let ts=TRACKS.filter(t=>t.kind!=='t');
+    if(o.tracks){const want=o.tracks.map(String);const bad=want.filter(x=>!trackOf(x));if(bad.length)throw new Error('沒有這條軌道：'+bad.join('、'));ts=ts.filter(t=>want.includes(t.id));}
+    let n=0,sec=0;const locked=[],tr=[];
+    for(const t of ts){const g=gapsOf(t.id,lead);if(!g.length)continue;if(t.lock){locked.push(t.name);continue;}
+      let cur=0,first=true;for(const k of top(t.id)){const want=(first&&!lead)?k.start:cur;if(k.start-want>EPS){sec+=k.start-want;k.start=+want.toFixed(4);n++;}cur=Math.max(cur,k.start+k.dur);first=false;}
+      tr.push(t.name);}
+    if(!n){if(locked.length)throw new Error('有空隙的軌道都鎖住了：'+locked.join('、'));return{gaps:0,seconds:0,tracks:[],locked};}
+    window.nestFix&&nestFix();P._lbl='補上所有空隙';commit();
+    toast('補上 '+n+' 個空隙、共 '+sec.toFixed(2)+' 秒'+(locked.length?'（鎖住的不動：'+locked.join('、')+'）':''));
+    return{gaps:n,seconds:+sec.toFixed(3),tracks:tr,locked};}
+  function dropEmpty(o){o=o||{};const gone=[];for(const t of [...TRACKS]){if(t.kind==='t'||t.id==='V1'||t.id==='A1')continue;if(o.kind&&t.kind!==o.kind)continue;if(P.clips.some(c=>c.track===t.id))continue;TRACKS=TRACKS.filter(x=>x!==t);gone.push(t.name);}
+    if(!gone.length)return{removed:[]};P._lbl='刪掉空的軌道';commit();toast('刪掉 '+gone.length+' 條空的軌道');return{removed:gone};}
+  function jump(dir,o){o=o||{};const tr=o.track||P.selTrack||(P.sel&&(P.clips.find(c=>c.id===P.sel)||{}).track)||null;const g=list({tracks:tr?[tr]:null}).map(x=>x.a);
+    const ts=[...new Set(g.map(a=>+a.toFixed(3)))].sort((a,b)=>a-b);const t=P.t;const to=dir>0?ts.find(a=>a>t+1e-3):[...ts].reverse().find(a=>a<t-1e-3);if(to==null){toast(dir>0?'後面沒有空隙了':'前面沒有空隙了');return null;}seek(to);return to;}
+  window.prGaps={list,closeAll,dropEmpty,jump};
+  reg('gaps.closeAll','補上所有空隙：每條軌道的片段一個接一個往前靠（鎖住的軌道不動）','tracks（軌道陣列，不給＝全部）, lead（false＝最前面的空白留著）',a=>{const tr=a.tracks?(Array.isArray(a.tracks)?a.tracks:[a.tracks]):(a.track?[a.track]:null);return{nocommit:true,result:closeAll({tracks:tr,lead:a.lead})};});
+  reg('gaps.list','列出所有空隙','tracks, lead',a=>({nocommit:true,result:list({tracks:a.tracks?(Array.isArray(a.tracks)?a.tracks:[a.tracks]):null,lead:a.lead})}));
+  reg('tracks.removeEmpty','刪掉空的軌道（影片 1、音訊 1、字幕軌留著）','kind（v／a，不給＝都刪）',a=>({nocommit:true,result:dropEmpty({kind:a.kind})}));
+  reg('gap.next','播放頭跳到下一個空隙（有選軌道或片段＝只看那條）','track',a=>({nocommit:true,result:jump(1,a)}));
+  reg('gap.prev','播放頭跳到上一個空隙','track',a=>({nocommit:true,result:jump(-1,a)}));
+  const ref=$('#bVO')||$('#bAdjL');if(ref){const b=el('button',ref.className,'空隙');b.id='bGaps';b.title='補上所有空隙、刪掉空的軌道、跳到下一個空隙';
+    b.onclick=async()=>{const n=list().length;const r=await rabyChoose('空隙和空軌道（現在有 '+n+' 個空隙）',[['all','補上所有軌道的空隙'],['sel','只補選取的軌道'+(P.selTrack?'（'+(trackOf(P.selTrack)||{}).name+'）':'（先點左邊的軌道名稱）')],['keep','補空隙，但每條軌道最前面的空白留著'],['next','跳到下一個空隙'],['prev','跳到上一個空隙'],['empty','刪掉空的軌道']]);
+      try{if(r==='all')closeAll({});else if(r==='keep')closeAll({lead:false});else if(r==='sel'){if(!P.selTrack)return toast('先點左邊的軌道名稱選一條軌道');closeAll({tracks:[P.selTrack]});}else if(r==='next')jump(1);else if(r==='prev')jump(-1);else if(r==='empty'){const x=dropEmpty({});if(!x.removed.length)toast('沒有空的軌道');}}catch(e){toast(e.message);}};
+    ref.after(b);}
+})();
