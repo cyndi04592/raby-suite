@@ -4937,3 +4937,78 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   reg('fill.list','列出頁面上的填寫符號','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach(m=>{if(m.k==='fsym')out.push({page:i+1,type:m.t,x:+m.cx.toFixed(1),y:+(PH-m.cy).toFixed(1),w:+m.w.toFixed(1),h:+m.h.toFixed(1),color:m.color});});});return{nocommit:true,result:out};});
   window.pdfFillSign={geo,dateStr,symMark,pick};
 })();
+/* v374 開啟方式（文件屬性的「初始檢視」：打開時跳到第幾頁、單頁／雙頁、縮放、全螢幕、顯示書籤或縮圖、藏工具列）＋修正細線（印前：太細的線印不出來，加粗到最小粗細）。
+   A.view＝{page,layout,zoom,mode,hideTb,hideMenu,hideUI,fit,center}，正式匯出時寫進 Catalog（OpenAction、PageLayout、PageMode、ViewerPreferences）。
+   A.hair＝{on,min,to}（pt），buildPDF 最外層包一層：做好後重讀，每個內容（頁面、表單）照 q/Q/cm 追蹤座標縮放和線寬，畫線時實際粗細小於 min 就在那條路徑前面改成 to、畫完改回原本的。 */
+(function(){
+  if(typeof reg!=='function')return;
+  const LAYOUTS={SinglePage:'單頁',OneColumn:'單頁連續捲動',TwoColumnLeft:'雙頁連續（左邊起）',TwoColumnRight:'雙頁連續（封面單獨）',TwoPageLeft:'雙頁',TwoPageRight:'雙頁（封面單獨）'};
+  const MODES={UseNone:'只有頁面',UseOutlines:'書籤面板',UseThumbs:'頁面縮圖',FullScreen:'全螢幕（簡報）',UseAttachments:'附件面板'};
+  const ZOOMS={Fit:'整頁',FitH:'符合寬度',FitV:'符合高度',100:'100%',75:'75%',50:'50%',125:'125%',150:'150%',200:'200%'};
+  const vw=()=>A.view||null,active=opt=>opt&&opt.pn===A.pn&&A.view;
+  /* 拿到頁面物件編號＋拿掉書籤／附件自己加的 PageMode（換成我們的） */
+  const _ol=outlineObjs;outlineObjs=function(W,items,nums,opt){W._vnums=nums;let r=_ol.apply(this,arguments);if(active(opt)&&A.view.mode&&typeof r==='string')r=r.replace(/\s*\/PageMode \/\w+/,'');return r;};
+  const _mc=window.pdfMetaCat;window.pdfMetaCat=function(opt){let r=_mc?_mc(opt):'';if(!active(opt))return r;const v=A.view,vp=[];
+    if(/DisplayDocTitle/.test(r)){vp.push('/DisplayDocTitle true');r=r.replace(/\s*\/ViewerPreferences << \/DisplayDocTitle true >>/,'');}
+    if(v.hideTb)vp.push('/HideToolbar true');if(v.hideMenu)vp.push('/HideMenubar true');if(v.hideUI)vp.push('/HideWindowUI true');if(v.fit)vp.push('/FitWindow true');if(v.center)vp.push('/CenterWindow true');
+    if(v.mode==='FullScreen')vp.push('/NonFullScreenPageMode /UseNone');
+    if(vp.length)r+=' /ViewerPreferences << '+vp.join(' ')+' >>';if(v.layout&&LAYOUTS[v.layout])r+=' /PageLayout /'+v.layout;return r;};
+  const _ac=window.pdfAttachCat;window.pdfAttachCat=async function(W,items,opt,hasOl){let a=_ac?await _ac.apply(this,arguments):'';if(!active(opt))return a;const v=A.view;
+    if(v.mode){a=a.replace(/\s*\/PageMode \/\w+/,'');if(MODES[v.mode])a+=' /PageMode /'+v.mode;}
+    const nums=W._vnums||W._nums||[];const pi=Math.max(0,Math.min(nums.length-1,(+v.page||1)-1));const n=nums[pi];
+    if(n!=null&&(v.page>1||v.zoom)){const z=v.zoom||'Fit';const d=z==='Fit'?'/Fit':z==='FitH'?'/FitH null':z==='FitV'?'/FitV null':`/XYZ null null ${(+z/100).toFixed(2)}`;a+=` /OpenAction [${n} 0 R ${d}]`;}return a;};
+  function setView(o){o=o||{};if(o.reset){A.view=null;return{reset:true};}const v=Object.assign({},A.view||{});
+    if(o.page!=null){const p=Math.round(+o.page);if(!(p>=1))throw new Error('頁碼要是 1 以上');v.page=p;}
+    const pick=(val,map,nm)=>{if(val==null)return undefined;if(val===''||val==='default')return '';const k=Object.keys(map).find(k=>k===String(val)||map[k]===val);if(k==null)throw new Error(nm+'要是 '+Object.keys(map).join('、'));return k;};
+    for(const[key,map,nm]of[['layout',LAYOUTS,'版面'],['zoom',ZOOMS,'縮放'],['mode',MODES,'顯示']]){const r=pick(o[key],map,nm);if(r!==undefined)v[key]=r;}
+    for(const[k,ok]of[['hideToolbar','hideTb'],['hideMenubar','hideMenu'],['hideWindowUI','hideUI'],['fitWindow','fit'],['centerWindow','center']])if(o[k]!=null)v[ok]=!!o[k];
+    A.view=v;return{...v};}
+  /* 修正細線 */
+  async function fixHair(blob,min,to){const doc=await PDFDoc.load(await blob.arrayBuffer(),'hair'),R=x=>doc.res(x),done=new Map(),st={fixed:0,streams:0};
+    const mul=(m,n)=>[m[0]*n[0]+m[1]*n[2],m[0]*n[1]+m[1]*n[3],m[2]*n[0]+m[3]*n[2],m[2]*n[1]+m[3]*n[3],m[4]*n[0]+m[5]*n[2]+n[4],m[4]*n[1]+m[5]*n[3]+n[5]];
+    const f4=v=>String(+(+v).toFixed(4));
+    async function proc(ref,ctm0,res){if(!(ref instanceof Ref)||done.has(ref.n))return;done.set(ref.n,null);const s=doc.get(ref.n);if(!(s instanceof Stream))return;
+      const own=R(s.dict.get('Resources')),rs=own instanceof Map?own:res;let bytes=null;try{bytes=await sBytes(doc,s);}catch(e){}if(!bytes)return;
+      const ops=parseContent(bytes),parts=[];let pos=0,ch=false,ctm=ctm0,w=1,stack=[],pathS=-1,inText=0;const forms=[];
+      const gsLW=nm=>{try{const eg=R(rs&&rs.get('ExtGState'));const g=eg instanceof Map?R(eg.get(nm)):null;const lw=g instanceof Map?R(g.get('LW')):null;return typeof lw==='number'?lw:null;}catch(e){return null;}};
+      for(const o of ops){const op=o.op,a=o.a;
+        if(op==='BT')inText++;else if(op==='ET')inText=Math.max(0,inText-1);
+        else if(op==='q')stack.push([ctm,w]);else if(op==='Q'){const t=stack.pop();if(t){ctm=t[0];w=t[1];}}
+        else if(op==='cm'&&a.length===6&&a.every(x=>typeof x==='number'))ctm=mul(a,ctm);
+        else if(op==='w'&&typeof a[0]==='number')w=a[0];
+        else if(op==='gs'&&a[0]instanceof Name){const lw=gsLW(a[0].s);if(lw!=null)w=lw;}
+        else if(op==='Do'&&a[0]instanceof Name){const xo=R(rs&&rs.get('XObject'));const r=xo instanceof Map?xo.get(a[0].s):null;const x=R(r);if(x instanceof Stream&&nameIs(R(x.dict.get('Subtype')),'Form')){const mt=R(x.dict.get('Matrix'));const M=Array.isArray(mt)&&mt.length===6?mt.map(v=>+R(v)||0):[1,0,0,1,0,0];forms.push([r,mul(M,ctm)]);}}
+        else if(/^(m|re)$/.test(op)){if(pathS<0)pathS=o.s;}
+        else if(/^(S|s|B|B\*|b|b\*)$/.test(op)&&pathS>=0&&!inText){const sc=Math.sqrt(Math.abs(ctm[0]*ctm[3]-ctm[1]*ctm[2]))||1,eff=w*sc;
+          if(eff<min-1e-6){parts.push(bytes.subarray(pos,pathS),enc(f4(to/sc)+' w\n'),bytes.subarray(pathS,o.e),enc('\n'+f4(w)+' w'));pos=o.e;ch=true;st.fixed++;}pathS=-1;}
+        else if(/^(f|F|f\*|n)$/.test(op))pathS=-1;}
+      if(ch){parts.push(bytes.subarray(pos));let n=0;for(const p of parts)n+=p.length;const out=new Uint8Array(n);let q=0;for(const p of parts){out.set(p,q);q+=p.length;}
+        const d=new Map(s.dict);for(const k of['Filter','DecodeParms','DP','Length'])d.delete(k);d.set('Filter',new Name('FlateDecode'));done.set(ref.n,new Stream(d,await deflate(out)));st.streams++;}
+      for(const[r,m]of forms)await proc(r,m,rs);}
+    for(const pg of doc.pages){const res=R(pg.inh.Resources);let c=pg.dict.get('Contents');c=Array.isArray(R(c))?R(c):[c];
+      for(const r of c)await proc(r,[1,0,0,1,0,0],res);}
+    if(!st.fixed)return Object.assign(blob,{hair:st});
+    const W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
+    for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v=done.has(n)&&done.get(n)?done.get(n):doc.get(n);if(v==null)continue;if(v instanceof Stream&&/^(XRef|ObjStm)$/.test((R(v.dict.get('Type'))||{}).s||''))continue;const out=[];ser(v,out,r=>r.n+' 0 R');W.set(n,out);}
+    const root=doc.trailer.get('Root'),inf=doc.trailer.get('Info');const info=inf instanceof Ref?inf.n:W.add(['<< /Producer (Raby PDF) >>']);const b2=W.build(root.n,info);for(const k of Object.keys(blob))if(!(k in b2))b2[k]=blob[k];b2.hair=st;return b2;}
+  const _b=buildPDF;buildPDF=async function(items,opt){const r=await _b.apply(this,arguments);if(!opt||!opt.hair||!opt.hair.on||opt.pn!==A.pn)return r;window.__pdfHairLast=null;const b=await fixHair(r,+opt.hair.min||.25,+opt.hair.to||.25);window.__pdfHairLast=b.hair;return b;};
+  function setHair(o){o=o||{};if(o.on===false){A.hair=null;return{on:false};}const min=o.min==null?.25:+o.min,to=o.to==null?Math.max(min,.25):+o.to;if(!(min>0&&min<=5))throw new Error('最小粗細要在 0 到 5 pt 之間');if(!(to>=min&&to<=5))throw new Error('改成的粗細要大於等於最小粗細、5 pt 以內');A.hair={on:true,min,to};return{...A.hair};}
+  reg('doc.initialView','開啟方式：別人打開這份 PDF 時跳到第幾頁、單頁或雙頁、縮放、全螢幕、顯示書籤或縮圖、藏工具列','page、layout（'+Object.keys(LAYOUTS).join('/')+'）、zoom（Fit/FitH/FitV/百分比）、mode（'+Object.keys(MODES).join('/')+'）、hideToolbar、hideMenubar、hideWindowUI、fitWindow、centerWindow、reset',a=>({nocommit:true,result:setView(a||{})}));
+  reg('print.fixHairlines','修正細線：匯出時把比最小粗細還細的線加粗（印刷時太細的線會印不出來）','min（pt，預設 0.25）、to（加粗成，pt）、on（false＝關掉）',a=>({nocommit:true,result:setHair(a||{})}));
+  /* 介面：文件資訊旁「開啟方式…」，印刷區「修正細線」勾選 */
+  function viewUI(){const v=A.view||{};const d=document.createElement('dialog');d.className='ivDlg';d.style.cssText='background:var(--panel,#24262b);color:var(--tx,#eee);border:1px solid var(--line,#3a3d44);border-radius:14px;padding:16px;min-width:360px';
+    const sel=(id,map,val,def)=>`<select id="${id}"><option value="">${def}</option>${Object.entries(map).map(([k,t])=>`<option value="${k}"${String(val)===k?' selected':''}>${t}</option>`).join('')}</select>`;
+    d.innerHTML=`<b style="font-size:15px">開啟方式</b><div style="color:var(--mut,#999);font-size:12px;margin:4px 0 10px">別人用 Acrobat、瀏覽器打開這份 PDF 時看到的樣子（有些手機 App 會不理）</div>
+      <div class="row">打開時到第 <input id="ivPage" type="number" min="1" value="${v.page||1}" style="width:60px"> 頁（共 ${A.items.length} 頁）</div>
+      <div class="row">版面 ${sel('ivLay',LAYOUTS,v.layout,'照閱讀器的設定')}</div><div class="row">縮放 ${sel('ivZoom',ZOOMS,v.zoom,'照閱讀器的設定')}</div><div class="row">旁邊顯示 ${sel('ivMode',MODES,v.mode,'照閱讀器的設定')}</div>
+      <label class="chk"><input type="checkbox" id="ivTb"${v.hideTb?' checked':''}> 藏起工具列</label><label class="chk"><input type="checkbox" id="ivMb"${v.hideMenu?' checked':''}> 藏起選單列</label><label class="chk"><input type="checkbox" id="ivUI"${v.hideUI?' checked':''}> 藏起視窗控制項</label><label class="chk"><input type="checkbox" id="ivFit"${v.fit?' checked':''}> 視窗大小配合第一頁</label><label class="chk"><input type="checkbox" id="ivCen"${v.center?' checked':''}> 視窗置中</label>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="ivReset">回到預設</button><button id="ivCancel">取消</button><button id="ivOk" class="pri">好</button></div>`;
+    document.body.append(d);d.showModal();const q=s=>d.querySelector(s);const close=()=>{d.close();d.remove();};
+    q('#ivCancel').onclick=close;q('#ivReset').onclick=()=>{A.view=null;close();toast('開啟方式回到預設');};
+    q('#ivOk').onclick=()=>{try{A.view=null;const r=setView({page:+q('#ivPage').value||1,layout:q('#ivLay').value,zoom:q('#ivZoom').value,mode:q('#ivMode').value,hideToolbar:q('#ivTb').checked,hideMenubar:q('#ivMb').checked,hideWindowUI:q('#ivUI').checked,fitWindow:q('#ivFit').checked,centerWindow:q('#ivCen').checked});close();toast('已設定開啟方式，匯出時會寫進 PDF'+(r.mode==='FullScreen'?'（全螢幕：Acrobat 會先問對方要不要切換）':''));}catch(er){toast(er.message);}};return d;}
+  const mb=document.getElementById('bMeta');if(mb){const b=document.createElement('button');b.id='bView';b.textContent='開啟方式…';b.title='別人打開時跳到第幾頁、單頁或雙頁、縮放、全螢幕簡報、顯示書籤';b.onclick=viewUI;mb.after(b);}
+  const cm=document.getElementById('cmykOut'),rowC=cm&&cm.closest('.row');if(rowC){const r=el('div','row');r.innerHTML='<label class="chk" title="印刷時比 0.25pt 還細的線（例如 0 粗細的「最細線」）可能印不出來或斷掉，匯出時自動加粗到 0.25pt"><input type="checkbox" id="hairOut"> 修正太細的線（加粗到 0.25pt）</label>';rowC.after(r);
+    const cb=r.querySelector('input');cb.onchange=()=>{if(cb.checked)setHair({});else A.hair=null;};}
+  const _mk=makeOutPDF;makeOutPDF=async function(o){const r=await _mk.apply(this,arguments);if(A.hair&&A.hair.on&&window.__pdfHairLast){const h=window.__pdfHairLast;setTimeout(()=>toast(h.fixed?`已把 ${h.fixed} 條太細的線加粗到 ${A.hair.to}pt`:'沒有找到太細的線'),2600);}return r;};
+  window.pdfView={setView,setHair,fixHair,LAYOUTS,MODES,ZOOMS};
+})();
