@@ -2279,3 +2279,58 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   const _mb=makeBrush;makeBrush=function(pts){if(S.bkind!=='blob')return _mb.apply(this,arguments);S.bkind='uniform';let o;try{o=_mb.apply(this,arguments);}finally{S.bkind='blob';}if(o)o.name='點滴 '+o.id;return merge(o);};
   window.aiBlobMerge=merge;
 })();
+/* v194 線條工具組（像向量軟體的弧線、螺旋、矩形格線、放射網格工具，做法自己寫）：工具 `lineg`（Shift+\），上方小條選種類和數值，在畫面上拖一下就畫。
+   弧線＝四分之一橢圓（凸／凹、可封閉成扇形）；螺旋＝阿基米德螺旋（每 45° 一段貝茲，用切線算把手，所以是平滑曲線）；矩形格線＝外框＋橫直線；放射網格＝同心橢圓＋放射線。格線兩種做出來是群組。Shift＝正方／正圓。 */
+(function(){
+  const P=Object.assign({k:'spiral',turns:4,cw:true,convex:true,closed:false,rows:5,cols:5,frame:true,rings:4,spokes:8},(()=>{try{return JSON.parse(localStorage.getItem('raby_ai_lineg')||'{}');}catch(e){return{};}})());
+  const save=()=>{try{localStorage.setItem('raby_ai_lineg',JSON.stringify(P));}catch(e){}};
+  const KN={arc:'弧線',spiral:'螺旋',grid:'矩形格線',polar:'放射網格'};
+  const pathO=(subs,name,fill)=>{const o=newObj('path',{subs});if(!fill)o.fill.t='none';o.stroke.on=true;if(!(o.stroke.w>0))o.stroke.w=1;o.name=name+' '+o.id;return o;};
+  const seg=(a,b)=>({closed:false,nodes:[N(a[0],a[1]),N(b[0],b[1])]});
+  function ellNodes(cx,cy,rx,ry){const k=.5523;return[{x:cx+rx,y:cy,ix:cx+rx,iy:cy-k*ry,ox:cx+rx,oy:cy+k*ry,t:'s'},{x:cx,y:cy+ry,ix:cx+k*rx,iy:cy+ry,ox:cx-k*rx,oy:cy+ry,t:'s'},{x:cx-rx,y:cy,ix:cx-rx,iy:cy+k*ry,ox:cx-rx,oy:cy-k*ry,t:'s'},{x:cx,y:cy-ry,ix:cx-k*rx,iy:cy-ry,ox:cx+k*rx,oy:cy-ry,t:'s'}];}
+  function build(k,x0,y0,x1,y1,o){o=Object.assign({},P,o||{});const w=x1-x0,h=y1-y0;
+    if(k==='arc'){const kk=.5523,A=[x0,y1],B=[x1,y0];const n1=N(A[0],A[1]),n2=N(B[0],B[1]);
+      if(o.convex){n1.ox=A[0];n1.oy=A[1]-kk*h;n2.ix=B[0]-kk*w;n2.iy=B[1];}else{n1.ox=A[0]+kk*w;n1.oy=A[1];n2.ix=B[0];n2.iy=B[1]+kk*h;}
+      const nodes=[n1,n2];if(o.closed)nodes.push(N(o.convex?x1:x0,o.convex?y1:y0));return[pathO([{closed:!!o.closed,nodes}],'弧線',!!o.closed)];}
+    if(k==='spiral'){const cx=x0,cy=y0,R=Math.hypot(w,h)||1,a0=Math.atan2(h,w),T=Math.max(.25,Math.min(30,+o.turns||4))*Math.PI*2,dir=o.cw?1:-1,st=Math.PI/4,n=Math.ceil(T/st),b=R/T;
+      const pt=th=>{const r=b*th,a=a0-dir*(T-th);return[cx+r*Math.cos(a),cy+r*Math.sin(a)];},der=th=>{const r=b*th,a=a0-dir*(T-th);return[b*Math.cos(a)-r*Math.sin(a)*dir,b*Math.sin(a)+r*Math.cos(a)*dir];};
+      const nodes=[];for(let i=0;i<=n;i++){const th=Math.min(T,i*st),p=pt(th),d=der(th),dt=st/3;nodes.push({x:p[0],y:p[1],ix:p[0]-d[0]*dt,iy:p[1]-d[1]*dt,ox:p[0]+d[0]*dt,oy:p[1]+d[1]*dt,t:'s'});}
+      nodes[0].ix=nodes[0].x;nodes[0].iy=nodes[0].y;return[pathO([{closed:false,nodes}],'螺旋')];}
+    if(k==='grid'){const L=Math.min(x0,x1),T0=Math.min(y0,y1),W=Math.abs(w),H=Math.abs(h),rows=Math.max(0,Math.min(100,o.rows|0)),cols=Math.max(0,Math.min(100,o.cols|0)),out=[];
+      if(o.frame){const f=newObj('rect',{x:L,y:T0,w:W,h:H});f.fill.t='none';f.stroke.on=true;if(!(f.stroke.w>0))f.stroke.w=1;f.name='格線外框 '+f.id;out.push(f);}
+      const subs=[];for(let i=1;i<=rows;i++){const y=T0+H*i/(rows+1);subs.push(seg([L,y],[L+W,y]));}for(let i=1;i<=cols;i++){const x=L+W*i/(cols+1);subs.push(seg([x,T0],[x,T0+H]));}
+      if(subs.length)out.push(pathO(subs,'格線'));const g=uid++;out.forEach(q=>q.g=g);return out;}
+    if(k==='polar'){const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.abs(w)/2,ry=Math.abs(h)/2,rings=Math.max(1,Math.min(60,o.rings|0)),sp=Math.max(0,Math.min(120,o.spokes|0)),out=[];
+      for(let i=1;i<=rings;i++){const e=newObj('ellipse',{cx,cy,rx:rx*i/rings,ry:ry*i/rings});e.fill.t='none';e.stroke.on=true;if(!(e.stroke.w>0))e.stroke.w=1;e.name='同心圓 '+e.id;out.push(e);}
+      if(sp){const subs=[];for(let i=0;i<sp;i++){const a=-Math.PI/2+i*Math.PI*2/sp;subs.push(seg([cx,cy],[cx+rx*Math.cos(a),cy+ry*Math.sin(a)]));}out.push(pathO(subs,'放射線'));}
+      const g=uid++;out.forEach(q=>q.g=g);return out;}
+    throw new Error('沒有這種：'+k);}
+  function place(objs){S.objs.push(...objs);S.sel=objs.map(o=>o.id);return objs;}
+  /* 工具按鈕 */
+  const ic='<path d="M10 10c1 0 1.6.8 1.6 1.7 0 1.6-1.5 2.6-3 2.6-2.2 0-3.8-1.9-3.8-4.1 0-3 2.5-5.3 5.4-5.3 3.8 0 6.3 3 6.3 6.6"/>';
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="line"]');if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>線條組</span>';
+    b.dataset.t='lineg';b.title='弧線、螺旋、矩形格線、放射網格 (Shift+\\)';b.setAttribute('aria-label',b.title);b.append(el('i','kb','Shift+\\'));b.onclick=()=>setTool('lineg');after?after.after(b):tb.append(b);}
+  Object.assign(LABEL,{lineg:'線條組'});Object.assign(HINTS,{lineg:'拖一下畫出弧線／螺旋／格線（上方小條選種類和數量）；Shift＝正方、正圓'});
+  let bar=null;function showBar(){if(bar)bar.remove();bar=el('div','lgBar');bar.style.cssText='position:fixed;top:96px;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:12px;background:var(--panel,#222);border:1px solid var(--line,#444);font-size:12px';
+    const ks=el('select');Object.entries(KN).forEach(([v,t])=>ks.append(new Option(t,v)));ks.value=P.k;ks.onchange=()=>{P.k=ks.value;save();ks.blur();showBar();};bar.append(ks);
+    const num=(lab,key,lo,hi,stp)=>{const l=el('label');const i=el('input');i.type='number';i.min=lo;i.max=hi;i.step=stp||1;i.value=P[key];i.style.width='52px';i.oninput=()=>{P[key]=Math.max(lo,Math.min(hi,+i.value||lo));save();};i.onchange=()=>i.blur();l.append(lab,' ',i);return l;};
+    const ck=(lab,key)=>{const l=el('label');const i=el('input');i.type='checkbox';i.checked=!!P[key];i.onchange=()=>{P[key]=i.checked;save();i.blur();};l.append(i,lab);return l;};
+    if(P.k==='spiral')bar.append(num('圈數','turns',.25,30,.25),ck('順時針','cw'));
+    if(P.k==='arc')bar.append(ck('往外凸','convex'),ck('封閉（扇形）','closed'));
+    if(P.k==='grid')bar.append(num('橫線','rows',0,100),num('直線','cols',0,100),ck('外框','frame'));
+    if(P.k==='polar')bar.append(num('同心圓','rings',1,60),num('放射線','spokes',0,120));
+    document.body.append(bar);}
+  const _st=setTool;setTool=function(t){_st.apply(this,arguments);if(t==='lineg')showBar();else if(bar){bar.remove();bar=null;}};
+  let D=null;
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='lineg'||e.button!==0||spaceDown||e.ctrlKey||e.metaKey)return;e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);const p=toDoc(e);D={p0:p,objs:[]};},true);
+  const box=(p,e)=>{let w=p.x-D.p0.x,h=p.y-D.p0.y;if(e.shiftKey&&P.k!=='spiral'){const m=Math.max(Math.abs(w),Math.abs(h));w=Math.sign(w||1)*m;h=Math.sign(h||1)*m;}return[D.p0.x,D.p0.y,D.p0.x+w,D.p0.y+h];};
+  svg.addEventListener('pointermove',e=>{if(!D)return;e.stopImmediatePropagation();const ids=new Set(D.objs.map(o=>o.id));S.objs=S.objs.filter(o=>!ids.has(o.id));const b=box(toDoc(e),e);if(Math.abs(b[2]-b[0])+Math.abs(b[3]-b[1])<2)return;D.objs=place(build(P.k,...b));render();},true);
+  svg.addEventListener('pointerup',e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;if(!d.objs.length){const s=Math.round(S.doc.w/6);place(P.k==='spiral'?build('spiral',d.p0.x,d.p0.y,d.p0.x+s/2,d.p0.y):build(P.k,d.p0.x,d.p0.y,d.p0.x+s,d.p0.y+s));}
+    S._lbl=KN[P.k];commit();render();buildProps&&buildProps();},true);
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(document.querySelector('dialog[open]'))return;
+    if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='|'||e.key==='\\')){e.preventDefault();e.stopImmediatePropagation();setTool('lineg');}},true);
+  reg('shape.lines','畫弧線、螺旋、矩形格線、放射網格','kind（arc、spiral、grid、polar）, x, y, w, h（畫布座標；螺旋＝中心 x,y、半徑 w）, turns, cw, convex, closed, rows, cols, frame, rings, spokes',a=>{a=a||{};const k=a.kind||'spiral',b=typeof curBoard==='function'?curBoard():{x:0,y:0,w:S.doc.w,h:S.doc.h};
+    const x=a.x!=null?+a.x:b.x+b.w*.25,y=a.y!=null?+a.y:b.y+b.h*.25,w=a.w!=null?+a.w:b.w*.5,h=a.h!=null?+a.h:k==='spiral'?0:w;
+    const objs=k==='spiral'?build(k,x,y,x+w,y,a):build(k,x,y,x+w,y+h,a);place(objs);S._lbl=KN[k];return objs.map(o=>o.id);});
+  window.aiLineGroup={build};
+})();
