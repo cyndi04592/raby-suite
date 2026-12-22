@@ -2416,3 +2416,35 @@ window.lrRedEye=(function(){
       else CMDS['stack.expandAll'].run({open:v==='open'});}catch(er){toast(er.message);}};
   const row=$('#lrCollRow');if(row)row.append(b);
 })();
+/* v326 單一滑桿自動（像修圖軟體按住 Shift 點兩下滑桿＝只自動那一個）：Shift＋點兩下 曝光／對比／亮部／陰影／白色／黑色／色溫／色調／鮮豔度 的滑桿，只把那一個設成自動算的值，其他不動。
+   做法：照目前的調整畫一張長邊 200 的小圖（GX），在滑桿範圍內二分搜尋（每次只改那一個）：
+   曝光＝中間亮度到 118；對比＝5%～95% 亮度差到 200；亮部＝最亮 1% 降到 242（本來不爆就 0）；陰影＝最暗 5% 拉到 24（本來不暗就 0）；
+   白色＝剛好 0.3% 的點有一色到 253；黑色＝剛好 0.3% 的點有一色到 2；色溫／色調＝接近灰色的地方 b*／a* 歸零；鮮豔度＝平均彩度到 24（只加不減）。 */
+(function(){
+  const AUTO={exp:'曝光',con:'對比',hi:'亮部',sh:'陰影',wh:'白色',bl:'黑色',temp:'色溫',tint:'色調',vib:'鮮豔度'};
+  const RANGE={exp:[-300,300],con:[-100,100],hi:[-100,0],sh:[0,100],wh:[-100,100],bl:[-100,100],temp:[-100,100],tint:[-100,100],vib:[0,100]};
+  const lab=(r,g,b)=>{const f=v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);};const R=f(r),G=f(g),B=f(b);let X=(R*.4124+G*.3576+B*.1805)/.95047,Y=R*.2126+G*.7152+B*.0722,Z=(R*.0193+G*.1192+B*.9505)/1.08883;
+    const h=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;X=h(X);Y=h(Y);Z=h(Z);return[116*Y-16,500*(X-Y),200*(Y-Z)];};
+  async function pix(p,s){if(window.brushPreload)await brushPreload(s);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)throw new Error('這台電腦的瀏覽器不能做調色預覽');
+    const src=geom(p,s,200);GX.upload(src);GX.draw(s,false);const c=document.createElement('canvas');c.width=src.width;c.height=src.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(GX.canvas,0,0,c.width,c.height);return x.getImageData(0,0,c.width,c.height).data;}
+  function stats(d){const Y=[];let clipW=0,clipB=0,sa=0,sb=0,nn=0,ch=0,n=0;for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2];Y.push(.2126*r+.7152*g+.0722*b);n++;if(Math.max(r,g,b)>=253)clipW++;if(Math.min(r,g,b)<=2)clipB++;
+      if((i>>2)%2===0){const L=lab(r,g,b),C=Math.hypot(L[1],L[2]);ch+=C;if(C<14&&L[0]>18&&L[0]<92){sa+=L[1];sb+=L[2];nn++;}}}
+    Y.sort((a,b)=>a-b);const q=p=>Y[Math.min(Y.length-1,Math.floor(Y.length*p))];return{med:q(.5),p5:q(.05),p95:q(.95),p99:q(.99),clipW:clipW/n,clipB:clipB/n,a:nn?sa/nn:0,b:nn?sb/nn:0,neutral:nn/(n/2),chroma:ch/(n/2)};}
+  /* 每個滑桿：量什麼、目標、滑桿往上時量的數字是變大（+1）還是變小（−1） */
+  const SPEC={exp:[s=>s.med,118,1],con:[s=>s.p95-s.p5,200,1],hi:[s=>s.p99,242,1],sh:[s=>s.p5,24,1],wh:[s=>s.clipW,.003,1],bl:[s=>s.clipB,.003,-1],temp:[s=>s.b,0,1],tint:[s=>s.a,0,1],vib:[s=>s.chroma,24,1]};
+  async function autoKey(p,k){const sp=SPEC[k];if(!sp)throw new Error('這個滑桿沒有自動：可以用 '+Object.values(AUTO).join('、'));const s={...cps(p.s)};const[lo0,hi0]=RANGE[k],[m,tgt,dir]=sp;
+    const val=async v=>{s[k]=v;return m(stats(await pix(p,s)));};
+    if(k==='hi'){s[k]=0;if(m(stats(await pix(p,s)))<=tgt)return 0;}if(k==='sh'){s[k]=0;if(m(stats(await pix(p,s)))>=tgt)return 0;}if(k==='vib'){s[k]=0;if(m(stats(await pix(p,s)))>=tgt)return 0;}
+    if((k==='temp'||k==='tint')){s[k]=p.s[k]??0;const st=stats(await pix(p,s));if(st.neutral<.02)throw new Error('照片裡找不到接近灰色的地方，沒辦法自動'+AUTO[k]);}
+    let lo=lo0,hi=hi0;const vlo=await val(lo),vhi=await val(hi);if((vlo-tgt)*dir>=0)return lo;if((vhi-tgt)*dir<=0)return hi;
+    for(let i=0;i<10;i++){const mid=(lo+hi)/2,v=await val(mid);if((v-tgt)*dir<0)lo=mid;else hi=mid;}return Math.round((lo+hi)/2);}
+  async function run(a){a=a||{};const p=a.id!=null?L.photos.find(x=>x.id===+a.id):cur();if(!p)throw new Error('先打開一張照片');let keys=a.keys||(a.key?[a.key]:null);if(!keys)throw new Error('key 要是 '+Object.keys(AUTO).join('、'));
+    keys=keys.map(k=>Object.keys(AUTO).find(x=>x===k||AUTO[x]===k)||k);const out={};for(const k of keys){const v=await autoKey(p,k);p.s={...p.s,[k]:v};out[k]=v;}
+    commit();if(window.rabyHist){try{const H=RABY_HIST.list();if(H[H.length-1])H[H.length-1].label='自動'+keys.map(k=>AUTO[k]).join('、');rabyHist.refresh();}catch(e){}}geoKey='';syncUI();render();return out;}
+  window.lrAutoSlider={run,autoKey,AUTO};
+  reg('develop.autoSlider','單一滑桿自動（像 Shift＋點兩下滑桿）：只自動算這一個，其他不動','key（exp／con／hi／sh／wh／bl／temp／tint／vib 或中文名）, keys（陣列，照順序一個一個算）, id（照片，不給＝目前這張）',a=>run(a).then(r=>({nocommit:true,result:r})));
+  const keyOf=inp=>Object.keys(AUTO).find(k=>ctl[k]&&ctl[k].r.contains(inp));
+  document.addEventListener('dblclick',e=>{if(!e.shiftKey)return;const t=e.target;if(!t||t.type!=='range')return;const k=keyOf(t);if(!k)return;e.preventDefault();e.stopImmediatePropagation();
+    run({key:k}).then(r=>toast('已自動'+AUTO[k]+'：'+r[k])).catch(er=>toast(er.message));},true);
+  const tip=()=>{Object.keys(AUTO).forEach(k=>{if(ctl[k]){const i=ctl[k].r.querySelector('input');if(i&&!i.title)i.title='點兩下＝歸零，Shift＋點兩下＝只自動這一個';}});};tip();setTimeout(tip,500);
+})();
