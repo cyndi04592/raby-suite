@@ -3294,3 +3294,59 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('export.ppt','轉成 PowerPoint（.pptx，一頁一張投影片，字可以改）','pages（可省略＝全部）, noDownload',async a=>({nocommit:true,result:await pdfToPpt(a||{})}));
   window.pdfToPpt=pdfToPpt;
 })();
+
+/* v220 PDF 批次處理（像 Acrobat 的「動作精靈」）：一次選很多個檔案（PDF、圖片、Word、Excel、PowerPoint），每個檔案各自
+   套用同一組處理（右邊目前設定的浮水印／頁碼／頁首頁尾、壓縮、移除隱藏資訊、表單固定、轉印刷四色、加密碼），各自輸出一個 PDF，打包成 ZIP。
+   做法：每個檔案暫時把 A.items 換成那個檔案的頁面（commit、toast 暫時關掉，不進復原記錄、不會被自動存檔），用原本的 makeOutPDF 做，做完把目前的文件換回來。 */
+(function(){
+  async function batch(files,o){o=o||{};if(!files||!files.length)throw new Error('請選要處理的檔案');
+    const keep={items:A.items,sel:A.sel,files:A.files,fills:A.fills,meta:A.meta,atts:A.atts,wm:A.wm,pn:A.pn,clean:A.clean,noWelcome:A.noWelcome},realCommit=commit,realToast=toast,msgs=[],out=[],fail=[];
+    const wm=o.watermark===false?{...A.wm,text:''}:A.wm,pn0=A.pn,pn={...pn0,on:o.pageNumbers===false?false:pn0.on,hf:pn0.hf?{...pn0.hf,on:o.headerFooter===false?false:pn0.hf.on}:pn0.hf};
+    commit=function(){};toast=function(m){msgs.push(String(m));};
+    try{for(let i=0;i<files.length;i++){const f=files[i];o.onProgress&&o.onProgress(i,files.length,f.name);
+        A.items=[];A.sel=new Set();A.files=[];A.fills=new Map();A.meta=null;A.atts=[];A.wm=wm;A.pn=pn;A.clean=o.clean?{on:true,comments:!!o.cleanComments}:keep.clean;
+        try{await addFiles([f]);if(!A.items.length)throw new Error(msgs.filter(m=>/沒有成功|不支援|密碼/.test(m)).pop()||'讀不到這個檔案');
+          const r=await makeOutPDF({compress:o.compress||'none',password:o.password||'',lock:!!o.lock,formFlat:!!o.formFlat,cmyk:!!o.cmyk});
+          const base=f.name.replace(/\.[^.]+$/,'');out.push({name:base+(o.suffix==null?'-處理後':o.suffix)+'.pdf',blob:r.blob,pages:A.items.length,in:f.size});}
+        catch(e){fail.push(f.name+'：'+e.message);}}}
+    finally{commit=realCommit;toast=realToast;Object.assign(A,keep);}
+    o.onProgress&&o.onProgress(files.length,files.length,'');
+    const names=new Set();out.forEach(x=>{let n=x.name,k=2;while(names.has(n))n=x.name.replace(/\.pdf$/,'')+'-'+(k++)+'.pdf';names.add(n);x.name=n;});
+    if(!o.noDownload&&out.length){if(out.length===1||o.zip===false)out.forEach(x=>download(x.blob,x.name));else download(await rabyZip(out.map(x=>({name:x.name,blob:x.blob}))),'批次處理-'+stamp()+'.zip');}
+    return{done:out.length,failed:fail,files:out.map(x=>({name:x.name,size:x.blob.size,pages:x.pages,before:x.in})),blobs:o.noDownload?out:undefined};}
+  reg('batch.run','批次處理：很多個檔案各自套用同一組處理，各自輸出 PDF（打包 ZIP）','urls（檔案網址陣列）或 files, compress（none／normal／small）, watermark／pageNumbers／headerFooter（false＝不套目前的設定）, clean, cleanComments, formFlat, cmyk, password, lock, suffix（檔名後面加的字，預設「-處理後」）, zip, noDownload',async a=>{
+    let files=a.files;if(!files&&Array.isArray(a.urls))files=await Promise.all(a.urls.map(async u=>{const r=await fetch(u);if(!r.ok)throw new Error('讀不到 '+u);const b=await r.blob();return new File([b],decodeURIComponent(u.split('/').pop().split('?')[0]),{type:b.type});}));
+    const r=await batch(files,a);window.raby.lastResult=r;return{nocommit:true,result:r};});
+  /* 介面 */
+  function ui(){document.querySelector('.bDlg')?.remove();const st=JSON.parse(localStorage.getItem('raby_pdf_batch')||'null')||{compress:'normal',clean:false,formFlat:false,cmyk:false,lock:false,suffix:'-處理後',zip:true,wm:true,pn:true,hf:true};
+    const d=document.createElement('dialog');d.className='bDlg';d.style.cssText='background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:var(--r3,14px);padding:16px 18px;width:440px;max-width:94vw';
+    const hasWm=!!(A.wm&&A.wm.text),hasPn=!!(A.pn&&A.pn.on),hasHf=!!(A.pn&&A.pn.hf&&A.pn.hf.on);
+    d.innerHTML=`<h3 style="margin:0 0 4px">批次處理</h3><p class="hint" style="margin:0 0 10px">很多個檔案各自做一樣的處理，每個檔案輸出一個 PDF。目前畫面上的文件不會被改到。</p>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><button class="bPick">選檔案…</button><span class="bCnt hint">還沒選</span></div>
+      <div class="bOpts" style="display:grid;gap:5px;font-size:13px">
+      <label><input type="checkbox" class="oWm" ${hasWm?'':'disabled'}> 加浮水印${hasWm?`（目前：「${A.wm.text.replace(/</g,'&lt;').slice(0,20)}」）`:'（先在右邊設定浮水印字）'}</label>
+      <label><input type="checkbox" class="oPn" ${hasPn?'':'disabled'}> 加頁碼${hasPn?'（照右邊的設定）':'（先在右邊打開頁碼）'}</label>
+      <label><input type="checkbox" class="oHf" ${hasHf?'':'disabled'}> 加頁首頁尾${hasHf?'（照右邊的設定）':'（先在右邊打開頁首頁尾）'}</label>
+      <label>壓縮 <select class="oCmp"><option value="none">不壓縮</option><option value="normal">一般</option><option value="small">最小</option></select></label>
+      <label><input type="checkbox" class="oCl"> 移除隱藏資訊（附件、程式動作、舊的文件資訊）</label>
+      <label><input type="checkbox" class="oFf"> 表單填好的內容固定成文字</label>
+      <label><input type="checkbox" class="oCk"> 轉成印刷四色（CMYK）</label>
+      <label>開啟密碼 <input type="password" class="oPw" autocomplete="new-password" placeholder="不加就空白" style="width:150px"></label>
+      <label><input type="checkbox" class="oLk"> 只能看和列印（不能改、不能複製）</label>
+      <label>檔名後面加 <input class="oSf" style="width:120px"></label>
+      <label><input type="checkbox" class="oZip"> 打包成一個 ZIP</label></div>
+      <div class="bProg hint" style="min-height:18px;margin-top:8px"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="bX">關閉</button><button class="bGo pri" disabled>開始處理</button></div>`;
+    document.body.append(d);d.showModal();const q=s=>d.querySelector(s);let files=[];
+    q('.oWm').checked=hasWm&&st.wm;q('.oPn').checked=hasPn&&st.pn;q('.oHf').checked=hasHf&&st.hf;q('.oCmp').value=st.compress;q('.oCl').checked=st.clean;q('.oFf').checked=st.formFlat;q('.oCk').checked=st.cmyk;q('.oLk').checked=st.lock;q('.oSf').value=st.suffix;q('.oZip').checked=st.zip;
+    q('.bPick').onclick=()=>{const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='.pdf,.docx,.xlsx,.pptx,image/*';i.onchange=()=>{files=[...i.files];q('.bCnt').textContent=files.length?`${files.length} 個檔案：`+files.slice(0,3).map(f=>f.name).join('、')+(files.length>3?'…':''):'還沒選';q('.bGo').disabled=!files.length;};i.click();};
+    q('.bX').onclick=()=>{d.close();d.remove();};
+    q('.bGo').onclick=async()=>{const o={compress:q('.oCmp').value,clean:q('.oCl').checked,formFlat:q('.oFf').checked,cmyk:q('.oCk').checked,lock:q('.oLk').checked,suffix:q('.oSf').value,zip:q('.oZip').checked,watermark:q('.oWm').checked,pageNumbers:q('.oPn').checked,headerFooter:q('.oHf').checked,password:q('.oPw').value};
+      localStorage.setItem('raby_pdf_batch',JSON.stringify({compress:o.compress,clean:o.clean,formFlat:o.formFlat,cmyk:o.cmyk,lock:o.lock,suffix:o.suffix,zip:o.zip,wm:o.watermark,pn:o.pageNumbers,hf:o.headerFooter}));
+      if(o.lock&&!o.password){q('.bProg').textContent='「只能看和列印」要設開啟密碼（可以跟別人說的那種）';return;}
+      q('.bGo').disabled=true;q('.bPick').disabled=true;o.onProgress=(i,n,name)=>{q('.bProg').textContent=i<n?`處理中 ${i+1}／${n}：${name}`:'打包中…';};
+      try{const r=await batch(files,o);q('.bProg').textContent=`完成 ${r.done} 個`+(r.failed.length?`，${r.failed.length} 個沒成功：`+r.failed.join('；'):'');toast(`批次處理完成：${r.done} 個檔案`);}
+      catch(e){q('.bProg').textContent=e.message;}q('.bGo').disabled=false;q('.bPick').disabled=false;};}
+  const ref=document.getElementById('bImpose')||document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bBatch';b.textContent='批次處理…';b.title='很多個檔案各自加浮水印、頁碼、壓縮、密碼…，一次輸出（像 Acrobat 的動作精靈）';b.onclick=ui;ref.after(b);}
+  window.pdfBatch={batch,ui};
+})();
