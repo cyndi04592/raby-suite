@@ -900,7 +900,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const ov=fitT?'':mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -2303,7 +2303,7 @@ async function fldRename(idx){const it=A.items[E.i],m=it.marks[idx];if(!m)return
   reg('form.addField','做一個可以填的表單欄位（像 Acrobat 準備表單）','page（第幾頁，1 起算，預設目前這頁）, type（text／multi／check）, name, x, y, w, h（單位 pt，從頁面左上角算）',a=>{const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');
     const ft=['text','multi','check'].includes(a.type)?a.type:'text',[PW,PH]=itemSize(it),w=+a.w||(ft==='check'?14:180),h=+a.h||(ft==='check'?14:ft==='multi'?60:20),x=a.x!=null?+a.x:72,y=a.y!=null?+a.y:72;
     const name=a.name?String(a.name):fldName(ft);if(allFldNames().has(name))throw new Error('已經有叫「'+name+'」的欄位');
-    it.marks=[...(it.marks||[]),{k:'fld',ft,name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0}];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return name;});
+    it.marks=[...(it.marks||[]),{k:'fld',ft,name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0}];commit();if(typeof renderMarksDom==='function'&&E.i===i&&E.on)renderMarksDom();return name;});
   reg('form.newFields','列出自己做的表單欄位','',()=>{const out=[];A.items.forEach((it,i)=>(it.marks||[]).forEach(m=>{if(m.k==='fld')out.push({page:i+1,type:m.ft,name:m.name});}));return out;});
 })();
 
@@ -2321,7 +2321,7 @@ function radioWidget(W,m,pageNum,R){const g=(W._radio=W._radio||new Map());let e
   const st=pdfName(m.val||'選項');const n=W.add([`<< /Type /Annot /Subtype /Widget /Parent ${e.num} 0 R /Rect ${R} /F 4 /P ${pageNum} 0 R /AS /Off /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] /CA (l) >> /AP << /N << ${st} ${on} 0 R /Off ${off} 0 R >> /D << ${st} ${on} 0 R /Off ${off} 0 R >> >> >>`]);e.kids.push(n);return n;}
 function fldFinish(W){if(!W._radio)return;for(const e of W._radio.values()){if(W.objs[e.num])continue;W.objs[e.num]=[`<< /FT /Btn /Ff 49152 /T ${pdfText(e.name)} /V /Off /DA (/ZaDb 0 Tf 0 g) /Kids [${e.kids.map(n=>n+' 0 R').join(' ')}] >>`];}}
 async function fldOpts(it,m){const v=await rabyAsk('下拉選單的選項（用逗號或「、」分開）',(m.opts||['選項一','選項二','選項三']).join('、'));if(v==null)return;const o=String(v).split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean).slice(0,100);if(!o.length)return toast('至少要一個選項');
-  const idx=it.marks.indexOf(m);if(idx<0)return;const list=it.marks.slice();list[idx]={...m,opts:o};it.marks=list;commit();if(typeof renderMarksDom==='function'&&$('#editor')&&$('#editor').open)renderMarksDom();toast('已設定 '+o.length+' 個選項');}
+  const idx=it.marks.indexOf(m);if(idx<0)return;const list=it.marks.slice();list[idx]={...m,opts:o};it.marks=list;commit();if(typeof renderMarksDom==='function'&&E.on)renderMarksDom();toast('已設定 '+o.length+' 個選項');}
 (function(){
   const _sm=setMode;setMode=async function(m){if(m!=='fld')return _sm.apply(this,arguments);
     /* 用新的選單取代 v77 的（多了單選、下拉） */
@@ -2334,7 +2334,7 @@ async function fldOpts(it,m){const v=await rabyAsk('下拉選單的選項（用�
       const w=+a.w||(ft==='radio'?14:160),h=+a.h||(ft==='radio'?14:20),x=a.x!=null?+a.x:72,y=a.y!=null?+a.y:72;let name=a.name?String(a.name):(ft==='radio'?(E.radioGrp||fldName('radio')):fldName(ft));
       if(ft==='combo'&&allFldNames().has(name))throw new Error('已經有叫「'+name+'」的欄位');if(ft==='radio'&&allFldNames().has(name)&&!radioGroups().has(name))throw new Error('「'+name+'」已經是別種欄位');
       const m={k:'fld',ft,name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0};if(ft==='radio'){E.radioGrp=name;m.val=a.value?String(a.value):radioVal(name);if(radioVals(name).has(m.val))throw new Error('這一組已經有「'+m.val+'」');}else m.opts=(Array.isArray(a.options)?a.options:['選項一','選項二']).map(String);
-      it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return name;};}
+      it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&E.on)renderMarksDom();return name;};}
 })();
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）。PDF 的頁面物件很大，所以只比對頁面順序、旋轉、記號陣列（換新陣列才算改）、浮水印、頁碼、表單值。 */
@@ -2371,7 +2371,7 @@ async function linkAuto(pages){let n=0;const list=pages&&pages.length?pages.map(
   if(n)commit();return n;}
 reg('link.add','加連結（網址、email 或跳到第幾頁）','page（第幾頁，1 起算）, x, y, w, h（pt，從頁面左上角）, url 或 to（跳到第幾頁）',a=>{const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');const[PW,PH]=itemSize(it);
   const w=+a.w||120,h=+a.h||16,x=a.x!=null?+a.x:72,y=a.y!=null?+a.y:72,m={k:'lnk',cx:x+w/2,cy:PH-y-h/2,w,h,a:0};if(a.to){const n=+a.to;if(!(n>=1&&n<=A.items.length))throw new Error('沒有第 '+n+' 頁');m.page=n;}else if(a.url)m.url=String(a.url);else throw new Error('要給 url 或 to');
-  it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&$('#editor')&&$('#editor').open)renderMarksDom();return true;});
+  it.marks=[...(it.marks||[]),m];commit();if(typeof renderMarksDom==='function'&&E.i===i&&E.on)renderMarksDom();return true;});
 reg('link.auto','自動把頁面上的網址、email 變成可以點的連結','pages（頁碼陣列，預設全部）',a=>linkAuto(a.pages));
 reg('link.list','列出加的連結','',()=>{const out=[];A.items.forEach((it,i)=>(it.marks||[]).forEach(m=>{if(m.k==='lnk')out.push({page:i+1,url:m.url||null,to:m.page||null});}));return out;});
 (function(){const tools=$('#edTools'),ref=tools&&tools.querySelector('[data-mode="fld"]');if(ref){const b=document.createElement('button');b.dataset.mode='lnk';b.title='拖一個框做成可以點的連結（網址、email、跳到第幾頁）';b.textContent='連結';b.onclick=()=>setMode('lnk');ref.after(b);
@@ -2862,4 +2862,83 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       d.addEventListener('cancel',()=>{d.remove();res(null);});document.body.append(d);d.showModal();});}
   window.pdfPIIui=ui;
   const go=document.getElementById('edRedGo');if(go){const b=document.createElement('button');b.id='edRedPII';b.textContent='找個資…';b.title='一次找出電話、Email、身分證字號、信用卡號等，確認後全部塗黑';b.onclick=ui;go.after(b);}
+})();
+/* v173 測量（像 Acrobat 的「測量」工具）：編輯畫面「測量」模式，選距離／周長／面積，在頁面上點點：
+   距離＝點兩下（兩個點），周長、面積＝一點一點點，點兩下、按 Enter 或點回第一點完成；Shift＝鎖 45°；Backspace 刪上一點；Esc 取消。
+   比例尺 A.msr={r（1 單位紙上長度＝實際幾倍）,u（mm cm m km in ft）}，每個記號記住做的當下的比例尺 m.sc。
+   記號 {k:'msr',t:'dist'|'peri'|'area',pts:[[x,y]（頁面 pt）],sc,color}；匯出成真的 PDF 註解（Line／PolyLine／Polygon，含 /Measure 比例尺字典、Contents＝結果、AP 外觀畫線和數字），Acrobat 留言清單看得到。 */
+(function(){
+  const UNITS={mm:1,cm:10,m:1000,km:1e6,in:25.4,ft:304.8},UN={mm:'公釐',cm:'公分',m:'公尺',km:'公里',in:'英寸',ft:'英尺'},PTMM=25.4/72;
+  A.msr=A.msr||(()=>{try{const v=JSON.parse(localStorage.getItem('raby_pdf_msr')||'null');if(v&&UNITS[v.u]&&v.r>0)return v;}catch(e){}return{r:1,u:'mm'};})();
+  E.msrT=E.msrT||'dist';
+  const len=(p,closed)=>{let s=0;for(let i=1;i<p.length;i++)s+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);if(closed&&p.length>2)s+=Math.hypot(p[0][0]-p[p.length-1][0],p[0][1]-p[p.length-1][1]);return s;};
+  const area=p=>{let s=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=a[0]*b[1]-b[0]*a[1];}return Math.abs(s)/2;};
+  const num=v=>{const a=Math.abs(v),d=a>=1000?0:a>=100?1:a>=10?2:3;return(+v.toFixed(d)).toLocaleString('en-US',{maximumFractionDigits:d});};
+  function value(m){const s=m.sc||{r:1,u:'mm'},k=PTMM*s.r/UNITS[s.u];if(m.t==='area')return{v:area(m.pts)*k*k,u:s.u,sq:true};return{v:len(m.pts,false)*k,u:s.u};}
+  const label=m=>{const r=value(m);return num(r.v)+' '+r.u+(r.sq?'²':'');};
+  const kindName={dist:'距離',peri:'周長',area:'面積'};
+  function anchor(m){const p=m.pts;if(m.t==='area'){let x=0,y=0;p.forEach(q=>{x+=q[0];y+=q[1];});return[x/p.length,y/p.length];}const i=Math.max(1,Math.ceil((p.length-1)/2));return[(p[i-1][0]+p[i][0])/2,(p[i-1][1]+p[i][1])/2];}
+  window.pdfMsr={value,label,len,area,UNITS};
+  /* 編輯畫面：畫在 #edOv 上的 SVG（滑鼠穿透），每個結果一個可點的標籤（選取、刪除） */
+  function svgOf(){const ov=$('#edOv');let s=ov.querySelector('svg.msrSvg');if(!s){s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','msrSvg');s.style.cssText='position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:3';ov.append(s);}
+    const pg=$('#edPage');s.setAttribute('width',pg.clientWidth);s.setAttribute('height',pg.clientHeight);return s;}
+  function shape(m,draft){const P=m.pts.map(q=>toView(q[0],q[1]));if(draft&&E.msrHover)P.push(toView(E.msrHover[0],E.msrHover[1]));const c=m.color||'#e11d48',d=P.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join(' ')+(m.t==='area'&&P.length>2?' Z':'');
+    let h=`<path d="${d}" fill="${m.t==='area'?c+'26':'none'}" stroke="${c}" stroke-width="1.6"${draft?' stroke-dasharray="5 3"':''}/>`;P.forEach(q=>h+=`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="2.6" fill="#fff" stroke="${c}" stroke-width="1.2"/>`);
+    if(m.t==='dist'&&P.length===2){const a=Math.atan2(P[1][1]-P[0][1],P[1][0]-P[0][0]),n=[-Math.sin(a)*5,Math.cos(a)*5];P.forEach(q=>h+=`<line x1="${q[0]-n[0]}" y1="${q[1]-n[1]}" x2="${q[0]+n[0]}" y2="${q[1]+n[1]}" stroke="${c}" stroke-width="1.6"/>`);}return h;}
+  function drawMsr(){const it=A.items[E.i];if(!it||!E.cssBase||!$('#edOv'))return;const s=svgOf();let h='';(it.marks||[]).forEach(m=>{if(m.k==='msr')h+=shape(m);});
+    const D=E.msrDraft;if(D&&D.pts.length){h+=shape(D,true);const tmp={...D,pts:E.msrHover?[...D.pts,E.msrHover]:D.pts};if(tmp.pts.length>=2){const a=anchor(tmp),v=toView(a[0],a[1]);h+=`<text x="${v[0]}" y="${v[1]-6}" fill="#e11d48" font-size="12" font-weight="700" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(label(tmp))}</text>`;}}
+    s.innerHTML=h;}
+  function esc(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+  const _rm=renderMarksDom;renderMarksDom=function(){_rm.apply(this,arguments);const it=A.items[E.i],ov=$('#edOv');if(!it||!E.cssBase||!ov)return;drawMsr();
+    (it.marks||[]).forEach((m,idx)=>{if(m.k!=='msr')return;const a=anchor(m),v=toView(a[0],a[1]),d=el('div','mkm'+(idx===E.sel?' sel':''));d.dataset.i=idx;
+      d.style.cssText=`position:absolute;left:${v[0]}px;top:${v[1]}px;transform:translate(-50%,-125%);background:${idx===E.sel?'#e11d48':'#fff'};color:${idx===E.sel?'#fff':'#be123c'};border:1.5px solid #e11d48;border-radius:6px;padding:1px 6px;font:700 11px sans-serif;white-space:nowrap;cursor:pointer;z-index:4;user-select:none;pointer-events:auto`;
+      d.textContent=kindName[m.t]+' '+label(m);d.title=`比例尺 1:${m.sc?m.sc.r:1}（${UN[(m.sc||{}).u||'mm']}）。點一下選取，Delete 刪除`;
+      d.onpointerdown=e=>{e.stopPropagation();e.preventDefault();E.sel=idx;renderMarksDom();};
+      if(idx===E.sel){const x=el('button','mkdel','✕');x.style.cssText='position:absolute;right:-10px;top:-10px';x.title='刪除（Delete）';x.onpointerdown=e=>{e.stopPropagation();e.preventDefault();removeMark(idx);};d.append(x);}ov.append(d);});};
+  /* 加到記號 */
+  function finish(){const D=E.msrDraft;E.msrDraft=null;E.msrHover=null;if(!D)return null;const need=D.t==='area'?3:2;if(D.pts.length<need){drawMsr();return null;}
+    const it=A.items[E.i],m={k:'msr',t:D.t,pts:D.pts.map(q=>[+q[0].toFixed(2),+q[1].toFixed(2)]),sc:{...A.msr},color:'#e11d48'};it.marks=[...(it.marks||[]),m];E.sel=it.marks.length-1;commit();renderMarksDom();toast(kindName[m.t]+'：'+label(m));return m;}
+  const snap=(a,p)=>{const dx=p[0]-a[0],dy=p[1]-a[1],L=Math.hypot(dx,dy),t=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4);return[a[0]+L*Math.cos(t),a[1]+L*Math.sin(t)];};
+  const inPage=e=>{const pg=$('#edPage');return pg&&e.target instanceof Node&&pg.contains(e.target)&&E.on;};
+  window.addEventListener('pointerdown',e=>{if(E.mode!=='msr'||e.button!==0||!inPage(e)||!E.cssBase)return;if(e.target.closest('.mkm,#edPop'))return;e.preventDefault();e.stopImmediatePropagation();
+    let p=toPage(e);const D=E.msrDraft;if(D&&e.shiftKey&&D.pts.length)p=snap(D.pts[D.pts.length-1],p);
+    if(!D){E.sel=-1;E.msrDraft={t:E.msrT,pts:[p]};renderMarksDom();return;}
+    const now=performance.now(),lc=E.msrLast,dbl=lc&&now-lc.t<450&&Math.hypot(e.clientX-lc.x,e.clientY-lc.y)<6;E.msrLast={t:now,x:e.clientX,y:e.clientY};
+    if(D.t!=='dist'&&dbl){finish();return;}
+    if(D.t==='area'&&D.pts.length>=3){const f=toView(D.pts[0][0],D.pts[0][1]),v=toView(p[0],p[1]);if(Math.hypot(f[0]-v[0],f[1]-v[1])<9){finish();return;}}
+    D.pts.push(p);if(D.t==='dist'&&D.pts.length>=2)finish();else drawMsr();},true);
+  window.addEventListener('pointermove',e=>{if(E.mode!=='msr'||!E.msrDraft||!E.cssBase||!$('#edPage'))return;let p=toPage(e);const D=E.msrDraft;if(e.shiftKey&&D.pts.length)p=snap(D.pts[D.pts.length-1],p);E.msrHover=p;drawMsr();},true);
+  window.addEventListener('keydown',e=>{if(E.mode!=='msr'||!E.msrDraft||!E.on)return;
+    if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();finish();}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();E.msrDraft=null;E.msrHover=null;drawMsr();}
+    else if(e.key==='Backspace'){e.preventDefault();e.stopImmediatePropagation();E.msrDraft.pts.pop();if(!E.msrDraft.pts.length)E.msrDraft=null;drawMsr();}},true);
+  /* 比例尺 */
+  function setScale(r,u){if(!(r>0))throw new Error('比例要大於 0');if(!UNITS[u])throw new Error('單位只能是 '+Object.keys(UNITS).join('、'));A.msr={r,u};try{localStorage.setItem('raby_pdf_msr',JSON.stringify(A.msr));}catch(e){}return A.msr;}
+  async function askScale(){const v=await rabyAsk('比例尺：打「1:100 m」＝圖上 1 公釐等於實際 100 公釐，用公尺顯示。單位可用 mm、cm、m、km、in、ft。量實際紙張大小打「1:1 mm」',`1:${A.msr.r} ${A.msr.u}`);if(v==null)return false;
+    const m=/^\s*(?:(\d*\.?\d+)\s*[:：]\s*)?(\d*\.?\d+)\s*([a-z]+)?\s*$/i.exec(String(v));if(!m){toast('看不懂，請打像「1:100 m」這樣');return false;}const a=m[1]?+m[1]:1,b=+m[2],u=(m[3]||A.msr.u).toLowerCase();try{setScale(b/a,u);}catch(e){toast(e.message);return false;}toast(`比例尺 1:${+(b/a).toFixed(4)}，用${UN[u]}顯示（之後量的才會用新的比例尺）`);return true;}
+  async function pick(){const v=await rabyChoose('要量什麼？',[['dist','距離','點兩個點'],['peri','周長','一點一點點，點兩下或 Enter 完成'],['area','面積','圍一圈，點回第一點或 Enter 完成'],['scale',`比例尺（目前 1:${+A.msr.r.toFixed(4)} ${A.msr.u}）`,'例如建築圖 1:100']],{def:['dist','peri','area'].indexOf(E.msrT)});
+    if(v==='scale'){await askScale();return pick();}if(!v)return false;E.msrT=v;E.msrDraft=null;setMode('msr');return true;}
+  const tools=$('#edTools'),ref=tools&&tools.querySelector('[data-mode="lnk"]');if(ref){const b=document.createElement('button');b.dataset.mode='msr';b.title='量頁面上的距離、周長、面積（可設比例尺，例如建築圖 1:100）';b.textContent='測量';b.onclick=()=>pick();(ref.nextElementSibling&&!ref.nextElementSibling.dataset.mode?ref.nextElementSibling:ref).after(b);}
+  const _sm=setMode;setMode=async function(m){if(m!=='msr'){E.msrDraft=null;E.msrHover=null;}const r=await _sm.apply(this,arguments);if(m==='msr'&&$('#edHint'))$('#edHint').textContent=`測量${kindName[E.msrT]}：${E.msrT==='dist'?'點兩個點':'一點一點點，點兩下、按 Enter'+(E.msrT==='area'?' 或點回第一點':'')+'完成'}。Shift＝鎖 45°、Backspace 刪上一點、Esc 取消。比例尺 1:${+A.msr.r.toFixed(4)}（${UN[A.msr.u]}），再按一次「測量」可換種類或比例尺。`;if(m==='msr'&&$('#edPage'))$('#edPage').style.cursor='crosshair';return r;};
+  /* 匯出：Line／PolyLine／Polygon 註解 */
+  const _ao=annotObjs;annotObjs=async function(W,it,pageNum){const out=await _ao.apply(this,arguments);
+    for(const m of it.marks||[]){if(m.k!=='msr'||!m.pts||m.pts.length<2)continue;const P=m.pts,c=cssRgb(m.color||'#e11d48').map(fx).join(' '),lb=label(m),a=anchor(m),fs=9,tw=lb.length*fs*.56+4;
+      const xs=P.map(q=>q[0]).concat([a[0]-tw/2,a[0]+tw/2]),ys=P.map(q=>q[1]).concat([a[1]+fs*1.6]),x0=Math.min(...xs)-4,y0=Math.min(...ys)-4,x1=Math.max(...xs)+4,y1=Math.max(...ys)+4;
+      const path=P.map((q,i)=>`${fx(q[0])} ${fx(q[1])} ${i?'l':'m'}`).join(' ')+(m.t==='area'?' h':''),lit=lb.replace(/[\\()]/g,ch=>'\\'+ch).replace('²','\\262');
+      let ap=`q ${c} RG 1.2 w 1 J 1 j ${path} S Q\n`;if(m.t==='area')ap=`q /G0 gs ${c} rg ${path} f Q\n`+ap;
+      ap+=`q 1 1 1 rg ${fx(a[0]-tw/2)} ${fx(a[1]+2)} ${fx(tw)} ${fx(fs*1.3)} re f Q BT /Helv ${fs} Tf ${c} rg ${fx(a[0]-tw/2+2)} ${fx(a[1]+2+fs*.3)} Td (${lit}) Tj ET\n`;
+      const st=W.stream(`/Type /XObject /Subtype /Form /BBox [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /Resources << /Font << /Helv << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> >> /ExtGState << /G0 << /ca 0.15 >> >> >>`,enc(ap));
+      const sc=m.sc||{r:1,u:'mm'},cf=PTMM*sc.r/UNITS[sc.u],meas=`/Measure << /Type /Measure /Subtype /RL /R (1 pt = ${num(cf)} ${sc.u}) /X [<< /Type /NumberFormat /U (${sc.u}) /C ${cf.toFixed(8)} /D 100 >>] /D [<< /Type /NumberFormat /U (${sc.u}) /C 1 /D 100 >>] /A [<< /Type /NumberFormat /U (sq ${sc.u}) /C 1 /D 100 >>] >>`;
+      const verts=P.map(q=>fx(q[0])+' '+fx(q[1])).join(' '),common=`/Rect [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /C [${c}] /F 4 /P ${pageNum} 0 R /M ${pdfDate()} /Contents ${pdfText(kindName[m.t]+' '+lb)} /AP << /N ${st} 0 R >> ${meas}`;
+      let d;if(m.t==='dist')d=`<< /Type /Annot /Subtype /Line /L [${verts}] /LE [/Butt /Butt] /IT /LineDimension /Cap true ${common} >>`;
+      else if(m.t==='area')d=`<< /Type /Annot /Subtype /Polygon /Vertices [${verts}] /IT /PolygonDimension /IC [${c}] ${common} >>`;else d=`<< /Type /Annot /Subtype /PolyLine /Vertices [${verts}] /IT /PolyLineDimension ${common} >>`;
+      out.push(W.add([d]));}
+    return out;};
+  /* 改頁面大小時一起換算點的位置 */
+  if(typeof fitMarks==='function'){const _fm=fitMarks;fitMarks=function(marks,M){const r=_fm.apply(this,arguments),[s,,,,ox,oy]=M;return r.map(o=>o.k==='msr'&&o.pts?{...o,pts:o.pts.map(q=>[q[0]*s+ox,q[1]*s+oy]),sc:{...(o.sc||{r:1,u:'mm'}),r:(o.sc||{r:1}).r/s}}:o);};}
+  reg('measure.add','在頁面上量距離／周長／面積（會變成 PDF 註解）','page（第幾頁）, type（dist、peri、area）, points（[[x,y]…] pt，從頁面左上角）, scale（例如 100＝1:100）, unit（mm、cm、m、km、in、ft）',a=>{const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');
+    const t=a.type||'dist';if(!kindName[t])throw new Error('type 只能是 dist、peri、area');const pts=(a.points||[]).map(q=>[+q[0],+q[1]]);if(pts.length<(t==='area'?3:2)||pts.some(q=>!isFinite(q[0])||!isFinite(q[1])))throw new Error(t==='area'?'面積至少要 3 個點':'至少要 2 個點');
+    const[,PH]=itemSize(it),sc={r:a.scale!=null?+a.scale:A.msr.r,u:a.unit||A.msr.u};if(!(sc.r>0)||!UNITS[sc.u])throw new Error('比例尺或單位不對');const m={k:'msr',t,pts:(t==='dist'?pts.slice(0,2):pts).map(q=>[q[0],PH-q[1]]),sc,color:'#e11d48'};
+    it.marks=[...(it.marks||[]),m];commit();if(E.on&&E.i===i)renderMarksDom();const r=value(m);return{value:+r.v.toFixed(4),unit:r.u+(r.sq?'²':''),label:label(m)};});
+  reg('measure.scale','設定測量的比例尺','scale（例如 100＝1:100）, unit（mm、cm、m、km、in、ft）',a=>{const r=setScale(a.scale!=null?+a.scale:A.msr.r,a.unit||A.msr.u);return{nocommit:true,result:r};});
+  reg('measure.list','列出量過的結果','',()=>{const out=[];A.items.forEach((it,i)=>(it.marks||[]).forEach(m=>{if(m.k==='msr'){const r=value(m);out.push({page:i+1,type:m.t,value:+r.v.toFixed(4),unit:r.u+(r.sq?'²':''),label:label(m)});}}));return{nocommit:true,result:out};});
 })();
