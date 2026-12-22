@@ -4700,3 +4700,55 @@ var drawCrop;
   const i=FXUI.findIndex(x=>x[0]==='bv');FXUI.splice(i<0?FXUI.length:i,0,['sa','緞面（布料光澤）',[['color','顏色'],['mode','混合模式',BLENDS],['alpha','強度',0,100,100],['angle','角度',0,360,1],['dist','距離',0,100,1],['size','大小（模糊）',0,100,1],['inv','反轉',[['true','是（邊緣亮、中間暗）'],['false','否（中間亮）']]]]]);
   const _ss=setStyle;setStyle=function(l,name,on,params){if(name==='satin'||name==='sa'){const o=fxGet(l,'sa');o.on=on!==false;Object.assign(o,params||{});if(params&&'inv' in params)o.inv=params.inv===true||params.inv==='true';return;}return _ss.apply(this,arguments);};
 })();
+/* v358 取代顏色調整圖層（像影像軟體的「取代顏色」，做法自己寫）：在畫面上點要換的顏色（可點好幾個），範圍＝顏色多接近才算，
+   被選到的地方改色相／飽和度／明暗，或直接指定「換成這個顏色」（用第一個取樣色算出要轉多少）。可看黑白範圍、可用遮罩限制。 */
+ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],['hue','色相',-180,180,0],['sa','飽和度',-100,100,0],['li','明暗',-100,100,0],['show','只看範圍（黑白）','chk',false]]};
+(function(){
+  let pick=null;
+  const rcOf=l=>l&&l.type==='adjust'&&l.adj.k==='rc';
+  const toHex=c=>'#'+c.map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,'0')).join('');
+  function rgb2hsl(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let h=0,s=0;if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?((g-b)/d+(g<b?6:0)):mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;}return[h,s,l];}
+  function hsl2rgb(h,s,l){h=((h%360)+360)%360/360;if(!s){const v=l*255;return[v,v,v];}const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q,f=t=>{t=(t+1)%1;return t<1/6?p+(q-p)*6*t:t<.5?q:t<2/3?p+(q-p)*(2/3-t)*6:p;};return[f(h+1/3)*255,f(h)*255,f(h-1/3)*255];}
+  /* 每個像素要怎麼改：有 to（換成這個顏色）時照第一個取樣色到 to 的差算 */
+  function shiftOf(p){const c=(p.cols||[])[0];if(p.to&&c){const a=rgb2hsl(c[0],c[1],c[2]),t=hexRGB(p.to),b=rgb2hsl(t[0],t[1],t[2]);return{dh:b[0]-a[0],ks:a[1]>.02?b[1]/a[1]:null,s0:b[1],dl:b[2]-a[2]};}
+    return{dh:+p.hue||0,sa:(+p.sa||0)/100,li:(+p.li||0)/100};}
+  function apply(d,n,p){if(!p.cols||!p.cols.length)return;const W=crWeights(d,n,{k:'sample',samples:p.cols,fuzz:+p.fz||40}),sh=shiftOf(p);
+    for(let i=0,q=0;q<n;q++,i+=4){const w=W[q]/255;if(p.show){const v=d[i+3]?Math.round(w*255):0;d[i]=d[i+1]=d[i+2]=v;if(d[i+3])d[i+3]=255;continue;}if(w<=0)continue;
+      let[h,s,l]=rgb2hsl(d[i],d[i+1],d[i+2]);h+=sh.dh;
+      if(sh.ks!=null||sh.s0!=null){s=sh.ks!=null?clamp(s*sh.ks,0,1):sh.s0;l=clamp(l+sh.dl,0,1);}
+      else{s=sh.sa>=0?s+(1-s)*sh.sa*s:s*(1+sh.sa);s=clamp(s,0,1);l=sh.li>=0?l+(1-l)*sh.li:l*(1+sh.li);}
+      const o=hsl2rgb(h,s,l);d[i]+= (o[0]-d[i])*w;d[i+1]+=(o[1]-d[i+1])*w;d[i+2]+=(o[2]-d[i+2])*w;}}
+  const _ac=adjustCanvas;adjustCanvas=function(snap,adj){if(!adj||adj.k!=='rc')return _ac.apply(this,arguments);const W=snap.width,H=snap.height,o=mk(W,H),x=o.getContext('2d');x.drawImage(snap,0,0);
+    const p=adj.p||{};if(!W||!H||!p.cols||!p.cols.length)return o;const im=x.getImageData(0,0,W,H);apply(im.data,W*H,p);x.putImageData(im,0,0);return o;};
+  function sample(l){const v=l.visible;l.visible=false;try{const k=Math.min(1,1200/Math.max(S.doc.w,S.doc.h)),w=Math.max(1,Math.round(S.doc.w*k)),h=Math.max(1,Math.round(S.doc.h*k)),s=mk(w,h);renderDoc(s,k);return{s,k,d:s.getContext('2d').getImageData(0,0,w,h).data};}finally{l.visible=v;}}
+  function colorAt(l,x,y){const sm=sample(l),W=sm.s.width,H=sm.s.height,cx=clamp(Math.floor(x*sm.k),0,W-1),cy=clamp(Math.floor(y*sm.k),0,H-1);let r=0,g=0,b=0,n=0;
+    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const o=(clamp(cy+j,0,H-1)*W+clamp(cx+i,0,W-1))*4;if(sm.d[o+3]<8)continue;r+=sm.d[o];g+=sm.d[o+1];b+=sm.d[o+2];n++;}if(!n)throw new Error('這裡是透明的，請點有顏色的地方');return[r/n,g/n,b/n].map(Math.round);}
+  function setP(l,o,lbl){l.adj.p={...l.adj.p,...o};dirty();S._lbl=lbl||'取代顏色';commit();}
+  function pickAt(l,mode,x,y){const c=colorAt(l,x,y);let cols=(l.adj.p.cols||[]).slice();
+    if(mode==='sub'){if(!cols.length)return c;let bi=0,bd=1e9;cols.forEach((q,i)=>{const dd=Math.hypot(q[0]-c[0],q[1]-c[1],q[2]-c[2]);if(dd<bd){bd=dd;bi=i;}});cols.splice(bi,1);}
+    else if(mode==='add')cols.push(c);else cols=[c];if(cols.length>8)cols=cols.slice(-8);setP(l,{cols},mode==='sub'?'取代顏色：拿掉取樣':'取代顏色：取樣');return c;}
+  function coverage(l){const sm=sample(l),p=l.adj.p;if(!p.cols||!p.cols.length)return 0;const n=sm.s.width*sm.s.height,W=crWeights(sm.d,n,{k:'sample',samples:p.cols,fuzz:+p.fz||40});let s=0,m=0;for(let i=0;i<n;i++){if(sm.d[i*4+3]<8)continue;m++;s+=W[i];}return m?s/255/m:0;}
+  const _as=adjSection;adjSection=function(P,l){const r=_as.apply(this,arguments);if(!rcOf(l))return r;const p=l.adj.p,box=el('div','rcEd');box.style.cssText='margin:4px 0 8px';
+    const sw=el('div');sw.style.cssText='display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:6px';
+    (p.cols||[]).forEach((c,i)=>{const s=el('span');s.title='取樣 '+(i+1)+'：'+toHex(c)+'（點一下拿掉）';s.style.cssText=`width:22px;height:22px;border-radius:6px;border:1px solid #888;cursor:pointer;background:${toHex(c)}`;s.onclick=()=>{const cols=p.cols.slice();cols.splice(i,1);setP(l,{cols},'取代顏色：拿掉取樣');buildProps();};sw.append(s);});
+    if(!(p.cols||[]).length)sw.append(el('span','','還沒取樣：按下面「在畫面上點顏色」'));box.append(sw);
+    const r2=el('div');r2.style.cssText='display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px';
+    [['new','在畫面上點顏色','點畫面上要換的顏色（換掉原本的取樣）'],['add','＋再加一個顏色','再點一個也要換的顏色（Shift 點也可以）'],['sub','－拿掉一個','點畫面上不要換的顏色，拿掉最接近的取樣（Alt 點也可以）']].forEach(([k,n,t])=>{const b=el('button','',(pick===k?'● ':'')+n);b.title=t;b.dataset.rcpick=k;if(pick===k)b.style.cssText='background:var(--acc,#4da3ff);color:#fff';b.onclick=()=>{pick=pick===k?null:k;buildProps();if(pick)toast(t);};r2.append(b);});box.append(r2);
+    const to=el('input');to.type='color';to.value=p.to||'#ff4d8d';const useTo=uiCheck(l,()=>!!l.adj.p.to,v=>{l.adj.p={...l.adj.p,to:v?to.value:undefined};S._lbl='取代顏色：換成指定顏色';},'直接換成這個顏色（用第一個取樣色算）');
+    to.addEventListener('change',()=>{if(l.adj.p.to){setP(l,{to:to.value},'取代顏色：換成指定顏色');buildProps();}});
+    box.append(uiRow('',useTo),uiRow('換成',to));
+    const cov=el('p','','');cov.style.cssText='color:var(--mut);font-size:11px;margin:2px 0 6px';if((p.cols||[]).length){try{cov.textContent='大約選到畫面的 '+Math.round(coverage(l)*100)+'%（勾「只看範圍」可以看黑白圖：白＝會換的地方）';}catch(e){}}
+    const tip=el('p','','照顏色判斷，不是 AI：同樣顏色的別的東西也會一起換（用遮罩擦掉，或加「－拿掉一個」）。有指定顏色時，色相／飽和度／明暗滑桿不作用。');tip.style.cssText='color:var(--mut);font-size:11px;margin:2px 0 6px';
+    box.append(cov,tip);const h=[...P.querySelectorAll('h4')].pop();if(h&&h.nextSibling)P.insertBefore(box,h.nextSibling.nextSibling||null);else P.append(box);return r;};
+  view.parentNode.addEventListener('pointerdown',e=>{if(!pick||e.button!==0||e.target!==view)return;const l=sel();if(!rcOf(l)){pick=null;return;}e.stopPropagation();e.preventDefault();const d=toDoc(e);
+    const m=e.altKey?'sub':e.shiftKey?'add':pick;try{pickAt(l,m,d.x,d.y);if(pick==='new')pick='add';}catch(er){toast(er.message);}buildProps();},true);
+  window.psReplaceColor={pickAt,coverage,shiftOf};
+  reg('adjustLayer.replaceColor','取代顏色：選一種（或幾種）顏色，改它的色相／飽和度／明暗，或直接換成指定顏色；沒選取代顏色圖層時新加一個','layer, colors（[[r,g,b]] 或 ["#色碼"]）, pick（"new"／"add"／"sub"＋x、y 畫布座標）, fuzziness（1-200）, hue（-180～180）, sat, light（-100～100）, to（"#色碼"，null＝拿掉）, show（只看範圍）',a=>{a=a||{};
+    let l=a.layer!=null?S.layers.find(x=>x.id===+a.layer):sel();if(!rcOf(l)){if(a.layer!=null&&l)throw new Error('這一層不是取代顏色');addAdjust('rc');l=sel();}
+    const o={};if(a.colors){if(!Array.isArray(a.colors))throw new Error('colors 要是顏色陣列（[]＝清掉）');o.cols=a.colors.map(c=>typeof c==='string'?hexRGB(c.length===4?'#'+c.slice(1).split('').map(x=>x+x).join(''):c):c.map(v=>clamp(Math.round(+v),0,255))).slice(0,8);}
+    if(a.fuzziness!=null)o.fz=clamp(+a.fuzziness,1,200);if(a.hue!=null)o.hue=clamp(+a.hue,-180,180);if(a.sat!=null)o.sa=clamp(+a.sat,-100,100);if(a.light!=null)o.li=clamp(+a.light,-100,100);
+    if(a.to!==undefined){if(a.to&&!/^#[0-9a-f]{6}$/i.test(a.to))throw new Error('to 要是 #RRGGBB');o.to=a.to||undefined;}if(a.show!=null)o.show=!!a.show;
+    l.adj.p={...l.adj.p,...o};let sampled=null;if(a.pick){if(!['new','add','sub'].includes(a.pick))throw new Error('pick 要 new、add、sub');if(a.x==null||a.y==null)throw new Error('要給 x、y');sampled=pickAt(l,a.pick,+a.x,+a.y);}
+    else{dirty();S._lbl='取代顏色';commit();}buildProps();
+    return{nocommit:true,result:{layer:l.id,cols:l.adj.p.cols||[],coverage:+coverage(l).toFixed(3),sampled}};});
+})();
