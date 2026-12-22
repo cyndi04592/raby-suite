@@ -570,3 +570,10 @@
   - 圖層的新增、刪除、搬移在圖層面板下面一排圖示和 ⋯（`#lyrbar` 藏起來，按鈕還是原本那幾顆）。Tab 藏面板、F7 圖層、F6 填色、Shift+F6 外觀、Shift+F7 對齊、Ctrl+' 格線。
   - `rabyCompact.icons` 可以加自己的圖示（路徑字串，或 `<path…>` 開頭的 SVG 內容）。
   - 測試 /home/user/t/v422（備份 /mnt/project-files/handoff/tests-v422）：leaf.mjs（真的滑鼠把每個選單每一項點一次，rects／text／image／doc）、ui.mjs（工具、選項列、面板、快捷鍵、三種視窗大小）、ba.mjs（前後對照）。放文字要用 `raby.run('text.add')`，自己 newObj 沒有字級會變 NaN。
+- PR v423 精簡介面（pr.js 最後一個區塊＋pr.css 最下面的版面，跟 PS、AI 同一套 `shared/compact.js`；對照 RA 桌面上的 Premiere）：
+  - 選單 `prMenus()`：檔案／編輯／剪輯／序列／標記／圖形／檢視／視窗／AI。`id()` 按原本有 id 的按鈕（搬進看不見但保留位置的 `#menuBox`，所以 `RABY_BTNKEYS` 快捷鍵、貼圖這類「從按鈕位置打開」的小面板照常）、`pb(名稱,'屬性面板按鈕開頭的字' 或 '#id')` 按屬性面板裡的按鈕（改按鈕文字時這裡也要改）、`press()` 送快捷鍵、`cmd()` 跑指令。
+  - 版面：播放鍵、入點出點、挖空提取、截圖在預覽下面 `#xport`；時間軸上面 `#bar` 一列圖示（剪輯工具 8 個疊成 5 格 `C.tools({side:'down'})`、字幕、形狀、靠攏、切開、轉場、特效、錄旁白）＋序列分頁 `#seqBar`＋縮放。以前 `#seqBar` 自己佔了格線裡 270px 的一列，把時間軸擠到下面，已修。
+  - 直式工作區照 RA 的排法：左邊素材庫＋屬性、中間時間軸、右邊整條直的預覽。
+  - 屬性面板 `tidy()` 用列的標題文字找東西、重排原本的列：畫面（位置、縮放、旋轉、不透明＋疊加）、聲音、時間、調色，其他用 `fold(key,標題,列…)` 收成「更多…設定」（記在 localStorage `raby_pr_folds`，段落開關在 `raby_pr_secs`）。片段名稱旁 `#pMore` ⋯＝速度長度、換素材、拷貝貼上屬性、巢狀、標籤。新段落照舊用 `.psec`（h4 開頭）；少用的加進 sections 的 `more`。
+  - 軌道表頭開關是圖示（鎖、眼睛、M、S）；素材庫排序、資料夾、大縮圖、預覽小檔在 ⋯（`#binMore`）；Tab 藏左右面板；/ 打開「叫 AI 剪」。
+  - 測試 /home/user/t/v423（備份 /mnt/project-files/handoff/tests-v423）：leaf.mjs（真的滑鼠點每個選單每一項，all.sh 分組四個同時跑）、ui.mjs（工具、面板、播放列、快捷鍵、四種視窗大小、手機）、exp.mjs（匯出、拖素材、拖片段、拉尾巴、剃刀）、s1.mjs（畫面截圖）。

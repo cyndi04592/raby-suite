@@ -1,5 +1,5 @@
 /* 精簡介面（v419，RA：「一大堆字，像查字典」）：各工具共用，做法是「常用的放外面、少用的收起來、說明滑過才出現」。按鈕都還是原本那一顆（id、點擊、快捷鍵不變），只是換圖示、搬進選單或收合。
-   rabyCompact.tools({box,groups,label,set})  左邊工具列：同一類疊在一格（右下角小三角），按住或右鍵打開整組；滑過看名稱
+   rabyCompact.tools({box,groups,label,set,side})  左邊工具列（side:'down'＝橫的工具列，往下打開）：同一類疊在一格（右下角小三角），按住或右鍵打開整組；滑過看名稱
    rabyCompact.sections(面板,{key,main,more,open})  屬性面板：每個 h4 變成可收合的段落，只打開 main；more 裡的收進「更多功能」；灰色說明文字收進標題旁的 ⓘ
    rabyCompact.menu(標題,[id…],{before})  上方按鈕收進下拉選單　rabyCompact.icon(按鈕,圖示名)　rabyCompact.bar(…)  整排選單（v420）　rabyCompact.hint(元素)  狀態列只留一句
    使用者可以在「檢視」選單打開「顯示文字說明」（body.showTxt，localStorage raby-showtxt）。圖示都是自己畫的。 */
@@ -29,7 +29,7 @@ body:not(.showTxt) .cmpX{display:none!important}
   /* 滑過提示：名稱＋快捷鍵一行，說明一行 */
   const tip=document.createElement('div');tip.id='tip';document.body.append(tip);let tt=0,cur=null;
   const hide=()=>{clearTimeout(tt);tip.style.display='none';if(cur&&cur._tip!=null){if(!cur.title)cur.title=cur._tip;cur._tip=null;}cur=null;};
-  addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('[title]');if(!b||b===cur)return;if(!b.closest('#tools,#top,#side,#opt,.cmpPop,#lbtns')||!b.title)return;hide();cur=b;b._tip=b.title;b.title='';
+  addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('[title]');if(!b||b===cur)return;if(!b.closest('#tools,#top,#side,#opt,.cmpPop,#lbtns,#bar,#xport,#tlHead,#bin,#props .ptl')||!b.title)return;hide();cur=b;b._tip=b.title;b.title='';
     tt=setTimeout(()=>{if(cur!==b||!b.isConnected)return;let t=b._tip,n='',k='',d='';const m=/^([^：（(]{1,16})\s*[（(]([^）)]{1,24})[）)]\s*[：:，]?\s*([\s\S]*)$/.exec(t);if(m&&/[A-Z0-9]|Ctrl|Shift|Alt|Delete/.test(m[2])){n=m[1];k=m[2];d=m[3];}else{const j=t.search(/[：:]/);if(j>0&&j<14){n=t.slice(0,j);d=t.slice(j+1);}else if(t.length<16)n=t;else d=t;}
       tip.textContent='';const add=(g,x)=>{const o=document.createElement(g);o.textContent=x;tip.append(o);};if(n)add('b',n);if(k)add('i',k);if(d)add('p',d);tip.style.display='block';const r=b.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;let x,y;if(b.closest('#tools')){x=r.right+8;y=r.top+r.height/2-h/2;}else{x=r.left+r.width/2-w/2;y=r.bottom+8;if(y+h>innerHeight-4)y=r.top-h-8;}
       tip.style.left=Math.max(6,Math.min(innerWidth-w-6,x))+'px';tip.style.top=Math.max(6,Math.min(innerHeight-h-6,y))+'px';},450);},true);
@@ -69,7 +69,7 @@ body:not(.showTxt) .cmpX{display:none!important}
   function tools(o){const box=o.box;box.classList.add('cmp');const by=t=>[...box.querySelectorAll('button')].find(b=>b.dataset.t===t);const last={};
     const sync=()=>{const on=o.current();o.groups.forEach((g,i)=>{if(g.includes(on))last[i]=on;const c=last[i]&&by(last[i])?last[i]:g.find(by);g.forEach(t=>{const b=by(t);if(!b)return;b.classList.toggle('cmpOff',t!==c);b.classList.toggle('cmpG',g.length>1);});});};
     /* 順序照 groups 排 */o.groups.forEach(g=>g.forEach(t=>{const b=by(t);if(b)box.append(b);}));
-    const p=mkPop();let tm=0,held=false;const show=b=>{const g=o.groups.find(g=>g.includes(b.dataset.t));if(!g||g.length<2)return;p.textContent='';g.forEach(t=>{const s=by(t);if(!s)return;const n=document.createElement('button');n.append(s.querySelector('svg').cloneNode(true),document.createTextNode((s.querySelector('span')||{}).textContent||t));const k=s.querySelector('.kb');if(k){const e=document.createElement('span');e.className='kk';e.textContent=k.textContent.replace('⇧','Shift+');n.append(e);}n.title=s.title;n.dataset.pick=t;n.onclick=()=>o.set(t);p.append(n);});hide();pop(p,b.getBoundingClientRect(),'right');};
+    const p=mkPop();let tm=0,held=false;const show=b=>{const g=o.groups.find(g=>g.includes(b.dataset.t));if(!g||g.length<2)return;p.textContent='';g.forEach(t=>{const s=by(t);if(!s)return;const n=document.createElement('button');n.append(s.querySelector('svg').cloneNode(true),document.createTextNode((s.querySelector('span')||{}).textContent||t));const k=s.querySelector('.kb');if(k){const e=document.createElement('span');e.className='kk';e.textContent=k.textContent.replace('⇧','Shift+');n.append(e);}n.title=s.title;n.dataset.pick=t;n.onclick=()=>o.set(t);p.append(n);});hide();pop(p,b.getBoundingClientRect(),o.side||'right');};
     box.addEventListener('pointerdown',e=>{const b=e.target.closest('button');held=false;clearTimeout(tm);if(b&&e.button===0)tm=setTimeout(()=>{held=true;show(b);},380);});addEventListener('pointerup',()=>clearTimeout(tm),true);
     box.addEventListener('click',e=>{if(held){held=false;e.stopPropagation();e.preventDefault();}},true);box.addEventListener('contextmenu',e=>{const b=e.target.closest('button');if(b){e.preventDefault();clearTimeout(tm);show(b);}});sync();return{sync};}
   function sections(P,o){P.classList.add('cmpSecs');let st={};try{st=JSON.parse(localStorage.getItem(o.key)||'{}');}catch(e){}

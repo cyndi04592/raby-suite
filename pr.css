@@ -197,3 +197,31 @@ body[data-ws=caption] #binPane,body[data-ws=caption] #binHint{display:none}
 .clip .duckLine polyline{fill:none;stroke:#ffd54a;stroke-width:1.5}
 .clip .dlgTag{position:absolute;right:4px;top:2px;font-size:10px;padding:0 4px;border-radius:6px;background:#2f8cff;color:#fff;pointer-events:none}
 .trow .gapSel{position:absolute;top:2px;bottom:2px;background:repeating-linear-gradient(45deg,rgba(255,213,74,.28) 0 6px,rgba(255,213,74,.12) 6px 12px);border:1px solid #ffd54a;border-radius:6px;pointer-events:none}
+
+/* ---------- v423 精簡介面（對照 RA 桌面上的 Premiere）：播放鍵在預覽下面、時間軸上面一列圖示工具；直式工作區＝預覽整條放右邊 ---------- */
+#xport{grid-row:3;grid-column:1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:4px 8px;background:var(--panel);border-top:1px solid var(--line)}
+#xport .xL,#xport .xR{flex:1 1 90px;display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}#xport .xR{justify-content:flex-end}
+#xport .xC{display:flex;align-items:center;gap:0;flex:none}
+#xport #tc{min-width:0;font-size:12.5px;font-weight:500;color:var(--mut)}#xport #tc b{color:var(--acc2);font-weight:600}
+#xport #bPlay{min-width:38px!important;color:var(--tx)}#xport select{height:26px;font-size:12px;border-color:transparent;background-color:transparent}#pqBox{font-size:0}
+#bar .icB{background:transparent}#bar .icB.on{color:var(--acc)!important;background:#ffffff14!important}
+#bar .sep{height:18px;margin:0 2px}
+#etools.cmp{background:none!important;padding:0!important;gap:1px!important}
+#etools.cmp button{position:relative;display:inline-grid;place-items:center;width:32px;height:30px;padding:0;color:var(--mut)}#etools.cmp button:hover{background:#ffffff14;color:var(--tx)}#etools.cmp button.on{background:var(--acc);color:#fff}
+#etools.cmp button>span{display:none}#etools.cmp button.cmpOff{display:none}
+#etools.cmp button.cmpG::after{content:'';position:absolute;right:3px;bottom:3px;border:2.5px solid transparent;border-right-color:currentColor;border-bottom-color:currentColor;opacity:.65}
+body.showTxt #etools.cmp button{width:auto;min-width:44px;height:40px;padding:0 5px}body.showTxt #etools.cmp button>span{display:block;font-size:10px}
+#menuBox{position:fixed;left:300px;bottom:330px;width:1px;height:1px;overflow:hidden;visibility:hidden}
+#menuBox>*{position:absolute!important;left:0;top:0}
+@media (min-width:821px){
+  #app{grid-template-rows:auto minmax(0,1fr) auto auto 290px}
+  #top{grid-row:1}#bin{grid-row:2/4;grid-column:1}#pv{grid-row:2;grid-column:2}#xport{grid-row:3;grid-column:2}#props{grid-row:2/4;grid-column:3}#bar{grid-row:4;flex-wrap:nowrap;gap:2px;padding:3px 8px}#tl{grid-row:5}
+  body[data-ws=vertical] #app{grid-template-columns:290px minmax(0,1fr) minmax(330px,27vw);grid-template-rows:auto auto minmax(0,2fr) minmax(0,3fr) auto}
+  body[data-ws=vertical] #bin{grid-row:2/4;grid-column:1}body[data-ws=vertical] #props{grid-row:4/6;grid-column:1;border-left:0;border-top:1px solid var(--line);border-right:1px solid var(--line)}
+  body[data-ws=vertical] #bar{grid-row:2;grid-column:2;border-top:0}body[data-ws=vertical] #tl{grid-row:3/6;grid-column:2}
+  body[data-ws=vertical] #pv{grid-row:2/5;grid-column:3;border-left:1px solid var(--line)}body[data-ws=vertical] #xport{grid-row:5;grid-column:3;border-left:1px solid var(--line)}
+  body[data-ws=vertical] #xport .xC{order:3;flex:1 1 100%;justify-content:center}body[data-ws=vertical] #xport .icB{width:28px}body[data-ws=vertical] #bar{flex-wrap:wrap}body[data-ws=vertical] #seqBar{min-width:90px}
+  body.noPanels #bin,body.noPanels #props{display:none!important}
+  body.noPanels #app{grid-template-columns:0 1fr 0!important}body.noPanels[data-ws=vertical] #app{grid-template-columns:0 1fr minmax(300px,30vw)!important}
+}
+@media (max-width:820px){#app{grid-template-rows:auto 44vh auto auto 230px auto auto}#bar{grid-row:4}#tl{grid-row:5}#props{grid-row:6}#bin{grid-row:7}#xport .xC{order:3;flex:1 1 100%;justify-content:center}#seqBar{flex-basis:100%!important}}
