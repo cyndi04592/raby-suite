@@ -428,6 +428,7 @@ function frame(){
     if(S.liq)drawLiq(c);
     if(S.pen&&typeof drawPen==='function')drawPen(c);
     if(S.cmv&&typeof drawCmv==='function')drawCmv(c);
+    if(typeof drawPatch==='function'&&drawPatch)drawPatch(c);
     if(S.pup&&typeof drawPup==='function')drawPup(c);
     if(S.crop){const a=toScr({x:S.crop.x,y:S.crop.y}),cw=S.crop.w*S.zoom,ch=S.crop.h*S.zoom;c.fillStyle='#000a';c.beginPath();c.rect(0,0,W,H);c.rect(a.x,a.y,cw,ch);c.fill('evenodd');c.strokeStyle='#fff';c.lineWidth=1.5;c.strokeRect(a.x,a.y,cw,ch);
       c.fillStyle='#fff';c.font='12px sans-serif';c.fillText(`${Math.round(S.crop.w)} × ${Math.round(S.crop.h)}`,a.x+6,a.y-6);}
@@ -2693,3 +2694,46 @@ function refineEdgeUI(){if(!S.selA)return toast('請先選取（例如「選取�
   no.onclick=close;ok.onclick=()=>{toast('正在用整張解析度算邊緣…');setTimeout(()=>{try{refineEdge(st);}catch(e){toast(e.message);return;}close();toast(st.output==='layer'?'已輸出成新圖層（含遮罩），原本的圖層沒動':'邊緣已調整');},30);};
   pan.addEventListener('keydown',e=>{if(e.key==='Escape')close();e.stopPropagation();});window.__reUI={st,redraw,pan};draw();}
 (function(){const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b&&S.selA){const x=uiBtn('調整邊緣（頭髮）…',refineEdgeUI,'像 Photoshop 的選取並遮住：頭髮、毛邊算出半透明，還能淨化邊緣顏色');const ref=[...b.children].find(c=>/選取天空|換天空/.test(c.textContent));if(ref&&ref.nextSibling)b.insertBefore(x,ref.nextSibling);else b.append(x);}return v;};})();
+
+/* v145 修補工具（像 Photoshop 的修補工具「來源」模式，做法自己寫）：先圈起來要修的地方（痘痘、電線、皺褶、污點），按「修補…」，
+   在畫面上把圈圈拖到乾淨的地方（預覽會在原位置顯示拖到那裡的紋理），放開＝用那裡的紋理蓋上來，再像修復筆刷一樣把「明暗顏色差」從邊緣平滑補進去
+   （膜插值：差值在洞外已知，洞內解拉普拉斯方程，先縮小格子收斂再全尺寸修），所以紋理是乾淨的、明暗跟周圍接得上。只改目前這個圖片圖層。 */
+var drawPatch=null;
+(function(){
+  function membrane(D,kn,w,h){/* D：每點 3 色的差值；kn=1 的點已知。先縮小格子擴散到收斂，放大當起點，全尺寸再修幾輪 */
+    const f=Math.max(1,Math.ceil(Math.max(w,h)/120)),sw=Math.ceil(w/f),sh=Math.ceil(h/f),G=new Float32Array(sw*sh*3),gk=new Uint8Array(sw*sh),cn=new Uint32Array(sw*sh);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(!kn[i])continue;const g=((y/f)|0)*sw+((x/f)|0);cn[g]++;for(let c=0;c<3;c++)G[g*3+c]+=D[i*3+c];}
+    let tot=[0,0,0],tn=0;for(let g=0;g<sw*sh;g++){if(cn[g]){for(let c=0;c<3;c++){G[g*3+c]/=cn[g];tot[c]+=G[g*3+c];}tn++;if(cn[g]*2>=f*f)gk[g]=1;}}
+    for(let g=0;g<sw*sh;g++)if(!gk[g]&&!cn[g]&&tn)for(let c=0;c<3;c++)G[g*3+c]=tot[c]/tn;
+    const it=Math.max(150,Math.max(sw,sh)*4);for(let k=0;k<it;k++)for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){const g=y*sw+x;if(gk[g])continue;for(let c=0;c<3;c++){let t=0,n=0;if(x>0){t+=G[(g-1)*3+c];n++;}if(x<sw-1){t+=G[(g+1)*3+c];n++;}if(y>0){t+=G[(g-sw)*3+c];n++;}if(y<sh-1){t+=G[(g+sw)*3+c];n++;}G[g*3+c]=t/n;}}
+    if(f>1)for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;if(kn[i])continue;const gx=Math.min(sw-1,Math.max(0,(x+.5)/f-.5)),gy=Math.min(sh-1,Math.max(0,(y+.5)/f-.5)),ax=gx|0,ay=gy|0,bx=Math.min(sw-1,ax+1),by=Math.min(sh-1,ay+1),fx=gx-ax,fy=gy-ay;
+      for(let c=0;c<3;c++)D[i*3+c]=(G[(ay*sw+ax)*3+c]*(1-fx)+G[(ay*sw+bx)*3+c]*fx)*(1-fy)+(G[(by*sw+ax)*3+c]*(1-fx)+G[(by*sw+bx)*3+c]*fx)*fy;}
+    else for(let i=0;i<w*h;i++)if(!kn[i])for(let c=0;c<3;c++)D[i*3+c]=G[i*3+c];
+    const fine=f>1?40:0;for(let k=0;k<fine;k++)for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(kn[i])continue;for(let c=0;c<3;c++)D[i*3+c]=(D[(i-1)*3+c]+D[(i+1)*3+c]+D[(i-w)*3+c]+D[(i+w)*3+c])/4;}}
+  function patchApply(l,dx,dy){if(!l||l.type!=='image')throw new Error('請先點選一個圖片圖層（文字、形狀要先點陣化）');if(!S.selA)throw new Error('請先用框選、套索圈出要修的地方');
+    const m=selSoftIn(l),w=l.bmp.width,h=l.bmp.height,c0=docToBmp(l,{x:0,y:0}),c1=docToBmp(l,{x:dx,y:dy}),ox=Math.round(c1.x-c0.x),oy=Math.round(c1.y-c0.y);
+    const md=m.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(md[(y*w+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+    if(x1<0)throw new Error('選取範圍不在這個圖層上');const pad=Math.max(4,Math.round(Math.max(x1-x0,y1-y0)*.06));x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(w-1,x1+pad);y1=Math.min(h-1,y1+pad);
+    if(x0+ox<0||y0+oy<0||x1+ox>=w||y1+oy>=h)throw new Error('拖到的地方超出圖片了，請拖到圖片裡面');
+    if(Math.abs(ox)<(x1-x0)*.25&&Math.abs(oy)<(y1-y0)*.25)throw new Error('拖得太近了，要拖到旁邊乾淨的地方');
+    const rw=x1-x0+1,rh=y1-y0+1,N=rw*rh,bc=l.bmp.getContext('2d',{willReadFrequently:true}),B=bc.getImageData(x0,y0,rw,rh).data,A=bc.getImageData(x0+ox,y0+oy,rw,rh).data,M=m.getContext('2d').getImageData(x0,y0,rw,rh).data;
+    const D=new Float32Array(N*3),kn=new Uint8Array(N);for(let i=0;i<N;i++)if(M[i*4+3]<8){kn[i]=1;for(let c=0;c<3;c++)D[i*3+c]=B[i*4+c]-A[i*4+c];}
+    membrane(D,kn,rw,rh);
+    const out=cloneCv(l.bmp),oc=out.getContext('2d'),im=oc.getImageData(x0,y0,rw,rh),O=im.data;
+    for(let i=0;i<N;i++){const a=M[i*4+3]/255;if(a<=0)continue;for(let c=0;c<3;c++){const v=A[i*4+c]+D[i*3+c];O[i*4+c]=O[i*4+c]*(1-a)+(v<0?0:v>255?255:v)*a;}O[i*4+3]=O[i*4+3]*(1-a)+A[i*4+3]*a;}
+    oc.putImageData(im,x0,y0);l.bmp=out;if(typeof markBox==='function')try{markBox(out,x0,y0,rw,rh);}catch(e){}return{dx:ox,dy:oy};}
+  window.patchApply=patchApply;
+  let P=null,dg=null;
+  function start(){const l=sel();if(!l||l.type!=='image')return toast('請先點選一個圖片圖層');if(!S.selA)return toast('先用框選或套索圈起來要修的地方');
+    const W=S.doc.w,H=S.doc.h,full=mk(W,H);renderDoc(full,1,false);const mc=selToCv(),md=mc.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(md[(y*W+x)*4+3]>20){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}P={l,img:full,mask:mc,dx:0,dy:0,bb:x1<0?null:[x0,y0,x1-x0,y1-y0]};toast('把圈圈拖到旁邊乾淨的地方，放開就會用那裡的紋理修補（Esc 取消）');dirty();}
+  drawPatch=function(c){if(!P)return;/* 在原本位置顯示「拖到的地方」的樣子 */const W=S.doc.w,H=S.doc.h;if(!P.tmp){P.tmp=mk(W,H);}const t=P.tmp,tc=t.getContext('2d');tc.globalCompositeOperation='copy';tc.drawImage(P.img,-P.dx,-P.dy);tc.globalCompositeOperation='destination-in';tc.drawImage(P.mask,0,0);tc.globalCompositeOperation='source-over';
+    const a=toScr({x:0,y:0});c.save();c.imageSmoothingEnabled=true;c.drawImage(t,a.x,a.y,W*S.zoom,H*S.zoom);c.restore();
+    if((P.dx||P.dy)&&P.bb){/* 拖到的地方（紋理從這裡來）畫藍色虛線框 */const b=toScr({x:P.dx,y:P.dy});c.save();c.setLineDash([6,4]);c.strokeStyle='#31a8ff';c.translate(b.x,b.y);c.scale(S.zoom,S.zoom);c.lineWidth=1.5/S.zoom;if(S.selA&&S.selA.kind!=='mask')c.stroke(selPath());else c.strokeRect(P.bb[0],P.bb[1],P.bb[2],P.bb[3]);c.restore();}};
+  view.addEventListener('pointerdown',e=>{if(!P||e.button!==0)return;e.preventDefault();e.stopImmediatePropagation();dg={x:e.clientX,y:e.clientY,dx:P.dx,dy:P.dy};view.setPointerCapture(e.pointerId);},true);
+  view.addEventListener('pointermove',e=>{if(!P||!dg)return;e.stopImmediatePropagation();P.dx=dg.dx+(e.clientX-dg.x)/S.zoom;P.dy=dg.dy+(e.clientY-dg.y)/S.zoom;if(e.shiftKey){if(Math.abs(P.dx)>Math.abs(P.dy))P.dy=0;else P.dx=0;}dirty();},true);
+  view.addEventListener('pointerup',e=>{if(!P||!dg)return;e.stopImmediatePropagation();dg=null;const Q=P;if(Math.hypot(Q.dx,Q.dy)*S.zoom<3)return;
+    setTimeout(()=>{try{patchApply(Q.l,Q.dx,Q.dy);P=null;S._lbl='修補';commit();buildProps();toast('已修補：紋理來自拖到的地方，明暗顏色跟周圍接上（選取範圍還在，可以再修一次或按 Ctrl+D 取消）');}catch(er){P=null;dirty();toast(er.message);}},20);},true);
+  addEventListener('keydown',e=>{if(P&&e.key==='Escape'){P=null;dg=null;dirty();toast('已取消修補');e.stopImmediatePropagation();}},true);
+  reg('image.patch','修補（像修補工具）：用另一個地方的紋理蓋掉選取範圍，明暗顏色自動跟周圍接上','dx, dy（來源在選取範圍的右邊／下面幾個畫布像素，可以是負的）, layer',a=>patchApply(cmdLayer(a),+a.dx||0,+a.dy||0));
+  const _st=selTools;selTools=function(Pn){const v=_st.apply(this,arguments);const b=Pn.querySelector('.btns');if(b&&S.selA){const x=uiBtn('修補…',start,'像修補工具：把圈圈拖到乾淨的地方，用那裡的紋理修掉痘痘、電線、皺褶');const ref=[...b.children].find(c=>/內容感知移動/.test(c.textContent));if(ref)b.insertBefore(x,ref);else b.append(x);}return v;};
+})();
