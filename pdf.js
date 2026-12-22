@@ -4708,3 +4708,37 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   reg('redact.pages','整頁塗黑（匯出時那幾頁的內容全部刪掉）','pages（例如 "3, 5-7" 或 all 或陣列）',async a=>{const v=a&&a.pages;const pp=Array.isArray(v)?v:parsePages(v);if(!pp||(Array.isArray(pp)&&!pp.length))throw new Error('要給 pages');return{nocommit:true,result:await redactPages(pp)};});
   window.pdfRedactProps={setProps,redactPages,ui,txtCv};
 })();
+/* v351 尋找與取代（像 Acrobat 編輯 PDF 的「尋找與取代」）：搜尋面板多一列「換成」＋「全部取代」「只換這一頁」。
+   每一行（pageLines，直排跳過）照目前的字（已經改過的用 edit 記號的字）套規則取代，有變才建立／更新 edit 記號，所以新字用原本的字型、放在原本的位置（缺的字匯出時補字）。
+   規則和搜尋一樣：分大小寫、整個字、用規則（可以用 $1）；一般搜尋時查詢裡的空白對到「有或沒有空白」。只能換同一行裡的字（跨行的詞找不到）。 */
+(function(){
+  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  function makeRe(q,o){q=String(q||'');if(!q.trim())throw new Error('請打要找的字');let src=o.regex?q:q.trim().split(/\s+/).map(esc).join('\\s?');if(o.whole)src='(?<![A-Za-z0-9_])(?:'+src+')(?![A-Za-z0-9_])';
+    try{return new RegExp(src,'g'+(o.matchCase?'':'i'));}catch(e){throw new Error('找字的規則寫錯了');}}
+  async function replaceAll(q,rep,o={}){const re=makeRe(q,o);rep=String(rep??'');if(!o.regex)rep=rep.replace(/\$/g,'$$$$');let n=0,lines=0,skipV=0;const pages=new Set();
+    const idx=o.pages?pagesOf(o.pages):A.items.map((_,i)=>i);
+    for(const i of idx){const it=A.items[i];if(!it||it.src.type!=='pdf')continue;const{r,lines:LL}=await pageLines(it);let marks=it.marks||[],ch=false;
+      for(const l of LL){const key=lineKey(l),ex=marks.find(m=>m.k==='edit'&&m.key===key),cur=ex?ex.text:l.text;re.lastIndex=0;const c=(cur.match(re)||[]).length;if(!c)continue;
+        if(l.vert){skipV+=c;continue;}const nt=cur.replace(re,rep);if(nt===cur)continue;n+=c;lines++;pages.add(i);ch=true;
+        if(ex)marks=marks.map(m=>m===ex?Object.assign({},m,{text:nt}):m);else{const m=makeEditMark(l,r.canvas,r.base);m.text=nt;marks=[...marks,m];}}
+      if(ch)it.marks=marks;}
+    return{count:n,lines,pages:[...pages].map(i=>i+1),vertical:skipV};}
+  async function count(q,o={}){const re=makeRe(q,o);let n=0;const idx=o.pages?pagesOf(o.pages):A.items.map((_,i)=>i);
+    for(const i of idx){const it=A.items[i];if(!it||it.src.type!=='pdf')continue;const{lines}=await pageLines(it);for(const l of lines){if(l.vert)continue;const ex=(it.marks||[]).find(m=>m.k==='edit'&&m.key===lineKey(l));n+=((ex?ex.text:l.text).match(re)||[]).length;}}return n;}
+  function hook(pan){if(pan.querySelector('.frRow'))return;const opts=()=>({matchCase:pan.querySelector('.fdCase').checked,whole:pan.querySelector('.fdWhole').checked,regex:pan.querySelector('.fdRe').checked});
+    const row=document.createElement('div');row.className='frRow';row.style.cssText='display:flex;flex-direction:column;gap:4px;margin:2px 0 6px;font-size:12px';
+    row.innerHTML='<div style="display:flex;gap:4px"><input class="frTo" placeholder="換成（空白＝刪掉這些字）" style="flex:1;min-width:0"></div><div style="display:flex;gap:4px"><button class="frAll" style="flex:1">全部取代</button><button class="frPage" style="flex:1" title="編輯畫面打開的那一頁">只換這一頁</button></div>';
+    const info=pan.querySelector('.fdInfo');pan.insertBefore(row,info);const to=row.querySelector('.frTo');to.addEventListener('keydown',e=>e.stopPropagation());
+    const run=async(onlyPage)=>{const q=pan.querySelector('.fdQ').value;try{const o=opts();if(onlyPage){if(!E.on)throw new Error('先打開一頁（點搜尋結果或點兩下頁面）');o.pages=String(E.i+1);}
+        const c=await count(q,o);if(!c)throw new Error('找不到「'+q+'」');if(!await rabyConfirm(`把 ${c} 處「${q}」換成「${to.value}」？新字用原本的字型、放在原本的位置，可以 Ctrl+Z 復原。`))return;
+        const r=await replaceAll(q,to.value,o);A._lbl=`取代文字（${r.count} 處）`;commit();if(E.on)await drawEditor(true);toast(`換掉 ${r.count} 處（${r.pages.length} 頁）`+(r.vertical?`，直排的 ${r.vertical} 處不能改`:''));
+        if(window.pdfFind)pdfFind.search(q,opts()).catch(()=>{});}catch(e){toast(e.message);}};
+    row.querySelector('.frAll').onclick=()=>run(false);row.querySelector('.frPage').onclick=()=>run(true);
+    const t=pan.querySelector('div');if(t&&t.firstChild&&t.firstChild.nodeType===3)t.firstChild.textContent='搜尋與取代';}
+  new MutationObserver(()=>{const p=document.querySelector('.fdPan2');if(p)hook(p);}).observe(document.body,{childList:true});
+  const b=document.getElementById('bFind');if(b){b.textContent='搜尋／取代';b.title='搜尋整份文件（Ctrl+F），也可以把找到的字全部換掉（Ctrl+H）';}
+  addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.key==='h'||e.key==='H')){if(document.querySelector('dialog[open]'))return;e.preventDefault();e.stopImmediatePropagation();if(window.pdfFind){pdfFind.ui();setTimeout(()=>{const t=document.querySelector('.fdPan2 .frTo');t&&t.focus();},50);}}},true);
+  reg('text.findReplace','把整份文件找到的字全部換掉（新字用原本的字型、放在原本的位置）','find、replace、matchCase、whole、regex（可用 $1）、pages（可省略＝全部）、dry（只算幾處）',async a=>{const o={matchCase:!!a.matchCase,whole:!!a.whole,regex:!!a.regex,pages:a.pages};
+    if(a.dry)return{nocommit:true,result:{count:await count(a.find,o)}};const r=await replaceAll(a.find,a.replace,o);if(!r.count)throw new Error('找不到「'+a.find+'」'+(r.vertical?'（只有直排的字，不能改）':''));A._lbl=`取代文字（${r.count} 處）`;if(E.on)setTimeout(()=>drawEditor(true),0);return r;});
+  window.pdfReplace={replaceAll,count};
+})();
