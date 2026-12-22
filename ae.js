@@ -550,7 +550,7 @@ var MASK_RV=[['','不用'],['wipeL','從左擦出來'],['wipeR','從右擦出來
   function revealK(l,mk,t){const rv=mk.rv;if(!rv||!rv.k)return 1;const p=clamp((t-l.in-(rv.t0||0))/Math.max(.01,rv.d||1),0,1);return ez('inout',p);}
   function buildMask(l,m){fit(M);const x=M.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.filter='none';x.clearRect(0,0,M.width,M.height);
     const W=C.w;let first=true;
-    for(const mk of l.masks){if(!mk.pts||mk.pts.length<2)continue;fit(T);const y=T.getContext('2d');y.setTransform(1,0,0,1,0,0);y.filter='none';y.globalCompositeOperation='source-over';y.clearRect(0,0,T.width,T.height);
+    for(let mk of l.masks){if(mk.kf&&mk.kf.length)mk={...mk,pts:maskPtsAt(mk,m.t)};if(!mk.pts||mk.pts.length<2)continue;fit(T);const y=T.getContext('2d');y.setTransform(1,0,0,1,0,0);y.filter='none';y.globalCompositeOperation='source-over';y.clearRect(0,0,T.width,T.height);
       const r=revealK(l,mk,m.t),rk=mk.rv&&mk.rv.k,scl=rk==='iris'?r:rk==='irisClose'?1-r:1,fe=Math.max(0,(mk.feather||0)/1000*W*Math.abs(m.k/W)),ex=(mk.exp||0)/1000;
       y.filter=fe>.3?`blur(${fe/2}px)`:'none';y.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);y.fillStyle='#fff';y.strokeStyle='#fff';y.lineJoin='round';
       if(scl>0){const p=shapePath(mk,scl);if(rk&&rk.startsWith('wipe')){const b=boxOf(mk),pad=Math.abs(ex)+fe/Math.abs(m.k)*2+1e-3;y.save();y.beginPath();
@@ -571,7 +571,7 @@ var MASK_RV=[['','不用'],['wipeL','從左擦出來'],['wipeR','從右擦出來
     fit(A);const ax=A.getContext('2d');ax.setTransform(1,0,0,1,0,0);ax.globalCompositeOperation='copy';ax.drawImage(cv,0,0);ax.globalCompositeOperation='destination-in';ax.drawImage(buildMask(l,xform(l,t0,ri)),0,0);ax.globalCompositeOperation='source-over';
     ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='copy';ctx.drawImage(keep,0,0);ctx.globalCompositeOperation='source-over';ctx.drawImage(A,0,0);ctx.restore();l._bb=bb;return r;};
   /* 選取的圖層：畫遮罩外框（黃色），播放和匯出時不畫 */
-  const _d=draw;draw=function(){const r=_d.apply(this,arguments);const l=sel();if(l&&l.masks&&l.masks.length&&!C.playing&&!exporting&&C.t>=l.in&&C.t<l.out){const m=xform(l,C.t,0);ctx.save();ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);ctx.lineWidth=Math.max(1.5,C.w/500)/m.k;ctx.strokeStyle='#ffd400';ctx.setLineDash([10/m.k,6/m.k]);l.masks.forEach(mk=>{if(mk.pts&&mk.pts.length>1)ctx.stroke(shapePath(mk,1));});ctx.restore();}
+  const _d=draw;draw=function(){const r=_d.apply(this,arguments);const l=sel();if(l&&l.masks&&l.masks.length&&!C.playing&&!exporting&&C.t>=l.in&&C.t<l.out){const m=xform(l,C.t,0);ctx.save();ctx.setTransform(m.a,m.b,m.c,m.d,m.e,m.f);ctx.lineWidth=Math.max(1.5,C.w/500)/m.k;ctx.strokeStyle='#ffd400';ctx.setLineDash([10/m.k,6/m.k]);l.masks.forEach(mk=>{if(mk.kf&&mk.kf.length)mk={...mk,pts:maskPtsAt(mk,C.t)};if(mk.pts&&mk.pts.length>1)ctx.stroke(shapePath(mk,1));});if(window.aeMaskHandles)aeMaskHandles(ctx,l,m);ctx.restore();}
     if(drawing&&drawing.pts.length){ctx.save();ctx.strokeStyle='#ffd400';ctx.lineWidth=Math.max(2,C.w/400);ctx.beginPath();const P=drawing.pts;if(drawing.k==='path'){P.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));if(drawing.hover)ctx.lineTo(drawing.hover[0],drawing.hover[1]);}else if(P.length>1){const [a,b]=P[0],[c,d]=P[1];if(drawing.k==='ellipse')ctx.ellipse((a+c)/2,(b+d)/2,Math.abs(c-a)/2,Math.abs(d-b)/2,0,0,Math.PI*2);else ctx.rect(a,b,c-a,d-b);}ctx.stroke();ctx.restore();}
     return r;};
   /* 新增遮罩：畫面像素座標 → 圖層座標 */
@@ -617,4 +617,47 @@ var MASK_RV=[['','不用'],['wipeL','從左擦出來'],['wipeR','從右擦出來
       box.append(card);});
     if(!(l.masks||[]).length){const tip=el('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);margin:2px 0 6px';tip.textContent='在畫面上畫一個形狀，這層就只露出形狀裡面（例如字從框裡滑出來、照片變圓形）。遮罩會跟著圖層移動、縮放。';box.append(tip);}
     const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
+
+/* v147 遮罩形狀動畫＋拖錨點改形狀（像專業動畫軟體的「遮罩路徑」關鍵影格）：
+   mk.kf=[{t（合成時間，秒）,pts}]（照時間排好，每次換新陣列），`maskPtsAt(mk,t)` 在兩格之間用慢進慢出內插每個點（點數要一樣，改形狀只是搬點所以一定一樣）。
+   選取的圖層停著時，畫面上遮罩的每個點畫小方塊，拖曳＝改形狀（矩形／橢圓是兩個角）；有形狀動畫時拖曳＝在目前時間記一格（像自動記錄）。
+   屬性面板每個遮罩多「形狀動畫」：開（在目前時間記第一格）、在這裡記一格、刪這一格、全部清掉。 */
+function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0].t)return K[0].pts;const L=K[K.length-1];if(t>=L.t)return L.pts;
+  for(let i=0;i<K.length-1;i++){const a=K[i],b=K[i+1];if(t>=a.t&&t<=b.t){const p=ez('inout',(t-a.t)/Math.max(1e-6,b.t-a.t));if(a.pts.length!==b.pts.length)return a.pts;return a.pts.map((q,j)=>[q[0]+(b.pts[j][0]-q[0])*p,q[1]+(b.pts[j][1]-q[1])*p]);}}return mk.pts;}
+(function(){
+  const near=(a,b)=>Math.abs(a-b)<1/240;
+  function keyAt(mk,t,pts){const K=(mk.kf||[]).filter(k=>!near(k.t,t));K.push({t:+t.toFixed(4),pts:pts.map(p=>[+p[0].toFixed(5),+p[1].toFixed(5)])});K.sort((a,b)=>a.t-b.t);return K;}
+  function setMask(l,i,mk){l.masks=l.masks.map((x,j)=>j===i?mk:x);}
+  /* 控制點：畫在遮罩外框的變換裡（m＝圖層矩陣） */
+  window.aeMaskHandles=function(c,l,m){const s=Math.max(4,C.w/240)/m.k;c.setLineDash([]);c.fillStyle='#ffd400';c.strokeStyle='#000';c.lineWidth=1/m.k;
+    l.masks.forEach(mk=>{const P=maskPtsAt(mk,C.t);P.forEach(p=>{c.fillRect(p[0]-s/2,p[1]-s/2,s,s);c.strokeRect(p[0]-s/2,p[1]-s/2,s,s);});
+      if(mk.kf&&mk.kf.some(k=>near(k.t,C.t))){c.beginPath();const b=P[0];c.arc(b[0],b[1]-s*1.6,s*.5,0,Math.PI*2);c.fill();}});};
+  const ptOf=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*C.w,(e.clientY-r.top)/r.height*C.h];};
+  function hit(l,X,Y){const m=aeMaskX(l,C.t,0),r=cv.getBoundingClientRect(),tol=9*C.w/r.width;let best=null,bd=tol;
+    l.masks.forEach((mk,i)=>{maskPtsAt(mk,C.t).forEach((p,j)=>{const X2=m.a*p[0]+m.c*p[1]+m.e,Y2=m.b*p[0]+m.d*p[1]+m.f,d=Math.hypot(X2-X,Y2-Y);if(d<bd){bd=d;best={i,j};}});});return best;}
+  cv.addEventListener('pointerdown',e=>{if(e.button||C.playing)return;const l=sel();if(!l||!l.masks||!l.masks.length||C.t<l.in||C.t>=l.out)return;const p=ptOf(e),h=hit(l,p[0],p[1]);if(!h)return;
+    e.preventDefault();e.stopImmediatePropagation();const m=aeMaskX(l,C.t,0),mk0=l.masks[h.i],base=maskPtsAt(mk0,C.t).map(q=>q.slice());cv.setPointerCapture(e.pointerId);let moved=false;
+    const mv=ev=>{const q=ptOf(ev),loc=aeMaskInv(m,q[0],q[1]),P=base.map(x=>x.slice());P[h.j]=loc;moved=true;const mk={...l.masks[h.i]};if(mk.kf&&mk.kf.length)mk.kf=keyAt(mk,C.t,P);else mk.pts=P;setMask(l,h.i,mk);draw();};
+    const up=()=>{cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',up);if(moved){commit();buildProps&&buildProps();}};cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',up);},true);
+  /* 指令 */
+  reg('layer.maskKey','遮罩形狀動畫：在某個時間記住遮罩的形狀，兩格之間形狀會慢慢變過去','layer, index（第幾個遮罩，從 0）, action（add 記一格、remove 刪這一格、clear 全部清掉、list）, t（合成時間秒，預設播放頭）, box（{x,y,w,h} 畫面 %，矩形／橢圓）, points（[[x%,y%]…] 畫面 %，點數要跟原本一樣）',a=>{
+    const l=cmdLayer(a),i=+a.index||0,mk0=l.masks&&l.masks[i];if(!mk0)throw new Error('沒有第 '+i+' 個遮罩');const t=a.t!=null?+a.t:C.t,act=a.action||'add';
+    if(act==='list')return{nocommit:true,result:(mk0.kf||[]).map(k=>k.t)};
+    const mk={...mk0};if(act==='clear'){if(mk.kf&&mk.kf.length)mk.pts=maskPtsAt(mk0,t);delete mk.kf;setMask(l,i,mk);commit();return 0;}
+    if(act==='remove'){mk.kf=(mk.kf||[]).filter(k=>!near(k.t,t));if(!mk.kf.length){mk.pts=maskPtsAt(mk0,t);delete mk.kf;}setMask(l,i,mk);commit();return(mk.kf||[]).length;}
+    let P=maskPtsAt(mk0,t);if(a.box||a.points){const m=aeMaskX(l,t,0),W=C.w,H=C.h;let comp;if(a.points)comp=a.points.map(p=>[p[0]/100*W,p[1]/100*H]);else{const b=a.box;comp=[[b.x/100*W,b.y/100*H],[(b.x+b.w)/100*W,(b.y+b.h)/100*H]];}
+      if(comp.length!==P.length)throw new Error('點數要跟原本一樣（'+P.length+' 個）');P=comp.map(([X,Y])=>aeMaskInv(m,X,Y));}
+    if(!mk.kf||!mk.kf.length)mk.kf=[{t:+t.toFixed(4),pts:mk0.pts.map(p=>p.slice())}].filter(()=>!(a.box||a.points));mk.kf=keyAt(mk,t,P);setMask(l,i,mk);commit();return mk.kf.length;});
+  /* 屬性面板：每個遮罩卡片加「形狀動畫」 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||!l.masks||!l.masks.length)return;const box=document.querySelector('#props .maskBox');if(!box)return;
+    const cards=[...box.children].filter(d=>d.querySelector&&d.querySelector('b')&&/^遮罩 \d/.test(d.querySelector('b').textContent));
+    cards.forEach((card,i)=>{const mk=l.masks[i];if(!mk)return;const run=o=>{try{runCmd('layer.maskKey',{layer:l.id,index:i,...o});}catch(e){toast(e.message);}buildProps();draw();};
+      const w=el('div');w.style.cssText='display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:12px';const lab=el('span');lab.textContent='形狀動畫';lab.style.marginRight='4px';w.append(lab);
+      const K=mk.kf||[];const B=(t,f,tip)=>{const b=el('button');b.textContent=t;b.title=tip||'';b.onclick=f;w.append(b);return b;};
+      if(!K.length)B('⏱ 開始',()=>run({action:'add'}),'在目前時間記住形狀，再移到別的時間拖黃色方塊改形狀，就會慢慢變過去');
+      else{const on=K.some(k=>near(k.t,C.t));const n=el('span');n.textContent=K.length+' 格'+(on?'（這裡有一格）':'');n.style.color='var(--mut,#999)';w.append(n);
+        B('◆ 記一格',()=>run({action:'add'}),'在播放頭記住目前的形狀');if(on)B('刪這格',()=>run({action:'remove'}));B('清掉',()=>run({action:'clear'}),'拿掉形狀動畫，保留目前的形狀');
+        const pv=K.filter(k=>k.t<C.t-1e-4).pop(),nx=K.find(k=>k.t>C.t+1e-4);if(pv)B('◀',()=>{C.t=pv.t;draw();buildProps();},'上一格');if(nx)B('▶',()=>{C.t=nx.t;draw();buildProps();},'下一格');}
+      const tip=el('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);width:100%';tip.textContent='拖畫面上的黃色方塊可以改形狀'+(K.length?'（會在目前時間記一格）':'');w.append(tip);card.append(w);});};
 })();
