@@ -2231,7 +2231,7 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
     const pan=document.createElement('div');pan.className='fdPan';pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:240px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
     pan.innerHTML='<b style="display:block;margin-bottom:6px">自由扭曲</b><div style="font-size:11px;color:var(--mut,#999);margin-bottom:6px">拖四個角。'+(hasText?'文字已先轉成外框（取消會還原）。':'')+'Enter 套用、Esc 取消。</div><label style="display:flex;gap:6px;align-items:center"><input type=checkbox class=fdP>透視（同一邊的另一角反方向動）</label><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class=fdR>重設</button><button class=fdN>取消</button><button class="fdO pri">套用</button></div>';
     document.body.append(lay,pan);pan.querySelector('.fdP').onchange=e=>{A.persp=e.target.checked;e.target.blur();};
-    const end=ok=>{removeEventListener('keydown',kd,true);lay.remove();pan.remove();if(ok){S._lbl='自由扭曲';commit();toast('已扭曲，錨點可以再用直接選取工具調');}else{S.objs=before;S.sel=selB;render();}A=null;window.__fdPlace=null;};
+    const end=ok=>{removeEventListener('keydown',kd,true);lay.remove();pan.remove();if(ok){S._lbl='自由扭曲';commit();toast('已扭曲，錨點可以再用直接選取工具調');}else{S.objs=before;S.sel=selB;render();}A=null;window.__fdPlace=null;overlay.style.visibility='';};
     pan.querySelector('.fdR').onclick=()=>{A.q=q0.map(c=>c.slice());show();};pan.querySelector('.fdN').onclick=()=>end(false);pan.querySelector('.fdO').onclick=()=>end(true);
     const kd=e=>{if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();end(true);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(false);}};addEventListener('keydown',kd,true);
     window.__fdPlace=place;place();}
@@ -2765,4 +2765,52 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
   try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['圖表（直條、橫條、折線、圓餅）…','',()=>ui(false)],['編輯圖表資料…','',()=>ui(true)]);}catch(e){}
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=chartOf();if(!c)return;const P=$('#props');if(!P)return;const box=el('div','chBox');const b=el('button','','編輯圖表資料…');b.id='bChartEdit';b.onclick=()=>ui(true);const t=el('div','','這是圖表（'+(KIND[c.spec.kind]||'')+'）。改資料會在原本位置重新產生。');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';box.append(b,t);P.prepend(box);};
   window.aiChart={parse,nice,build,make,ui};
+})();
+/* v248 網格封套（像向量軟體「封套扭曲：用網格製作」）：選形狀或文字（文字先轉外框），畫面上出現 列×欄 的網格點，拖任何一點＝那附近跟著彎，
+   網格線即時彎給你看。變形量用 Catmull-Rom 雙三次內插（每格之間是平滑的，不會在格線上折一下）。每段曲線先切成 4 小段再搬錨點和把手（warpSplit），
+   結果是可以再編輯的路徑（不是即時封套）。可以改格數（改了會重設）、Shift 拖＝只水平或垂直、Enter 套用、Esc 取消。 */
+(function(){
+  function bboxOf(ps){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;ps.forEach(p=>p.subs.forEach(s=>s.nodes.forEach(n=>{x0=Math.min(x0,n.x);y0=Math.min(y0,n.y);x1=Math.max(x1,n.x);y1=Math.max(y1,n.y);})));return{x:x0,y:y0,w:Math.max(1,x1-x0),h:Math.max(1,y1-y0)};}
+  const cr=(p0,p1,p2,p3,t)=>.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t*t+(-p0+3*p1-3*p2+p3)*t*t*t);
+  /* D[r][c]=[dx,dy]，網格點 rows+1 × cols+1；回傳 (u,v)∈[0,1]² → 位移 */
+  function interp(D,rows,cols){const g=(r,c,k)=>D[Math.max(0,Math.min(rows,r))][Math.max(0,Math.min(cols,c))][k];
+    return(u,v)=>{const fu=Math.max(0,Math.min(1,u))*cols,fv=Math.max(0,Math.min(1,v))*rows;const c=Math.min(cols-1,Math.floor(fu)),r=Math.min(rows-1,Math.floor(fv)),tu=fu-c,tv=fv-r;
+      const out=[0,0];for(let k=0;k<2;k++){const row=j=>cr(g(r+j,c-1,k),g(r+j,c,k),g(r+j,c+1,k),g(r+j,c+2,k),tu);out[k]=cr(row(-1),row(0),row(1),row(2),tv);}return out;};}
+  const zeroD=(rows,cols)=>Array.from({length:rows+1},()=>Array.from({length:cols+1},()=>[0,0]));
+  function meshApply(objs,bx,D,rows,cols){const ps=objs.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length)throw new Error('選取的東西不能彎（圖片不行，文字會先轉外框）');const I=interp(D,rows,cols);
+    const f=(x,y)=>{const d=I((x-bx.x)/bx.w,(y-bx.y)/bx.h);return[x+d[0],y+d[1]];};
+    return ps.map(p=>{const n={...p,subs:p.subs.map(s=>warpSplit(s,s.nodes.length>60?1:4))};mapSubs(n,n,f);return n;});}
+  window.aiMeshWarp={apply:meshApply,interp};
+  function targets(){let t=warpTargets();if(!t.length)throw new Error('先選形狀或文字');return t;}
+  const clampN=(v,d)=>Math.max(1,Math.min(10,Math.round(+v||d)));
+  reg('object.meshWarp','網格封套：把選取的形狀、文字照網格點彎曲（文字會先轉外框）','rows、cols（格數 1-10，預設 3）、moves（[[列,欄,dx,dy]…]，列欄從 0 算，0 到格數；dx dy 畫布像素）',a=>{const rows=clampN(a.rows,3),cols=clampN(a.cols,3);let t=targets();t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);
+    const ps=t.map(o=>warpPrep(o)).filter(Boolean),bx=bboxOf(ps),D=zeroD(rows,cols);(a.moves||[]).forEach(m=>{const r=Math.round(+m[0]),c=Math.round(+m[1]);if(r<0||r>rows||c<0||c>cols)throw new Error('網格點 '+r+','+c+' 超出範圍（0-'+rows+'、0-'+cols+'）');D[r][c]=[+m[2]||0,+m[3]||0];});
+    const res=meshApply(t,bx,D,rows,cols);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});S._lbl='網格封套';commit();return{objects:res.length,box:bx};});
+  let A=null;
+  function ui(){if(A)return;let t;try{t=targets();}catch(e){return toast(e.message);}const before=S.objs.slice(),selB=[...S.sel],hasText=t.some(o=>o.type==='text');
+    if(hasText){t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);}const orig=t.map(o=>clone(o)),ps=orig.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length){S.objs=before;S.sel=selB;render();return toast('選取的東西不能彎');}
+    const bx=bboxOf(ps),last=JSON.parse(localStorage.getItem('raby_ai_mesh')||'{}');A={rows:clampN(last.rows,3),cols:clampN(last.cols,3)};A.D=zeroD(A.rows,A.cols);
+    const NS='http://www.w3.org/2000/svg',lay=document.createElement('div');lay.className='mwLay';lay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:40';const sv=document.createElementNS(NS,'svg');sv.style.cssText='position:absolute;inset:0;width:100%;height:100%;overflow:visible';const pth=document.createElementNS(NS,'path');pth.setAttribute('fill','none');pth.setAttribute('stroke','#4da3ff');pth.setAttribute('stroke-width','1');sv.append(pth);lay.append(sv);
+    let hs=[];const scr=c=>{const r=svg.getBoundingClientRect();return[r.left+S.panX+c[0]*S.zoom,r.top+S.panY+c[1]*S.zoom];};
+    const ptOf=(u,v)=>{const d=interp(A.D,A.rows,A.cols)(u,v);return[bx.x+u*bx.w+d[0],bx.y+v*bx.h+d[1]];};
+    const place=()=>{const I=interp(A.D,A.rows,A.cols),P=(u,v)=>{const d=I(u,v);return scr([bx.x+u*bx.w+d[0],bx.y+v*bx.h+d[1]]);};let d='';const N=24;
+      for(let r=0;r<=A.rows;r++){for(let k=0;k<=N;k++){const p=P(k/N,r/A.rows);d+=(k?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);}}
+      for(let c=0;c<=A.cols;c++){for(let k=0;k<=N;k++){const p=P(c/A.cols,k/N);d+=(k?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);}}pth.setAttribute('d',d);
+      hs.forEach(h=>{const r=+h.dataset.r,c=+h.dataset.c,p=scr([bx.x+c/A.cols*bx.w+A.D[r][c][0],bx.y+r/A.rows*bx.h+A.D[r][c][1]]);h.style.left=p[0]+'px';h.style.top=p[1]+'px';});};
+    let raf=0;const show=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;try{const res=meshApply(orig,bx,A.D,A.rows,A.cols);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});render();}catch(e){}place();});};
+    const build=()=>{hs.forEach(h=>h.remove());hs=[];for(let r=0;r<=A.rows;r++)for(let c=0;c<=A.cols;c++){const h=document.createElement('div');h.dataset.r=r;h.dataset.c=c;h.className='mwH';h.style.cssText='position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;background:#fff;border:2px solid #4da3ff;border-radius:50%;pointer-events:auto;cursor:move;box-sizing:border-box';h.title='拖這個網格點（Shift＝只水平或垂直，點兩下＝回原位）';lay.append(h);hs.push(h);
+      h.onpointerdown=e=>{e.preventDefault();e.stopPropagation();h.setPointerCapture(e.pointerId);const s=toDoc(e),d0=A.D[r][c].slice();h.onpointermove=ev=>{const p=toDoc(ev);let dx=p.x-s.x,dy=p.y-s.y;if(ev.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}A.D[r][c]=[d0[0]+dx,d0[1]+dy];show();};h.onpointerup=()=>{h.onpointermove=null;};};
+      h.ondblclick=e=>{e.stopPropagation();A.D[r][c]=[0,0];show();};}place();};
+    const pan=document.createElement('div');pan.className='mwPan';pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:250px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    pan.innerHTML='<b style="display:block;margin-bottom:6px">網格封套</b><div style="font-size:11px;color:var(--mut,#999);margin-bottom:6px">拖網格點，附近會平滑地跟著彎。'+(hasText?'文字已先轉成外框（取消會還原）。':'')+'Enter 套用、Esc 取消。</div><div style="display:flex;gap:8px;align-items:center">列 <input type=number class=mwR min=1 max=10 style="width:48px"> 欄 <input type=number class=mwC min=1 max=10 style="width:48px"></div><div style="font-size:11px;color:var(--mut,#999);margin-top:4px">改格數會把網格重設</div><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class=mwZ>重設</button><button class=mwN>取消</button><button class="mwO pri">套用</button></div>';
+    document.body.append(lay,pan);const iR=pan.querySelector('.mwR'),iC=pan.querySelector('.mwC');iR.value=A.rows;iC.value=A.cols;
+    const regrid=()=>{A.rows=clampN(iR.value,3);A.cols=clampN(iC.value,3);iR.value=A.rows;iC.value=A.cols;localStorage.setItem('raby_ai_mesh',JSON.stringify({rows:A.rows,cols:A.cols}));A.D=zeroD(A.rows,A.cols);build();show();};iR.onchange=regrid;iC.onchange=regrid;
+    const end=ok=>{removeEventListener('keydown',kd,true);lay.remove();pan.remove();if(ok){S._lbl='網格封套';commit();toast('已彎好，錨點可以再用直接選取工具調');}else{S.objs=before;S.sel=selB;render();}A=null;window.__mwPlace=null;overlay.style.visibility='';};
+    pan.querySelector('.mwZ').onclick=()=>{A.D=zeroD(A.rows,A.cols);show();};pan.querySelector('.mwN').onclick=()=>end(false);pan.querySelector('.mwO').onclick=()=>end(true);
+    const kd=e=>{if(e.target.tagName==='INPUT'&&e.key!=='Escape'&&e.key!=='Enter')return;if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();if(e.target.tagName==='INPUT'){e.target.blur();regrid();return;}end(true);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(false);}};addEventListener('keydown',kd,true);
+    window.__mwPlace=place;window.__mwState=A;build();}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(window.__mwPlace)__mwPlace();return x;};
+  const _do=drawOverlay;drawOverlay=function(){const x=_do.apply(this,arguments);if(window.__mwPlace||window.__fdPlace)overlay.style.visibility='hidden';else overlay.style.visibility='';return x;};
+  window.aiMeshWarpUI=ui;
+  const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('自由扭曲'));m[1].splice(i>=0?i+1:m[1].length,0,['網格封套（拖網格點彎曲）…','',()=>ui()]);}
 })();
