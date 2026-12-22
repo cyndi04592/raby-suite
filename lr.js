@@ -1990,3 +1990,74 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
     const bo=el('button','','把目前的調整存成 .xmp…');bo.id='bXmpOut';bo.title='給用 Lightroom 的同事';bo.onclick=async()=>{if(!cur())return toast('請先加入照片');const n=await rabyAsk('預設集名字（Lightroom 裡會顯示這個名字）','Raby 風格');if(n==null)return;try{runCmd('preset.exportXmp',{name:n});}catch(e){toast(e.message);}};
     bar.append(bi,bo);g.prepend(bar);};
 })();
+/* v267 智慧型相簿（像相片管理的智慧型收藏集）：不用一張一張放，照條件自動收：星等、旗標、顏色標籤、關鍵字、檔名、有沒有調過、相機、鏡頭、ISO、焦距、拍攝日期、直橫、複本。
+   存在 localStorage raby-lr-smart＝{名字:{any（符合任一條件，預設全部都要符合）,rules:[{f,op,v}]}}；L.smart＝目前看哪本（跟一般相簿 L.coll 互斥）。
+   lrVisible 包一層過濾，底片條藏起不符合的；拍攝資訊（Exif）沒讀過的先讀（只有 JPG 有），讀完再重排一次。 */
+(function(){
+  const SK='raby-lr-smart';let SM={};try{SM=JSON.parse(localStorage.getItem(SK)||'{}');}catch(e){}
+  const save=()=>{try{localStorage.setItem(SK,JSON.stringify(SM));}catch(e){toast('瀏覽器存不下了');}};
+  L.smart=L.smart||'';
+  const F={rating:['星等','num'],flag:['旗標','flag'],label:['顏色標籤','label'],keyword:['關鍵字','text'],name:['檔名','text'],edited:['有沒有調過','bool'],camera:['相機','text'],lens:['鏡頭','text'],iso:['ISO','num'],focal:['焦距（mm）','num'],date:['拍攝日期','date'],orient:['直橫','orient'],copy:['複本','bool']};
+  const OPS={num:[['ge','≥'],['le','≤'],['eq','＝']],text:[['has','包含'],['not','不包含'],['is','剛好是']],date:[['after','在這天之後（含）'],['before','在這天之前（含）'],['days','最近幾天內']],flag:[['is','是']],label:[['is','是'],['isnt','不是']],bool:[['is','是']],orient:[['is','是']]};
+  const VALS={flag:[['pick','留用'],['reject','不要'],['none','沒標']],label:[['red','紅'],['yellow','黃'],['green','綠'],['blue','藍'],['purple','紫'],['none','沒有標籤']],bool:[['yes','是'],['no','不是']],orient:[['h','橫的'],['v','直的'],['sq','正方']]};
+  const meta=p=>window.lrMeta?lrMeta.get(p)||{}:{};const rt=p=>p.rt||{f:0,st:0};
+  const dOf=p=>{const s=p.exif&&p.exif.date;const m=s&&String(s).match(/(\d{4})[:\-/](\d\d)[:\-/](\d\d)/);if(m)return Date.UTC(+m[1],m[2]-1,+m[3]);const t=p.file&&p.file.lastModified;if(!t)return null;const d=new Date(t);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());};
+  const dayOf=s=>{const m=String(s||'').match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);return m?Date.UTC(+m[1],m[2]-1,+m[3]):NaN;};
+  function test(p,r){const v=r.v,low=x=>String(x==null?'':x).toLowerCase(),e=p.exif||{};
+    const txt=x=>{const a=low(x),b=low(v);return r.op==='has'?a.includes(b):r.op==='not'?!a.includes(b):a===b;};
+    const num=x=>{if(x==null||x===''||isNaN(+x))return false;x=+x;return r.op==='ge'?x>=+v:r.op==='le'?x<=+v:Math.abs(x-v)<1e-6;};
+    switch(r.f){case'rating':return num(rt(p).st||0);
+      case'flag':return(v==='pick'?1:v==='reject'?-1:0)===(rt(p).f||0);
+      case'label':{const c=meta(p).c||'none';return r.op==='isnt'?c!==v:c===v;}
+      case'keyword':{const k=(meta(p).k||[]).map(low);const b=low(v);return r.op==='has'?k.some(x=>x.includes(b)):r.op==='not'?!k.some(x=>x.includes(b)):k.includes(b);}
+      case'name':return txt(p.name);case'camera':return txt([e.make,e.model].filter(Boolean).join(' '));case'lens':return txt(e.lens);
+      case'iso':return num(e.iso);case'focal':return num(e.fl);
+      case'edited':return!!p.edited===(v==='yes');case'copy':return!!p.vc===(v==='yes');
+      case'orient':{const w=p.ow||p.w||(p.bm&&p.bm.width),h=p.oh||p.h||(p.bm&&p.bm.height);if(!w||!h)return false;const o=Math.abs(w-h)<Math.max(w,h)*.02?'sq':w>h?'h':'v';return o===v;}
+      case'date':{const d=dOf(p);if(d==null)return false;if(r.op==='days'){const t=new Date();const now=Date.UTC(t.getFullYear(),t.getMonth(),t.getDate());return now-d<=(+v||0)*864e5&&d<=now;}const x=dayOf(v);if(isNaN(x))return false;return r.op==='after'?d>=x:d<=x;}}
+    return false;}
+  const match=(p,c)=>{c=c||SM[L.smart];if(!c||!c.rules||!c.rules.length)return true;return c.any?c.rules.some(r=>test(p,r)):c.rules.every(r=>test(p,r));};
+  const _v=window.lrVisible||(()=>L.photos);window.lrVisible=()=>{const a=_v();return L.smart?a.filter(p=>match(p)):a;};
+  let exifBusy=false;async function needExif(){if(exifBusy||!window.lrExif)return;const todo=L.photos.filter(p=>p.exif===undefined&&p.file);if(!todo.length)return;exifBusy=true;try{for(const p of todo){try{p.exif=await lrExif.readExif(p.file);}catch(e){p.exif=null;}}}finally{exifBusy=false;}after();}
+  const usesExif=c=>c&&c.rules.some(r=>/camera|lens|iso|focal|date/.test(r.f));
+  const after=()=>{buildStrip();const v=lrVisible();if(v.length&&!v.some(p=>p.id===L.cur)){L.cur=v[0].id;syncUI();render();}};
+  function clean(rules){if(!Array.isArray(rules)||!rules.length)throw new Error('至少要一個條件');return rules.map(r=>{const f=String(r.f||r.field||'');if(!F[f])throw new Error('條件欄位要是 '+Object.keys(F).join('、'));const ty=F[f][1],op=String(r.op||OPS[ty][0][0]);if(!OPS[ty].some(o=>o[0]===op))throw new Error(F[f][0]+' 的比較方式要是 '+OPS[ty].map(o=>o[0]).join('、'));let v=r.v??r.value;if(ty==='num')v=+v;else v=String(v??'');return{f,op,v};});}
+  function setSmart(name,rules,any){name=String(name||'').trim().slice(0,40);if(!name)throw new Error('智慧型相簿要有名字');SM[name]={any:!!any,rules:clean(rules)};save();refresh();if(L.smart===name)after();return count(name);}
+  const count=name=>L.photos.filter(p=>match(p,SM[name])).length;
+  function show(name){if(name&&!SM[name])throw new Error('沒有這本智慧型相簿');L.smart=name||'';if(name&&L.coll){L.coll='';const c=$('#lrColl');if(c)c.value='';}refresh();after();if(name&&usesExif(SM[name]))needExif();return lrVisible().map(p=>p.id);}
+  function del(name){if(!SM[name])throw new Error('沒有這本智慧型相簿');delete SM[name];save();if(L.smart===name)L.smart='';refresh();after();}
+  /* 一般相簿切換時，關掉智慧型相簿 */
+  document.addEventListener('change',e=>{if(e.target&&e.target.id==='lrColl'&&L.smart&&e.target.value&&!/^__/.test(e.target.value)){L.smart='';refresh();after();}},true);
+  const _bs=buildStrip;buildStrip=function(){_bs.apply(this,arguments);if(!L.smart)return;let n=0;document.querySelectorAll('#strip .th').forEach(d=>{const p=L.photos.find(q=>q.id===+d.dataset.id);if(!p)return;if(!match(p)){d.style.display='none';return;}if(d.style.display!=='none')n++;});const c=$('#count');if(c)c.textContent=c.textContent.replace(/（篩出.*?）|（相簿.*?）|（智慧型.*?）/g,'')+`（智慧型相簿「${L.smart}」${n} 張）`;};
+  /* 介面：相簿那列多一個選單 */
+  const sel=el('select');sel.id='lrSmart';sel.title='智慧型相簿：照條件自動收照片';sel.style.cssText='font-size:12px;flex:1 1 100%;min-width:0';
+  function refresh(){sel.textContent='';sel.append(new Option('⚡ 智慧型相簿：不使用',''));Object.keys(SM).forEach(n=>sel.append(new Option('⚡ '+n+'（'+count(n)+'）',n)));sel.append(new Option('＋ 新智慧型相簿…','__new'));if(L.smart){sel.append(new Option('✎ 改這本的條件…','__edit'));sel.append(new Option('🗑 刪掉這本','__del'));}sel.value=L.smart;}
+  sel.onchange=async()=>{sel.blur();const v=sel.value;if(v==='__new'){refresh();dlg('');return;}if(v==='__edit'){refresh();dlg(L.smart);return;}if(v==='__del'){const nm=L.smart;refresh();if(await rabyConfirm('刪掉智慧型相簿「'+nm+'」？（照片不會被刪）'))del(nm);return;}show(v);};
+  const TPL=[['五星照片',[{f:'rating',op:'ge',v:5}]],['四星以上',[{f:'rating',op:'ge',v:4}]],['留用的',[{f:'flag',op:'is',v:'pick'}]],['還沒調的',[{f:'edited',op:'is',v:'no'}]],['最近 7 天拍的',[{f:'date',op:'days',v:7}]],['直的照片',[{f:'orient',op:'is',v:'v'}]],['高 ISO（3200 以上）',[{f:'iso',op:'ge',v:3200}]]];
+  function dlg(name){const old=name?SM[name]:null;let rules=old?old.rules.map(r=>({...r})):[{f:'rating',op:'ge',v:4}],any=old?!!old.any:false;
+    const d=document.createElement('dialog');d.className='smDlg';d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:14px;width:min(560px,94vw);font-size:13px';
+    d.innerHTML=`<b style="font-size:15px">${name?'改智慧型相簿':'新智慧型相簿'}</b><div style="margin:8px 0;display:flex;gap:6px;align-items:center">名字 <input class="smN" style="flex:1" value=""></div>
+      <div style="margin:4px 0;color:var(--mut,#999);font-size:12px">常用：<span class="smT"></span></div>
+      <div style="margin:6px 0">照片 <select class="smAny"><option value="0">全部條件都符合</option><option value="1">符合任一個條件</option></select> 就收進來</div><div class="smR"></div>
+      <button class="smAdd" style="margin:6px 0">＋ 加條件</button><div class="smC" style="color:var(--acc,#31a8ff);margin:6px 0"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="smX">取消</button><button class="smOk" style="background:var(--acc,#31a8ff);color:#fff">儲存</button></div>`;
+    document.body.append(d);const q=s=>d.querySelector(s);q('.smN').value=name||'';q('.smAny').value=any?'1':'0';
+    TPL.forEach(([t,r])=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='font-size:11px;margin:2px';b.onclick=()=>{rules=r.map(x=>({...x}));if(!q('.smN').value)q('.smN').value=t;draw();};q('.smT').append(b);});
+    function draw(){const box=q('.smR');box.textContent='';rules.forEach((r,i)=>{const row=document.createElement('div');row.style.cssText='display:flex;gap:4px;margin:3px 0;align-items:center';
+      const fs=document.createElement('select');Object.keys(F).forEach(k=>fs.append(new Option(F[k][0],k)));fs.value=r.f;const ty=F[r.f][1];const os=document.createElement('select');OPS[ty].forEach(o=>os.append(new Option(o[1],o[0])));os.value=r.op;
+      let vi;if(VALS[ty]){vi=document.createElement('select');VALS[ty].forEach(o=>vi.append(new Option(o[1],o[0])));vi.value=r.v||VALS[ty][0][0];r.v=vi.value;}else{vi=document.createElement('input');vi.style.cssText='flex:1;min-width:60px';vi.value=r.v??'';if(ty==='num'||r.op==='days')vi.type='number';else if(ty==='date')vi.type='date';vi.placeholder=ty==='text'?'例如 sony、婚禮':'';}
+      const x=document.createElement('button');x.textContent='✕';x.title='拿掉這個條件';
+      fs.onchange=()=>{r.f=fs.value;const t=F[r.f][1];r.op=OPS[t][0][0];r.v=VALS[t]?VALS[t][0][0]:t==='num'?(r.f==='rating'?4:0):'';draw();};os.onchange=()=>{r.op=os.value;draw();};vi.oninput=vi.onchange=()=>{r.v=vi.value;upd();};x.onclick=()=>{rules.splice(i,1);draw();};
+      row.append(fs,os,vi,x);box.append(row);});upd();}
+    function upd(){try{const c=clean(rules);const n=L.photos.filter(p=>match(p,{any:q('.smAny').value==='1',rules:c})).length;q('.smC').textContent=`現在有 ${n} 張符合`+(c.some(r=>/camera|lens|iso|focal|date/.test(r.f))?'（相機、日期這類要讀拍攝資訊，只有 JPG 有）':'');}catch(e){q('.smC').textContent=e.message;}}
+    q('.smAny').onchange=upd;q('.smAdd').onclick=()=>{rules.push({f:'keyword',op:'has',v:''});draw();};q('.smX').onclick=()=>{d.close();d.remove();};
+    q('.smOk').onclick=()=>{try{const nm=q('.smN').value.trim();if(name&&nm!==name)delete SM[name];setSmart(nm,rules,q('.smAny').value==='1');d.close();d.remove();show(nm);toast(`智慧型相簿「${nm}」：${count(nm)} 張，之後符合條件的照片會自動出現`);}catch(e){toast(e.message);}};
+    draw();d.showModal();needExif().then(upd);}
+  const row=$('#lrCollRow');if(row)row.append(sel);else{const s=$('#strip');s&&s.parentNode&&s.parentNode.insertBefore(sel,s);}refresh();
+  const _bs2=buildStrip;buildStrip=function(){_bs2.apply(this,arguments);if(!/__/.test(sel.value)){const v=sel.value;refresh();sel.value=v;}};
+  window.lrSmart={match,setSmart,show,del,list:()=>SM,dlg};
+  reg('smartCollection.set','建立或修改智慧型相簿（照條件自動收照片）','name, rules（[{f:rating|flag|label|keyword|name|edited|camera|lens|iso|focal|date|orient|copy, op, v}]）, any（符合任一個就收）',a=>{const n=setSmart(a.name,a.rules,a.any);return{name:String(a.name).trim(),count:n};});
+  reg('smartCollection.show','只看某本智慧型相簿（空白＝不使用）','name',async a=>{const r=show(a.name||'');if(a.name&&usesExif(SM[a.name])){await needExif();return lrVisible().map(p=>p.id);}return r;});
+  reg('smartCollection.delete','刪掉智慧型相簿','name',a=>{del(a.name);return true;});
+  reg('smartCollection.list','列出智慧型相簿和張數','',async()=>{await needExif();return Object.keys(SM).map(n=>({name:n,any:!!SM[n].any,rules:SM[n].rules,count:count(n)}));});
+})();
