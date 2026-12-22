@@ -5155,3 +5155,30 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   window.pdfWmImg={make,set,sync};
   reg('watermark.image','Logo 圖片浮水印（每一頁都有；大小、角度、濃淡、鋪滿跟文字浮水印共用）','url 或 dataUrl 或 file（圖片）, remove（true＝拿掉）, gray（變黑白）, size（寬度佔頁面 % 10-100）, angle, opacity（0.03-1）, tile（鋪滿）, keepText（false＝拿掉浮水印字）',async a=>set(a));
 })();
+
+/* v398 原本的圖片：旋轉、翻轉、回到原本位置（接在 v137「圖片」模式後面；畫質不變，只是在那個 Do 前面多套一層矩陣） */
+(function(){
+  const qbox=q=>{const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);return{x0:Math.min(...xs),y0:Math.min(...ys),x1:Math.max(...xs),y1:Math.max(...ys)};};
+  const itemOf=a=>{const i=a.page!=null?+a.page-1:(E.on?E.i:0);const it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');if(it.src.type!=='pdf')throw new Error('這頁不是 PDF，沒有原本的圖片可以改');return it;};
+  async function pageImgs(it){const pg=await itemPage(it);const r=await renderPage(pg,.25,{rot:it.rot,imgx:imgxOf(it),skip:editSkip(it)});return{imgs:r.imgs.filter(q=>q.oi>=0),base:pageBase(pg,1,it.rot).base};}
+  function setX(it,oi,fn){const ms=(it.marks||[]).slice(),i=ms.findIndex(m=>m.k==='imgx'&&m.oi===oi);const old=i>=0?ms[i]:null;const nm=fn(old);if(i>=0)ms.splice(i,1);if(nm)ms.push(nm);it.marks=ms;}
+  function apply(it,q,S){setX(it,q.oi,old=>{const c0=old?old.c0:q.ctm.slice(),C2=mmul(q.ctm,S);return{k:'imgx',oi:q.oi,c0,T:mmul(C2,minv(c0)),del:false};});}
+  /* Sv＝在「看得到的頁面」（左上原點、往下為正）上，繞圖片中心做的變換 */
+  function viewOp(base,q,Sv){const b=qbox(q),c=mapp(base,(b.x0+b.x1)/2,(b.y0+b.y1)/2),T=[1,0,0,1,-c[0],-c[1]],Tb=[1,0,0,1,c[0],c[1]];return mmul(mmul(base,mmul(mmul(T,Sv),Tb)),minv(base));}
+  async function transform(a){const it=itemOf(a),{imgs,base}=await pageImgs(it),q=imgs[(+a.index||1)-1];if(!q)throw new Error('這頁沒有第 '+(a.index||1)+' 張圖片（共 '+imgs.length+' 張）');
+    if(a.reset){const had=(it.marks||[]).some(m=>m.k==='imgx'&&m.oi===q.oi);if(!had)throw new Error('這張圖片沒有改過');setX(it,q.oi,()=>null);A._lbl='圖片回到原本的樣子';return'回到原本的樣子';}
+    let Sv=[1,0,0,1,0,0],lbl=[];const deg=+(a.rotate||0);if(deg){const t=deg*Math.PI/180,c=Math.cos(t),s=Math.sin(t);Sv=mmul(Sv,[c,s,-s,c,0,0]);lbl.push('旋轉 '+deg+'°');}
+    if(a.flipH){Sv=mmul(Sv,[-1,0,0,1,0,0]);lbl.push('左右翻轉');}if(a.flipV){Sv=mmul(Sv,[1,0,0,-1,0,0]);lbl.push('上下翻轉');}
+    if(!lbl.length)throw new Error('要給 rotate（度數，正＝順時針）、flipH 或 flipV');
+    apply(it,q,viewOp(base,q,Sv));A._lbl='圖片'+lbl.join('、');return lbl.join('、');}
+  reg('image.transform','旋轉、翻轉頁面上原本的圖片（畫質不變），或回到原本的樣子','page, index（第幾張，見 images.list）, rotate（度數，正＝順時針）, flipH, flipV, reset（true＝拿掉所有移動縮放旋轉）',transform);
+  /* 編輯畫面「圖片」模式的小工具列多四顆按鈕 */
+  const lay=()=>document.getElementById('imgxLay');
+  function idxOn(){const L=lay();if(!L)return -1;const bs=[...L.querySelectorAll('.ib')];return bs.findIndex(b=>b.classList.contains('on'));}
+  async function act(o){const i=idxOn();if(i<0)return;try{await transform({page:E.i+1,index:i+1,...o});commit();await drawEditor(true);
+      const L=lay(),b=L&&L.querySelectorAll('.ib')[i];if(b){b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:1}));b.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1}));}}catch(e){toast(e.message);}}
+  const mo=new MutationObserver(()=>{const L=lay();if(!L)return;const bar=L.querySelector('.ibar');if(!bar||bar.querySelector('.ixT'))return;
+    [['↻','順時針轉 90°',{rotate:90}],['↺','逆時針轉 90°',{rotate:-90}],['⇋','左右翻轉',{flipH:true}],['⇵','上下翻轉',{flipV:true}],['原樣','回到原本的位置、大小、方向',{reset:true}]].forEach(([t,tt,o])=>{const b=document.createElement('button');b.className='ixT';b.textContent=t;b.title=tt;b.onclick=e=>{e.stopPropagation();act(o);};bar.append(b);});});
+  const start=()=>{const L=lay();if(L)mo.observe(L,{childList:true});else setTimeout(start,500);};start();
+  window.pdfImgTransform={transform};
+})();
