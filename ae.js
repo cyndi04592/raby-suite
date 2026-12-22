@@ -306,7 +306,7 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
 (function(){
-  const KEYS=[[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
+  const KEYS=[[l=>[!!l.hid,!!l.lock,!!l.solo,!!l.shy,l.lab||''].join(),'圖層開關'],[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
   function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';if(JSON.stringify(a.wa||null)!==JSON.stringify(b.wa||null))return'工作區域';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
@@ -2390,4 +2390,48 @@ var aePcReset;
     box.append(rw('邊緣柔和','wpF',0,40,6,'aeWpF'));if(l.anIn==='blinds'||l.anOut==='blinds')box.append(rw('百葉窗片數','wpN',3,40,8,'aeWpN'));
     const ref=P.querySelector('.cntBox,.kcBox,.apBox');ref?ref.before(box):P.append(box);};
   window.aeWipe={set,WP,prog};
+})();
+/* v348 圖層開關：顯示／鎖定／獨奏／害羞／標籤顏色（像動態軟體時間軸左邊那排開關，做法自己寫）：
+   l.hid＝藏起來（不畫、不匯出、點不到）；l.lock＝鎖住（畫面點不到、時間軸色條拖不動、不能從名字選）；l.solo＝獨奏（有任何一層獨奏時只畫獨奏的）；
+   l.shy＝害羞（C.shy 打開時時間軸不顯示這一列，畫面照畫）；l.lab＝標籤顏色（時間軸名字左邊色條＋色條顏色）。都存在圖層上，進復原、自動存檔。 */
+(function(){
+  const LABS=[['','無'],['#e5484d','紅'],['#f5a524','橘'],['#f1d34b','黃'],['#30a46c','綠'],['#12a5b4','青'],['#3e8ef7','藍'],['#8e4ec6','紫'],['#e93d82','粉紅'],['#8b8d98','灰']];
+  C.shy=localStorage.getItem('raby_ae_shy')==='1';
+  const anySolo=()=>C.layers.some(l=>l.solo&&!l.hid);
+  const matteSrc=l=>{const i=C.layers.indexOf(l),b=C.layers[i-1];return !!(b&&b.matte&&b!==l);};
+  const visible=l=>{if(matteSrc(l)){const b=C.layers[C.layers.indexOf(l)-1];return visible(b);}return !l.hid&&(!anySolo()||l.solo||l.type==='camera'||l.type==='audio');};
+  /* 畫：藏起來／不是獨奏的不畫（_bb 也是空的，所以點不到） */
+  const _dl=drawLayer;drawLayer=function(l){if(C.layers.includes(l)&&!visible(l)){l._bb=null;return;}return _dl.apply(this,arguments);};
+  /* 畫面點選：鎖住的圖層暫時拿掉外框，原本的點選就會略過它 */
+  cv.addEventListener('pointerdown',()=>{const st=[];C.layers.forEach(l=>{if(l.lock&&l._bb){st.push([l,l._bb]);l._bb=null;}});if(st.length)setTimeout(()=>st.forEach(([l,b])=>{if(!l._bb)l._bb=b;}),0);},true);
+  /* 時間軸：每列左邊加開關 */
+  const css=el('style');css.textContent='.trow .sw{position:absolute;right:2px;top:5px;display:flex;gap:1px;z-index:3}.trow .sw button{width:18px;height:19px;padding:0;font-size:11px;line-height:17px;border-radius:5px;background:transparent;border:1px solid transparent;color:var(--mut,#999);opacity:.45;cursor:pointer}.trow .sw button.on{opacity:1;color:var(--tx,#fff);background:#ffffff14}.trow .sw button:hover{opacity:1;border-color:#ffffff30}.trow .lbl{padding-right:82px!important}.trow .lab{position:absolute;left:0;top:0;bottom:0;width:4px;z-index:2}.trow.hid .bar{opacity:.28}.trow.lk .bar{pointer-events:none;background-image:repeating-linear-gradient(45deg,#0000 0 6px,#0004 6px 9px)}.trow.lk .lbl{opacity:.7}.trow.mute .bar{opacity:.45}.labPop{position:fixed;z-index:90;display:flex;gap:4px;padding:6px;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:10px;box-shadow:var(--sh2,0 8px 24px #0008)}.labPop i{width:18px;height:18px;border-radius:50%;cursor:pointer;border:1px solid #fff4}';document.head.append(css);
+  function setSw(l,k,v){if(k==='solo'&&v&&l.hid)l.hid=false;if(k==='lock'&&v&&C.sel===l.id){}l[k]=v?true:undefined;if(!v)delete l[k];}
+  const _b=buildTL;buildTL=function(){const r=_b.apply(this,arguments);try{const rows=[...$('#tracks').querySelectorAll('.trow')],solo=anySolo();
+      rows.forEach((row,j)=>{const l=C.layers[C.layers.length-1-j];if(!l)return;row.dataset.lid=l.id;
+        if(l.shy&&C.shy){row.remove();return;}row.classList.toggle('hid',!!l.hid);row.classList.toggle('lk',!!l.lock);row.classList.toggle('mute',solo&&!l.solo&&!l.hid);
+        if(l.lab){const s=el('i','lab');s.style.background=l.lab;row.append(s);const b=row.querySelector('.bar');if(b)b.style.boxShadow='inset 0 3px 0 '+l.lab;}
+        const sw=el('div','sw'),B=(k,t,ti)=>{const b=el('button',l[k]?'on':'',t);b.dataset.sw=k;b.title=ti;b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();if(e.altKey&&k==='hid'){only(l);return;}setSw(l,k,!l[k]);if(k==='lock'&&l.lock&&C.sel===l.id)C.sel=null;commit();};sw.append(b);};
+        B('hid',l.hid?'◌':'●','顯示／藏起來（Alt 點＝只顯示這一層）');B('solo','◎','獨奏：只看有獨奏的圖層');B('lock','🔒','鎖住：畫面上點不到、拖不動');B('shy','~','害羞：打開時間軸上方「藏起害羞圖層」後這列不顯示');
+        const lb=el('button','','◆');lb.dataset.sw='lab';lb.title='標籤顏色';if(l.lab){lb.style.color=l.lab;lb.classList.add('on');}lb.onpointerdown=e=>e.stopPropagation();lb.onclick=e=>{e.stopPropagation();labPop(lb,l);};sw.append(lb);
+        const nm=row.querySelector('.lbl');if(nm){nm.append(sw);if(l.lock){const o=nm.onclick;nm.onclick=e=>{if(e.target.closest('.sw'))return;toast('「'+l.name+'」鎖住了，先按 🔒 解開');};}}});
+      shyBtn();}catch(e){console.warn(e);}return r;};
+  function labPop(anchor,l){document.querySelectorAll('.labPop').forEach(x=>x.remove());const p=el('div','labPop');LABS.forEach(([c,n])=>{const i=el('i');i.title=n;i.style.background=c||'transparent';if(!c)i.textContent='';i.onclick=()=>{p.remove();if(c)l.lab=c;else delete l.lab;commit();};p.append(i);});
+    document.body.append(p);const r=anchor.getBoundingClientRect();p.style.left=Math.min(r.left,innerWidth-p.offsetWidth-6)+'px';p.style.top=(r.bottom+4)+'px';setTimeout(()=>addEventListener('pointerdown',function f(e){if(!p.contains(e.target))p.remove();removeEventListener('pointerdown',f,true);},true),0);}
+  function only(l){const others=C.layers.filter(x=>x!==l&&x.type!=='camera'&&x.type!=='audio');const allHid=others.every(x=>x.hid)&&!l.hid;
+    if(allHid)others.forEach(x=>delete x.hid);else{others.forEach(x=>x.hid=true);delete l.hid;}commit();}
+  function shyBtn(){const bar=$('#tlBar');if(!bar||$('#bShy'))return;const b=el('button','','藏起害羞圖層');b.id='bShy';b.title='時間軸上不顯示標了「~ 害羞」的圖層（畫面照畫）';b.onclick=()=>{setShy(!C.shy);};bar.append(b);upShy();}
+  function upShy(){const b=$('#bShy');if(!b)return;const n=C.layers.filter(l=>l.shy).length;b.textContent=(C.shy?'顯示害羞圖層':'藏起害羞圖層')+(n?'（'+n+'）':'');b.classList.toggle('on',C.shy);}
+  function setShy(v){C.shy=!!v;localStorage.setItem('raby_ae_shy',C.shy?'1':'0');buildTL();upShy();}
+  const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);upShy();return r;};
+  function find(v){if(v==null){const s=sel();if(!s)throw new Error('先選一個圖層');return s;}const l=C.layers.find(x=>x.id===+v||x.name===v);if(!l)throw new Error('找不到圖層：'+v);return l;}
+  window.aeSwitches={visible,only,setShy,LABS};
+  reg('layer.switch','圖層開關：顯示、獨奏、鎖住、害羞、標籤顏色','layer, visible, solo, lock, shy, label（色碼或中文：紅橘黃綠青藍紫粉紅灰，空白＝無）, only（只顯示這層）',a=>{const l=find(a.layer);
+    if(a.only){only(l);return{nocommit:true,result:true};}
+    if(a.visible!=null)setSw(l,'hid',!a.visible);if(a.solo!=null)setSw(l,'solo',!!a.solo);if(a.lock!=null){setSw(l,'lock',!!a.lock);if(l.lock&&C.sel===l.id)C.sel=null;}if(a.shy!=null)setSw(l,'shy',!!a.shy);
+    if(a.label!=null){const v=String(a.label).trim();if(!v)delete l.lab;else{const f=LABS.find(x=>x[1]===v||x[0]===v.toLowerCase());if(f)l.lab=f[0];else if(/^#[0-9a-f]{6}$/i.test(v))l.lab=v.toLowerCase();else throw new Error('標籤顏色要色碼或：'+LABS.slice(1).map(x=>x[1]).join('、'));if(!l.lab)delete l.lab;}}
+    return {id:l.id,hidden:!!l.hid,solo:!!l.solo,lock:!!l.lock,shy:!!l.shy,label:l.lab||''};});
+  reg('timeline.shy','時間軸藏起／顯示害羞圖層','on',a=>{setShy(a.on==null?!C.shy:!!a.on);return{nocommit:true,result:C.shy};});
+  reg('layers.byLabel','選出某個標籤顏色的圖層','label',a=>{const v=String(a.label||'').trim();const f=LABS.find(x=>x[1]===v||x[0]===v.toLowerCase());const c=f?f[0]:v.toLowerCase();return{nocommit:true,result:C.layers.filter(l=>(l.lab||'')===c).map(l=>({id:l.id,name:l.name}))};});
+  try{buildTL();}catch(e){}
 })();
