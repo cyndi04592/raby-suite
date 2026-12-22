@@ -431,8 +431,8 @@ function frame(){
     if(S.cmv&&typeof drawCmv==='function')drawCmv(c);
     if(typeof drawPatch==='function'&&drawPatch)drawPatch(c);
     if(S.pup&&typeof drawPup==='function')drawPup(c);
-    if(S.crop){const a=toScr({x:S.crop.x,y:S.crop.y}),cw=S.crop.w*S.zoom,ch=S.crop.h*S.zoom;c.fillStyle='#000a';c.beginPath();c.rect(0,0,W,H);c.rect(a.x,a.y,cw,ch);c.fill('evenodd');c.strokeStyle='#fff';c.lineWidth=1.5;c.strokeRect(a.x,a.y,cw,ch);
-      c.fillStyle='#fff';c.font='12px sans-serif';c.fillText(`${Math.round(S.crop.w)} × ${Math.round(S.crop.h)}`,a.x+6,a.y-6);}
+    if(S.crop){if(typeof drawCrop==='function')drawCrop(c,W,H);else{const a=toScr({x:S.crop.x,y:S.crop.y}),cw=S.crop.w*S.zoom,ch=S.crop.h*S.zoom;c.fillStyle='#000a';c.beginPath();c.rect(0,0,W,H);c.rect(a.x,a.y,cw,ch);c.fill('evenodd');c.strokeStyle='#fff';c.lineWidth=1.5;c.strokeRect(a.x,a.y,cw,ch);
+      c.fillStyle='#fff';c.font='12px sans-serif';c.fillText(`${Math.round(S.crop.w)} × ${Math.round(S.crop.h)}`,a.x+6,a.y-6);}}
     if(S.selA&&S.selA.kind==='mask'){const ed=maskEdge(S.selA,Math.floor(performance.now()/250)%2);c.save();c.translate(S.panX,S.panY);c.scale(S.zoom,S.zoom);c.imageSmoothingEnabled=false;c.drawImage(ed,0,0);c.restore();dirtyView=true;}
     else if(S.selA){const sp=selPath();c.save();c.translate(S.panX,S.panY);c.scale(S.zoom,S.zoom);c.lineWidth=1/S.zoom;c.strokeStyle='#fff';c.stroke(sp);c.strokeStyle='#000';c.setLineDash([5/S.zoom,5/S.zoom]);c.lineDashOffset=-((performance.now()/60)%10)/S.zoom;c.stroke(sp);c.restore();dirtyView=true;}
     if(drag&&drag.mode==='grad'){const a=toScr(drag.p0),b=toScr(drag.p1);c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();c.fillStyle=S.brush.color;c.beginPath();c.arc(a.x,a.y,5,0,7);c.fill();c.stroke();c.fillStyle=S.brush.color2;c.beginPath();c.arc(b.x,b.y,5,0,7);c.fill();c.stroke();}
@@ -3286,4 +3286,74 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     if(a.reset){setPts(l,{0:[[0,0],[255,255]]});return ptsOf(l);}if(a.preset){const v=PRE[a.preset];if(!v)throw new Error('沒有這個現成曲線');S._lbl='曲線：'+v[0];setPts(l,JSON.parse(JSON.stringify(v[1])));return ptsOf(l);}
     const ch={rgb:'0',red:'1',green:'2',blue:'3','0':'0','1':'1','2':'2','3':'3'}[String(a.channel||'rgb')];if(!ch)throw new Error('channel 要 rgb、red、green、blue');if(!Array.isArray(a.points)||a.points.length<2)throw new Error('points 至少 2 個點');
     setPts(l,{...ptsOf(l),[ch]:a.points.map(q=>[Math.max(0,Math.min(255,+q[0])),Math.max(0,Math.min(255,+q[1]))]).sort((p,q)=>p[0]-q[0])});buildProps();return ptsOf(l);});
+})();
+
+/* v209 PS 裁切工具升級（學 Photoshop 裁切的做法）：選裁切工具就出現整張大小的框，8 個控制點拖曳改大小、框裡拖曳移動、框外拖曳旋轉（拉正歪的照片），
+   比例（自由、原比例、1:1、4:5、3:4、2:3、16:9、9:16、自訂寬高），三分線，Enter 套用、Esc 取消。
+   S.crop={x,y,w,h,a}（a＝框的角度，度）。有角度時：所有圖層照框中心反轉 a 度（位置、rot、調整圖層的 amask），再照框切，畫布外的地方是空的（背景色）。 */
+var drawCrop;
+(function(){
+  const RAT=[['free','自由'],['orig','原比例'],['1:1','1:1 正方'],['4:5','4:5 直式貼文'],['3:4','3:4'],['2:3','2:3'],['9:16','9:16 限動'],['16:9','16:9 橫幅'],['3:2','3:2'],['custom','自訂寬高（像素）']];
+  S.cropR=S.cropR||'free';let custom={w:1080,h:1350};
+  const ratio=()=>{const r=S.cropR;if(r==='free')return null;if(r==='orig')return S.doc.w/S.doc.h;if(r==='custom')return custom.w/custom.h;const[a,b]=r.split(':').map(Number);return a/b;};
+  const D2R=Math.PI/180;
+  function local(c,p){const cx=c.x+c.w/2,cy=c.y+c.h/2,a=-(c.a||0)*D2R,dx=p.x-cx,dy=p.y-cy;return{x:dx*Math.cos(a)-dy*Math.sin(a),y:dx*Math.sin(a)+dy*Math.cos(a)};}
+  function world(c,u,v){const cx=c.x+c.w/2,cy=c.y+c.h/2,a=(c.a||0)*D2R;return{x:cx+u*Math.cos(a)-v*Math.sin(a),y:cy+u*Math.sin(a)+v*Math.cos(a)};}
+  const HS=[[-1,-1],[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0]];
+  function fitRatio(c,anchorU,anchorV){const R=ratio();if(!R)return c;let w=c.w,h=c.h;if(w/h>R)w=h*R;else h=w/R;return resizeAround(c,w,h,anchorU,anchorV);}
+  function resizeAround(c,w,h,au,av){/* au/av＝固定的那一點（框內座標 -1..1） */const fx=world(c,au*c.w/2,av*c.h/2),n={...c,w,h};const nf=world({...n,x:0,y:0},au*w/2,av*h/2),cx0=w/2,cy0=h/2;
+    /* 讓固定點不動：新中心＝固定點－(固定點相對中心的位移) */const a=(c.a||0)*D2R,ox=au*w/2,oy=av*h/2,ccx=fx.x-(ox*Math.cos(a)-oy*Math.sin(a)),ccy=fx.y-(ox*Math.sin(a)+oy*Math.cos(a));n.x=ccx-w/2;n.y=ccy-h/2;return n;}
+  function initCrop(){const R=ratio();let w=S.doc.w,h=S.doc.h;if(R){if(w/h>R)w=h*R;else h=w/R;}S.crop={x:(S.doc.w-w)/2,y:(S.doc.h-h)/2,w,h,a:0};$('#cropBar').style.display='';syncBar();dirtyView=true;}
+  drawCrop=function(c,W,H){const C=S.crop;const P=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>toScr(world(C,u*C.w/2,v*C.h/2)));
+    c.save();c.fillStyle='#000a';c.beginPath();c.rect(0,0,W,H);c.moveTo(P[0].x,P[0].y);for(let i=3;i>=1;i--)c.lineTo(P[i].x,P[i].y);c.closePath();c.fill('evenodd');
+    c.strokeStyle='#fff';c.lineWidth=1.5;c.beginPath();P.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();c.stroke();
+    c.strokeStyle='rgba(255,255,255,.45)';c.lineWidth=1;c.beginPath();for(const t of[-1/3,1/3]){let a=toScr(world(C,t*C.w,-C.h/2)),b=toScr(world(C,t*C.w,C.h/2));c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);a=toScr(world(C,-C.w/2,t*C.h));b=toScr(world(C,C.w/2,t*C.h));c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);}c.stroke();
+    c.fillStyle='#fff';c.strokeStyle='#222';for(const[u,v]of HS){const p=toScr(world(C,u*C.w/2,v*C.h/2));c.fillRect(p.x-4,p.y-4,8,8);c.strokeRect(p.x-4,p.y-4,8,8);}
+    c.font='12px sans-serif';c.fillStyle='#fff';const t=toScr(world(C,-C.w/2,-C.h/2));c.fillText(`${Math.round(C.w)} × ${Math.round(C.h)}`+(C.a?`　${(+C.a).toFixed(1)}°`:''),t.x+6,t.y-8);c.restore();};
+  function syncBar(){const r=$('#cropRat');if(r)r.value=S.cropR;const a=$('#cropAng');if(a&&S.crop)a.value=(+(S.crop.a||0)).toFixed(1);const cw=$('#cropCW'),ch=$('#cropCH');if(cw){cw.hidden=ch.hidden=S.cropR!=='custom';$('#cropX').hidden=S.cropR!=='custom';cw.value=custom.w;ch.value=custom.h;}}
+  // 上方選項
+  const bar=$('#cropBar');if(bar&&!$('#cropRat')){const sel=document.createElement('select');sel.id='cropRat';sel.title='裁切比例';RAT.forEach(([v,t])=>sel.append(new Option(t,v)));
+    const sw=document.createElement('button');sw.id='cropSwap';sw.textContent='⇄';sw.title='直橫對調';
+    const cw=Object.assign(document.createElement('input'),{id:'cropCW',type:'number',min:1,max:20000,title:'寬（像素）'}),ch=Object.assign(document.createElement('input'),{id:'cropCH',type:'number',min:1,max:20000,title:'高（像素）'}),x=Object.assign(document.createElement('span'),{id:'cropX',textContent:'×'});cw.style.width=ch.style.width='70px';
+    const al=Object.assign(document.createElement('label'),{textContent:' 角度 '}),ang=Object.assign(document.createElement('input'),{id:'cropAng',type:'number',step:.1,min:-45,max:45,title:'旋轉角度（拉正照片），也可以在框外拖曳'});ang.style.width='60px';
+    const rs=Object.assign(document.createElement('button'),{id:'cropReset',textContent:'重設',title:'回到整張'});
+    sel.onchange=()=>{S.cropR=sel.value;syncBar();if(S.crop)S.crop=fitRatio(S.crop,0,0);dirtyView=true;sel.blur();};
+    sw.onclick=()=>{if(S.cropR==='custom'){custom={w:custom.h,h:custom.w};}else if(S.cropR.includes(':')){const[a,b]=S.cropR.split(':');const k=b+':'+a;if(!RAT.some(r=>r[0]===k)){const o=new Option(k,k);sel.add(o);RAT.push([k,k]);}S.cropR=k;}if(S.crop){const c=S.crop;S.crop=fitRatio(resizeAround(c,c.h,c.w,0,0),0,0);}syncBar();dirtyView=true;};
+    const cust=()=>{custom={w:Math.max(1,+cw.value||1),h:Math.max(1,+ch.value||1)};if(S.crop)S.crop=fitRatio(S.crop,0,0);dirtyView=true;};cw.onchange=cust;ch.onchange=cust;
+    ang.onchange=()=>{if(S.crop){S.crop={...S.crop,a:clamp(+ang.value||0,-45,45)};dirtyView=true;}ang.blur();};rs.onclick=()=>initCrop();
+    bar.prepend(sel,sw,cw,x,ch,al,ang,rs);const css=document.createElement('style');css.textContent='#cropBar{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex-wrap:nowrap}#cropBar>*{flex:none;margin:0}#cropBar label{display:inline}#cropBar select{width:auto}';document.head.append(css);syncBar();}
+  // 選裁切工具＝出現整張的框
+  /* 裁切時上方只留裁切的選項（不然比例、角度被擠到看不到） */
+  const optHide=on=>{const o=$('#opt');if(!o)return;for(const ch of o.children){if(ch.id==='cropBar')continue;if(on&&!ch.dataset.cropHid){ch.dataset.cropHid='1';ch.dataset.prevD=ch.style.display;ch.style.display='none';}else if(!on&&ch.dataset.cropHid){ch.style.display=ch.dataset.prevD||'';delete ch.dataset.cropHid;delete ch.dataset.prevD;}}};
+  const _st=setTool;setTool=function(t){if(t!=='crop')optHide(false);_st.apply(this,arguments);if(t==='crop'&&!S.crop&&S.layers.length)initCrop();if(t==='crop'){optHide(true);if($('#cropBar'))$('#cropBar').style.display=S.crop?'':'none';}};
+  // 拖曳
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='crop'||!S.crop||e.button!==0)return;const C0={...S.crop},p0=toDoc(e),L0=local(C0,p0),tol=10/S.zoom;
+    let mode=null,hu=0,hv=0;for(const[u,v]of HS){if(Math.abs(L0.x-u*C0.w/2)<tol&&Math.abs(L0.y-v*C0.h/2)<tol){mode='size';hu=u;hv=v;break;}}
+    if(!mode)mode=(Math.abs(L0.x)<=C0.w/2&&Math.abs(L0.y)<=C0.h/2)?'move':'rot';
+    e.preventDefault();e.stopImmediatePropagation();view.setPointerCapture&&view.setPointerCapture(e.pointerId);const a0=Math.atan2(p0.y-(C0.y+C0.h/2),p0.x-(C0.x+C0.w/2));
+    const mv=ev=>{const p=toDoc(ev);if(mode==='move'){S.crop={...C0,x:C0.x+p.x-p0.x,y:C0.y+p.y-p0.y};}
+      else if(mode==='rot'){let d=(Math.atan2(p.y-(C0.y+C0.h/2),p.x-(C0.x+C0.w/2))-a0)/D2R;let a=(C0.a||0)+d;if(ev.shiftKey)a=Math.round(a/15)*15;a=clamp(a,-45,45);S.crop={...C0,a:Math.round(a*10)/10};}
+      else{const L=local(C0,p);let w=C0.w,h=C0.h;if(hu)w=Math.max(4,hu*L.x+C0.w/2);if(hv)h=Math.max(4,hv*L.y+C0.h/2);
+        let R=ratio();if(!R&&ev.shiftKey)R=C0.w/C0.h;if(R){if(hu&&hv){if(w/h>R)h=w/R;else w=h*R;}else if(hu)h=w/R;else w=h*R;}
+        S.crop=resizeAround(C0,w,h,-hu,-hv);}
+      syncBar();dirtyView=true;};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);S.crop={...S.crop,x:Math.round(S.crop.x),y:Math.round(S.crop.y),w:Math.max(1,Math.round(S.crop.w)),h:Math.max(1,Math.round(S.crop.h))};dirtyView=true;};
+    addEventListener('pointermove',mv);addEventListener('pointerup',up);},true);
+  view.addEventListener('pointermove',e=>{if(S.tool!=='crop'||!S.crop||e.buttons)return;const L=local(S.crop,toDoc(e)),tol=10/S.zoom;let cur='crosshair';
+    for(const[u,v]of HS)if(Math.abs(L.x-u*S.crop.w/2)<tol&&Math.abs(L.y-v*S.crop.h/2)<tol){cur=(u*v>0?'nwse':u*v<0?'nesw':u?'ew':'ns')+'-resize';break;}
+    if(cur==='crosshair')cur=(Math.abs(L.x)<=S.crop.w/2&&Math.abs(L.y)<=S.crop.h/2)?'move':(typeof ROT_CUR!=='undefined'?ROT_CUR:'alias');view.style.cursor=cur;});
+  // 套用：有角度先把所有圖層反轉
+  function rotateAll(cx,cy,deg){const a=-deg*D2R,ca=Math.cos(a),sa=Math.sin(a),W=S.doc.w,H=S.doc.h;
+    const rcv=cv=>{if(!cv)return cv;const o=mk(cv.width,cv.height),g=o.getContext('2d'),k=cv.width/W;g.translate(cx*k,cy*k);g.rotate(a);g.translate(-cx*k,-cy*k);g.drawImage(cv,0,0);return o;};
+    for(const l of S.layers){if(l.type==='group')continue;if(l.type==='adjust'){if(l.amask)l.amask=rcv(l.amask);continue;}const dx=l.x-cx,dy=l.y-cy;l.x=cx+dx*ca-dy*sa;l.y=cy+dx*sa+dy*ca;let r=(l.rot||0)+a;while(r>Math.PI)r-=2*Math.PI;while(r<=-Math.PI)r+=2*Math.PI;l.rot=r;}
+    S.doc={...S.doc,guides:[]};S.selA=null;cache&&cache.clear&&cache.clear();}
+  applyCrop=function(){const c=S.crop;if(!c)return;const cx=c.x+c.w/2,cy=c.y+c.h/2;if(c.a)rotateAll(cx,cy,c.a);
+    const C={x:Math.round(cx-c.w/2),y:Math.round(cy-c.h/2),w:Math.max(1,Math.round(c.w)),h:Math.max(1,Math.round(c.h))};
+    S.layers.forEach(l=>{if(l.amask){const m=mk(C.w,C.h);m.getContext('2d').drawImage(l.amask,-C.x,-C.y);l.amask=m;}l.x-=C.x;l.y-=C.y;});
+    S.doc={...S.doc,w:C.w,h:C.h,guides:(S.doc.guides||[]).filter(()=>!c.a).map(g=>({...g,p:g.p-(g.o==='v'?C.x:C.y)}))};S.crop=null;
+    let lb=c.a?'裁切並拉正':'裁切';if(S.cropR==='custom'&&(C.w!==custom.w||C.h!==custom.h)){scaleDoc(custom.w/C.w);S.doc={...S.doc,w:custom.w,h:custom.h};lb='裁切成 '+custom.w+'×'+custom.h;}
+    S._lbl=lb;setTool('move');commit();buildProps();fit();};
+  reg('crop.apply','裁切（可旋轉拉正、可超出畫布）','x, y, w, h（像素，不給＝整張）, angle（度，正＝順時針轉框）, ratio（"1:1"、"4:5"…只給 ratio 時框照比例置中）',a=>{a=a||{};if(a.ratio){S.cropR=String(a.ratio);}
+    if(a.w==null){S.crop=null;initCrop();}else{if(!a.ratio)S.cropR='free';syncBar();}if(a.w!=null)S.crop={x:+a.x||0,y:+a.y||0,w:+a.w,h:+a.h,a:0};if(a.angle!=null)S.crop.a=clamp(+a.angle,-45,45);applyCrop();return{w:S.doc.w,h:S.doc.h};});
+  window.psCrop={init:initCrop,ratio,apply:()=>applyCrop()};
 })();
