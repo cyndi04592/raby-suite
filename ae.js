@@ -1793,3 +1793,93 @@ var aePcReset;
     throw new Error('action 要是 add／move／remove／clear／list／stiffness');}finally{C.t=t0;}});
   window.aePuppet={offAt,pinsAt,mls,on:v=>{ON=!!v;}};
 })();
+/* v288 動態追蹤（像動畫軟體的「追蹤運動」，做法自己寫）：在影片圖層裡跟住一個點（或兩個點），把結果變成另一個圖層的位置關鍵影格（兩點時再加大小、旋轉）。
+   追蹤：隱藏 video 每 1/30 秒跳一格（取格子中間的時間）、縮到寬 480 灰階，方塊比對（先減平均）：半解析度大範圍（加上速度預測）→ 整張細找＋拋物線取小數；
+   樣板每格 20% 換新、5% 拉回最原本；差太大或碰到邊＝跟丟，停在最後位置。從目前時間往後再往前。影片圖層本身可以有位置縮放旋轉（每格照它當下的樣子換算）。 */
+(function(){
+  const GW=480,DT=1/30;
+  function gray(x,w,h){const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0,j=0;i<d.length;i+=4,j++)g[j]=.299*d[i]+.587*d[i+1]+.114*d[i+2];return g;}
+  function half(g,w,h){const w2=w>>1,h2=h>>1,o=new Float32Array(w2*h2);for(let y=0;y<h2;y++)for(let x=0;x<w2;x++){const i=2*y*w+2*x;o[y*w2+x]=(g[i]+g[i+1]+g[i+w]+g[i+w+1])/4;}return{g:o,w:w2,h:h2};}
+  function patch(g,w,h,cx,cy,r){const n=2*r+1,o=new Float32Array(n*n);for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){const X=clamp(Math.round(cx+x),0,w-1),Y=clamp(Math.round(cy+y),0,h-1);o[(y+r)*n+x+r]=g[Y*w+X];}return o;}
+  function search(T,r,g,w,h,px,py,Rr,step){const n=2*r+1;let tm=0;for(let i=0;i<T.length;i++)tm+=T[i];tm/=T.length;let best=1e18,bx=px,by=py;const tab=new Map();
+    for(let dy=-Rr;dy<=Rr;dy+=step)for(let dx=-Rr;dx<=Rr;dx+=step){const cx=Math.round(px+dx),cy=Math.round(py+dy);if(cx-r<0||cy-r<0||cx+r>=w||cy+r>=h)continue;
+      let m=0;for(let y=-r;y<=r;y+=2){const o=(cy+y)*w+cx;for(let x=-r;x<=r;x+=2)m+=g[o+x];}m/=Math.ceil(n/2)*Math.ceil(n/2);
+      let s=0;for(let y=-r;y<=r;y++){const o=(cy+y)*w+cx,t=(y+r)*n+r;for(let x=-r;x<=r;x++)s+=Math.abs(g[o+x]-m-T[t+x]+tm);if(s>=best)break;}
+      tab.set(cx+','+cy,s);if(s<best){best=s;bx=cx;by=cy;}}
+    if(best>=1e17)return null;const at=(x,y)=>tab.get(x+','+y)??best,par=(a,b,c)=>{const d=a-2*b+c;return d>0?clamp(.5*(a-c)/d,-.5,.5):0;};
+    return[bx+(step===1?par(at(bx-1,by),best,at(bx+1,by)):0),by+(step===1?par(at(bx,by-1),best,at(bx,by+1)):0),best/(n*n)];}
+  const seek=(v,t)=>new Promise(res=>{let d=false;const f=()=>{if(!d){d=true;res();}};v.onseeked=f;v.currentTime=t;setTimeout(f,2500);});
+  async function openVid(L){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=L.vfile?URL.createObjectURL(L.vfile):L.vid.currentSrc||L.vid.src;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});return v;}
+  const mt=(L,t)=>window.aeVT?aeVT(L,t):(L.vin||0)+(t-L.in);
+  /* 影片圖層 L 在時間 t：素材座標 (u,v)（0-1）↔ 畫面像素 */
+  function mapAt(L,t){const s=state(L,t),W=C.w,H=C.h,nw=L.img.naturalWidth||1920,nh=L.img.naturalHeight||1080,bw=L.w/100*W*s.sc,bh=bw*nh/nw,r=s.rot*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r),cx=s.x/100*W,cy=s.y/100*H;
+    return{toScr:(u,v)=>{const lx=(u-.5)*bw,ly=(v-.5)*bh;return[cx+lx*cs-ly*sn,cy+lx*sn+ly*cs];},toSrc:(X,Y)=>{const dx=X-cx,dy=Y-cy;return[(dx*cs+dy*sn)/bw+.5,(-dx*sn+dy*cs)/bh+.5];}};}
+  async function trackPts(L,pts,o){const v=await openVid(L);try{const vw=v.videoWidth||1920,vh=v.videoHeight||1080,w=GW,h=Math.max(16,Math.round(GW*vh/vw)),k=document.createElement('canvas');k.width=w;k.height=h;const x=k.getContext('2d',{willReadFrequently:true});
+    const dur=v.duration||L.mdur||1e9,r=Math.max(6,Math.round((o.size||.06)*w/2));const cache=new Map();
+    const grab=async t=>{const key=t.toFixed(4);if(cache.has(key))return cache.get(key);await seek(v,clamp(mt(L,t)+DT/2*(L.spd||1),0,dur-.001));x.drawImage(v,0,0,w,h);const g=gray(x,w,h);if(cache.size>4)cache.delete(cache.keys().next().value);cache.set(key,g);return g;};
+    const g0=await grab(o.t0);const res=pts.map(()=>[{t:o.t0,ok:true}]);const T0s=pts.map((p,i)=>{const T=patch(g0,w,h,p[0]*w,p[1]*h,r);let mm=0;for(const q of T)mm+=q;mm/=T.length;let tex=0;for(const q of T)tex+=Math.abs(q-mm);tex/=T.length;
+      if(tex<2.5)throw new Error('選的'+(pts.length>1?'第 '+(i+1)+' 個':'')+'地方幾乎沒有花紋（一片平的顏色），找不到可以跟的東西。換一個有明顯圖案、邊角的位置');res[i][0].u=p[0];res[i][0].v=p[1];return T;});
+    let lost=null,done=0;const total=Math.max(1,Math.round((o.tb-o.ta)/DT));
+    for(const dir of[1,-1]){const S=pts.map((p,i)=>({px:p[0]*w,py:p[1]*h,vx:0,vy:0,T:T0s[i].slice(),med:[]}));
+      for(let t=o.t0+dir*DT;dir>0?t<=o.tb+1e-6:t>=o.ta-1e-6;t+=dir*DT){const g=await grab(t),Hh=half(g,w,h);let bad=false;const got=[];
+        for(let i=0;i<S.length;i++){const q=S[i],T=q.T,n=2*r+1,ph=Math.max(3,r>>1),n2=2*ph+1,hT=new Float32Array(n2*n2);
+          for(let yy=0;yy<n2;yy++)for(let xx=0;xx<n2;xx++){let s=0,c=0;for(let a=0;a<2;a++)for(let b=0;b<2;b++){const sy=yy*2+a,sx=xx*2+b;if(sy<n&&sx<n){s+=T[sy*n+sx];c++;}}hT[yy*n2+xx]=s/c;}
+          const c1=search(hT,ph,Hh.g,Hh.w,Hh.h,(q.px+q.vx)/2,(q.py+q.vy)/2,Math.round(Math.max(10,Math.round(r*1.2))/2),1);if(!c1){bad=true;break;}
+          const c2=search(T,r,g,w,h,c1[0]*2,c1[1]*2,2,1);if(!c2){bad=true;break;}
+          q.med.push(c2[2]);if(q.med.length>15)q.med.shift();const ms=q.med.slice().sort((a,b)=>a-b)[q.med.length>>1];
+          if(c2[2]>Math.max(30,ms*3.5)||c2[0]<r||c2[1]<r||c2[0]>w-r-1||c2[1]>h-r-1){bad=true;break;}got.push(c2);}
+        if(bad){lost=lost??+t.toFixed(3);break;}
+        got.forEach((c2,i)=>{const q=S[i];q.vx=(c2[0]-q.px)*.7+q.vx*.3;q.vy=(c2[1]-q.py)*.7+q.vy*.3;q.px=c2[0];q.py=c2[1];const np=patch(g,w,h,q.px,q.py,r);for(let j=0;j<q.T.length;j++)q.T[j]=(q.T[j]*.8+np[j]*.2)*.95+T0s[i][j]*.05;res[i].push({t,u:q.px/w,v:q.py/h,ok:true});});
+        done++;if(o.onProgress)o.onProgress(Math.min(1,done/total));}}
+    res.forEach(a=>a.sort((p,q)=>p.t-q.t));return{res,lost};}finally{v.removeAttribute('src');v.load();}}
+  const isVid=l=>l&&l.type==='image'&&l.vid;
+  function videoUnder(O,t){const i=C.layers.indexOf(O);return C.layers.filter((l,j)=>j<i&&isVid(l)&&t>=l.in&&t<l.out).pop()||C.layers.find(l=>l!==O&&isVid(l)&&t>=l.in&&t<l.out)||null;}
+  /* O＝要跟著動的圖層；pts＝畫面 %（1 或 2 個點），不給＝O 現在的中心 */
+  async function track(O,o={}){if(!O)throw new Error('先選要跟著動的圖層（文字、圖片、形狀）');if(isVid(O)&&!o.target)throw new Error('選的是影片本身：請選要貼上去的文字或圖片，影片放在它下面');if(O.type==='camera'||O.type==='audio')throw new Error('這種圖層不能追蹤');
+    if(O.par)throw new Error('這個圖層有父圖層（跟著別的圖層），先取消父子再追蹤');
+    let t0=o.at!=null?+o.at:C.t;t0=clamp(t0,O.in,O.out-1e-3);const L=o.target!=null?C.layers.find(l=>l.id===+o.target||l.name===o.target):videoUnder(O,t0);if(!isVid(L))throw new Error('找不到影片圖層（先放一支影片進來，時間要跟這個圖層重疊）');
+    if(t0<L.in||t0>=L.out)t0=Math.max(L.in,O.in);const W=C.w,H=C.h,mp0=mapAt(L,t0),s0=state(O,t0);
+    let P=o.points&&o.points.length?o.points.slice(0,2).map(p=>[+p[0]/100*W,+p[1]/100*H]):[[s0.x/100*W,s0.y/100*H]];
+    const uv=P.map(p=>mp0.toSrc(p[0],p[1]));if(uv.some(q=>q[0]<0||q[1]<0||q[0]>1||q[1]>1))throw new Error('要跟的位置不在影片的畫面裡');
+    const ta=Math.max(O.in,L.in),tb=Math.min(O.out,L.out)-1/60;const r=await trackPts(L,uv,{t0,ta,tb,size:o.size?clamp(+o.size/100,.02,.3):.06,onProgress:o.onProgress});
+    const A=r.res[0],B=r.res[1],at=(arr,t)=>arr.find(p=>Math.abs(p.t-t)<1e-6);
+    const scr=(p,t)=>mapAt(L,t).toScr(p.u,p.v),b0=scr(at(A,t0),t0);let d0=0,a0=0;if(B){const q=scr(at(B,t0),t0);d0=Math.hypot(q[0]-b0[0],q[1]-b0[1]);a0=Math.atan2(q[1]-b0[1],q[0]-b0[0]);if(d0<4)throw new Error('兩個點太近了，請選離遠一點的兩個地方');}
+    const props=B&&o.scale!==false?['x','y','scale','rot']:['x','y'],K={};props.forEach(k=>K[k]=[]);let last=-1;const sc0=s0.sc*100,rot0=val(O,'rot',t0);
+    A.forEach((p,i)=>{if(i!==A.length-1&&p.t-last<.099)return;if(B&&!at(B,p.t))return;last=p.t;const X=scr(p,p.t);const tt=R(p.t);let nx=val(O,'x',t0)/100*W+(X[0]-b0[0]),ny=val(O,'y',t0)/100*H+(X[1]-b0[1]);
+      if(B&&K.scale){const q=scr(at(B,p.t),p.t),k=Math.hypot(q[0]-X[0],q[1]-X[1])/d0,a=Math.atan2(q[1]-X[1],q[0]-X[0])-a0,vx=val(O,'x',t0)/100*W-b0[0],vy=val(O,'y',t0)/100*H-b0[1];nx=X[0]+k*(vx*Math.cos(a)-vy*Math.sin(a));ny=X[1]+k*(vx*Math.sin(a)+vy*Math.cos(a));}
+      K.x.push({t:tt,v:+(nx/W*100).toFixed(3),e:'linear'});K.y.push({t:tt,v:+(ny/H*100).toFixed(3),e:'linear'});
+      if(K.scale){const q=scr(at(B,p.t),p.t),d=Math.hypot(q[0]-X[0],q[1]-X[1]),an=Math.atan2(q[1]-X[1],q[0]-X[0]);let da=(an-a0)*180/Math.PI;while(da>180)da-=360;while(da<-180)da+=360;
+        K.scale.push({t:tt,v:+(val(O,'scale',t0)*d/d0).toFixed(3),e:'linear'});K.rot.push({t:tt,v:+(rot0+da).toFixed(3),e:'linear'});}});
+    if(K.x.length<2)throw new Error('追蹤的時間太短');
+    /* 去掉同一時間的重複 */for(const k of props){const m=new Map();K[k].forEach(q=>m.set(q.t.toFixed(2),q));O.kf[k]=[...m.values()].sort((a,b)=>a.t-b.t);}
+    O.trk={src:L.id,pts:P.length};C.t=t0;
+    return{keys:O.kf.x.length,props,from:+A[0].t.toFixed(2),to:+A[A.length-1].t.toFixed(2),lost:r.lost,target:L.id};}
+  window.aeTrack=track;
+  reg('layer.track','動態追蹤：讓圖層跟著影片圖層裡的某個東西移動（一個點＝位置；兩個點＝位置＋大小＋旋轉），結果是關鍵影格','layer（要跟著動的，不給＝選取的）, target（影片圖層 id 或名稱，不給＝它下面的影片）, at（從哪個時間開始，不給＝目前時間）, points（[[x%,y%]] 或兩個點，不給＝圖層現在的中心）, size（找的方塊大小，畫面寬 %，預設 6）, scale（兩點時 false＝只跟位置和不跟大小旋轉）',
+    async a=>{a=a||{};const O=a.layer!=null?cmdLayer(a):sel();const r=await track(O,a);commit();buildProps();draw();return{nocommit:true,result:r};});
+  /* ---- 介面：屬性面板「動態追蹤」＋在畫面上點兩個點 ---- */
+  let picking=null;
+  function pickPoints(n,done){const cv=$('#cv');picking={n,pts:[],done};toast(n>1?'在畫面上點第 1 個要跟的地方（例如商品的左上角）':'在畫面上點要跟的地方');
+    const mark=el('div');mark.id='trkMarks';mark.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:50';document.body.append(mark);
+    const h=e=>{if(!picking||e.button!==0)return;e.preventDefault();e.stopImmediatePropagation();const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*100,py=(e.clientY-r.top)/r.height*100;if(px<0||py<0||px>100||py>100)return;
+      picking.pts.push([px,py]);const d=el('div');d.style.cssText=`position:fixed;left:${e.clientX-9}px;top:${e.clientY-9}px;width:18px;height:18px;border:2px solid #ffd400;border-radius:50%;box-shadow:0 0 0 1px #000`;mark.append(d);
+      if(picking.pts.length>=picking.n){const p=picking;stop();p.done(p.pts);}else toast('再點第 2 個（離第 1 個遠一點，例如商品的右下角）');};
+    const k=e=>{if(e.key==='Escape'&&picking){stop();toast('取消追蹤');}};
+    function stop(){picking=null;removeEventListener('pointerdown',h,true);removeEventListener('keydown',k,true);setTimeout(()=>mark.remove(),400);}
+    addEventListener('pointerdown',h,true);addEventListener('keydown',k,true);}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul||isVid(l))return;
+    if(!C.layers.some(x=>isVid(x)&&x.in<l.out&&x.out>l.in))return;
+    const box=el('div','trkBox');box.append(el('h4','','動態追蹤（跟著影片裡的東西動）'));
+    const vids=C.layers.filter(x=>isVid(x)&&x.in<l.out&&x.out>l.in),vs=el('select');vids.forEach(x=>vs.append(new Option(x.name||'影片',x.id)));const vu=videoUnder(l,clamp(C.t,l.in,l.out-1e-3));if(vu)vs.value=vu.id;vs.onchange=()=>vs.blur();box.append(row('跟哪支影片',vs));
+    const go=async(btn,pts)=>{const t=btn.textContent;btn.disabled=true;try{const r=await track(l,{target:+vs.value,points:pts,onProgress:p=>{btn.textContent='追蹤中 '+Math.round(p*100)+'%';}});commit();buildProps();draw();
+        toast('已追蹤 '+r.from+'～'+r.to+' 秒（'+(r.props.length>2?'位置＋大小＋旋轉':'位置')+'），加了 '+r.keys+' 格關鍵影格'+(r.lost!=null?'；在 '+r.lost+' 秒跟丟了（被擋住或變化太大），之後停在最後的位置':''));}
+      catch(e){toast(e.message);}finally{btn.disabled=false;btn.textContent=t;}};
+    const b1=el('button','','跟位置（用圖層現在的中心）');b1.id='bTrk1';b1.title='先把這個圖層放在影片裡要跟的東西上（停在那一格），再按這裡';b1.onclick=()=>go(b1,null);
+    const b2=el('button','','跟位置＋大小＋旋轉（點兩個點）…');b2.id='bTrk2';b2.title='在畫面上點影片裡同一個東西的兩個角（離遠一點），之後圖層會跟著它移動、變大變小、轉動';b2.onclick=()=>pickPoints(2,pts=>go(b2,pts));
+    const b3=el('button','','點一個點來跟…');b3.id='bTrk3';b3.title='在畫面上點要跟的地方（圖層會從現在的位置跟著那個點的移動走）';b3.onclick=()=>pickPoints(1,pts=>go(b3,pts));
+    const bx=el('div','btns');bx.append(b1,b3,b2);box.append(bx);
+    if(l.trk){const c=el('button','','清掉追蹤（拿掉位置大小旋轉關鍵影格）');c.onclick=()=>{for(const k of ['x','y','scale','rot'])if(l.kf[k]&&l.kf[k].length){l[k]=val(l,k,C.t);delete l.kf[k];}delete l.trk;commit();buildProps();draw();};box.append(c);}
+    box.append(el('div','hint','一格一格找那個東西在影片裡的位置（不是 AI）。被擋住、變形太大、移出畫面會跟丟；一片平的顏色找不到。做完是一般關鍵影格，可以再手動修。'));
+    const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
