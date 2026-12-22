@@ -798,7 +798,7 @@ async function askPix(l){if(askingPix)return;askingPix=true;try{const ras=l&&(l.
     const v=await rabyChoose(what+'，要怎麼做？',it,{hint:'也可以先取消，在圖層面板點你要畫的那張圖片。'});
     if(v==='new'){lastPix=firstPix('空白圖層').id;S._lbl='新增空白圖層';commit();buildProps();toast('已新增空白圖層，可以開始畫了');}
     else if(v==='ras'&&S.layers.includes(l)){select(l.id);rasterize();toast('已變成圖片，可以開始畫了');}}finally{askingPix=false;}}
-function pixelTarget(make){let l=sel();if(canPix(l)){lastPix=l.id;return l;}
+function pixelTarget(make){let l=S.layers.find(x=>x.qm)||sel();if(canPix(l)){lastPix=l.id;return l;}
   if(l&&l.type==='image'){toast('這一層鎖住了，先在圖層面板解鎖');return null;}
   if(!make){toast(l&&(l.type==='text'||l.type==='shape')?'這是文字或形狀，請先按「點陣化」':l?'調整圖層和群組沒有像素，請先點選一個圖片圖層':'請先選一個圖片圖層');return null;}
   if(!S.layers.length){l=firstPix();lastPix=l.id;return l;}
@@ -1354,7 +1354,7 @@ const ADJ_KEYS={l:'lv',m:'cv',u:'hs',b:'tm',i:'inv'};
 function quickAdjust(k){try{addAdjust(k);commit();buildLayers();buildProps();toast('已加「'+ADJ[k].n+'」調整圖層（不會改到原圖，可隨時改或刪）');}catch(er){toast(er.message);}}
 function togglePanel(q,n){const el2=$(q);if(!el2)return;const off=el2.style.display==='none';el2.style.display=off?'':'none';toast((off?'顯示':'隱藏')+n+'面板');}
 window.RABY_BTNKEYS=[['#bOpen','Ctrl+O','ctrl+o'],['#bLoad','Ctrl+Alt+O','ctrl+alt+o'],['#bNew','Ctrl+Alt+N','ctrl+alt+n'],['#bSave','Ctrl+S'],['#bExport','Ctrl+Alt+Shift+W'],['#bGen','Ctrl+Shift+G','ctrl+shift+g'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bFit','Ctrl+0'],['#b100','Ctrl+1'],['#bHelp','?'],['#aiCmdGo','/'],['#lAdd','Ctrl+Shift+N'],['#lDup','Ctrl+J'],['#lUp','Ctrl+]'],['#lDown','Ctrl+['],['#lMerge','Ctrl+E'],['#lDel','Delete'],['#bCropOk','Enter'],['#bCropNo','Esc']];
-window.RABY_KEYS=[['Ctrl+R','尺標（從尺標往畫面拖＝拉出參考線，拖回尺標＝刪掉）'],['Ctrl+;','顯示／隱藏參考線'],['F9','步驟記錄（點一下回到之前任何一步）'],['V B E T','移動、筆刷、橡皮擦、文字（跟 Photoshop 一樣）'],['M L W C I H','選取框、套索、魔術棒、裁切、滴管、手形'],['U／Shift+U','矩形／橢圓'],['G／Shift+G','漸層／油漆桶'],['D／X','預設顏色（黑白）／對調兩個顏色'],['[ ]','筆刷變小、變大'],['/','跳到「叫 AI 改」輸入框（我們獨有）'],['Ctrl+O／Ctrl+Alt+O','匯入圖片／開啟專案'],['Ctrl+Alt+N','新增畫布（瀏覽器會佔用 Ctrl+N）'],['Ctrl+Shift+N／Ctrl+Alt+Shift+N','新增空白圖層'],['Ctrl+Shift+G','AI 生圖（我們獨有）'],['空白鍵＋拖曳','移動畫面'],['Delete／Backspace','刪除圖層或選取範圍的內容（Alt＋＝填前景色）'],['Ctrl+Z／Ctrl+Shift+Z／Ctrl+Alt+Z','復原／重做／再往前一步'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A／Ctrl+Shift+I','取消選取／全選／反向選取'],['Ctrl+E／Ctrl+Shift+E','向下合併／合併所有看得到的圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['Ctrl+＋／Ctrl+－','放大／縮小'],['Ctrl+] ／Ctrl+[','圖層上移／下移'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['Ctrl+Alt+Shift+W','匯出圖片'],['F7／F5','顯示／隱藏圖層面板／屬性面板'],['Tab','隱藏左右面板，只看畫面'],['畫筆時按住 Alt 點畫面','暫時變滴管吸顏色（油漆桶、漸層、文字、形狀也可以）'],['Ctrl+L／M／U／B／I','加色階／曲線／色相飽和度／色溫／反相（調整圖層，不改原圖）'],['Ctrl+Shift+U','加黑白調整圖層'],['Ctrl+G／Ctrl+Alt+G','放進群組／剪裁到下方圖層'],['Ctrl+Alt+I／Ctrl+Alt+C','影像尺寸／畫布尺寸'],['Ctrl+Shift+Alt+E','把看得到的內容蓋印成新圖層'],['Ctrl+Shift+] ／[','圖層移到最上面／最下面'],['Alt+] ／Alt+[','選上一個／下一個圖層'],['Shift+] ／Shift+[','筆刷變硬／變軟'],['Alt+Delete／Ctrl+Delete','填滿前景色／背景色'],['移動工具時按 1～9、0','圖層不透明度 10%～90%、100%'],['不能一樣的','Ctrl+T 自由變形、Ctrl+N、Ctrl+W 被瀏覽器佔用，改用拖曳控制點／Ctrl+Alt+N'],['按住 Ctrl','任何工具暫時變成移動（放開回原工具）'],['Alt＋拖曳（移動工具）','複製一份圖層'],['Alt＋拖控制點','從中心縮放'],['Alt（矩形、橢圓）','從中心往外畫'],['Shift＋點（筆刷、橡皮擦）','從上一筆畫直線'],['Alt＋右鍵拖曳','筆刷大小（左右）、硬度（上下）'],['數字鍵（筆刷）','筆刷不透明度 10%-100%'],['Shift／Alt＋拖曳（選取框、套索）','加入／減去選取範圍'],['Shift+M','選取框換成矩形／橢圓'],['滾輪／Shift＋滾輪','上下／左右捲動畫面'],['Ctrl 或 Alt＋滾輪','縮放']];
+window.RABY_KEYS=[['Ctrl+R','尺標（從尺標往畫面拖＝拉出參考線，拖回尺標＝刪掉）'],['Ctrl+;','顯示／隱藏參考線'],['F9','步驟記錄（點一下回到之前任何一步）'],['V B E T','移動、筆刷、橡皮擦、文字（跟 Photoshop 一樣）'],['M L W C I H','選取框、套索、魔術棒、裁切、滴管、手形'],['U／Shift+U','矩形／橢圓'],['G／Shift+G','漸層／油漆桶'],['D／X','預設顏色（黑白）／對調兩個顏色'],['[ ]','筆刷變小、變大'],['/','跳到「叫 AI 改」輸入框（我們獨有）'],['Ctrl+O／Ctrl+Alt+O','匯入圖片／開啟專案'],['Ctrl+Alt+N','新增畫布（瀏覽器會佔用 Ctrl+N）'],['Ctrl+Shift+N／Ctrl+Alt+Shift+N','新增空白圖層'],['Ctrl+Shift+G','AI 生圖（我們獨有）'],['空白鍵＋拖曳','移動畫面'],['Delete／Backspace','刪除圖層或選取範圍的內容（Alt＋＝填前景色）'],['Ctrl+Z／Ctrl+Shift+Z／Ctrl+Alt+Z','復原／重做／再往前一步'],['Ctrl+J','複製圖層'],['Ctrl+D／Ctrl+A／Ctrl+Shift+I','取消選取／全選／反向選取'],['Ctrl+E／Ctrl+Shift+E','向下合併／合併所有看得到的圖層'],['Ctrl+0／Ctrl+1','符合視窗／100%'],['Ctrl+＋／Ctrl+－','放大／縮小'],['Ctrl+] ／Ctrl+[','圖層上移／下移'],['方向鍵','微調圖層位置（Shift 一次 10 格）'],['Ctrl+S／Ctrl+Shift+S','儲存專案'],['Ctrl+Alt+Shift+W','匯出圖片'],['F7／F5','顯示／隱藏圖層面板／屬性面板'],['Tab','隱藏左右面板，只看畫面'],['畫筆時按住 Alt 點畫面','暫時變滴管吸顏色（油漆桶、漸層、文字、形狀也可以）'],['Ctrl+L／M／U／B／I','直接調這張圖：色階／曲線／色相飽和度／色溫／反相（要另外一層請按「＋調整」）'],['Ctrl+Shift+U','這張圖變黑白'],['Ctrl+G／Ctrl+Alt+G','放進群組／剪裁到下方圖層'],['Ctrl+Alt+I／Ctrl+Alt+C','影像尺寸／畫布尺寸'],['Ctrl+Shift+Alt+E','把看得到的內容蓋印成新圖層'],['Ctrl+Shift+] ／[','圖層移到最上面／最下面'],['Alt+] ／Alt+[','選上一個／下一個圖層'],['Shift+] ／Shift+[','筆刷變硬／變軟'],['Alt+Delete／Ctrl+Delete','填滿前景色／背景色'],['移動工具時按 1～9、0','圖層不透明度 10%～90%、100%'],['不能一樣的','Ctrl+T 自由變形、Ctrl+N、Ctrl+W 被瀏覽器佔用，改用拖曳控制點／Ctrl+Alt+N'],['按住 Ctrl','任何工具暫時變成移動（放開回原工具）'],['Alt＋拖曳（移動工具）','複製一份圖層'],['Alt＋拖控制點','從中心縮放'],['Alt（矩形、橢圓）','從中心往外畫'],['Shift＋點（筆刷、橡皮擦）','從上一筆畫直線'],['Alt＋右鍵拖曳','筆刷大小（左右）、硬度（上下）'],['數字鍵（筆刷）','筆刷不透明度 10%-100%'],['Shift／Alt＋拖曳（選取框、套索）','加入／減去選取範圍'],['Shift+M','選取框換成矩形／橢圓'],['滾輪／Shift＋滾輪','上下／左右捲動畫面'],['Ctrl 或 Alt＋滾輪','縮放']];
 addEventListener('beforeunload',e=>{if(S.layers.length&&!db){e.preventDefault();e.returnValue='';}});
 new ResizeObserver(resizeView).observe($('#stage'));
 /* 啟動 */
@@ -4894,7 +4894,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   function close(){if(D){D.pan.remove();removeEventListener('keydown',D.key,true);D=null;}}
   function open(){let l=sel(),H;try{H=holeOf(l);}catch(e){return toast(e.message);}close();
     const cfg=(()=>{try{return JSON.parse(localStorage.getItem('raby_ps_caf')||'{}');}catch(e){return{};}})();
-    const st={l,H,mode:cfg.mode||'auto',out:cfg.out||'new',q:cfg.q||900,bs:cfg.bs||40,sub:false,res:null,show:true,timer:0};st.allow=defaultAllow(l,H,st.mode);
+    const st={l,H,mode:cfg.mode||'auto',out:'cur',q:cfg.q||900,bs:cfg.bs||40,sub:false,res:null,show:true,timer:0};st.allow=defaultAllow(l,H,st.mode);
     const w=l.bmp.width,h=l.bmp.height,g=marginOf(H.b)*1.6;st.v={x:Math.max(0,H.b.x0-g),y:Math.max(0,H.b.y0-g)};st.v.w=Math.min(w,H.b.x1+g)-st.v.x;st.v.h=Math.min(h,H.b.y1+g)-st.v.y;
     const k=Math.min(560/st.v.w,440/st.v.h,4);st.k=k;
     const pan=el('div','cafPan');pan.style.cssText='position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:14px;padding:12px;box-shadow:0 12px 40px #0008;color:var(--tx,#eee);font-size:13px;max-width:96vw';
@@ -4937,10 +4937,10 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b&&S.selA){const x=uiBtn('內容感知填色…',open,'像「移除圈起來的東西」，但可以自己用筆刷挑要從哪裡取樣（綠色），結果可以放在新圖層');const f=[...b.children].find(c=>c.textContent==='移除圈起來的東西');if(f)f.after(x);else b.append(x);}return v;};
   /* 指令：矩形都是畫布座標 */
   const rectB=(l,r)=>{const P=[[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]].map(p=>docToBmp(l,{x:p[0],y:p[1]}));const xs=P.map(p=>p.x),ys=P.map(p=>p.y);return[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];};
-  reg('image.contentFill','內容感知填色：補掉選取範圍，可以指定從哪裡取樣（不是 AI）','layer, sample（auto 四周／ring 緊貼一圈／all 整張）, include（[[x,y,w,h]] 畫布座標，加取樣）, exclude（[[x,y,w,h]] 不要從這裡取樣）, output（new 新圖層／cur 改這層，預設 new）, quality（900／1400）',a=>{
+  reg('image.contentFill','內容感知填色：補掉選取範圍，可以指定從哪裡取樣（不是 AI）','layer, sample（auto 四周／ring 緊貼一圈／all 整張）, include（[[x,y,w,h]] 畫布座標，加取樣）, exclude（[[x,y,w,h]] 不要從這裡取樣）, output（new 新圖層／cur 改這層，預設 cur）, quality（900／1400）',a=>{
     const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();const H=holeOf(l);const allow=defaultAllow(l,H,a.sample||'auto'),c=allow.getContext('2d');
     for(const r of a.include||[]){const q=rectB(l,r);c.fillStyle='#fff';c.fillRect(...q);}for(const r of a.exclude||[]){const q=rectB(l,r);c.clearRect(...q);}c.globalCompositeOperation='destination-out';c.drawImage(H.m,0,0);
-    const R=run(l,H,allow,+a.quality||900),n=apply(l,R,a.output==='cur'?'cur':'new');S._lbl='內容感知填色';return{layer:n.id,output:a.output==='cur'?'cur':'new'};});
+    const R=run(l,H,allow,+a.quality||900),n=apply(l,R,a.output==='new'?'new':'cur');S._lbl='內容感知填色';return{layer:n.id,output:a.output==='new'?'new':'cur'};});
   reg('image.contentFillPanel','打開內容感知填色視窗','',()=>{open();return{nocommit:true,result:!!D};});
   window.psContentFill={open,run,defaultAllow,holeOf,get state(){return D&&D.st;}};
 })();
@@ -5434,4 +5434,77 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   const _im=window.RABY_IMPORT;window.RABY_IMPORT=function(f,meta){if(meta&&meta.rt&&meta.rt.from==='ai')return open(f,meta.rt);return _im.apply(this,arguments);};
   window.psPhotoRT={open,sendBack,get rt(){return RT;}};
   reg('roundtrip.sendToAI','把修好的照片送回 AI（只有從 AI「送到 PS 修圖」打開時能用）','',async()=>({nocommit:true,result:await sendBack()}));
+})();
+
+/* v419 直接調整（像影像 > 調整）：Ctrl+L 色階、Ctrl+M 曲線、Ctrl+U 色相飽和度、Ctrl+B 色溫、Ctrl+I 反相、Ctrl+Shift+U 去色，直接改目前這張圖片，不會多一個圖層（以前每按一次就多一個調整圖層）。
+   調的時候借用一個暫時的調整圖層（tmpAdj，圖層面板不顯示、不存檔），所以原本的色階／曲線編輯器都能用；按「確定」算進圖片並拿掉它，只記一步復原；「取消」回到原樣。要另外一層的請按圖層面板「＋調整」。 */
+(function(){
+  let AD=null;const bar=document.createElement('div');bar.id='adjBar';
+  bar.style.cssText='position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--panel2,#2a2a2a);color:var(--tx,#eee);border:1px solid var(--line,#444);box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:13px';
+  const txt=document.createElement('span'),no=document.createElement('button'),ok=document.createElement('button');no.textContent='取消';no.title='Esc';ok.textContent='確定';ok.title='Enter';ok.className='pri';no.onclick=()=>finish(false);ok.onclick=()=>finish(true);bar.append(txt,no,ok);document.body.append(bar);
+  const by=id=>S.layers.find(x=>x.id===id),show=()=>{bar.style.display=AD?'flex':'none';if(AD)txt.textContent=ADJ[AD.k].n+'：直接調整「'+((by(AD.t)||{}).name||'')+'」'+(AD.sel?'的選取範圍':'');};
+  /* 把調整算進圖片的像素（amask＝畫布大小的選取範圍，op＝強度） */
+  function bake(t,adj,amask,op){const out=adjustCanvas(t.bmp,adj);if(!amask&&op>=1){t.bmp=out;return;}
+    if(amask){const m=mk(t.bmp.width,t.bmp.height),mc=m.getContext('2d');docT(mc,t);mc.drawImage(amask,0,0,S.doc.w,S.doc.h);const oc=out.getContext('2d');oc.globalCompositeOperation='destination-in';oc.setTransform(1,0,0,1,0,0);oc.drawImage(m,0,0);}
+    const cv=cloneCv(t.bmp),c=cv.getContext('2d');c.globalCompositeOperation='source-atop';c.globalAlpha=op;c.drawImage(out,0,0);t.bmp=cv;}
+  function direct(t,k,params,op){if(!ADJ[k])throw new Error('沒有這種調整：'+k);if(t.lockPx)throw new Error('這一層的影像像素鎖住了');bake(t,{k,p:Object.assign(adjDefaults(k),params||{})},S.selA?selToCv():null,op==null?1:op);S._lbl=ADJ[k].n;}
+  function finish(apply){const a=AD;if(!a)return;AD=null;show();const l=by(a.id),t=by(a.t);S.layers=S.layers.filter(x=>x!==l);hist=a.H;hi=a.i;
+    if(!apply||!l||!t){restore(a.i);return;}
+    bake(t,l.adj,l.amask,l.visible===false?0:l.opacity);S.sel=t.id;S.multi=[];S._lbl=ADJ[l.adj.k].n;commit();buildProps();toast('已調整「'+t.name+'」（Ctrl+Z 可以復原）');}
+  async function askAdj(l,k){const t=l.type==='text'?'文字':l.type==='shape'?'形狀':l.type==='group'?'群組':'調整圖層',it=[['adj','新增一個調整圖層','下面的圖層會一起變，隨時可以改或刪']];if(l.type==='text'||l.type==='shape')it.push(['ras','把這一層變成圖片再調',l.type==='text'?'之後就不能再改字了':'之後就不能再改形狀了']);
+    const v=await rabyChoose('這一層是'+t+'，不能直接調「'+ADJ[k].n+'」，要怎麼做？',it,{hint:'也可以先取消，在圖層面板點你要調的那張圖片。'});if(!S.layers.includes(l))return;
+    if(v==='adj'){addAdjust(k);commit();buildLayers();buildProps();}else if(v==='ras'){select(l.id);rasterize();quickAdjust(k);}}
+  quickAdjust=function(k){if(AD)finish(true);let t=sel()||pixelFallback();if(!t)return toast('請先在圖層面板點一張圖片');if(t.locked||t.lockPx)return toast('這一層鎖住了，先解鎖');if(t.type!=='image'){askAdj(t,k);return;}if(S.sel!==t.id)select(t.id);
+    if(k==='inv'||k==='bw'){try{direct(t,k);commit();buildProps();toast('已套用「'+ADJ[k].n+'」（Ctrl+Z 可以復原）');}catch(e){toast(e.message);}return;}
+    const a={k,t:t.id,H:hist,i:hi,sel:!!S.selA},l=addAdjust(k);l.clip=true;l.tmpAdj=true;if(S.selA)l.amask=selToCv();S.sel=l.id;S.multi=[];a.id=l.id;AD=a;commit();buildLayers();buildProps();show();};
+  const _lr=layerRows;layerRows=function(){return _lr().filter(r=>!r[0].tmpAdj&&!r[0].qm);};
+  const _bl=buildLayers;buildLayers=function(){const r=_bl.apply(this,arguments);if(S.layers.some(l=>l.tmpAdj||l.qm))$('#lcount').textContent=S.layers.filter(l=>!l.tmpAdj&&!l.qm).length+' 層';return r;};
+  const _sel=select;select=function(id){if(AD&&id!==AD.id)finish(true);return _sel.apply(this,arguments);};
+  const gone=()=>{if(AD&&!by(AD.id)){AD=null;show();hist=hist.slice(0,hi+1);}};
+  const _cm=commit;commit=function(){const r=_cm.apply(this,arguments);gone();return r;};
+  const _rs=restore;restore=function(){const r=_rs.apply(this,arguments);gone();return r;};
+  const _ss=scheduleSave;scheduleSave=function(){if(AD)return;return _ss.apply(this,arguments);};
+  const _as=adjSection;adjSection=function(P,l){const n=P.children.length,r=_as.apply(this,arguments);if(l.tmpAdj){const h=P.children[n],p=P.children[n+1];if(h&&h.tagName==='H4')h.textContent=ADJ[l.adj.k].n;if(p&&p.tagName==='P')p.textContent='直接調整這張圖片，不會多一個圖層。調好按上面的「確定」。';}return r;};
+  addEventListener('keydown',e=>{if(!AD||document.querySelector('dialog[open]')||e.isComposing)return;const inp=/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&e.target.type!=='range';if(e.key==='Escape'||(e.key==='Enter'&&!inp)){e.preventDefault();e.stopImmediatePropagation();finish(e.key==='Enter');}},true);
+  window.psDirectAdjust={start:k=>quickAdjust(k),finish,active:()=>!!AD};
+  reg('image.adjust','直接調整目前圖片的顏色（不會多一個圖層，有選取範圍只改裡面）','layer, kind（lv 色階、cv 曲線、hs 色相飽和度、tm 色溫、inv 反相、bw 黑白…跟 adjustLayer.add 一樣）, params（物件）, strength（0到1）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層（文字、形狀先點陣化）');if(l.locked)throw new Error('這層鎖住了');direct(l,a.kind,a.params,a.strength==null?1:clamp(+a.strength,0,1));});
+})();
+
+/* v419 精簡介面（PS 的設定；共用做法在 shared/compact.js）：常用的放外面、少用的收進選單或收合、說明滑過才出現。 */
+(function(){const C=window.rabyCompact;if(!C)return;
+  /* 左邊工具：31 個疊成 15 格 */
+  const tl=C.tools({box:$('#tools'),current:()=>S.tool,set:t=>setTool(t),groups:[['move'],['marq','lasso'],['qsel','wand'],['crop','pcrop'],['pick','csamp'],['spot','heal','clone'],['brush','hbr'],['eraser','bger'],['grad','bucket'],['focus','smudge','dodge'],['pen'],['text'],['rect','ellipse','poly','line','csh'],['frame'],['hand','zoom']]});
+  /* 上方選項列：只顯示目前工具用得到的 */
+  const css=document.createElement('style');css.textContent='#app{grid-template-columns:50px 1fr 300px!important}body.showTxt #app{grid-template-columns:66px 1fr 300px!important}body.noPanels #app{grid-template-columns:0 1fr 0!important}.cHide{display:none!important}#lbtns{flex-wrap:nowrap;justify-content:flex-end;gap:2px;padding:5px 8px}#lbtns button.icB{flex:none;width:32px;height:30px}#layers .eye svg{display:block;margin:auto}#layers .eye.no{opacity:.18}#layers .lock{opacity:0}#layers .layer:hover .lock,#layers .lock.y{opacity:1}#layers .lock svg{display:block;margin:auto}.lkRow{gap:2px!important;margin:0 0 8px!important}.lkRow>label:first-child{width:auto;margin-right:6px}.lkRow label.chk{width:28px;height:26px;display:grid!important;place-items:center;border-radius:7px;cursor:pointer;color:var(--mut)}.lkRow label.chk:hover{background:#ffffff14}.lkRow label.chk input{position:absolute;opacity:0;pointer-events:none}.lkRow label.chk:has(input:checked){background:var(--acc);color:#fff}#aiCmd,#aiCmdGo{display:none}#top.aiOn #aiCmd,#top.aiOn #aiCmdGo{display:inline-block}#status{gap:14px}.cmpA2{display:none!important}#props.adv2 .cmpA2:not(.cmpZ){display:flex!important}#props .row>label:first-child:not(.chk){width:72px;white-space:nowrap}.cmpA{display:none!important}#props.adv .cmpA:not(.cmpZ){display:flex!important}.cmpAdvB{border:0!important;background:none!important;box-shadow:none!important;color:var(--mut)!important;font-size:12px;padding:4px 0!important;text-align:left}.cmpAdvB:hover{color:var(--tx)!important}.optN{color:var(--tx)!important;font-weight:600;min-width:52px}';document.head.append(css);
+  const lab=id=>{const e=$('#'+id);return e&&e.closest('label');},name=el('span','optN','');$('#opt').prepend(name);
+  const PAINT=['brush','eraser','bger','clone','heal','spot','focus','smudge','dodge','hbr','qsel'],USE={oColor:['brush','bucket','grad','text','rect','ellipse','poly','line','csh','pen','pick','eraser'],oSize:[...PAINT,'pen'],oOp:['brush','eraser','clone','heal','hbr'],oHard:PAINT.filter(t=>t!=='qsel'),oTol:['wand','bucket','marq','lasso'],oCont:['wand']};
+  function opt(){const t=S.tool,b=document.querySelector('#tools button[data-t="'+t+'"] span');name.textContent=b?b.textContent:'';for(const k in USE){const l=lab(k);if(l)l.classList.toggle('cHide',!USE[k].includes(t));}document.querySelectorAll('#opt>.sep').forEach(s=>s.classList.add('cHide'));tl.sync();}
+  const _st=setTool;setTool=function(){const r=_st.apply(this,arguments);opt();return r;};opt();
+  /* 上方按鈕：檔案、檢視、AI 三個選單，其餘留圖示 */
+  const top=$('#top'),tpl=$('#bTpl');
+  const ms=[C.menu('檔案',['bNew','bOpen','bLoad','-','bSave'],{before:tpl}),C.menu('檢視',['bFit','b100','-','bHist','bAct','bInfo','-','bHelp'],{before:tpl}),C.menu('AI',['bGen','bAI','bApi'],{before:tpl})];
+  const ask=document.createElement('button');ask.textContent='打字叫 AI 改圖';ask.onclick=()=>{top.classList.toggle('aiOn');if(top.classList.contains('aiOn'))$('#aiCmd').focus();};ms[2].pop.prepend(ask);
+  C.check(ms[1].pop,'顯示文字說明',C.text.get,v=>{C.text.set(v);if(window.rabyTopFit)rabyTopFit();});
+  C.icon($('#bUndo'),'undo');C.icon($('#bRedo'),'redo');const g=el('span','grow');g.style.alignSelf='stretch';ms[2].button.after(g);g.after($('#bUndo'),$('#bRedo'));tpl.classList.remove('pri');tpl.childNodes[0].textContent='範本';$('#bExport').classList.add('pri');top.append(tpl,$('#bExport'));
+  top.querySelectorAll('.sep').forEach(s=>s.remove());let tk=0;new MutationObserver(()=>{if(['bHist','bAct','bInfo'].some(i=>{const e=document.getElementById(i);return e&&e.parentNode===top;})&&!tk)tk=setTimeout(()=>{tk=0;ms[1].take();const c=ms[1].pop.querySelector('.ck');if(c)ms[1].pop.append(c.parentNode);},0);}).observe(top,{childList:true});
+  /* 圖層面板下面：一排圖示，其他收進 ⋯ */
+  const lb=$('#lbtns'),IC={lFx:'fx',lMask:'mask',lAdj:'adjust',lGrp:'folder',lAdd:'add',lDel:'trash'};const mp=C.mkPop();['lDup','lUp','lDown','lMerge','lRas','lFill','lComps','lChan','lAnim'].forEach(i=>{const b=document.getElementById(i);if(b){if(b.childNodes[0])b.childNodes[0].textContent=b.childNodes[0].textContent.replace('＋純色','新增純色圖層').replace(/^構圖$/,'圖層構圖…').replace(/^色版$/,'色版…').replace(/^動畫$/,'逐格動畫…').replace(/^複製$/,'複製圖層').replace(/^點陣化$/,'變成圖片（點陣化）');mp.append(b);}});
+  Object.keys(IC).forEach(i=>{const b=document.getElementById(i);C.icon(b,IC[i]);if(b)lb.append(b);});const dots=document.createElement('button');dots.id='lMore';dots.type='button';dots.textContent='更多圖層功能';C.icon(dots,'dots');C.opener(dots,mp,'up');lb.prepend(dots);dots.style.marginRight='auto';
+  const fx=$('#lFx');if(fx){const f=fx.onclick;fx.onclick=function(){C.open($('#props'),'圖層樣式');return f&&f.apply(this,arguments);};}
+  /* 圖層列：眼睛、鎖頭用圖示，沒鎖時滑過才出現 */
+  const _bl=buildLayers;buildLayers=function(){const r=_bl.apply(this,arguments);document.querySelectorAll('#layers .eye').forEach(e=>{if(e.textContent==='○')e.classList.add('no');e.innerHTML=C.svg('eye',16);});document.querySelectorAll('#layers .lock').forEach(e=>{if(e.textContent!=='·')e.classList.add('y');e.innerHTML=C.svg('lock',14);});return r;};
+  /* 屬性面板：只打開這種圖層最常用的段落 */
+  const _bp=buildProps;let n=0;buildProps=function(){n++;let r;try{r=_bp.apply(this,arguments);}finally{n--;}if(n)return r;const P=$('#props');
+    P.querySelectorAll('label').forEach(l=>{const t=l.lastChild;if(t&&t.nodeType===3&&t.textContent.trim()==='啟用')t.textContent='';});
+    P.querySelectorAll('.lkRow label.chk').forEach(l=>{const t=l.textContent.trim(),k={透明像素:'alpha',影像像素:'pixels',位置:'pos',全部:'lock'}[t];if(!k)return;l.title='鎖定'+t+'：'+(l.title||'');[...l.childNodes].forEach(x=>{if(x.nodeType===3)x.remove();});l.insertAdjacentHTML('beforeend',C.svg(k,16));});
+    /* 文字段落：不常用的列（載入字型、段落框、沿路徑、直排、變形）收進「進階」 */
+    const l0=sel();if(l0&&l0.type==='text'){const adv=/^(載入這台|段落文字框|沿路徑|排列|文字變形|彎曲|半徑|轉動|位置 ?%|沿路徑位置|自動縮小|字太長|文字變長)/;let on=false,last=null,any=false;for(const k of [...P.children]){if(k.tagName==='H4'){on=k.textContent.startsWith('文字');continue;}if(!on)continue;last=k;if(adv.test(k.textContent.trim())){k.classList.add('cmpA');any=true;}}
+      if(any&&last){const b=el('button','cmpAdvB','');const t=()=>b.textContent=P.classList.contains('adv')?'▾ 收起進階':'▸ 進階（段落、直排、彎曲、字型）';b.type='button';b.onclick=()=>{P.classList.toggle('adv');t();};t();last.after(b);}}
+    /* 位置與大小：對齊、翻轉用圖示，變形和棚拍背景收進「變形」 */
+    {const ic={靠左:'aL',水平置中:'aC',靠右:'aR',靠上:'aT',垂直置中:'aM',靠下:'aB',水平翻轉:'fH',垂直翻轉:'fV'};let on=false,last=null,any=false;for(const k of [...P.children]){if(k.tagName==='H4'){on=k.textContent.startsWith('位置與大小');continue;}if(!on)continue;last=k;
+        const bs=k.tagName==='BUTTON'?[k]:[...k.querySelectorAll('button')];if(bs.some(b=>/^(扭曲|透視|液化|操控彎曲|內容感知縮放|棚拍|選取棚拍)/.test(b.textContent.trim()))){k.classList.add('cmpA2');any=true;}bs.forEach(b=>{const n=ic[b.textContent.trim()];if(n){C.icon(b,n);const L=k.querySelector('label');if(L&&/^旋轉/.test(L.textContent)&&n==='fH')k.style.flexWrap='nowrap';}});}
+      if(any&&last){const b=el('button','cmpAdvB','');const t=()=>b.textContent=P.classList.contains('adv2')?'▾ 收起變形':'▸ 變形（扭曲、透視、液化、棚拍背景）';b.type='button';b.onclick=()=>{P.classList.toggle('adv2');t();};t();last.after(b);}}
+    P.querySelectorAll('.row>label:first-child').forEach(l=>{const m=/^(緞面)（(.+)）$/.exec(l.textContent);if(m){l.textContent=m[1];l.title=m[2];}});
+    C.sections(P,{key:'raby_ps_secs',kind:()=>{const l=sel();return(l?l.type:'doc')+(S.selA?'+':'');},main:k=>(k.endsWith('+')?['選取']:[]).concat({text:['文字'],shape:['形狀','向量形狀'],image:['位置與大小','調整'],group:['群組','外觀'],adjust:[sel()&&sel().adj?ADJ[sel().adj.k].n:'調整'],doc:['畫布']}[k.replace('+','')]||[]),more:['混合範圍','智慧型物件','向量物件','圖樣','人像修圖','色版運算','去背的邊緣','印刷尺寸']});return r;};
+  C.hint($('#sHint'));buildLayers();buildProps();if(window.rabyTopFit)rabyTopFit();
 })();
