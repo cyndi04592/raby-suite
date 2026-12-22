@@ -427,6 +427,7 @@ function frame(){
     if(S.warp)drawWarp(c);
     if(S.liq)drawLiq(c);
     if(S.pen&&typeof drawPen==='function')drawPen(c);
+    if(S.cmv&&typeof drawCmv==='function')drawCmv(c);
     if(S.crop){const a=toScr({x:S.crop.x,y:S.crop.y}),cw=S.crop.w*S.zoom,ch=S.crop.h*S.zoom;c.fillStyle='#000a';c.beginPath();c.rect(0,0,W,H);c.rect(a.x,a.y,cw,ch);c.fill('evenodd');c.strokeStyle='#fff';c.lineWidth=1.5;c.strokeRect(a.x,a.y,cw,ch);
       c.fillStyle='#fff';c.font='12px sans-serif';c.fillText(`${Math.round(S.crop.w)} × ${Math.round(S.crop.h)}`,a.x+6,a.y-6);}
     if(S.selA&&S.selA.kind==='mask'){const ed=maskEdge(S.selA,Math.floor(performance.now()/250)%2);c.save();c.translate(S.panX,S.panY);c.scale(S.zoom,S.zoom);c.imageSmoothingEnabled=false;c.drawImage(ed,0,0);c.restore();dirtyView=true;}
@@ -2516,3 +2517,34 @@ function patchRepair(l,mc0){if(l.type==='adjust'||l.type==='group')throw new Err
   const cv=cloneCv(l.bmp),c=cv.getContext('2d',{willReadFrequently:true}),od=c.getImageData(rx0,ry0,rw,rh),d=od.data;
   for(let i=0;i<rw*rh;i++){const a=Math.min(255,fa[i*4+3])/255;if(a<=0)continue;for(let k=0;k<4;k++)d[i*4+k]=d[i*4+k]*(1-a)+fd[i*4+k]*a;}c.putImageData(od,rx0,ry0);l.bmp=cv;return cnt;}
 repairSel=function(l,mc0){try{return patchRepair(l,mc0);}catch(e){if(e.message!=='nosrc')throw e;return REPAIR_DIFFUSE(l,mc0);}};
+/* v123 內容感知移動（像 Photoshop 的內容感知移動工具，不是 AI）：先圈起來，按「內容感知移動」，在畫面上把東西拖到新位置。
+   放開時：原本的地方用 v108 的紋理拼貼補起來（repairSel），東西貼到新位置，邊緣羽化讓它融進新背景。只改目前這個圖片圖層。 */
+var drawCmv=null;
+(function(){
+  function cmvApply(l,dx,dy){if(!l||l.type!=='image')throw new Error('請先點選一個圖片圖層（文字、形狀要先點陣化）');if(!S.selA)throw new Error('請先用框選、套索或選取主體圈出要移動的東西');
+    const m=selSoftIn(l),w=l.bmp.width,h=l.bmp.height,c0=docToBmp(l,{x:0,y:0}),c1=docToBmp(l,{x:dx,y:dy}),bx=c1.x-c0.x,by=c1.y-c0.y;
+    const md=m.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2)if(md[(y*w+x)*4+3]>20){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+    if(x1<0)throw new Error('選取範圍不在這個圖層上');const fr=Math.max(1.2,Math.min(x1-x0,y1-y0)*.012);
+    /* 要搬的那塊：原圖×（稍微內縮再羽化的遮罩），邊緣才不會帶到太多原本的背景 */
+    const fm=mk(w,h),fc=fm.getContext('2d');fc.filter=`blur(${fr}px)`;fc.drawImage(m,0,0);fc.filter='none';
+    const patch=cloneCv(l.bmp),pc=patch.getContext('2d');pc.globalCompositeOperation='destination-in';pc.drawImage(fm,0,0);
+    /* 原本的位置補起來：洞稍微放大一點，邊緣的殘影一起補掉 */
+    const hole=mk(w,h),hc=hole.getContext('2d');hc.filter=`blur(${fr}px)`;hc.drawImage(m,0,0);hc.drawImage(m,0,0);hc.filter='none';
+    repairSel(l,hole);
+    const out=cloneCv(l.bmp);out.getContext('2d').drawImage(patch,Math.round(bx),Math.round(by));l.bmp=out;
+    S.selA=null;return{dx:bx,dy:by};}
+  window.cmvApply=cmvApply;
+  function start(){const l=sel();if(!l||l.type!=='image')return toast('請先點選一個圖片圖層');if(!S.selA)return toast('先圈起來要移動的東西（框選、套索、選取主體都可以）');
+    const W=S.doc.w,H=S.doc.h,full=mk(W,H);renderDoc(full,1,false);const sm=selToCv(),c=full.getContext('2d');c.globalCompositeOperation='destination-in';c.drawImage(sm,0,0);
+    S.cmv={l,img:full,dx:0,dy:0};toast('在畫面上把圈起來的東西拖到新的位置（Esc 取消）');dirty();}
+  drawCmv=function(c){const M=S.cmv;if(!M)return;const a=toScr({x:M.dx,y:M.dy});c.save();c.globalAlpha=.85;c.imageSmoothingEnabled=true;c.drawImage(M.img,a.x,a.y,S.doc.w*S.zoom,S.doc.h*S.zoom);c.restore();
+    c.save();c.setLineDash([6,4]);c.strokeStyle='#31a8ff';c.lineWidth=1.5;c.translate(a.x,a.y);c.scale(S.zoom,S.zoom);c.lineWidth=1.5/S.zoom;if(S.selA&&S.selA.kind!=='mask'){c.stroke(selPath());}c.restore();};
+  let dg=null;
+  view.addEventListener('pointerdown',e=>{if(!S.cmv||e.button!==0)return;e.preventDefault();e.stopImmediatePropagation();const r=view.getBoundingClientRect();dg={x:e.clientX,y:e.clientY,dx:S.cmv.dx,dy:S.cmv.dy};view.setPointerCapture(e.pointerId);},true);
+  view.addEventListener('pointermove',e=>{if(!S.cmv||!dg)return;e.stopImmediatePropagation();S.cmv.dx=dg.dx+(e.clientX-dg.x)/S.zoom;S.cmv.dy=dg.dy+(e.clientY-dg.y)/S.zoom;if(e.shiftKey){if(Math.abs(S.cmv.dx)>Math.abs(S.cmv.dy))S.cmv.dy=0;else S.cmv.dx=0;}dirty();},true);
+  view.addEventListener('pointerup',e=>{if(!S.cmv||!dg)return;e.stopImmediatePropagation();dg=null;const M=S.cmv;if(Math.hypot(M.dx,M.dy)*S.zoom<3)return;
+    toast('正在補原本的位置…');setTimeout(()=>{try{cmvApply(M.l,M.dx,M.dy);S.cmv=null;S._lbl='內容感知移動';commit();buildProps();toast('已移動，原本的位置用附近的紋理補上（不是 AI，花紋複雜的地方可能要再修）');}catch(er){S.cmv=null;dirty();toast(er.message);}},30);},true);
+  addEventListener('keydown',e=>{if(S.cmv&&e.key==='Escape'){S.cmv=null;dg=null;dirty();toast('已取消內容感知移動');e.stopImmediatePropagation();}},true);
+  reg('image.contentMove','內容感知移動：把選取範圍裡的東西搬到新位置，原本的地方自動補（不是 AI）','dx, dy（往右、往下移幾個畫布像素）, layer',a=>cmvApply(cmdLayer(a),+a.dx||0,+a.dy||0));
+  const _st=selTools;selTools=function(P){const v=_st.apply(this,arguments);const b=P.querySelector('.btns');if(b&&S.selA)b.append(uiBtn('內容感知移動',start,'把圈起來的東西拖到別的位置，原本的地方自動補（不是 AI）'));return v;};
+})();
