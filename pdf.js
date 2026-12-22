@@ -5012,3 +5012,31 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   const _mk=makeOutPDF;makeOutPDF=async function(o){const r=await _mk.apply(this,arguments);if(A.hair&&A.hair.on&&window.__pdfHairLast){const h=window.__pdfHairLast;setTimeout(()=>toast(h.fixed?`已把 ${h.fixed} 條太細的線加粗到 ${A.hair.to}pt`:'沒有找到太細的線'),2600);}return r;};
   window.pdfView={setView,setHair,fixHair,LAYOUTS,MODES,ZOOMS};
 })();
+
+/* v380 表單：簽名欄位（空白的 /FT /Sig，給別人在 Acrobat 等閱讀器簽）＋日期欄位（文字欄位＋日期格式）。
+   簽名欄位外觀＝淡黃底＋框＋左下 × 和簽名線（向量，不用字型）。 */
+(function(){
+  const _fw=fldWidget;fldWidget=function(W,m,pageNum){if(m.ft!=='sig')return _fw.apply(this,arguments);
+    const x0=m.cx-m.w/2,y0=m.cy-m.h/2,R=`[${fx(x0)} ${fx(y0)} ${fx(x0+m.w)} ${fx(y0+m.h)}]`,w=fx(m.w),h=fx(m.h),k=Math.min(m.h,40),bx=fx(m.h*.18),by=fx(m.h*.22),s=k*.16;
+    const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}]`,enc(`q 1 0.98 0.86 rg 0 0 ${w} ${h} re f 0.55 0.55 0.55 RG 0.75 w 0.375 0.375 ${fx(m.w-.75)} ${fx(m.h-.75)} re S Q\nq 0.35 G ${fx(Math.max(.8,k*.03))} w 1 J ${bx} ${by} m ${fx(m.h*.18+s)} ${fx(m.h*.22+s)} l ${bx} ${fx(m.h*.22+s)} m ${fx(m.h*.18+s)} ${by} l S 0.6 G 0.6 w ${fx(m.h*.18+s*1.6)} ${by} m ${fx(m.w-m.h*.18)} ${by} l S Q\n`));
+    const n=W.add([`<< /Type /Annot /Subtype /Widget /FT /Sig /T ${pdfText(m.name)} /Rect ${R} /F 4 /P ${pageNum} 0 R /MK << /BC [0.55 0.55 0.55] /BG [1 0.98 0.86] >> /AP << /N ${ap} 0 R >> >>`]);
+    W._hasSig=true;return n;};
+  const _fn=fldName;fldName=function(ft){if(ft==='sig'||ft==='date'){const base=ft==='sig'?'簽名':'日期',used=allFldNames();let i=1;while(used.has(base+i))i++;return base+i;}return _fn.apply(this,arguments);};
+  const DEFP='yyyy/mm/dd';
+  function addField(a){const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');const ft=a.type,[PW,PH]=itemSize(it);
+    const w=+a.w||(ft==='sig'?200:110),h=+a.h||(ft==='sig'?44:20),x=a.x!=null?+a.x:72,y=a.y!=null?+a.y:72;const name=a.name?String(a.name):fldName(ft);if(allFldNames().has(name))throw new Error('已經有叫「'+name+'」的欄位');
+    const m={k:'fld',ft:ft==='date'?'text':'sig',name,cx:x+w/2,cy:PH-y-h/2,w,h,a:0};if(ft==='date')m.fmt={t:'date',date:String(a.pattern||DEFP)};
+    it.marks=[...(it.marks||[]),m];A._lbl=ft==='sig'?'簽名欄位':'日期欄位';commit();if(typeof renderMarksDom==='function'&&E.i===i&&E.on)renderMarksDom();return {nocommit:true,result:name};}
+  const C=CMDS['form.addField'];if(C){const run0=C.run;C.params=C.params.replace('combo）','combo／sig 簽名欄位／date 日期欄位）')+', pattern（日期格式，預設 yyyy/mm/dd）';C.run=a=>a&&(a.type==='sig'||a.type==='date')?addField(a):run0(a);}
+  /* 拖框做出來的：E.fldType 是 sig／date */
+  const _sm=setMode;setMode=async function(md){if(md!=='fld')return _sm.apply(this,arguments);const rc=window.rabyChoose;
+    window.rabyChoose=async function(q,list,o){if(q==='要做哪一種欄位？'&&Array.isArray(list)){window.rabyChoose=rc;const L2=list.slice();const ci=L2.findIndex(x=>x[0]==='combo');L2.splice(ci<0?L2.length:ci+1,0,['date','日期','點下去會照日期格式（例如 2026/12/22）'],['sig','簽名欄位','空白的簽名格，對方用 Acrobat、Foxit 等簽']);
+      const r=await rc.call(this,q,L2,{...(o||{}),def:Math.max(0,L2.findIndex(x=>x[0]===(E.fldType||'text')))});return r;}return rc.apply(this,arguments);};
+    try{return await _sm.apply(this,arguments);}finally{window.rabyChoose=rc;}};
+  /* 拖完框補日期格式；E.fldType=date 時記號的 ft 改成 text */
+  const _cm=commit;commit=function(){if(E&&E.on&&(E.fldType==='date')){A.items.forEach(it=>{const mk=it.marks||[];if(mk.some(m=>m.k==='fld'&&m.ft==='date')){it.marks=mk.map(m=>m.k==='fld'&&m.ft==='date'?{...m,ft:'text',fmt:{t:'date',date:DEFP},name:/^文字\d+$/.test(m.name||'')?fldName('date'):m.name}:m);}});}return _cm.apply(this,arguments);};
+  /* 編輯畫面顯示 */
+  const _rd=renderMarksDom;renderMarksDom=function(){const r=_rd.apply(this,arguments);try{const it=A.items[E.i];document.querySelectorAll('#edOv .mk.fld').forEach(d=>{const m=it&&it.marks&&it.marks[+d.dataset.i];if(!m)return;const tn=[...d.childNodes].find(x=>x.nodeType===3);const setT=t=>{if(tn)tn.nodeValue=t;else d.prepend(t);};if(m.ft==='sig'){setT('✍ '+m.name);d.style.background='#fde68a66';d.style.borderColor='#d97706';d.style.color='#92400e';d.title='簽名欄位「'+m.name+'」：匯出後別人可以在 Acrobat 等閱讀器點這格簽名';}else if(m.fmt&&m.fmt.t==='date'&&tn&&!tn.nodeValue.startsWith('📅'))setT('📅 '+tn.nodeValue);});}catch(e){}return r;};
+  reg('form.sigFields','列出自己做的簽名欄位','',()=>({nocommit:true,result:A.items.flatMap((it,i)=>(it.marks||[]).filter(m=>m.k==='fld'&&m.ft==='sig').map(m=>({page:i+1,name:m.name,w:m.w,h:m.h})))}));
+  window.pdfSigField={add:a=>addField({...a,type:'sig'}).result};
+})();
