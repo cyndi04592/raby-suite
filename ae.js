@@ -306,7 +306,7 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
 (function(){
-  const KEYS=[[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
+  const KEYS=[[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
   function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';if(JSON.stringify(a.wa||null)!==JSON.stringify(b.wa||null))return'工作區域';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
@@ -2294,4 +2294,59 @@ var aePcReset;
     const tip=el('div','hint','換字是到那個時間直接換（不是慢慢變），原本的字＝最一開始的樣子。');tip.style.fontSize='11px';
     box.append(el('div','hint','文字內容變化'),lst,add,tip);
     const at=PP.querySelector('.cntBox')||PP.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else PP.append(box);};
+})();
+/* v336 形狀路徑變形（像動畫軟體形狀圖層的「擺動路徑、鋸齒、粗糙、扭轉」，做法自己寫）：
+   形狀圖層 `l.pfx={k wiggle/zigzag/rough/twist,amt（像素，以 1920 寬為準；扭轉＝度）,size（細節：每幾像素一段，以 1920 為準）,sp（每秒變化幾次，0＝不動）,sm 鋸齒平滑,ph 擺動起點}`（換新物件）。
+   shapeDraw 最外層包一層：形狀（矩形含圓角、橢圓、多邊形、星形、線）先取樣成折線（`outline()`），加密到每段 ≤ size/3，照種類搬點，再照原本的方式填色、畫外框線（描繪路徑 ts／te 照用，shapePerim 也換成折線長度）。
+   擺動＝沿法線位移二維值雜訊（路徑位置×時間，兩層），粗糙＝每個 size 一個點隨機位移（每 1/sp 秒換一組，固定亂數），鋸齒＝每 size 一個尖、左右交錯（sp＝往前跑），扭轉＝離中心越近轉越多。用圖層開始後的秒數算，匯出每次一樣。 */
+(function(){
+  const PF={wiggle:'擺動（波浪抖動）',zigzag:'鋸齒',rough:'粗糙（手繪抖）',twist:'扭轉'};
+  const PRE={jelly:{k:'wiggle',amt:18,size:90,sp:1.5},boil:{k:'rough',amt:6,size:40,sp:8},saw:{k:'zigzag',amt:14,size:40,sp:0,sm:false},wave:{k:'zigzag',amt:16,size:70,sp:1,sm:true},spiral:{k:'twist',amt:120,size:30,sp:0},blob:{k:'wiggle',amt:40,size:220,sp:.6}};
+  const PN={jelly:'果凍晃動',boil:'手繪抖動',saw:'鋸齒邊',wave:'波浪邊（會跑）',spiral:'扭轉',blob:'變形蟲'};
+  const h=(a,b,s)=>{let x=Math.imul(a|0,374761393)^Math.imul(b|0,668265263)^Math.imul(s|0,2147483647);x=Math.imul(x^(x>>>13),1274126177);return((x^(x>>>16))>>>0)/4294967296;};
+  const sm=x=>x*x*(3-2*x);
+  const n2=(x,y,s)=>{const xi=Math.floor(x),yi=Math.floor(y),fx=sm(x-xi),fy=sm(y-yi),a=h(xi,yi,s),b=h(xi+1,yi,s),c=h(xi,yi+1,s),d=h(xi+1,yi+1,s);return(a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy)*2-1;};
+  const sid=l=>{let s=0;for(const ch of String(l.id))s=Math.imul(s,31)+ch.charCodeAt(0)|0;return s;};
+  function outline(l,bw,bh,t,W){const open=l.kind==='line',P=[];
+    if(open){P.push([-bw/2,0],[bw/2,0]);return{P,open};}
+    if(l.kind==='ellipse'){const n=96;for(let i=0;i<n;i++){const a=i/n*Math.PI*2;P.push([Math.cos(a)*bw/2,Math.sin(a)*bh/2]);}return{P,open};}
+    if(l.kind==='poly'||l.kind==='star'){const n=clamp(Math.round(l.sides||(l.kind==='star'?5:6)),3,30),star=l.kind==='star',ir=clamp(val(l,'inr',t)??(l.inr??45),2,100)/100,m=star?n*2:n;
+      for(let i=0;i<m;i++){const a=-Math.PI/2+i*Math.PI*2/m,r=star&&i%2?ir:1;P.push([Math.cos(a)*bw/2*r,Math.sin(a)*bh/2*r]);}return{P,open};}
+    const r=Math.min((l.radius||0)/100*W,bw/2,bh/2),x0=-bw/2,y0=-bh/2,x1=bw/2,y1=bh/2,arc=(cx,cy,a0)=>{for(let i=0;i<=8;i++){const a=a0+i/8*Math.PI/2;P.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r]);}};
+    if(r<.5){P.push([x0,y0],[x1,y0],[x1,y1],[x0,y1]);return{P,open};}
+    arc(x1-r,y0+r,-Math.PI/2);arc(x1-r,y1-r,0);arc(x0+r,y1-r,Math.PI/2);arc(x0+r,y0+r,Math.PI);return{P,open};}
+  function dens(P,open,step){const out=[],n=P.length,m=open?n-1:n;for(let i=0;i<m;i++){const a=P[i],b=P[(i+1)%n],L=Math.hypot(b[0]-a[0],b[1]-a[1]),k=Math.max(1,Math.ceil(L/step));for(let j=0;j<k;j++)out.push([a[0]+(b[0]-a[0])*j/k,a[1]+(b[1]-a[1])*j/k]);}if(open)out.push(P[n-1]);return out;}
+  const plen=(P,open)=>{let s=0;const n=P.length,m=open?n-1:n;for(let i=0;i<m;i++){const a=P[i],b=P[(i+1)%n];s+=Math.hypot(b[0]-a[0],b[1]-a[1]);}return s;};
+  function modify(l,bw,bh,t,W){const o=l.pfx,{P,open}=outline(l,bw,bh,t,W),k=W/1920,size=Math.max(4,(o.size||40)*k),amt=(o.amt||0)*k,lt=Math.max(0,t-(l.in||0)),sp=o.sp||0,s0=sid(l);
+    if(o.k==='twist'){const D=dens(P,open,Math.max(3,size/3)),R=Math.max(1,...D.map(p=>Math.hypot(p[0],p[1]))),A=(o.amt||0)*Math.PI/180*(sp?Math.cos(lt*sp*Math.PI):1);return{P:D.map(([x,y])=>{const r=Math.hypot(x,y),a=A*(1-r/R)**2,c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c];}),open};}
+    if(o.k==='zigzag'){const L=plen(P,open),n=Math.max(2,Math.round(L/size)),step=L/n,ph=(lt*sp)%2,D=dens(P,open,step/8),cum=[0];for(let i=1;i<D.length;i++)cum.push(cum[i-1]+Math.hypot(D[i][0]-D[i-1][0],D[i][1]-D[i-1][1]));
+      const out=D.map((p,i)=>{const q=D[(i+1)%D.length],pp=D[(i-1+D.length)%D.length],nx=-(q[1]-pp[1]),ny=q[0]-pp[0],nl=Math.hypot(nx,ny)||1,u=cum[i]/step+ph;let w;if(o.sm!==false&&o.sm){w=Math.sin(u*Math.PI);}else{const f=u-Math.floor(u),tri=Math.floor(u)%2?1-f:f;w=tri*2-1;}if(open&&(i===0||i===D.length-1))w=0;return[p[0]+nx/nl*w*amt,p[1]+ny/nl*w*amt];});return{P:out,open};}
+    const D=dens(P,open,Math.max(3,size/(o.k==='rough'?1:3))),L=plen(P,open);let cum=0;const out=[];
+    for(let i=0;i<D.length;i++){if(i)cum+=Math.hypot(D[i][0]-D[i-1][0],D[i][1]-D[i-1][1]);const p=D[i],q=D[(i+1)%D.length],pp=D[(i-1+D.length)%D.length],nx=-(q[1]-pp[1]),ny=q[0]-pp[0],nl=Math.hypot(nx,ny)||1;let w;
+      if(o.k==='rough'){const fr=sp?Math.floor(lt*sp):0;w=(h(i,fr,s0)*2-1);if(open&&(i===0||i===D.length-1))w=0;out.push([p[0]+nx/nl*w*amt,p[1]+ny/nl*w*amt]);continue;}
+      const u=cum/size+(o.ph||0);/* 封閉的路徑頭尾接起來：用圓周座標取雜訊 */let x=u,y=lt*sp*.8;if(!open){const per=Math.max(1,Math.round(L/size)),a=cum/L*Math.PI*2,rr=per/(2*Math.PI);x=Math.cos(a)*rr+50;y+=Math.sin(a)*rr;}
+      w=n2(x,y,s0)*.75+n2(x*2.1+13,y*2.1,s0+3)*.25;out.push([p[0]+nx/nl*w*amt,p[1]+ny/nl*w*amt]);}
+    return{P:out,open};}
+  const on=l=>l&&l.type==='shape'&&l.pfx&&l.pfx.k&&!l.nul&&(l.pfx.amt||0)!==0;
+  const _sp=shapePerim;shapePerim=function(l,bw,bh,r){if(on(l)){const W=C.w,m=modify(l,bw,bh,C.t,W);return plen(m.P,m.open);}return _sp.apply(this,arguments);};
+  const _sd=shapeDraw;shapeDraw=function(l,bw,bh,t,W){if(!on(l))return _sd.apply(this,arguments);const {P,open}=modify(l,bw,bh,t,W);
+    ctx.beginPath();P.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));if(!open)ctx.closePath();if(!l.nofill&&!open){ctx.fillStyle=l.fill;ctx.fill();}
+    const sw=open?Math.max((l.sw||0)/1000*W,W/150):(l.sw||0)/1000*W;if(sw>0){const ts=clamp(val(l,'ts',t)||0,0,100),te0=val(l,'te',t),te=clamp(te0==null?100:te0,0,100);if(te-ts<=.05)return;
+      ctx.save();ctx.strokeStyle=l.sc||l.fill||'#fff';ctx.lineWidth=sw;ctx.lineCap=l.cap||'round';ctx.lineJoin='round';if(ts>0||te<100){const L=plen(P,open)+.01,o=L*(te-ts)/100;ctx.setLineDash([o,L*2]);ctx.lineDashOffset=-L*ts/100;}ctx.stroke();ctx.restore();}};
+  function setPfx(l,a){if(!l||l.type!=='shape'||l.nul)throw new Error('路徑變形只能用在形狀圖層');if(a.off||a.kind==='none'||a.preset==='none'){delete l.pfx;return null;}
+    let base=l.pfx?{...l.pfx}:{k:'wiggle',amt:18,size:90,sp:1.5};if(a.preset){const pk=PRE[a.preset]?a.preset:Object.keys(PN).find(k=>PN[k]===a.preset);if(!pk)throw new Error('沒有這個現成效果：'+a.preset+'（可用 '+Object.keys(PRE).join('、')+'）');base={...PRE[pk],p:pk};}
+    if(a.kind){if(!PF[a.kind])throw new Error('種類要是 wiggle、zigzag、rough、twist 其中一個');base.k=a.kind;delete base.p;}
+    const n=(v,lo,hi)=>clamp(+v,lo,hi);if(a.amount!=null){base.amt=base.k==='twist'?n(a.amount,-720,720):n(a.amount,-300,300);delete base.p;}if(a.size!=null){base.size=n(a.size,4,600);delete base.p;}if(a.speed!=null){base.sp=n(a.speed,0,30);delete base.p;}if(a.smooth!=null){base.sm=!!a.smooth;delete base.p;}if(a.phase!=null)base.ph=+a.phase||0;
+    l.pfx=base;return{...base};}
+  reg('shape.pathFx','形狀路徑變形（擺動、鋸齒、粗糙、扭轉）','layer, preset（jelly 果凍晃動、boil 手繪抖動、saw 鋸齒邊、wave 波浪邊、spiral 扭轉、blob 變形蟲）, kind（wiggle、zigzag、rough、twist）, amount（像素，以 1920 寬為準；扭轉＝度）, size（細節大小像素）, speed（每秒變化幾次，0＝不動）, smooth（鋸齒變圓滑）, off',a=>{const l=cmdLayer(a);return setPfx(l,a||{});});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type!=='shape'||l.nul)return;const P=$('#props');if(!P)return;const box=el('div','pfxBox');box.append(el('h4','','路徑變形（擺動、鋸齒、粗糙、扭轉）'));
+    const ps=el('select');ps.id='aePfx';ps.innerHTML='<option value="none">不變形</option>'+Object.keys(PN).map(k=>`<option value="${k}">${PN[k]}</option>`).join('')+(l.pfx&&!l.pfx.p?'<option value="custom">自己調的</option>':'');ps.value=l.pfx?(l.pfx.p||'custom'):'none';
+    ps.onchange=()=>{if(ps.value==='custom')return;try{setPfx(l,{preset:ps.value});commit();buildProps();}catch(e){toast(e.message);}ps.blur();};box.append(row('效果',ps));
+    if(l.pfx){const o=l.pfx,ks=el('select');ks.id='aePfxKind';ks.innerHTML=Object.keys(PF).map(k=>`<option value="${k}">${PF[k]}</option>`).join('');ks.value=o.k;ks.onchange=()=>{setPfx(l,{kind:ks.value});commit();buildProps();ks.blur();};box.append(row('種類',ks));
+      const rng=(id,lab,key,lo,hi,st)=>{const r=el('input');r.type='range';r.id=id;r.min=lo;r.max=hi;r.step=st||1;r.value=o[key]??0;r.oninput=()=>{l.pfx={...l.pfx,[key]:+r.value};delete l.pfx.p;if(typeof draw==='function')draw();};r.onchange=()=>{commit();r.blur();};box.append(row(lab,r));};
+      rng('aePfxAmt',o.k==='twist'?'角度':'幅度','amt',o.k==='twist'?-360:-120,o.k==='twist'?360:120);if(o.k!=='twist')rng('aePfxSize','細節大小','size',8,400);rng('aePfxSp','速度','sp',0,o.k==='rough'?24:6,.1);
+      if(o.k==='zigzag'){const c=el('input');c.type='checkbox';c.id='aePfxSm';c.checked=!!o.sm;c.onchange=()=>{l.pfx={...l.pfx,sm:c.checked};delete l.pfx.p;commit();buildProps();};const lb=el('label');lb.append(c,document.createTextNode(' 圓滑（波浪）'));box.append(row('',lb));}
+      box.append(el('p','hint','速度 0＝形狀固定不動。外框線、描繪路徑動畫、漸層填色都照用。'));}
+    const ref=P.querySelector('.cntBox,.kcBox,.apBox');ref?ref.before(box):P.append(box);};
+  window.aePathFx={set:setPfx,outline,modify,PRE,PN};
 })();
