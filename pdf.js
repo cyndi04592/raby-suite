@@ -1139,7 +1139,7 @@ reg('watermark.clear','拿掉浮水印','無',()=>{A.wm.text='';});
 reg('pagenumber.set','設定頁碼','on（true、false）, format（"n"＝1、"nt"＝1 / 5、"p"＝- 1 -）, position（"l" 左、"c" 中、"r" 右）, size（字級 6-36）, skip（前幾頁不編號，例如封面 1）, start（第一個號碼，預設 1）, vpos（"b" 頁尾、"t" 頁首）',a=>{A.pn.on=a.on!==false;if(a.skip!=null)A.pn.skip=clamp(Math.round(+a.skip)||0,0,50);if(a.start!=null)A.pn.start=Math.max(0,Math.round(+a.start)||1);if(['b','t'].includes(a.vpos))A.pn.vpos=a.vpos;if(['n','nt','p'].includes(a.format))A.pn.fmt=a.format;if(['l','c','r'].includes(a.position))A.pn.pos=a.position;if(a.size!=null)A.pn.size=clamp(+a.size||10,6,36);});
 function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==='object'?args:{});}
 async function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,40)){try{await runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();syncForm();}return{ok,fail};}
-function act(id,args){try{const r=runCmd(id,args);const done=v=>{if(v!=='nocommit')commit();syncForm();if(E.on)drawEditor();};if(r&&r.then)return r.then(done,e=>toast(e.message));done(r);}catch(e){toast(e.message);}}
+function act(id,args){try{const r=runCmd(id,args);const done=v=>{const nc=v==='nocommit'||(v&&v.nocommit);if(!nc)commit();syncForm();if(E.on)drawEditor();return v&&v.nocommit?v.result:v==='nocommit'?undefined:v;};if(r&&r.then)return r.then(done,e=>toast(e.message));return done(r);}catch(e){toast(e.message);}}
 function summary(){const groups=[];A.items.forEach((it,i)=>{const nm=it.src.type==='pdf'?it.src.name:it.src.name+'（圖片）',g=groups[groups.length-1];if(g&&g.file===nm)g.to=i+1;else groups.push({file:nm,from:i+1,to:i+1});});
   return{totalPages:A.items.length,files:groups,rotated:A.items.map((it,i)=>it.rot?{page:i+1,deg:it.rot}:null).filter(Boolean),selected:A.items.map((it,i)=>A.sel.has(it.id)?i+1:0).filter(Boolean),watermark:A.wm.text||null,pageNumber:A.pn.on,marks:A.items.map((it,i)=>it.marks&&it.marks.length?{page:i+1,items:it.marks.map((m,k)=>({index:k+1,type:{edit:'改過的字',text:'新加的字',img:'簽名或印章',ink:'手寫簽名',box:'遮蓋'}[m.k],text:m.text}))}:null).filter(Boolean),savedSignatures:libGet().filter(x=>x.kind==='sig').length,savedStamps:libGet().filter(x=>x.kind==='stamp').length};}
 async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：${c.label}。參數：${c.params}`).join('\n');
@@ -2516,4 +2516,32 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       const mg=await rabyAsk('四邊留白幾公釐？（0＝盡量撐滿）','0');if(mg==null)return;a.margin=+mg||0;
       const r=await runCmd('pages.resize',a);commit();toast('已設定 '+r.pages+' 頁，匯出時變成新紙張大小'+(r.droppedAnnots?'；其中 '+r.droppedAnnots+' 頁原本的連結／註解會拿掉（位置對不上）':''));}catch(e){toast(e.message);}}
   const ref=document.getElementById('bCrop');if(ref){const b=document.createElement('button');b.id='bResize';b.textContent='頁面大小';b.title='全部（或勾選的）頁面統一成 A4 等紙張大小，內容等比例縮放置中';b.onclick=ui;ref.after(b);}
+})();
+/* v126 取出檔案裡的圖片（設計師常要從客戶給的 PDF 拿回原圖）：每頁的資源裡找圖片（含表單 XObject 裡的、去重複），
+   JPG 而且是一般 RGB／灰階、沒有透明遮罩的＝原始檔案直接存（畫質不變）；其他（Flate、CMYK、有透明）解出來存 PNG。小於 min 像素的（線條、小圖示）跳過。打包 ZIP。 */
+(function(){
+  async function extractImages(o={}){const idx=pagesOf(o.pages||(A.sel.size?'selected':'all')),min=+o.min||24,seen=new Set(),files=[],notes=new Set();let skipped=0;
+    for(const i of idx){const it=A.items[i];if(!it||it.src.type!=='pdf'){if(it&&it.src.type==='img'&&it.src.jpeg&&!seen.has(it.src)){seen.add(it.src);files.push({name:`第${i+1}頁_圖片.jpg`,blob:new Blob([it.src.jpeg],{type:'image/jpeg'})});}continue;}
+      const pg=it.src.page,doc=pg.doc,R={doc,notes:new Set()};let k=0;
+      const walk=async(res,depth)=>{res=doc.res(res);if(!(res instanceof Map)||depth>6)return;const xo=doc.res(res.get('XObject'));if(!(xo instanceof Map))return;
+        for(const[,ref]of xo){const st=doc.res(ref);if(!(st instanceof Stream))continue;const key=st;const sub=doc.res(st.dict.get('Subtype'));
+          if(sub instanceof Name&&sub.s==='Form'){if(key&&seen.has(key))continue;if(key)seen.add(key);await walk(st.dict.get('Resources'),depth+1);continue;}
+          if(!(sub instanceof Name&&sub.s==='Image'))continue;if(key){if(seen.has(key))continue;seen.add(key);}
+          const g=kk=>doc.res(st.dict.get(kk)),w=nnum(g('Width'),0),h=nnum(g('Height'),0);if(g('ImageMask')===true||w<min||h<min){skipped++;continue;}
+          let flt=g('Filter');flt=Array.isArray(flt)?flt.map(f=>doc.res(f)):[flt];const fn=flt.filter(Boolean).map(f=>f.s),cs=g('ColorSpace'),csn=cs instanceof Name?cs.s:Array.isArray(cs)&&doc.res(cs[0]) instanceof Name?doc.res(cs[0]).s:'';
+          const plainJpg=fn.length&&/^(DCTDecode|DCT)$/.test(fn[fn.length-1])&&!g('SMask')&&!g('Mask')&&/^(DeviceRGB|DeviceGray|CalRGB|CalGray|ICCBased)$/.test(csn)&&!(csn==='ICCBased'&&nnum(doc.res(doc.res(cs[1])&&doc.res(cs[1]).dict&&doc.res(cs[1]).dict.get('N')),3)===4);
+          k++;const base=`第${i+1}頁_圖${k}`;
+          try{if(plainJpg){const df=await decodeFull(st,st.dict);if(df.img==='DCTDecode'){files.push({name:base+'.jpg',blob:new Blob([df.data],{type:'image/jpeg'}),w,h});continue;}}
+            if(fn.some(f=>/JPX|CCITT|JBIG2/.test(f))){notes.add('有 '+fn.join('、')+' 格式的圖片目前解不出來，已跳過');continue;}
+            const im=await decodeImage(R,st,res,null);if(!im||!im.img)continue;const c=mkCanvas(im.w,im.h);c.getContext('2d').drawImage(im.img,0,0);const b=await new Promise(r=>c.toBlob(r,'image/png'));c.width=1;files.push({name:base+'.png',blob:b,w,h});}catch(e){notes.add('有一張圖片讀取失敗：'+e.message);}}};
+      await walk(pg.inh.Resources,0);if(o.onProgress)o.onProgress(i+1,idx.length);}
+    if(!files.length)throw new Error('這些頁面裡沒有找到圖片'+(skipped?'（有 '+skipped+' 個太小的圖示或線條遮罩已跳過）':'')+'；如果是掃描檔或整頁都是圖，可以用「轉成圖片」');
+    const nm=($('#outName')&&$('#outName').value.trim())||'raby-pdf';
+    if(!o.noDownload){if(files.length===1)download(files[0].blob,nm+'_'+files[0].name);else download(await rabyZip(files.map(f=>({name:f.name,blob:f.blob}))),nm+'_圖片.zip');}
+    return{count:files.length,files:files.map(f=>({name:f.name,w:f.w,h:f.h,size:f.blob.size})),skipped,notes:[...notes]};}
+  window.extractImages=extractImages;
+  reg('images.extract','取出 PDF 裡的圖片（原始畫質，JPG 直接存、其他存 PNG，打包 ZIP）','pages（"all"、"selected"、"1-3"）, min（小於幾像素跳過，預設 24）, noDownload',async a=>{const r=await extractImages(a);return{nocommit:true,result:r};});
+  const foot=document.querySelector('#imgOk')&&document.querySelector('#imgOk').parentElement;if(foot){const b=el('button','','只取出裡面的圖片');b.id='imgExtract';b.title='不轉整頁，只把 PDF 裡放的照片、圖片用原始畫質拿出來';
+    b.onclick=async()=>{b.disabled=true;try{const rg=$('#imgRange').value,pages=rg==='range'?($('#imgPages').value.trim()||'all'):rg;const r=await extractImages({pages,onProgress:(n,t)=>{$('#imgProg').textContent='找圖片 '+n+'/'+t;}});
+        $('#imgProg').textContent='';toast('已取出 '+r.count+' 張圖片'+(r.skipped?'（跳過 '+r.skipped+' 個小圖示）':'')+(r.notes.length?'；'+r.notes.join('；'):''));}catch(e){toast(e.message);}finally{b.disabled=false;}};foot.prepend(b);}
 })();
