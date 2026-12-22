@@ -2827,3 +2827,39 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   const _mk=makeOutPDF;makeOutPDF=async function(o){window.__pdfAttN=0;const r=await _mk.apply(this,arguments);if(window.__pdfAttN)setTimeout(()=>toast('已夾帶 '+window.__pdfAttN+' 個附件'),2600);return r;};
   setTimeout(sync,0);
 })();
+
+/* v170 塗黑常見個資（像 Acrobat 塗黑的「尋找特定格式」：電話、Email、身分證、信用卡…）：每種是一條規則，交給原本的 redact 找字（findBoxes 會先拿掉空白，所以 0912 345 678 也找得到）。
+   信用卡號另外做 Luhn 檢查，不合的不塗（避免把一般長數字塗掉）。先「找」列出數量和例子，確定再塗黑。 */
+(function(){
+  const NB='(?<![A-Za-z0-9])',NA='(?![A-Za-z0-9])';
+  const PAT=[['id','身分證／居留證字號',NB+'[A-Z][12A-D89]\\d{8}'+NA],['mobile','手機號碼',NB+'(?:\\+?886[- ]?|0)9\\d{2}[- ]?\\d{3}[- ]?\\d{3}'+NA],['tel','市話（含區碼）','(?:\\(0[2-8]\\d?\\)|'+NB+'0[2-8]\\d?[- ])[- ]?\\d{3,4}[- ]?\\d{4}'+NA],
+    ['email','Email','[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}'],['card','信用卡號',NB+'(?:\\d{4}[- ]?){3}\\d{4}'+NA],['date','日期（2026/1/5、2026年1月5日）',NB+'(?:19|20)\\d{2}[/.\\-年]\\d{1,2}[/.\\-月]\\d{1,2}日?'],
+    ['tax','統一編號（8 位數字，可能誤判）',NB+'\\d{8}'+NA],['url','網址','(?:https?://|www\\.)[^\\s，。、）)]+']];
+  // 一行的字：字跟字中間空得比較開就補一個空白（很多 PDF 字之間沒有空白字元），規則才分得出一個個詞
+  function lineText(l){let s='',end=null;for(const r of l.runs){const sc=Math.hypot(r.m0[0],r.m0[1])||1;for(const g of r.g){const u=g.u||'';if(!u)continue;const p=(g.x-l.x)*l.cos+(g.y-l.y)*l.sin,w=(g.t||0)*sc;
+      if(/^\s+$/.test(u)){if(!s.endsWith(' '))s+=' ';end=p+w;continue;}if(end!=null&&p-end>l.size*.2&&!s.endsWith(' '))s+=' ';s+=u;end=p+w;}}return s;}
+  const luhn=s=>{const d=s.replace(/\D/g,'');if(d.length<13||d.length>19)return false;let t=0;for(let i=0;i<d.length;i++){let v=+d[d.length-1-i];if(i%2){v*=2;if(v>9)v-=9;}t+=v;}return t%10===0;};
+  async function scan(kinds,pages){const out=[];for(const k of kinds){const p=PAT.find(x=>x[0]===k);if(!p)throw new Error('沒有這種：'+k);
+      for(const i of pagesOf(pages||'all')){const it=A.items[i];if(!it||!it.src||it.src.type!=='pdf')continue;const{lines}=await pageLines(it);
+        for(const l of lines){if(l.vert)continue;const S=lineText(l);const re=new RegExp(p[2],'g');let m;while((m=re.exec(S))){if(!m[0].length){re.lastIndex++;continue;}if(k==='card'&&!luhn(m[0]))continue;out.push({k,page:i+1,text:m[0].trim()});}}}}
+    return out;}
+  async function apply(kinds,pages){let n=0;const found=await scan(kinds,pages);const texts=new Map();found.forEach(f=>{if(!texts.has(f.page))texts.set(f.page,new Set());texts.get(f.page).add(f.text);});
+    for(const[pg,set]of texts){const it=A.items[pg-1];for(const t of set){const bx=await findBoxes(it,t.replace(/\s+/g,'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),true);if(bx.length){it.marks=[...(it.marks||[]),...bx.map(b=>({...b,pii:1}))];n+=bx.length;}}}
+    return{count:n,found:found.length};}
+  window.pdfPII={PAT,scan,apply};
+  reg('redact.patterns','找出常見個資（電話、Email、身分證、信用卡…）並塗黑','kinds（'+PAT.map(p=>p[0]).join('、')+' 的陣列）, pages（可省略＝全部）, dry（true＝只列出找到的，不塗黑）',async a=>{
+    const kinds=(a.kinds&&a.kinds.length?a.kinds:['id','mobile','tel','email','card']).map(String);if(a.dry)return{nocommit:true,result:await scan(kinds,a.pages)};
+    const r=await apply(kinds,a.pages);toast(r.count?`已塗黑 ${r.count} 處。匯出時這些字會從檔案刪掉`:'沒有找到');return r.count?r:{nocommit:true,result:r};});
+  async function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');
+    const sel=await rabyPick();if(!sel||!sel.length)return;toast('正在找…');let found;try{found=await scan(sel);}catch(e){return toast(e.message);}
+    if(!found.length)return toast('沒有找到這些個資');const ex=[...new Set(found.map(f=>f.text))].slice(0,6).join('、');
+    const ok=await rabyConfirm(`找到 ${found.length} 處（例如：${ex}）。全部塗黑嗎？匯出時這些字會從檔案真的刪掉。`);if(!ok)return;
+    const r=await runCmd('redact.patterns',{kinds:sel});if(r&&r.count){commit();try{window.drawEditor&&drawEditor();}catch(e){}}}
+  function rabyPick(){return new Promise(res=>{const d=document.createElement('dialog');d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r4,14px);padding:16px;min-width:320px';
+      d.innerHTML='<b>要找哪些個資？</b><div class="piiL" style="display:flex;flex-direction:column;gap:6px;margin:10px 0"></div><div style="font-size:11px;color:var(--mut);margin-bottom:8px">只找得到真的文字（掃描檔要先文字辨識）。塗黑前會先告訴你找到幾處。</div><div style="display:flex;gap:6px;justify-content:flex-end"><button class="no">取消</button><button class="pri ok">找</button></div>';
+      const L=d.querySelector('.piiL');PAT.forEach(([k,n])=>{const lb=document.createElement('label');lb.className='chk';const c=document.createElement('input');c.type='checkbox';c.value=k;c.checked=['id','mobile','tel','email','card'].includes(k);lb.append(c,' '+n);L.append(lb);});
+      d.querySelector('.no').onclick=()=>{d.close();d.remove();res(null);};d.querySelector('.ok').onclick=()=>{const v=[...L.querySelectorAll('input:checked')].map(c=>c.value);d.close();d.remove();res(v);};
+      d.addEventListener('cancel',()=>{d.remove();res(null);});document.body.append(d);d.showModal();});}
+  window.pdfPIIui=ui;
+  const go=document.getElementById('edRedGo');if(go){const b=document.createElement('button');b.id='edRedPII';b.textContent='找個資…';b.title='一次找出電話、Email、身分證字號、信用卡號等，確認後全部塗黑';b.onclick=ui;go.after(b);}
+})();
