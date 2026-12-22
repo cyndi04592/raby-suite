@@ -3069,3 +3069,44 @@ var aiInShape=(function(){
     P.append(box);}catch(e){}};
   window.aiWrap={setWrap};
 })();
+/* v283 操控彎曲（像向量軟體的「操控彎曲」工具）：選形狀或文字（文字先轉外框），在畫面上點＝釘一根釘子，拖釘子＝整組照釘子彎曲
+   （最小平方剛性變形，所以沒被拉的地方保持原本的樣子，不會被壓扁）；Alt 點釘子＝拿掉。每段曲線先切成 3 小段再搬錨點和把手，結果是可以再編輯的路徑。Enter 套用、Esc 取消。 */
+(function(){
+  function mls(P,Q,x,y,al){const n=P.length;if(!n)return[x,y];let sw=0,px=0,py=0,qx=0,qy=0;const w=new Float64Array(n);
+    for(let i=0;i<n;i++){const d2=(P[i][0]-x)**2+(P[i][1]-y)**2;if(d2<1e-9)return[Q[i][0],Q[i][1]];w[i]=1/Math.pow(d2,al);sw+=w[i];px+=w[i]*P[i][0];py+=w[i]*P[i][1];qx+=w[i]*Q[i][0];qy+=w[i]*Q[i][1];}
+    px/=sw;py/=sw;qx/=sw;qy/=sw;if(n===1)return[x-px+qx,y-py+qy];let a=0,b=0;for(let i=0;i<n;i++){const ax=P[i][0]-px,ay=P[i][1]-py,bx=Q[i][0]-qx,by=Q[i][1]-qy;a+=w[i]*(ax*bx+ay*by);b+=w[i]*(ax*by-ay*bx);}
+    const m=Math.hypot(a,b);if(m<1e-12)return[x-px+qx,y-py+qy];const c=a/m,s=b/m,vx=x-px,vy=y-py;return[c*vx-s*vy+qx,s*vx+c*vy+qy];}
+  function pwApply(objs,P,Q,al){const ps=objs.map(o=>warpPrep(o)).filter(Boolean);if(!ps.length)throw new Error('選取的東西不能彎曲（圖片不行，文字會先轉外框）');const f=(x,y)=>mls(P,Q,x,y,al||1);
+    return ps.map(p=>{const n={...p,subs:p.subs.map(s=>warpSplit(s,s.nodes.length>60?1:s.nodes.length<=8?6:3))};mapSubs(n,n,f);return n;});}
+  window.aiPuppet=pwApply;
+  function targets(){let t=warpTargets();if(!t.length)throw new Error('先選形狀或文字');return t;}
+  reg('object.puppet','操控彎曲：在選取的形狀、文字上釘釘子，把釘子拖到新位置，其他地方照著自然彎（文字會先轉外框）','pins（[[x,y]…] 畫布座標）, moves（[[第幾根,dx,dy]…]）或 to（[[x,y]…] 每根的新位置）, rigidity（0.75 柔軟／1／1.5 硬）',a=>{
+    const P=(a.pins||[]).map(p=>[+p[0],+p[1]]);if(!P.length)throw new Error('至少要一根釘子');if(P.some(p=>!isFinite(p[0])||!isFinite(p[1])))throw new Error('釘子座標不對');
+    let Q=P.map(p=>p.slice());if(Array.isArray(a.to))a.to.forEach((q,i)=>{if(Q[i])Q[i]=[+q[0],+q[1]];});if(Array.isArray(a.moves))a.moves.forEach(([i,dx,dy])=>{if(Q[i])Q[i]=[P[i][0]+(+dx||0),P[i][1]+(+dy||0)];});
+    let t=targets();t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);const res=pwApply(t,P,Q,+a.rigidity||1);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});S._lbl='操控彎曲';commit();return res.length;});
+  let A=null;
+  function ui(){if(A)return;let t;try{t=targets();}catch(e){return toast(e.message);}const before=S.objs.slice(),selB=[...S.sel],hasText=t.some(o=>o.type==='text');
+    if(hasText){t=t.map(o=>o.type==='text'?outlineText(o):o);S.sel=t.map(o=>o.id);render();}const orig=t.map(o=>clone(o));if(!orig.map(o=>warpPrep(o)).filter(Boolean).length){S.objs=before;S.sel=selB;render();return toast('選取的東西不能彎曲');}
+    const bb=aabb(orig);A={P:[],Q:[],al:1};
+    const lay=document.createElement('div');lay.className='pwLay';lay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:40';document.body.append(lay);
+    const scr=c=>{const r=svg.getBoundingClientRect();return[r.left+S.panX+c[0]*S.zoom,r.top+S.panY+c[1]*S.zoom];};
+    let hs=[];const place=()=>{hs.forEach(h=>h.remove());hs=A.Q.map((q,i)=>{const h=document.createElement('div'),p=scr(q);h.style.cssText=`position:absolute;left:${p[0]}px;top:${p[1]}px;width:12px;height:12px;margin:-6px 0 0 -6px;background:#ffd400;border:2px solid #000;border-radius:50%;box-sizing:border-box;pointer-events:none`;lay.append(h);return h;});
+      const n=pan.querySelector('.pwN');if(n)n.textContent=A.P.length+' 根釘子';};
+    let raf=0;const show=()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;try{const res=pwApply(orig,A.P,A.Q,A.al);res.forEach(n=>{const i=S.objs.findIndex(o=>o.id===n.id);if(i>=0)S.objs[i]=n;});render();}catch(e){}place();});};
+    const pan=document.createElement('div');pan.className='pwPan';pan.style.cssText='position:fixed;right:300px;top:90px;z-index:60;width:250px;background:var(--panel2,#2a2a2e);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 8px 30px #0008);padding:12px;font-size:13px';
+    pan.innerHTML='<b style="display:block;margin-bottom:6px">操控彎曲</b><div style="font-size:11px;color:var(--mut,#999);margin-bottom:6px">在圖形上點＝釘釘子，拖釘子＝彎曲，Alt 點釘子＝拿掉。至少釘 2 根（一根固定、一根拉）才會彎。'+(hasText?'文字已先轉成外框（取消會還原）。':'')+'Enter 套用、Esc 取消。</div><div class=pwN style="font-size:12px;margin-bottom:6px"></div><label style="display:flex;gap:6px;align-items:center">硬度 <select class=pwS><option value=0.75>柔軟</option><option value=1 selected>一般</option><option value=1.5>硬</option></select></label><div style="display:flex;gap:6px;justify-content:flex-end;margin-top:10px"><button class=pwR>重設</button><button class=pwC>取消</button><button class="pwO pri">套用</button></div>';
+    document.body.append(pan);pan.querySelector('.pwS').onchange=e=>{A.al=+e.target.value;e.target.blur();show();};
+    const pd=e=>{if(e.button||pan.contains(e.target))return;const r=svg.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;e.preventDefault();e.stopImmediatePropagation();
+      const p=toDoc(e),q=[p.x,p.y],tol=9/S.zoom;let i=-1,bd=tol;A.Q.forEach((c,j)=>{const d=Math.hypot(c[0]-q[0],c[1]-q[1]);if(d<bd){bd=d;i=j;}});
+      if(i>=0&&e.altKey){A.P.splice(i,1);A.Q.splice(i,1);show();return;}
+      if(i<0){/* 在已經彎過的樣子上點：用反向變形換回原本的位置 */const o=A.P.length?mls(A.Q,A.P,q[0],q[1],A.al):q;A.P.push(o);A.Q.push(q.slice());i=A.Q.length-1;place();}
+      const q0=A.Q[i].slice(),s=q;const mv=ev=>{const p2=toDoc(ev);A.Q[i]=[q0[0]+p2.x-s[0],q0[1]+p2.y-s[1]];show();};const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);};
+    addEventListener('pointerdown',pd,true);
+    const end=ok=>{removeEventListener('keydown',kd,true);removeEventListener('pointerdown',pd,true);lay.remove();pan.remove();if(ok&&A.P.length){S._lbl='操控彎曲';commit();toast('已彎曲，錨點可以再用直接選取工具調');}else{S.objs=before;S.sel=selB;render();}A=null;window.__pwPlace=null;overlay.style.visibility='';};
+    pan.querySelector('.pwR').onclick=()=>{A.Q=A.P.map(p=>p.slice());show();};pan.querySelector('.pwC').onclick=()=>end(false);pan.querySelector('.pwO').onclick=()=>end(true);
+    const kd=e=>{if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();end(true);}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(false);}};addEventListener('keydown',kd,true);
+    overlay.style.visibility='hidden';window.__pwPlace=place;place();toast('點圖形釘釘子，拖釘子彎曲');}
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(window.__pwPlace)__pwPlace();return x;};
+  window.aiPuppetUI=ui;
+  const m=MENUS.find(m=>m[0]==='效果');if(m){const i=m[1].findIndex(it=>it&&it[0].startsWith('自由扭曲'));m[1].splice(i>=0?i+1:m[1].length,0,['操控彎曲（釘釘子拖彎）…','',()=>ui()]);}
+})();
