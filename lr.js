@@ -63,7 +63,7 @@ void main(){uv=uvR;if(pv!=0.||ph!=0.){float a=pv*.6,b=ph*.6,sc=1./(1.+(abs(a)+ab
  l=lum(c);float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),s=mx-mn;
  float h=hue(max(c,0.)),ks=0.,kl=0.,kh=0.;for(int i=0;i<8;i++){float d=mod(h-hc[i]+540.,360.)-180.;float w=d<0.?max(0.,1.+d/gpl[i]):max(0.,1.-d/gr[i]);ks+=w*hs[i];kl+=w*hl[i];kh+=w*hh[i];}
  float ws=smoothstep(.015,.12,s);
- c=hrot(c,radians(kh*30.)*ws);l=lum(c);c=mix(vec3(l),c,max(0.,1.+ks*ws));c*=1.+kl*.5*ws;
+ c=hrot(c,radians(kh*30.)*ws);l=lum(c);c=mix(vec3(l),c,max(0.,1.+ks*ws));c*=1.+kl*(bw>.5?1.:.5)*ws;
  float pw=1.;if(pcOn>.5){float d=abs(h-pcH);d=min(d,360.-d);pw=(1.-smoothstep(pcR*.45,pcR,d))*smoothstep(.015,.1,s)*(1.-.6*smoothstep(.05,.5,abs(s-pcS)));
   c=hrot(c,radians(pcD.x*30.)*pw);l=lum(c);c=mix(vec3(l),c,max(0.,1.+pcD.y*pw));c*=1.+pcD.z*.5*pw;}
  l=clamp(lum(c),0.,1.);float m=.5+cgb.x*.25,b=.08+cgb.y*.5;float wS=1.-smoothstep(m-b-.2,m,l),wH=smoothstep(m,m+b+.2,l),wM=max(0.,1.-wS-wH);
@@ -1608,4 +1608,52 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
     const ls=Array.isArray(a.lines)?a.lines.slice(0,4):[];if(!ls.length)throw new Error('至少要一條線');start();for(let i=0;i<ls.length;i++){const q=ls[i].map(Number);const t0=toT(q[0],q[1]),t1=toT(q[2],q[3]);const dx=(q[2]-q[0])*G.asp,dy=q[3]-q[1];G.lines.push({t:[t0,t1],v:a.types&&a.types[i]?a.types[i]==='v':Math.abs(dy)>=Math.abs(dx)});}
     const r=apply();stop(true);return r;});
   window.lrGuided={F,Fi,solve,start,stop,toD,toT,get state(){return G;}};
+})();
+
+/* v219 LR 黑白混合（濾鏡色）＋顯示污點（像 Lightroom 的黑白混合、去除污點的「視覺化污點」）
+   黑白：本來勾「黑白」只是取亮度。其實顏色混合的「明亮度」在灰階之前就作用，所以它就是黑白混合；勾黑白時顏色混合自動切到明亮度、
+   標題變成「黑白混合」，加上攝影師用的黑白濾鏡（黃／橙／紅／綠／藍：模擬黑白底片在鏡頭前加色片，紅色讓藍天變暗、膚色變亮）和「自動」（看照片裡哪種顏色最多來挑）。
+   顯示污點：去除雜物時，把照片變成黑底白線（亮度跟附近平均的差），灰塵、感光元件上的髒點會變成明顯的小圈；拉桿改靈敏度。只是幫忙看，不會改照片。 */
+(function(){
+  const FILT={yellow:['黃色濾鏡（經典，天空稍微暗）',[10,15,20,0,-15,-30,-10,0]],orange:['橙色濾鏡（天空暗、膚色乾淨）',[25,30,20,-5,-25,-45,-20,5]],red:['紅色濾鏡（天空很暗、戲劇感）',[40,25,10,-25,-40,-60,-25,15]],
+    green:['綠色濾鏡（樹葉亮、膚色比較深）',[-20,-5,10,40,20,-10,-15,-20]],blue:['藍色濾鏡（天空亮、像老照片）',[-35,-25,-15,0,25,40,20,0]],none:['不加（照亮度轉黑白）',[0,0,0,0,0,0,0,0]]};
+  /* 自動：照片縮小後統計每個顏色區的「彩度×面積」，藍天多→橙、綠多→綠、膚色（橙）多→黃、其他→黃 */
+  function autoPick(p){const W=160,H=Math.max(1,Math.round(W*p.h/p.w)),c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(p.bm,0,0,W,H);const d=x.getImageData(0,0,W,H).data,m=new Float64Array(8);
+    for(let i=0;i<d.length;i+=4){const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),s=mx-mn;if(s<.08)continue;let h=mx===r?60*((g-b)/s):mx===g?60*((b-r)/s+2):60*((r-g)/s+4);if(h<0)h+=360;
+      let bi=0,bd=1e9;BANDS.forEach((B,k)=>{const dd=Math.abs(((h-B[2]+540)%360)-180);if(dd<bd){bd=dd;bi=k;}});m[bi]+=s;}
+    const tot=m.reduce((a,b)=>a+b,0)||1,f=k=>m[k]/tot,sky=f(4)+f(5),grn=f(3),skin=f(1);
+    return tot<W*H*.02?'yellow':sky>.3?'orange':grn>.35?'green':skin>.4?'yellow':sky>.15?'yellow':'yellow';}
+  function setFilter(p,name){const F=FILT[name];if(!F)throw new Error('沒有這種濾鏡：'+name+'（可用 '+Object.keys(FILT).join('、')+'、auto）');p.s.hl=F[1].slice();p.s.bwf=name;p.s.bw=true;}
+  reg('develop.bwMix','黑白混合：轉黑白並調整原本各顏色變成多亮（像黑白底片加色片）','filter（yellow、orange、red、green、blue、none、auto）, 或 red、orange、yellow、green、aqua、blue、purple、magenta（-100～100 各顏色變多亮）, off（true＝回到彩色）',a=>{const p=need();
+    if(a.off){p.s.bw=false;return{bw:false};}let f=a.filter;if(f==='auto')f=autoPick(p);if(f)setFilter(p,f);else p.s.bw=true;
+    const K=['red','orange','yellow','green','aqua','blue','purple','magenta'];if(K.some(k=>a[k]!=null)){p.s.hl=p.s.hl.slice();K.forEach((k,i)=>{if(a[k]!=null)p.s.hl[i]=clamp(Math.round(+a[k]),-100,100);});p.s.bwf='custom';}
+    return{bw:true,filter:f||p.s.bwf||null,mix:p.s.hl.slice()};});
+  const _bm=buildMix;buildMix=function(){const p=cur();if(p&&p.s.bw&&L.mixMode!=='lum'){L.mixMode='lum';}const r=_bm.apply(this,arguments);if(!p||!p.s.bw)return r;
+    const box=$('#mixBody');if(!box)return r;const hd=el('div','bwMix');hd.style.cssText='border:1px solid var(--line);border-radius:var(--r2,8px);padding:6px 8px;margin:4px 0 8px;font-size:12px';
+    hd.append(el('div','hint','黑白混合：下面每條＝照片裡原本是那個顏色的地方，轉黑白後要亮一點還是暗一點。'));
+    const s=el('select');s.id='bwFilt';s.append(new Option('黑白濾鏡…',''));s.append(new Option('自動（看照片的顏色挑）','auto'));Object.entries(FILT).forEach(([k,v])=>s.append(new Option(v[0],k)));s.value='';
+    s.onchange=()=>{if(!s.value)return;const v=s.value;s.blur();const r=act('develop.bwMix',{filter:v});buildMix();if(r)toast('黑白濾鏡：'+FILT[r.filter][0]);};hd.append(s);
+    const cur0=p.s.bwf&&FILT[p.s.bwf]?FILT[p.s.bwf][0]:p.s.bwf==='custom'?'自己調過':'';if(cur0)hd.append(el('div','hint','目前：'+cur0));box.prepend(hd);
+    const h=[...document.querySelectorAll('#panel h4')].find(x=>/顏色混合|黑白混合/.test(x.textContent));if(h)h.textContent='黑白混合';return r;};
+  const _bm2=buildMix;buildMix=function(){const r=_bm2.apply(this,arguments);const p=cur();if(!p||!p.s.bw){const h=[...document.querySelectorAll('#panel h4')].find(x=>x.textContent==='黑白混合');if(h)h.textContent='顏色混合';}return r;};
+  const bwc=$('#bw');if(bwc)bwc.addEventListener('change',()=>setTimeout(()=>{buildMix();},0));
+  const _su=syncUI;let lastBw=null;syncUI=function(){const r=_su.apply(this,arguments);const p=cur(),b=!!(p&&p.s.bw)+':'+(p&&p.id);if(b!==lastBw){lastBw=b;setTimeout(buildMix,0);}return r;};
+  /* ---------- 顯示污點 ---------- */
+  const ov=el('canvas');ov.id='vsOv';ov.style.cssText='position:fixed;pointer-events:none;z-index:4;display:none';document.body.append(ov);
+  const VS={on:false,lv:50};
+  function drawVS(){const v=$('#view');if(!VS.on||!L.heal||!L.heal.on||!cur()||!v){ov.style.display='none';return;}const r=v.getBoundingClientRect();if(!r.width){ov.style.display='none';return;}
+    const W=Math.min(1400,v.width),H=Math.max(1,Math.round(W*v.height/v.width));ov.width=W;ov.height=H;const c=ov.getContext('2d',{willReadFrequently:true});c.drawImage(v,0,0,W,H);
+    const a=c.getImageData(0,0,W,H),b=document.createElement('canvas');b.width=W;b.height=H;const bx=b.getContext('2d',{willReadFrequently:true});bx.filter=`blur(${Math.max(1.5,W/500)}px)`;bx.drawImage(ov,0,0);const bd=bx.getImageData(0,0,W,H).data,d=a.data;
+    const t=1+(100-VS.lv)*.25;for(let i=0;i<d.length;i+=4){const l=.299*d[i]+.587*d[i+1]+.114*d[i+2],m=.299*bd[i]+.587*bd[i+1]+.114*bd[i+2],x=Math.abs(l-m)>t?255:0;d[i]=d[i+1]=d[i+2]=x;d[i+3]=255;}
+    c.putImageData(a,0,0);Object.assign(ov.style,{display:'block',left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});}
+  let pend=0;const later=()=>{if(!pend)pend=requestAnimationFrame(()=>{pend=0;drawVS();});};
+  const _r=render;render=function(){const x=_r.apply(this,arguments);if(VS.on)later();return x;};addEventListener('resize',()=>VS.on&&later());
+  setInterval(()=>{if(VS.on&&L.heal&&!L.heal.on&&ov.style.display!=='none')ov.style.display='none';else if(VS.on&&L.heal&&L.heal.on&&ov.style.display==='none')later();},400);
+  reg('view.visualizeSpots','顯示污點：去除雜物時把照片變成黑底白線，灰塵髒點會變成明顯的小圈（只是看，不改照片）','on（true/false，不給＝切換）, level（靈敏度 1-100）',a=>{VS.on=a.on!=null?!!a.on:!VS.on;if(a.level!=null)VS.lv=clamp(+a.level,1,100);if(VS.on&&L.heal&&!L.heal.on){const b=document.querySelector('.hlBox button');if(b)b.click();}syncVS();drawVS();return{on:VS.on,level:VS.lv};});
+  const hb=document.querySelector('.hlBox');let cb,rg;
+  function syncVS(){if(cb)cb.checked=VS.on;if(rg){rg.value=VS.lv;rg.parentNode.style.display=VS.on?'flex':'none';}}
+  if(hb){const lab=el('label');lab.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0 2px;font-size:12px';cb=el('input');cb.type='checkbox';cb.id='vsOn';cb.onchange=()=>{VS.on=cb.checked;cb.blur();syncVS();drawVS();if(VS.on&&L.heal&&!L.heal.on)toast('按「開始去除雜物」才會顯示');};
+    lab.append(cb,'顯示污點（黑底白線，找灰塵）');lab.title='照片變成黑底白線：灰塵、感光元件髒點、細小雜物會變成小圈圈，比較好找。只是幫忙看，不會改照片';hb.insertBefore(lab,hb.querySelector('p.hint'));
+    const rr=el('div');rr.style.cssText='display:none;gap:6px;align-items:center;font-size:12px';rg=el('input');rg.type='range';rg.min=1;rg.max=100;rg.value=VS.lv;rg.id='vsLv';rg.style.flex='1';rg.oninput=()=>{VS.lv=+rg.value;later();};rg.onchange=()=>rg.blur();rr.append(el('span','','靈敏度'),rg);hb.insertBefore(rr,hb.querySelector('p.hint'));}
+  window.lrBW={FILT,autoPick,VS,drawVS};
 })();
