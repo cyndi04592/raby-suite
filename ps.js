@@ -167,6 +167,7 @@ function styled(l,s){const f=l.fx,r=Math.min(3,Math.max(1,s.cv.width/s.dw)),key=
     b.save();b.globalCompositeOperation='source-atop';b.globalAlpha=alpha;b.drawImage(t,0,0);b.restore();};
   if(on('co')){const q=F('co');overlay(q.color,q.mode,q.alpha);}
   if(on('go')){const q=F('go'),a=q.angle*Math.PI/180,cx=W/2,cy=H/2,w=s.dw*r,h=s.dh*r,L=Math.abs(Math.cos(a))*w+Math.abs(Math.sin(a))*h,dx=Math.cos(a)*L/2,dy=Math.sin(a)*L/2,g=b.createLinearGradient(cx-dx,cy-dy,cx+dx,cy+dy);g.addColorStop(0,q.c1);g.addColorStop(1,q.c2);overlay(g,q.mode,q.alpha);}
+  if(on('po')&&window.psPatPaint){const q=F('po'),pp=psPatPaint(b,q,r);if(pp)overlay(pp,q.mode,q.alpha);}
   const inner=(color,alpha,blur,ox,oy,mode)=>{const inv=mk(W,H),i=inv.getContext('2d');i.fillStyle=color;i.fillRect(0,0,W,H);i.globalCompositeOperation='destination-out';i.drawImage(shape,0,0);
     const t=mk(W,H),tc=t.getContext('2d');tc.filter=blur>0?`blur(${blur*r}px)`:'none';tc.drawImage(inv,ox*r,oy*r);tc.filter='none';tc.globalCompositeOperation='destination-in';tc.drawImage(shape,0,0);b.save();b.globalAlpha=alpha;b.globalCompositeOperation=mode||'source-over';b.drawImage(t,0,0);b.restore();};
   if(on('is')){const q=F('is');inner(q.color,q.alpha,q.blur/2,q.x,q.y,q.mode);}
@@ -3092,4 +3093,79 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
   const _se=serialize;serialize=function(){const s=_se.apply(this,arguments);if(!S.layers.some(l=>l.so))return s;const d=JSON.parse(s);d.layers.forEach(o=>{const l=S.layers.find(x=>x.id===o.id);if(l&&l.so)o.so={pts:l.so.pts,box:l.so.box,ssrc:bmpURL(l.so.src)};});return JSON.stringify(d);};
   const _sa=serializeAuto;serializeAuto=async function(){const out=await _sa.apply(this,arguments);for(const o of out.layers){const l=S.layers.find(x=>x.id===o.id);if(l&&l.so)o.so={pts:l.so.pts,box:l.so.box,ssrc:await cvBlob(l.so.src)};}return out;};
   const _de=deserialize;deserialize=async function(txt){const d=typeof txt==='string'?JSON.parse(txt):txt;if(d&&Array.isArray(d.layers))for(const o of d.layers){if(o.so&&o.so.ssrc){o.so={pts:o.so.pts||null,box:o.so.box||null,src:await toCv(o.so.ssrc)};}else if(o.so&&!o.so.src)delete o.so;}return _de.call(this,d);};
+})();
+/* v191 圖樣（像影像軟體的「定義圖樣／圖樣填滿／圖樣覆蓋」，圖樣自己畫）：內建 10 種程式畫的圖樣（圓點、條紋、格線、棋盤格、斜線、波浪、十字、人字、菱格、紙紋）用前景／背景兩色，
+   使用者可以把選取範圍（或目前圖層）定義成圖樣，存在文件 S.doc.pats=[{id,name,url}]（dataURL，跟著存檔、復原）。
+   用法：填滿圖樣（目前圖層或新圖層，有選取只填裡面）、圖層樣式「圖樣覆蓋」（FXD.po，styled() 裡用 psPatPaint 做成 CanvasPattern，可縮放、旋轉、混合模式）。 */
+(function(){
+  const BUILT=[['dots','圓點'],['stripes','條紋'],['grid','格線'],['checker','棋盤格'],['diag','斜線'],['wave','波浪'],['cross','十字'],['herring','人字'],['diamond','菱格'],['paper','紙紋']];
+  const BASE=24;/* 100% 時一格 24 畫布像素 */
+  function tile(k,px,c1,c2){const n=Math.max(4,Math.round(px)),t=mk(n,n),x=t.getContext('2d');if(c2&&c2!=='transparent'){x.fillStyle=c2;x.fillRect(0,0,n,n);}x.fillStyle=c1;x.strokeStyle=c1;const u=n/24;
+    if(k==='dots'){x.beginPath();x.arc(n/2,n/2,n*.2,0,7);x.fill();}
+    else if(k==='stripes')x.fillRect(0,0,n/2,n);
+    else if(k==='grid'){x.fillRect(0,0,n,Math.max(1,2*u));x.fillRect(0,0,Math.max(1,2*u),n);}
+    else if(k==='checker'){x.fillRect(0,0,n/2,n/2);x.fillRect(n/2,n/2,n/2,n/2);}
+    else if(k==='diag'){x.lineWidth=n*.22;x.beginPath();for(const o of[-n,0,n]){x.moveTo(o,n);x.lineTo(o+n,0);}x.stroke();}
+    else if(k==='wave'){x.lineWidth=Math.max(1,3*u);x.beginPath();for(let i=0;i<=n;i++){const y=n/2+Math.sin(i/n*Math.PI*2)*n*.22;i?x.lineTo(i,y):x.moveTo(i,y);}x.stroke();}
+    else if(k==='cross'){const w=Math.max(1,3*u);x.fillRect(n/2-w/2,n*.25,w,n*.5);x.fillRect(n*.25,n/2-w/2,n*.5,w);}
+    else if(k==='herring'){x.lineWidth=n*.14;x.beginPath();x.moveTo(0,n*.75);x.lineTo(n/2,n*.25);x.lineTo(n,n*.75);x.moveTo(0,n*1.75);x.lineTo(n/2,n*1.25);x.moveTo(0,-n*.25);x.lineTo(n/2,-n*.75);x.stroke();}
+    else if(k==='diamond'){x.beginPath();x.moveTo(n/2,0);x.lineTo(n,n/2);x.lineTo(n/2,n);x.lineTo(0,n/2);x.closePath();x.lineWidth=Math.max(1,2*u);x.stroke();}
+    else if(k==='paper'){const id=x.getImageData(0,0,n,n),d=id.data;let sd=12345;const rnd=()=>(sd=(sd*1103515245+12345)&0x7fffffff)/0x7fffffff;const cc=hexRgb(c1);
+      for(let i=0;i<d.length;i+=4){const a=rnd();if(a>.82){d[i]=cc[0];d[i+1]=cc[1];d[i+2]=cc[2];d[i+3]=Math.round((a-.82)/.18*120);}}x.putImageData(id,0,0);}
+    return t;}
+  const IMG=new Map();
+  function userImg(p){let im=IMG.get(p.url);if(im)return im.complete&&im.naturalWidth?im:null;im=new Image();IMG.set(p.url,im);
+    im.onload=()=>{S.layers.forEach(l=>{if(l.fx&&l.fx.po&&l.fx.po.pat===p.id)l.fx.po={...l.fx.po,_v:(l.fx.po._v||0)+1};});dirty();};im.src=p.url;return null;}
+  const pats=()=>(S.doc&&S.doc.pats)||[];
+  function find(id){if(!id)return null;const b=BUILT.find(x=>x[0]===id||x[1]===id);if(b)return{id:b[0],name:b[1],built:true};return pats().find(p=>p.id===id||p.name===id)||null;}
+  /* 給 styled() 和填滿用：r＝輸出像素／畫布像素 */
+  function paintOf(ctx,q,r){const P=find(q.pat||'dots');if(!P)return null;const sc=(q.scale||100)/100*r;let t;
+    if(P.built)t=tile(P.id,BASE*sc,q.c1||'#000000',q.c2||'transparent');else{const im=userImg(P);if(!im)return null;const w=Math.max(1,Math.round(im.naturalWidth*sc)),h=Math.max(1,Math.round(im.naturalHeight*sc));t=mk(w,h);t.getContext('2d').drawImage(im,0,0,w,h);}
+    const pat=ctx.createPattern(t,'repeat');if(q.angle)pat.setTransform(new DOMMatrix().rotate(q.angle));return pat;}
+  window.psPatPaint=paintOf;
+  FXD.po={on:false,pat:'dots',scale:100,angle:0,c1:'#000000',c2:'transparent',alpha:1,mode:'source-over'};
+  const PLIST=[];const refreshList=()=>{PLIST.length=0;BUILT.forEach(b=>PLIST.push([b[0],b[1]]));pats().forEach(p=>PLIST.push([p.id,'我的：'+p.name]));};refreshList();
+  FXUI.push(['po','圖樣覆蓋',[['pat','圖樣',PLIST],['c1','圖樣色（內建圖樣）'],['scale','大小（%）',10,800,1],['angle','角度',0,360,1],['mode','混合模式',BLENDS],['alpha','強度',0,100,100]]]);
+  const _fs=fxSection;fxSection=function(){refreshList();return _fs.apply(this,arguments);};
+  const _ss=setStyle;setStyle=function(l,name,on,params){if(name==='patternOverlay'||name==='po'){const o=fxGet(l,'po');o.on=on!==false;Object.assign(o,params||{});if(params&&params.pattern){const P=find(params.pattern);if(!P)throw new Error('沒有這個圖樣：'+params.pattern);o.pat=P.id;delete o.pattern;}return;}return _ss.apply(this,arguments);};
+  /* 定義圖樣：選取範圍的外框（看得到的合成畫面），沒有選取＝目前圖層 */
+  function define(name){let cv;if(S.selA){const m=selToCv(),b=alphaBox(m);if(!b)throw new Error('選取範圍是空的');const full=mk(S.doc.w,S.doc.h);renderDoc(full,1);cv=mk(b.w,b.h);const c=cv.getContext('2d');c.drawImage(full,-b.x,-b.y);c.globalCompositeOperation='destination-in';c.drawImage(m,-b.x,-b.y);}
+    else{const l=sel();if(!l||l.type!=='image')throw new Error('先圈一塊選取範圍，或選一個圖片圖層');cv=mk(Math.max(1,Math.round(l.w)),Math.max(1,Math.round(l.h)));cv.getContext('2d').drawImage(l.bmp,0,0,cv.width,cv.height);}
+    const k=Math.min(1,1024/Math.max(cv.width,cv.height));if(k<1){const c2=mk(Math.round(cv.width*k),Math.round(cv.height*k));c2.getContext('2d').drawImage(cv,0,0,c2.width,c2.height);cv=c2;}
+    const id='u'+Date.now().toString(36),nm=String(name||('圖樣 '+(pats().length+1))).slice(0,40);S.doc={...S.doc,pats:[...pats(),{id,name:nm,url:cv.toDataURL('image/png'),w:cv.width,h:cv.height}]};refreshList();S._lbl='定義圖樣';return{id,name:nm,w:cv.width,h:cv.height};}
+  function alphaBox(m){const w=m.width,h=m.height,d=m.getContext('2d').getImageData(0,0,w,h).data;let x0=w,y0=h,x1=-1,y1=-1;for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>8){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}return x1<0?null:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};}
+  async function fill(a){const P=find(a.pattern||'dots');if(!P)throw new Error('沒有這個圖樣：'+a.pattern);const q={pat:P.id,scale:+a.scale||100,angle:+a.angle||0,c1:a.c1||S.brush.color,c2:a.c2||(a.transparent===false?S.brush.color2:'transparent')};
+    if(!P.built){const im=userImg(P);if(!im)await new Promise(r=>{const i=IMG.get(P.url);i.addEventListener('load',r,{once:true});i.addEventListener('error',r,{once:true});});}
+    let l;if(a.newLayer!==false){const cv=mk(S.doc.w,S.doc.h);l=newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h,x:S.doc.w/2,y:S.doc.h/2,name:'圖樣 '+P.name});addAbove(l);S.sel=l.id;S.multi=[];}
+    else{l=pixelTarget(true);if(!l)throw new Error('這一層不能填');}
+    const k=l.bmp.width/l.w;editPixels(l,(c,cv)=>{const pp=paintOf(c,q,k);if(!pp)throw new Error('圖樣還沒讀好，再試一次');c.fillStyle=pp;c.fillRect(0,0,cv.width,cv.height);});S._lbl='填滿圖樣';return l.id;}
+  function remove(id){const P=find(id);if(!P||P.built)throw new Error('只能刪自己定義的圖樣');S.doc={...S.doc,pats:pats().filter(p=>p.id!==P.id)};refreshList();S._lbl='刪除圖樣';}
+  /* 介面：填滿圖樣對話框（縮圖格子） */
+  function ui(){refreshList();const st=Object.assign({pattern:'dots',scale:100,angle:0,c1:S.brush.color,c2:S.brush.color2,transparent:true,newLayer:true},JSON.parse(localStorage.getItem('raby_ps_pat')||'{}'));
+    const dl=document.createElement('dialog');dl.className='patDlg';dl.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;padding:16px;width:420px';
+    dl.innerHTML=`<h3 style="margin:0 0 10px">填滿圖樣</h3><div class="pg" style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;max-height:200px;overflow:auto"></div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin-top:10px">
+      <span>大小</span><input type="range" data-k="scale" min="10" max="800" value="${st.scale}"><span>角度</span><input type="range" data-k="angle" min="0" max="360" value="${st.angle}">
+      <span>顏色</span><span><input type="color" data-k="c1" value="${st.c1}"> 圖樣 <input type="color" data-k="c2" value="${st.c2}"> 底色 <label><input type="checkbox" data-k="transparent"${st.transparent?' checked':''}> 底透明</label></span>
+      <span>放在</span><label><input type="checkbox" data-k="newLayer"${st.newLayer?' checked':''}> 新圖層（不改原圖）</label></div>
+      <p style="font-size:11px;opacity:.7;margin:8px 0">${S.selA?'只會填在選取範圍裡。':''}內建圖樣用上面兩個顏色；自己定義的圖樣照原本的顏色。</p>
+      <div style="display:flex;gap:8px;justify-content:space-between"><button data-def>把${S.selA?'選取範圍':'這個圖層'}定義成圖樣</button><span><button data-x>取消</button> <button data-ok class="pri">填滿</button></span></div>`;
+    document.body.append(dl);const g=dl.querySelector('.pg');
+    const draw=()=>{g.innerHTML='';PLIST.forEach(([id,nm])=>{const c=document.createElement('canvas');c.width=c.height=52;c.title=nm;c.style.cssText='width:52px;height:52px;border-radius:8px;cursor:pointer;background:#fff;outline:'+(id===st.pattern?'2px solid var(--acc,#4da3ff)':'1px solid #555');
+      const x=c.getContext('2d');const pp=paintOf(x,{pat:id,scale:60,c1:st.c1,c2:st.transparent?'transparent':st.c2},1);if(pp){x.fillStyle=pp;x.fillRect(0,0,52,52);}c.onclick=()=>{st.pattern=id;draw();};
+      if(id[0]==='u')c.oncontextmenu=e=>{e.preventDefault();rabyConfirm('刪除圖樣「'+nm.replace('我的：','')+'」？').then(ok=>{if(ok){try{remove(id);commit();if(st.pattern===id)st.pattern='dots';draw();}catch(er){toast(er.message);}}});};g.append(c);});};
+    const rd=()=>dl.querySelectorAll('[data-k]').forEach(e=>{st[e.dataset.k]=e.type==='checkbox'?e.checked:e.type==='range'?+e.value:e.value;});
+    dl.addEventListener('input',()=>{rd();draw();});draw();setTimeout(draw,300);
+    dl.querySelector('[data-x]').onclick=()=>{dl.close();dl.remove();};
+    dl.querySelector('[data-def]').onclick=async()=>{const nm=await rabyAsk('圖樣名字',(S.selA?'選取':'圖層')+' 圖樣');if(nm==null)return;try{const r=define(nm);commit();st.pattern=r.id;draw();toast('已定義圖樣「'+r.name+'」（'+r.w+'×'+r.h+'）');}catch(e){toast(e.message);}};
+    dl.querySelector('[data-ok]').onclick=async()=>{rd();localStorage.setItem('raby_ps_pat',JSON.stringify(st));try{await fill(st);commit();buildLayers&&buildLayers();buildProps();toast('已填滿圖樣');}catch(e){toast(e.message);}dl.close();dl.remove();};
+    dl.addEventListener('keydown',e=>e.stopPropagation());dl.showModal();}
+  window.psPattern={ui,fill,define,remove,list:()=>PLIST.map(([id,name])=>({id,name}))};
+  /* 按鈕：選取工具區（有選取時）＋沒選圖層時的畫布區＋圖片圖層屬性 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');if(!P)return;const l=sel();if(l&&!['image'].includes(l.type))return;
+    const b=el('div','btns');b.append(uiBtn('填滿圖樣…',ui,'用圓點、條紋、格線等圖樣（或自己定義的）填滿，有選取範圍只填裡面'));P.append(el('h4','','圖樣'),b);};
+  reg('pattern.fill','填滿圖樣（有選取範圍只填裡面）','pattern（dots、stripes、grid、checker、diag、wave、cross、herring、diamond、paper 或自己定義的名字）, scale（%）, angle, c1, c2, transparent（底透明，預設 true）, newLayer（預設 true）',a=>fill(a||{}).then(id=>{commit();buildLayers&&buildLayers();buildProps();return id;}));
+  reg('pattern.define','把選取範圍（沒有就目前圖層）定義成圖樣','name',a=>define(a&&a.name));
+  reg('pattern.delete','刪除自己定義的圖樣','pattern（名字或 id）',a=>remove(a.pattern));
+  reg('pattern.list','列出圖樣','',()=>window.psPattern.list());
 })();
