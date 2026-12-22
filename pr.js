@@ -1474,3 +1474,33 @@ reg('sticker.list','列出可以用的貼圖','',()=>STICKERS.map(s=>({name:s[0]
   const _t=buildTL;buildTL=function(){_t.apply(this,arguments);for(const d of document.querySelectorAll('.clip')){const c=P.clips.find(k=>k.id===+d.dataset.id);if(!c||!(c.axf>0)||!prevOf(c))continue;const m=el('span','axfMark');m.title='聲音交叉淡化 '+c.axf+' 秒';m.style.cssText=`position:absolute;left:${-c.axf/2*P.pps}px;width:${c.axf*P.pps}px;top:0;bottom:0;pointer-events:none;background:linear-gradient(to top right,transparent 46%,rgba(255,220,90,.9) 48%,rgba(255,220,90,.9) 52%,transparent 54%),linear-gradient(to bottom right,transparent 46%,rgba(255,220,90,.9) 48%,rgba(255,220,90,.9) 52%,transparent 54%);z-index:3`;d.style.overflow='visible';d.append(m);}};
   window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl+Shift+D','聲音交叉淡化（選取片段兩端）']);
 })();
+/* v116 調整圖層（像 Premiere 的調整圖層）：一段放在上面軌道的「空白片段」，它的調色、LUT、特效、透明度、淡入淡出會套用到下面所有軌道畫好的畫面。
+   做法：素材是一張叫「調整圖層.png」的透明小圖（存檔、自動存檔、復原都跟一般圖片一樣），畫的時候不用那張圖，改拿「目前畫布」當來源，
+   用原本的 renderClip 畫回去（所以所有片段設定都能用）。在巢狀裡面不作用。 */
+const ADJ_NAME='調整圖層.png';
+const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name===ADJ_NAME;
+(function(){
+  let snap=null;
+  const _dv=drawVisual;drawVisual=function(c,sp){if(!isAdjClip(c))return _dv.apply(this,arguments);if(c.nest)return;
+    const W=cv.width,H=cv.height;if(!snap)snap=document.createElement('canvas');if(snap.width!==W||snap.height!==H){snap.width=W;snap.height=H;}
+    const s=snap.getContext('2d');s.clearRect(0,0,W,H);s.drawImage(cv,0,0);
+    const keep={fit:c.fit};c.fit='cover';try{renderClip(ctx,P.w,P.h,c,snap,W,H,P.t,sp);}finally{c.fit=keep.fit;}};
+  async function adjFile(){const c=document.createElement('canvas');c.width=16;c.height=9;const b=await new Promise(r=>c.toBlob(r,'image/png'));return new File([b],ADJ_NAME,{type:'image/png'});}
+  async function addAdj(a){a=a||{};const at=a.at!=null?numv(a.at,0,7200,P.t):P.t,end=total(),d=a.dur!=null?numv(a.dur,.2,7200,5):Math.max(1,(end>at+.5?end-at:5));
+    let m=P.media.find(x=>x.name===ADJ_NAME&&x.kind==='image'&&!x.missing);if(!m){await importMedia([await adjFile()]);m=P.media.filter(x=>x.name===ADJ_NAME&&x.kind==='image').pop();}if(!m)throw new Error('調整圖層做不出來');
+    const vs=TRACKS.filter(t=>t.kind==='v'&&!t.lock);const free=t=>!P.clips.some(c=>c.track===t.id&&!c.nest&&c.start<at+d-1e-3&&c.start+c.dur>at+1e-3);
+    /* 要在所有有東西的影片軌上面：從最上面那條有東西的軌道再往上找空的 */
+    const up=vTracksUp().map(t=>t.id),used=up.filter(id=>P.clips.some(c=>c.track===id&&!c.nest&&c.start<at+d&&c.start+c.dur>at));const top=used.length?Math.max(...used.map(id=>up.indexOf(id))):-1;
+    let tr=up.slice(top+1).map(id=>TRACKS.find(t=>t.id===id)).find(t=>t&&t.kind==='v'&&!t.lock&&free(t));if(!tr)tr=addTrack('v');
+    const c=mkClip(m,tr.id,at);c.dur=d;c.fit='cover';
+    if(a.lut)c.lut=a.lut;if(a.f)c.f={...c.f,...a.f};
+    P.clips.push(c);P.sel=c.id;P.noWelcome=true;commit();buildTL&&buildTL();buildProps&&buildProps();return c.id;}
+  window.addAdjLayer=addAdj;
+  reg('clip.adjustLayer','加調整圖層（這段時間下面所有軌道一起調色、套 LUT、加特效）','at（秒，預設播放頭）, dur（秒，預設到影片結尾）',a=>addAdj(a));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!isAdjClip(c))return;const B=$('#props'),h=B.querySelector('h4');if(h)h.textContent='調整圖層';const bn=$('#bNest');if(bn)bn.remove();
+    const t=el('p','','這一段會把「下面所有軌道」在這段時間的畫面一起調：用下面的調色、LUT、特效、透明度（透明度＝效果強度），淡入淡出也可以。拉長、移動就改變作用的時間。');t.style.cssText='color:var(--mut);font-size:12px;margin:2px 0 8px;line-height:1.5';
+    if(h)h.after(t);else B.prepend(t);};
+  const sh=$('#bSticker')||$('#bMarker');if(sh){const b=el('button',sh.className,'調整圖層');b.id='bAdjL';b.title='加調整圖層：這段時間下面所有軌道一起調色、套 LUT、加特效';b.onclick=()=>addAdj({}).catch(e=>toast(e.message));sh.after(b);}
+  /* 時間軸上顯示成「◐ 調整圖層」 */
+  const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);if(!isAdjClip(c))return;d.classList.add('adjL');if(d.firstChild&&d.firstChild.nodeType===3)d.firstChild.nodeValue='◐ 調整圖層';d.style.background='repeating-linear-gradient(135deg,#6b5bd6 0 8px,#5a4bc4 8px 16px)';});return r;};
+})();
