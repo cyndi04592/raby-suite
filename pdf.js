@@ -900,7 +900,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const ov=fitT?'':mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp'||m.k==='rst')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp'||m.k==='rst')||(it.orep&&it.orep.length)){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -1673,8 +1673,8 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
-  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.toc?{toc:x.toc}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,lab:i.lab||undefined,toc:i.toc||undefined,orep:i.orep&&i.orep.length?i.orep:undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,bg:A.bg&&A.bg.data?{...A.bg}:undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+  load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.lab?{lab:x.lab}:{}),...(x.toc?{toc:x.toc}:{}),...(x.orep?{orep:x.orep}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
     if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;if(s.data.bg&&s.data.bg.data){A.bg={...s.data.bg};setTimeout(()=>window.pdfBg&&pdfBg.sync(),0);}setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
@@ -3799,8 +3799,13 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       const rc=doc.res(d.get('Rect'));const R=Array.isArray(rc)?rc.map(v=>+doc.res(v)||0):[0,0,18,18];const irt=d.get('IRT');
       out.push({orig:true,i,kind:ON[s]||s,author:txtOf(doc.res(d.get('T'))),text:txtOf(doc.res(d.get('Contents'))),date:dOf(txtOf(doc.res(d.get('M')))),irt:irt&&irt.n!=null&&ref2i.has(irt.n)?ref2i.get(irt.n):null,
         box:{cx:(R[0]+R[2])/2,cy:(R[1]+R[3])/2,w:Math.max(8,Math.abs(R[2]-R[0])),h:Math.max(8,Math.abs(R[3]-R[1])),a:0}});});return out;}
-  function list(){const out=[];A.items.forEach((it,pi)=>{(it.marks||[]).forEach((m,mi)=>{if(!KN[m.k==='hl'?(m.type||'hl'):m.k])return;out.push({page:pi+1,id:it.id,mi,orig:false,kind:KN[m.k==='hl'?(m.type||'hl'):m.k],author:m.author||who(),text:textOfMark(m),date:m.ts?new Date(m.ts).toLocaleDateString('zh-TW'):'',box:boxOf(m)});});
-      origOf(it).forEach(o=>out.push({...o,page:pi+1,id:it.id}));});return out;}
+  const STN={Accepted:'已接受',Rejected:'已拒絕',Cancelled:'已取消',Completed:'已完成',None:'無'};
+  const dts=t=>t?new Date(t).toLocaleDateString('zh-TW'):'';
+  function list(){const out=[];A.items.forEach((it,pi)=>{(it.marks||[]).forEach((m,mi)=>{if(!KN[m.k==='hl'?(m.type||'hl'):m.k])return;const b=boxOf(m);out.push({page:pi+1,id:it.id,mi,orig:false,kind:KN[m.k==='hl'?(m.type||'hl'):m.k],author:m.author||who(),text:textOfMark(m),date:m.ts?new Date(m.ts).toLocaleDateString('zh-TW'):'',box:b,status:m.st&&m.st.s!=='None'?STN[m.st.s]:''});
+        (m.reps||[]).forEach((r,ri)=>out.push({page:pi+1,id:it.id,mi,rk:'rep',ri,orig:false,irt:-1,kind:'回覆',author:r.a||'',text:r.t||'',date:dts(r.ts),box:b}));});
+      const org=origOf(it).map(o=>({...o,page:pi+1,id:it.id}));(it.orep||[]).forEach((r,ri)=>{const par=org.find(o=>o.i===r.i&&o.irt==null)||org.find(o=>o.i===r.i);if(!par)return;if(r.s){par.status=STN[r.s]||'';return;}
+        let at=org.indexOf(par)+1;while(at<org.length&&org[at].irt===r.i)at++;org.splice(at,0,{page:pi+1,id:it.id,rk:'orep',ri,orig:false,irt:r.i,kind:'回覆',author:r.a||'',text:r.t||'',date:dts(r.ts),box:par.box});});
+      org.forEach(o=>out.push(o));});return out;}
   /* 自己加的留言記下時間（第一次出現在清單時） */
   const _cm=commit;commit=function(){A.items.forEach(it=>{if((it.marks||[]).some(m=>KN[m.k==='hl'?(m.type||'hl'):m.k]&&!m.ts)){it.marks=it.marks.map(m=>KN[m.k==='hl'?(m.type||'hl'):m.k]&&!m.ts?{...m,ts:Date.now(),author:m.author||who()||undefined}:m);}});const r=_cm.apply(this,arguments);if(P)draw();return r;};
   function flash(b){const pg=$('#edPage');if(!pg||!E.on)return;pg.querySelectorAll('.cmFlash').forEach(x=>x.remove());const s=E.scale||1,M=E.cssBase||[s,0,0,-s,0,0],X=M[0]*b.cx+M[2]*b.cy+M[4],Y=M[1]*b.cx+M[3]*b.cy+M[5],d=document.createElement('div');d.className='cmFlash';
@@ -3808,8 +3813,10 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     const sc=$('#edScroll');if(sc){const r=d.getBoundingClientRect(),R=sc.getBoundingClientRect();if(r.top<R.top+40||r.bottom>R.bottom-40)sc.scrollTop+=r.top-R.top-R.height/3;}setTimeout(()=>{d.style.opacity='0';},1600);setTimeout(()=>d.remove(),3000);}
   async function go(c){const i=A.items.findIndex(x=>x.id===c.id);if(i<0)return;if(!E.on||E.i!==i){if(E.on){E.i=i;await drawEditor(true);}else{openEditor(i);await new Promise(r=>setTimeout(r,60));for(let t=0;t<60&&(!E.res||E.i!==i);t++)await new Promise(r=>setTimeout(r,50));}}
     if(!c.orig){E.sel=c.mi;try{renderMarksDom();}catch(e){}}await new Promise(r=>setTimeout(r,30));flash(c.box);}
-  function edit(c,text){const it=A.items.find(x=>x.id===c.id);if(!it||c.orig)throw new Error('原本檔案裡的留言只能看，不能改');const m=it.marks[c.mi];if(!m)throw new Error('找不到這則留言');it.marks=it.marks.map((x,j)=>j===c.mi?{...x,text:String(text)}:x);commit();}
-  function remove(c){const it=A.items.find(x=>x.id===c.id);if(!it||c.orig)throw new Error('原本檔案裡的留言只能看（要拿掉原本的留言，匯出時勾「移除隱藏資訊」＋「連留言也拿掉」）');it.marks=it.marks.filter((x,j)=>j!==c.mi);commit();}
+  function edit(c,text){const it0=A.items.find(x=>x.id===c.id);if(it0&&c.rk==='rep'){it0.marks=it0.marks.map((x,j)=>j===c.mi?{...x,reps:x.reps.map((r,k)=>k===c.ri?{...r,t:String(text)}:r)}:x);commit();return;}
+    if(it0&&c.rk==='orep'){it0.orep=it0.orep.map((r,k)=>k===c.ri?{...r,t:String(text)}:r);commit();return;}const it=it0;if(!it||c.orig)throw new Error('原本檔案裡的留言只能看，不能改');const m=it.marks[c.mi];if(!m)throw new Error('找不到這則留言');it.marks=it.marks.map((x,j)=>j===c.mi?{...x,text:String(text)}:x);commit();}
+  function remove(c){const it0=A.items.find(x=>x.id===c.id);if(it0&&c.rk==='rep'){it0.marks=it0.marks.map((x,j)=>j===c.mi?{...x,reps:x.reps.filter((r,k)=>k!==c.ri)}:x);commit();return;}
+    if(it0&&c.rk==='orep'){it0.orep=it0.orep.filter((r,k)=>k!==c.ri);commit();return;}const it=it0;if(!it||c.orig)throw new Error('原本檔案裡的留言只能看（要拿掉原本的留言，匯出時勾「移除隱藏資訊」＋「連留言也拿掉」）');it.marks=it.marks.filter((x,j)=>j!==c.mi);commit();}
   const csvQ=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
   function csv(rows){return'\ufeff'+[['頁','種類','作者','時間','內容','來源'].map(csvQ).join(',')].concat(rows.map(c=>[c.page,c.kind,c.author,c.date,c.text,c.orig?'原本檔案':'自己加的'].map(csvQ).join(','))).join('\r\n');}
   async function summaryPdf(rows){const W=595.28,H=841.89,m=48,pages=[];let pg=null,y=0;const wOf=(t,s,o)=>{try{return layoutText(t,[],s,o||{}).width;}catch(e){return t.length*s*.6;}};
@@ -3831,10 +3838,13 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     if(!rows.length){const e=document.createElement('div');e.style.cssText='color:var(--mut,#999);padding:16px 4px;font-size:12px';e.textContent=all.length?'沒有符合的留言':'這份文件還沒有留言。在編輯畫面用螢光筆、便利貼、圖形、審閱章加留言。';box.append(e);}
     rows.forEach(c=>{if(c.page!==last){const h=document.createElement('div');h.textContent='第 '+c.page+' 頁';h.style.cssText='font-weight:600;font-size:12px;margin:8px 0 2px;color:var(--mut,#aaa)';box.append(h);last=c.page;}
       const d=document.createElement('div');d.className='cmI';d.style.cssText=`padding:6px 8px;margin:2px 0 2px ${c.irt!=null?16:0}px;border-radius:8px;background:var(--panel2,#2a2a2e);cursor:pointer;position:relative;font-size:12px`;
-      const t=document.createElement('div');t.style.cssText='color:var(--mut,#999);font-size:11px;display:flex;gap:6px';t.textContent=`${c.irt!=null?'↳ ':''}${c.kind}${c.author?'・'+c.author:''}${c.date?'・'+c.date:''}${c.orig?'・原本的':''}`;
+      const t=document.createElement('div');t.style.cssText='color:var(--mut,#999);font-size:11px;display:flex;gap:6px';t.textContent=`${c.irt!=null?'↳ ':''}${c.kind}${c.author?'・'+c.author:''}${c.date?'・'+c.date:''}${c.orig?'・原本的':''}`;if(c.status){const sb=document.createElement('b');sb.textContent=c.status;sb.style.cssText='color:'+(c.status==='已拒絕'||c.status==='已取消'?'#ff8a80':'#7ee2a8');t.append(sb);}
       const x=document.createElement('div');x.style.cssText='white-space:pre-wrap;word-break:break-word;margin-top:2px';x.textContent=c.text||'（沒有文字）';d.append(t,x);
       if(!c.orig){const del=document.createElement('button');del.textContent='✕';del.title='刪掉這則';del.style.cssText='position:absolute;right:4px;top:4px;font-size:10px;padding:0 5px';del.onclick=e=>{e.stopPropagation();remove(c);};d.append(del);d.title='點一下跳過去，點兩下改留言';
-        d.ondblclick=async()=>{const v=await rabyAsk('改留言',c.k==='rst'?'':(A.items.find(q=>q.id===c.id).marks[c.mi].text||''));if(v!=null){try{edit(c,v);}catch(e){toast(e.message);}}};}else d.title='原本檔案裡的留言（只能看）';
+        d.ondblclick=async()=>{const v=await rabyAsk(c.rk?'改回覆':'改留言',c.rk?c.text:c.k==='rst'?'':(A.items.find(q=>q.id===c.id).marks[c.mi].text||''));if(v!=null){try{edit(c,v);}catch(e){toast(e.message);}}};}else d.title='原本檔案裡的留言（只能看）';
+      if(c.irt==null&&window.pdfReply){const bar=document.createElement('div');bar.style.cssText='display:flex;gap:4px;margin-top:4px';const rb=document.createElement('button');rb.textContent='↩ 回覆';rb.style.cssText='font-size:11px;padding:1px 8px';
+        rb.onclick=async e=>{e.stopPropagation();const v=await rabyAsk('回覆這則留言','');if(v){try{pdfReply.reply(c,v);}catch(er){toast(er.message);}}};const sb=document.createElement('button');sb.textContent='狀態…';sb.style.cssText='font-size:11px;padding:1px 8px';
+        sb.onclick=async e=>{e.stopPropagation();const v=await rabyChoose('設定審閱狀態',[['Accepted','已接受'],['Rejected','已拒絕'],['Completed','已完成'],['Cancelled','已取消'],['None','清掉狀態']]);if(v){try{pdfReply.status(c,v);}catch(er){toast(er.message);}}};bar.append(rb,sb);d.append(bar);}
       d.onclick=()=>go(c);box.append(d);});}
   function ui(){if(P){P.remove();P=null;return;}P=document.createElement('div');P.className='cmPan';P.style.cssText='position:fixed;right:16px;top:96px;bottom:16px;width:320px;z-index:60;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;padding:10px;font-size:12px';
     P.innerHTML='<div style="display:flex;align-items:center;gap:6px"><b style="font-size:14px;flex:1">留言清單</b><span class="cmN" style="color:var(--mut,#999)"></span><button class="cmX">✕</button></div><input class="cmQ" placeholder="找留言文字、作者" style="margin:6px 0"><div style="display:flex;gap:4px"><select class="cmK" style="flex:1;min-width:0"></select><select class="cmA" style="flex:1;min-width:0"></select><select class="cmS" style="flex:1;min-width:0"><option value="">全部</option><option value="mine">自己加的</option><option value="orig">原本的</option></select></div><div class="cmL" style="flex:1;overflow:auto;margin:6px 0"></div><div style="display:flex;gap:6px"><button class="cmCsv" style="flex:1">匯出 Excel（CSV）</button><button class="cmPdf" style="flex:1">匯出摘要 PDF</button></div>';
@@ -4075,4 +4085,41 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   const C0=CMDS['export.pdf'];if(C0){const run0=C0.run;C0.params+='、sign（數位簽章：true 或 {id 或 name, reason, location, place:"none" 看不見／"last" 最後一頁右下／"first", page, rect:[x,y,w,h] pt 從左上}）、noDownload';C0.run=async a=>{if(!a||!a.sign)return run0(a);if(!A.items.length)throw new Error('還沒有加入任何檔案');
     const sg=a.sign===true?{}:{...a.sign};const{blob,msg}=await makeOutPDF({...a,sign:sg});if(!a.noDownload)download(blob,(a.name||$('#outName').value.trim()||'raby-pdf')+'-signed-'+stamp()+'.pdf');toast(msg);window.raby.lastResult={size:blob.size,signed:blob.signed};window.__pdfSigned=blob;return'nocommit';};}
   window.pdfDigiSign={createId,ids,signPDF,verifySigs,verifyAll,certInfo,panel,manageUI};
+})();
+/* v291 回覆留言＋審閱狀態（像閱讀器的「回覆」和「設定狀態：已接受／已拒絕／已完成／已取消」）：
+   自己加的留言：m.reps=[{a 作者,ts,t 文字}]、m.st={s,a,ts}（換新物件）。原本檔案裡的留言：item.orep=[{i（頁面 Annots 第幾個）,a,ts,t}] 或 {i,a,ts,s}（換新陣列，跟著復原、自動存檔）。
+   匯出：回覆＝/Text 註解 /IRT 指到那則留言、/RT /R，/F 28；狀態＝/Text /IRT /State /StateModel (Review)，/F 30（隱藏，閱讀器在留言旁邊顯示狀態）。
+   原本的留言用同一個檔案的複製器 mapRef 拿到它在新檔的編號（跟頁面 Annots 寫的是同一個）。 */
+(function(){
+  const who=()=>localStorage.getItem('raby_pdf_stampname')||'';
+  const ST=['Accepted','Rejected','Cancelled','Completed','None'],STN={Accepted:'已接受',Rejected:'已拒絕',Cancelled:'已取消',Completed:'已完成',None:'清掉狀態'};
+  const stOf=x=>{if(ST.includes(x))return x;const k=Object.keys(STN).find(k=>STN[k]===x||STN[k].includes(x)||(x&&STN[k].replace('已','')===x));if(k)return k;throw new Error('狀態要是：已接受、已拒絕、已完成、已取消、清掉狀態');};
+  let reply=function(c,text,o){o=o||{};if(c.irt!=null)throw new Error('請回覆原本那則留言（不是回覆的回覆）');const it=A.items.find(x=>x.id===c.id);if(!it)throw new Error('找不到這一頁');const r={a:o.author!=null?o.author:who(),ts:Date.now(),t:String(text||'')};if(!r.t.trim())throw new Error('回覆不能是空的');
+    if(c.orig){if(it.fit)throw new Error('這頁改了紙張大小，原本的留言匯出時會拿掉，不能回覆');it.orep=[...(it.orep||[]),{i:c.i,...r}];}else it.marks=it.marks.map((m,j)=>j===c.mi?{...m,reps:[...(m.reps||[]),r]}:m);commit();}
+  let status=function(c,s,o){o=o||{};s=stOf(s);if(c.irt!=null)throw new Error('請設定原本那則留言的狀態');const it=A.items.find(x=>x.id===c.id);if(!it)throw new Error('找不到這一頁');const v={a:o.author!=null?o.author:who(),ts:Date.now(),s};
+    if(c.orig){it.orep=[...(it.orep||[]).filter(r=>!(r.i===c.i&&r.s)),...(s==='None'?[]:[{i:c.i,...v}])];}else it.marks=it.marks.map((m,j)=>{if(j!==c.mi)return m;const n={...m};if(s==='None')delete n.st;else n.st=v;return n;});commit();}
+  const _rp=reply,_st=status,lab=t=>{try{const H=RABY_HIST.list(),h=H[RABY_HIST.cur()];if(h)h.label=t;window.rabyHist&&rabyHist.refresh();}catch(e){}};
+  reply=function(){_rp.apply(this,arguments);lab('回覆留言');};status=function(c,s){_st.apply(this,arguments);lab('留言狀態：'+(STN[stOf(s)]||''));};
+  window.pdfReply={reply:(...x)=>reply(...x),status:(...x)=>status(...x)};
+  /* 匯出 */
+  const CPS=new WeakMap();const _mc=makeCopier;makeCopier=function(W,doc){const c=_mc.apply(this,arguments);let m=CPS.get(W);if(!m){m=new Map();CPS.set(W,m);}m.set(doc,c);return c;};
+  const pad=n=>String(n).padStart(2,'0'),dt=t=>{const d=new Date(t||Date.now());return`(D:${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())})`;};
+  function rectOf(m){let x0,y0,x1,y1;if(m.k==='hl'&&m.rs&&m.rs.length){const r=m.rs[0];x0=r.cx-r.w/2;x1=r.cx+r.w/2;y0=r.cy-r.h/2;y1=r.cy+r.h/2;}
+    else if(m.k==='shp'||m.k==='msr'){const P=m.k==='shp'?[m.p0,m.p1]:m.pts;const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);x0=Math.min(...xs);x1=Math.max(...xs);y0=Math.min(...ys);y1=Math.max(...ys);}
+    else{x0=(m.cx||0)-(m.w||18)/2;x1=x0+(m.w||18);y0=(m.cy||0)-(m.h||18)/2;y1=y0+(m.h||18);}return[x0,y0,x1,y1].map(fx).join(' ');}
+  function subs(W,parent,rect,pageNum,reps,st){const out=[];for(const r of reps||[])out.push(W.add([`<< /Type /Annot /Subtype /Text /Rect [${rect}] /IRT ${parent} /RT /R /Name /Comment /F 28 /Open false /P ${pageNum} 0 R /M ${dt(r.ts)} /CreationDate ${dt(r.ts)}${r.a?' /T '+pdfText(r.a):''} /Contents ${pdfText(r.t||'')} >>`]));
+    if(st&&st.s&&st.s!=='None')out.push(W.add([`<< /Type /Annot /Subtype /Text /Rect [${rect}] /IRT ${parent} /State ${pdfText(st.s)} /StateModel (Review) /F 30 /P ${pageNum} 0 R /M ${dt(st.ts)}${st.a?' /T '+pdfText(st.a):''} /Contents ${pdfText((st.a||'')+' 設定狀態：'+(STN[st.s]||st.s))} >>`]));return out;}
+  const _ao=annotObjs;annotObjs=async function(W,it,pageNum){const mk=it.marks||[],sp=mk.filter(m=>(m.reps&&m.reps.length)||m.st);const hasO=it.orep&&it.orep.length;
+    if(!sp.length&&!hasO)return _ao.apply(this,arguments);
+    const rest=mk.filter(m=>!sp.includes(m)),out=rest.some(m=>['hl','note','fld','lnk','msr','shp','rst'].includes(m.k))?await _ao.call(this,W,{...it,marks:rest},pageNum):[];
+    for(const m of sp){const o=await _ao.call(this,W,{...it,marks:[m]},pageNum);out.push(...o);if(o.length)out.push(...subs(W,o[0]+' 0 R',rectOf(m),pageNum,m.reps,m.st));}
+    if(hasO&&it.src&&it.src.type==='pdf'&&!it.fit&&!(A.clean&&A.clean.on&&A.clean.comments)){const doc=it.src.page.doc,cp=(CPS.get(W)||new Map()).get(doc);let an=null;try{an=doc.res(it.src.page.dict.get('Annots'));}catch(e){}
+      if(cp&&Array.isArray(an)){const by=new Map();for(const r of it.orep){if(!by.has(r.i))by.set(r.i,[]);by.get(r.i).push(r);}
+        for(const[i,rs]of by){const ref=an[i];if(!(ref instanceof Ref))continue;const d=doc.res(ref);if(!(d instanceof Map))continue;const pr=cp.mapRef(ref);if(pr==='null')continue;const rc=doc.res(d.get('Rect'));const R=Array.isArray(rc)?rc.map(v=>fx(+doc.res(v)||0)).join(' '):'0 0 18 18';
+          out.push(...subs(W,pr,R,pageNum,rs.filter(r=>!r.s),rs.find(r=>r.s)));}}}
+    return out;};
+  /* 指令 */
+  const pick=a=>{const r=pdfComments.filtered(a),c=r[(+a.index||1)-1];if(!c)throw new Error('沒有這則留言（照 comments.list 的順序，從 1 算）');return c;};
+  reg('comments.reply','回覆一則留言（自己加的或原本檔案裡的都可以，匯出後閱讀器的留言清單看得到）','index（照 comments.list 順序，從 1 算；篩選參數同 comments.list）, text, author（不給＝審閱章名字）',a=>{const c=pick(a);reply(c,a.text,a);return{nocommit:true,result:{page:c.page,to:c.kind}};});
+  reg('comments.status','設定一則留言的審閱狀態','index, status（已接受／已拒絕／已完成／已取消／清掉狀態，或 Accepted、Rejected、Completed、Cancelled、None）, author',a=>{const c=pick(a);status(c,a.status,a);return{nocommit:true,result:{page:c.page,status:STN[stOf(a.status)]}};});
 })();
