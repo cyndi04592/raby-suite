@@ -3583,3 +3583,43 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   window.prFadeHandles={fade,lim};
   reg('clip.fade','設定片段的淡入淡出秒數（影像和聲音一起；時間軸上片段左上角、右上角的小圓點也可以拖）','clip 或 clips（id 陣列、"all"）, in（淡入秒數，0＝拿掉）, out（淡出秒數）；最多 10 秒，淡入＋淡出不超過片段長度',a=>{a=a||{};if(a.in==null&&a.out==null)throw new Error('要給 in 或 out');return{nocommit:true,result:fade(a)};});
 })();
+/* v364 看片版字樣（燒入時間碼、片段名稱、浮水印） */
+(()=>{const KEY='raby_pr_burn',POS=['tl','tc','tr','bl','bc','br'];
+  const DEF={on:false,tc:true,tcPos:'bl',name:false,namePos:'br',text:'',textPos:'tl',wm:'',wmOp:.18,size:3.2,bg:true,onlyExport:false,start:0};
+  let B;try{B={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')};}catch(e){B={...DEF};}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(B));}catch(e){}};
+  const tc=t=>{t=Math.max(0,t+(+B.start||0));const fps=Math.round((exporting&&exporting.fps0)||P.fps||30),f=Math.floor(t*fps+1e-6),ff=f%fps,s=Math.floor(f/fps),p=n=>String(n).padStart(2,'0');return p(Math.floor(s/3600))+':'+p(Math.floor(s/60)%60)+':'+p(s%60)+':'+p(ff);};
+  const nameAt=t=>{for(const tr of vTracksUp().reverse()){if(tr.hide)continue;const c=P.clips.find(c=>c.track===tr.id&&!c.nest&&c.kind!=='text'&&t>=c.start&&t<c.start+c.dur);if(c){const m=P.media.find(m=>m.id===c.mid);if(m)return m.label||m.name||'';}}return '';};
+  function paint(){if(!B.on)return;if(B.onlyExport&&!exporting)return;const x=cv.getContext('2d'),W=cv.width,H=cv.height,u=Math.min(W,H)/100,fs=Math.max(8,B.size*u),pad=fs*.6;
+    x.save();x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';
+    if(B.wm){x.save();x.translate(W/2,H/2);x.rotate(-Math.atan2(H,W)*.6);let s=Math.min(W,H)*.16;x.font=`900 ${s}px sans-serif`;const w=x.measureText(B.wm).width;if(w>Math.hypot(W,H)*.75){s*=Math.hypot(W,H)*.75/w;x.font=`900 ${s}px sans-serif`;}x.textAlign='center';x.textBaseline='middle';x.fillStyle=`rgba(255,255,255,${B.wmOp})`;x.strokeStyle=`rgba(0,0,0,${B.wmOp*.6})`;x.lineWidth=s*.03;x.strokeText(B.wm,0,0);x.fillText(B.wm,0,0);x.restore();}
+    const items=[];if(B.tc)items.push([B.tcPos,tc(P.t),true]);if(B.name){const n=nameAt(P.t);if(n)items.push([B.namePos,n]);}if(B.text)items.push([B.textPos,B.text]);
+    const by={};for(const it of items)(by[it[0]]=by[it[0]]||[]).push(it);
+    for(const pos in by){const L=by[pos],top=pos[0]==='t';L.forEach((it,k)=>{x.font=`${it[2]?'600':'500'} ${fs}px ${it[2]?'ui-monospace,Consolas,monospace':'sans-serif'}`;const w=x.measureText(it[1]).width,h=fs*1.45,
+      X=pos[1]==='l'?pad:pos[1]==='r'?W-pad-w-fs*.5:(W-w-fs*.5)/2,Y=top?pad+k*(h+fs*.25):H-pad-(L.length-k)*(h+fs*.25)+fs*.25;
+      if(B.bg){x.fillStyle='rgba(0,0,0,.6)';x.beginPath();x.roundRect?x.roundRect(X,Y,w+fs*.5,h,fs*.2):x.rect(X,Y,w+fs*.5,h);x.fill();}
+      x.fillStyle='#fff';x.textBaseline='middle';x.textAlign='left';x.fillText(it[1],X+fs*.25,Y+h/2);});}
+    x.restore();}
+  const _d=draw;draw=function(){const r=_d.apply(this,arguments);try{paint();}catch(e){}return r;};
+  function set(a){a=a||{};const map={on:'on',timecode:'tc',timecodePos:'tcPos',name:'name',namePos:'namePos',text:'text',textPos:'textPos',watermark:'wm',watermarkOpacity:'wmOp',size:'size',background:'bg',onlyExport:'onlyExport',start:'start'};
+    for(const k in a){const m=map[k];if(!m)throw new Error('不認得的設定：'+k);let v=a[k];if(/Pos$/.test(m)&&!POS.includes(v))throw new Error(k+' 要是 '+POS.join('/'));if(m==='wmOp')v=Math.max(.03,Math.min(1,+v>1?+v/100:+v));if(m==='size')v=Math.max(1,Math.min(10,+v));if(m==='start')v=+v||0;if(m==='text'||m==='wm')v=String(v??'');if(['on','tc','name','bg','onlyExport'].includes(m))v=!!v;B[m]=v;}
+    if(a.on===undefined&&Object.keys(a).length)B.on=true;save();draw.ok=false;draw();if(btn)btn.classList.toggle('on',B.on);return{...B};}
+  let btn=null,dlg=null;
+  function ui(){if(!dlg){dlg=document.createElement('dialog');dlg.className='burnDlg';dlg.innerHTML=`<h3>看片版字樣（給客戶看片用）</h3><p class="hint">勾了之後預覽和匯出的影片都會壓上這些字（不會改到片段）。適合寄給客戶挑片、標時間回饋。</p>
+<label><input type="checkbox" id="brOn"> 開啟</label><label><input type="checkbox" id="brTc"> 時間碼 時:分:秒:格 <select id="brTcPos"></select></label>
+<label>時間碼從 <input type="number" id="brStart" step="1" style="width:70px"> 秒開始算（例如 3600＝01:00:00:00）</label>
+<label><input type="checkbox" id="brName"> 片段名稱（最上面那段影片的檔名） <select id="brNamePos"></select></label>
+<label>自己的字 <input id="brText" placeholder="例：初剪 v2／客戶：霧光咖啡" style="width:200px"> <select id="brTextPos"></select></label>
+<label>中間大浮水印 <input id="brWm" placeholder="例：樣片 PROOF" style="width:160px"> 濃淡 <input type="range" id="brWmOp" min="5" max="60"></label>
+<label>字大小 <input type="range" id="brSize" min="1.5" max="7" step=".1"> <label><input type="checkbox" id="brBg"> 黑底</label></label>
+<label><input type="checkbox" id="brOnly"> 只在匯出時壓上（預覽不顯示）</label>
+<div style="text-align:right;margin-top:8px"><button id="brOk">好</button></div>`;document.body.append(dlg);
+      const PN={tl:'左上',tc:'上中',tr:'右上',bl:'左下',bc:'下中',br:'右下'};dlg.querySelectorAll('select').forEach(s=>{for(const p of POS){const o=document.createElement('option');o.value=p;o.textContent=PN[p];s.append(o);}});
+      const g=id=>dlg.querySelector('#'+id);const upd=()=>set({on:g('brOn').checked,timecode:g('brTc').checked,timecodePos:g('brTcPos').value,start:+g('brStart').value||0,name:g('brName').checked,namePos:g('brNamePos').value,text:g('brText').value,textPos:g('brTextPos').value,watermark:g('brWm').value,watermarkOpacity:+g('brWmOp').value/100,size:+g('brSize').value,background:g('brBg').checked,onlyExport:g('brOnly').checked});
+      dlg.addEventListener('input',upd);dlg.addEventListener('change',upd);g('brOk').onclick=()=>dlg.close();}
+    const g=id=>dlg.querySelector('#'+id);g('brOn').checked=B.on||true;g('brTc').checked=B.tc;g('brTcPos').value=B.tcPos;g('brStart').value=B.start;g('brName').checked=B.name;g('brNamePos').value=B.namePos;g('brText').value=B.text;g('brTextPos').value=B.textPos;g('brWm').value=B.wm;g('brWmOp').value=Math.round(B.wmOp*100);g('brSize').value=B.size;g('brBg').checked=B.bg;g('brOnly').checked=B.onlyExport;
+    set({on:true});dlg.showModal();}
+  const ref=$('#bGuides')||$('#bScopes');if(ref){btn=document.createElement('button');btn.className=ref.className.replace(/\bon\b/,'');btn.id='bBurn';btn.textContent='看片版字樣';btn.title='在預覽和匯出的影片壓上時間碼、片段名稱、浮水印（給客戶看片）';btn.onclick=ui;ref.after(btn);btn.classList.toggle('on',B.on);}
+  window.prBurnIn={set,get:()=>({...B}),tc,ui};
+  reg('view.burnIn','看片版字樣：在預覽和匯出的影片壓上時間碼、片段名稱、自己的字、中間大浮水印（設定記在這台電腦）','on, timecode, timecodePos, name, namePos, text, textPos（tl tc tr bl bc br）, watermark, watermarkOpacity（0-1）, size（短邊 %）, background, onlyExport, start（時間碼從幾秒開始）',a=>({nocommit:true,result:set(a)}));
+})();
