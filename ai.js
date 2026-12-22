@@ -3535,3 +3535,72 @@ var aiThread=(function(){
     if(r.n){S._lbl='美工刀';commit();toast('切成 '+r.pieces+' 塊');}else{render();if(d.pts.length>1)toast(r.skip?'開放路徑、複合路徑以外的形狀才切得開':'要整個劃過封閉形狀才切得開');}},true);
   window.aiKnife={cut};
 })();
+/* v337 尺寸標註工具（像向量軟體 2024 起的「尺寸工具」，給包裝、名片、印刷稿標尺寸，做法自己寫）：
+   工具 `dim`（Shift+D，左邊工具列線段後面）：從一點拖到另一點＝畫一條尺寸線（兩端延伸線＋箭頭或短斜線＋中間的數字）；起點、終點靠近物件的錨點、四角、中心（8 螢幕像素）會吸過去，Shift＝水平／垂直／45°。
+   數字照印刷解析度（`docPpi()`／目前畫板 ppi）換成 mm／cm／in／pt／px，跟著線的方向轉（不會倒過來）。做出來是群組（成員 `o.dim={p0,p1,off,u,dec,st,c,fs}`），改設定（指令 dim.set 或上方小條）會在同一個位置重畫。
+   「幫選取的物件標寬高」＝外框上面一條寬、右邊一條高。 */
+(function(){
+  const UN={mm:'mm',cm:'cm',in:'in',pt:'pt',px:'px'};
+  const P=Object.assign({u:'mm',dec:1,st:'arrow',c:'#e5007f',fs:0,off:0,ext:true},(()=>{try{return JSON.parse(localStorage.getItem('raby_ai_dim')||'{}');}catch(e){return{};}})());
+  const save=()=>{try{localStorage.setItem('raby_ai_dim',JSON.stringify(P));}catch(e){}};
+  const ppi=()=>{try{return boardPpi(curBoard());}catch(e){return docPpi();}};
+  function fmt(px,u,dec){const k=ppi(),v=u==='px'?px:u==='pt'?px*72/k:u==='in'?px/k:u==='cm'?px/k*2.54:px/k*25.4;return(+v.toFixed(dec)).toLocaleString('en-US',{minimumFractionDigits:dec,maximumFractionDigits:dec})+' '+UN[u];}
+  function build(p0,p1,o){o=Object.assign({},P,o||{});const dx=p1.x-p0.x,dy=p1.y-p0.y,L=Math.hypot(dx,dy);if(L<1)throw new Error('兩點太近了');
+    const ux=dx/L,uy=dy/L;let nx=uy,ny=-ux;/* 法線朝上（或朝左） */if(ny>0||(Math.abs(ny)<1e-9&&nx>0)){nx=-nx;ny=-ny;}
+    const base=Math.max(S.doc.w,S.doc.h),fs=o.fs>0?+o.fs:Math.max(10,Math.round(Math.min(base/50,L/5))),sw=Math.max(.6,fs/14),off=+o.off||0,ah=fs*.55,c=o.c;
+    const A={x:p0.x+nx*off,y:p0.y+ny*off},B={x:p1.x+nx*off,y:p1.y+ny*off},g=uid++,out=[];
+    const line=(subs,name,fill)=>{const q=newObj('path',{subs});q.fill={t:fill?'solid':'none',c,c2:'#ffffff',a:0};q.stroke={on:!fill,c,w:sw,dash:'',cap:'butt',join:'miter'};q.name=name+' '+q.id;q.g=g;return q;};
+    const subs=[{closed:false,nodes:[N(A.x,A.y),N(B.x,B.y)]}];
+    if(o.ext&&Math.abs(off)>.5){const e=Math.sign(off)*fs*.35;subs.push({closed:false,nodes:[N(p0.x+nx*fs*.15*Math.sign(off),p0.y+ny*fs*.15*Math.sign(off)),N(A.x+nx*e,A.y+ny*e)]},{closed:false,nodes:[N(p1.x+nx*fs*.15*Math.sign(off),p1.y+ny*fs*.15*Math.sign(off)),N(B.x+nx*e,B.y+ny*e)]});}
+    if(o.st==='tick'){const t=fs*.4,tx=(ux+nx)*.7071,ty=(uy+ny)*.7071;for(const Q of[A,B])subs.push({closed:false,nodes:[N(Q.x-tx*t,Q.y-ty*t),N(Q.x+tx*t,Q.y+ty*t)]});}
+    out.push(line(subs,'尺寸線',false));
+    if(o.st==='arrow'){const hw=ah*.38,tri=(Q,s)=>({closed:true,nodes:[N(Q.x,Q.y),N(Q.x+s*ux*ah+nx*hw,Q.y+s*uy*ah+ny*hw),N(Q.x+s*ux*ah-nx*hw,Q.y+s*uy*ah-ny*hw)]});out.push(line([tri(A,1),tri(B,-1)],'尺寸箭頭',true));}
+    let ang=Math.atan2(dy,dx)*180/Math.PI;if(ang>90)ang-=180;if(ang<=-90)ang+=180;
+    const ts=off<0?-1:1,cx=(A.x+B.x)/2+nx*fs*.75*ts,cy=(A.y+B.y)/2+ny*fs*.75*ts,txt=o.label!=null&&o.label!==''?String(o.label):fmt(L,o.u,o.dec);
+    const t=newObj('text',{x:cx,y:cy+fs*.35,text:txt,font:FONTS[0][1],size:fs,weight:'400',anchor:'middle'});t.fill={t:'solid',c,c2:'#ffffff',a:0};t.stroke.on=false;t.rot=Math.abs(ang)<.01?0:ang;t.name='尺寸 '+txt;t.g=g;out.push(t);
+    const meta={p0:{...p0},p1:{...p1},off,u:o.u,dec:o.dec,st:o.st,c,fs:o.fs,ext:o.ext,label:o.label||'',len:L};out.forEach(q=>q.dim=meta);return{objs:out,text:txt,len:L};}
+  function place(objs,at){if(at!=null&&at>=0)S.objs.splice(at,0,...objs);else S.objs.push(...objs);S.sel=objs.map(o=>o.id);return objs;}
+  /* 吸附點：路徑錨點、外框四角＋中心、各邊中點 */
+  function snapPts(){const out=[];for(const o of S.objs){if(!V(o)||o.dim||o.isMask)continue;if(o.type==='path')(o.subs||[]).forEach(s=>s.nodes.forEach(n=>out.push([n.x,n.y])));
+      try{const b=boxOf(o),cs=corners(b);cs.forEach(p=>out.push(p));for(let i=0;i<4;i++){const a=cs[i],q=cs[(i+1)%4];out.push([(a[0]+q[0])/2,(a[1]+q[1])/2]);}out.push([b.cx,b.cy]);}catch(e){}}return out;}
+  function snap(p,pts){const r=8/S.zoom;let best=null,bd=r;for(const q of pts){const d=Math.hypot(q[0]-p.x,q[1]-p.y);if(d<bd){bd=d;best=q;}}return best?{x:best[0],y:best[1],snapped:true}:p;}
+  function measureSel(objs,o){objs=objs&&objs.length?objs:selObjs().filter(q=>!q.dim);if(!objs.length)throw new Error('先選要標尺寸的物件');const b=aabb(objs),gap=Math.max(S.doc.w,S.doc.h)/45,res=[];
+    const w=build({x:b.x,y:b.y},{x:b.x+b.w,y:b.y},Object.assign({},o,{off:gap}));place(w.objs);res.push(w.text);
+    const h=build({x:b.x+b.w,y:b.y+b.h},{x:b.x+b.w,y:b.y},Object.assign({},o,{off:-gap}));place(h.objs);res.push(h.text);S.sel=[...w.objs,...h.objs].map(q=>q.id);return{width:w.text,height:h.text};}
+  function groupOf(o){return o.g?S.objs.filter(q=>q.g===o.g&&q.dim):[o];}
+  function reset(objs,o){const done=new Set(),res=[];for(const q of objs){if(!q.dim||done.has(q.g||q.id))continue;done.add(q.g||q.id);const mem=groupOf(q),at=S.objs.indexOf(mem[0]),m=q.dim,nx=Object.assign({},m,o||{});
+      S.objs=S.objs.filter(z=>!mem.includes(z));const r=build(m.p0,m.p1,nx);place(r.objs,Math.min(at,S.objs.length));res.push(r.text);}if(!res.length)throw new Error('選取的不是尺寸線');return res;}
+  /* 工具按鈕 */
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="lineg"]')||tb.querySelector('button[data-t="line"]'));if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 6v6M17 6v6M3 9h14M3 9l2.2-1.5M3 9l2.2 1.5M17 9l-2.2-1.5M17 9l-2.2 1.5"/><path d="M7.5 15.5h5" stroke-width="1.2"/></svg>';
+    b.dataset.t='dim';b.title='尺寸標註（Shift+D）';b.setAttribute('aria-label',b.title);b.append(el('i','kb','Shift+D'));b.onclick=()=>setTool('dim');after?after.after(b):tb.append(b);}
+  Object.assign(LABEL,{dim:'尺寸標註'});Object.assign(HINTS,{dim:'從一點拖到另一點標尺寸（會吸到物件的角、錨點、中心）；Shift＝水平／垂直／45°；上方小條改單位、樣式、離物件多遠'});
+  let bar=null;function showBar(){if(bar)bar.remove();bar=el('div','dimBar');bar.style.cssText='position:fixed;top:96px;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:12px;background:var(--panel,#222);border:1px solid var(--line,#444);font-size:12px';
+    const us=el('select');us.id='dimUnit';Object.keys(UN).forEach(k=>us.append(new Option(UN[k],k)));us.value=P.u;us.onchange=()=>{P.u=us.value;save();us.blur();applyBar();};
+    const ds=el('select');ds.id='dimDec';[0,1,2].forEach(k=>ds.append(new Option('小數 '+k,k)));ds.value=P.dec;ds.onchange=()=>{P.dec=+ds.value;save();ds.blur();applyBar();};
+    const ss=el('select');ss.id='dimStyle';[['arrow','箭頭'],['tick','斜線'],['none','只有線']].forEach(([v,t])=>ss.append(new Option(t,v)));ss.value=P.st;ss.onchange=()=>{P.st=ss.value;save();ss.blur();applyBar();};
+    const cc=el('input');cc.type='color';cc.id='dimColor';cc.value=P.c;cc.onchange=()=>{P.c=cc.value;save();applyBar();};
+    const mb=el('button');mb.id='dimMeasure';mb.textContent='幫選取的物件標寬高';mb.onclick=()=>{try{const r=measureSel(null,{});S._lbl='標寬高';commit();render();buildProps&&buildProps();toast('寬 '+r.width+'、高 '+r.height);}catch(e){toast(e.message);}};
+    const of=el('input');of.type='number';of.id='dimOff';of.style.width='56px';of.value=P.off;of.title='尺寸線離量的那兩點多遠（像素，正＝往上／左）';of.onchange=()=>{P.off=+of.value||0;save();of.blur();applyBar0({off:P.off});};
+    bar.append('單位',us,ds,ss,cc,'拉開',of,mb,el('span','hint','（'+ppi()+' ppi）'));document.body.append(bar);}
+  function applyBar0(x){const d=selObjs().filter(q=>q.dim);if(!d.length)return;try{reset(d,x);S._lbl='改尺寸線';commit();render();}catch(e){}}
+  function applyBar(){const d=selObjs().filter(q=>q.dim);if(!d.length)return;try{reset(d,{u:P.u,dec:P.dec,st:P.st,c:P.c});S._lbl='改尺寸線';commit();render();}catch(e){}}
+  const _st=setTool;setTool=function(t){_st.apply(this,arguments);if(t==='dim')showBar();else if(bar){bar.remove();bar=null;}};
+  let D=null;
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='dim'||e.button!==0||spaceDown||e.ctrlKey||e.metaKey)return;e.stopImmediatePropagation();svg.setPointerCapture(e.pointerId);
+    const pts=snapPts();D={pts,p0:snap(toDoc(e),pts),objs:[]};},true);
+  const endPt=(e)=>{let p=snap(toDoc(e),D.pts);if(e.shiftKey){const dx=p.x-D.p0.x,dy=p.y-D.p0.y,a=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*Math.PI/4,L=Math.hypot(dx,dy);p={x:D.p0.x+Math.cos(a)*L,y:D.p0.y+Math.sin(a)*L};}return p;};
+  svg.addEventListener('pointermove',e=>{if(!D)return;e.stopImmediatePropagation();const ids=new Set(D.objs.map(o=>o.id));S.objs=S.objs.filter(o=>!ids.has(o.id));const p=endPt(e);if(Math.hypot(p.x-D.p0.x,p.y-D.p0.y)<2/S.zoom){D.objs=[];render();return;}
+    D.p1=p;try{D.objs=place(build(D.p0,p,{}).objs);}catch(er){D.objs=[];}render();},true);
+  svg.addEventListener('pointerup',e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;if(!d.objs.length){render();return;}S._lbl='尺寸標註';commit();render();buildProps&&buildProps();},true);
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName))return;if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='D'||e.key==='d')&&!(ae&&ae.isContentEditable)){if(document.querySelector('#inlText')&&document.activeElement===document.querySelector('#inlText'))return;e.preventDefault();e.stopImmediatePropagation();setTool('dim');}},true);
+  const om=MENUS.find(m=>m[0]==='物件');if(om)om[1].push(null,['尺寸標註工具（標尺寸給印刷、包裝）','Shift+D',()=>setTool('dim')],['幫選取的物件標寬高','',()=>{try{const r=measureSel(null,{});S._lbl='標寬高';commit();render();buildProps&&buildProps();toast('寬 '+r.width+'、高 '+r.height);}catch(er){toast(er.message);}}]);
+  const ok=OKEYS;if(ok&&!ok.some(k=>k[1]==='尺寸線'))ok.unshift([o=>JSON.stringify(o.dim||null),'尺寸線']);
+  reg('dim.add','畫一條尺寸線（兩點之間的距離）','from [x,y]、to [x,y]（畫布座標）, offset（往上／左拉開幾像素）, unit（mm cm in pt px）, decimals, style（arrow tick none）, color, size（字級）, label（自己打的字，空白＝自動）, snap（true＝吸到物件的點）',a=>{if(!a||!a.from||!a.to)throw new Error('要給 from 和 to');let p0={x:+a.from[0],y:+a.from[1]},p1={x:+a.to[0],y:+a.to[1]};
+    if(a.snap){const pts=snapPts();p0=snap(p0,pts);p1=snap(p1,pts);}const o={};if(a.offset!=null)o.off=+a.offset;if(a.unit){if(!UN[a.unit])throw new Error('單位要是 mm、cm、in、pt、px');o.u=a.unit;}if(a.decimals!=null)o.dec=Math.max(0,Math.min(3,a.decimals|0));if(a.style)o.st=a.style;if(a.color)o.c=a.color;if(a.size)o.fs=+a.size;if(a.label!=null)o.label=a.label;
+    const r=build(p0,p1,o);place(r.objs);S._lbl='尺寸標註';return{text:r.text,length:+r.len.toFixed(2),ids:r.objs.map(q=>q.id)};});
+  reg('dim.measure','幫選取的物件標寬高（上面一條寬、右邊一條高）','objects（id 陣列，不給＝選取的）, unit, decimals, style, color',a=>{a=a||{};const objs=a.objects?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):null;const o={};if(a.unit)o.u=a.unit;if(a.decimals!=null)o.dec=a.decimals|0;if(a.style)o.st=a.style;if(a.color)o.c=a.color;const r=measureSel(objs,o);S._lbl='標寬高';return r;});
+  reg('dim.set','改選取的尺寸線（單位、小數、樣式、顏色、拉開距離、字）','objects, unit, decimals, style, color, offset, size, label',a=>{a=a||{};const objs=a.objects?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):selObjs();const o={};if(a.unit){if(!UN[a.unit])throw new Error('單位要是 mm、cm、in、pt、px');o.u=a.unit;}if(a.decimals!=null)o.dec=a.decimals|0;if(a.style)o.st=a.style;if(a.color)o.c=a.color;if(a.offset!=null)o.off=+a.offset;if(a.size!=null)o.fs=+a.size;if(a.label!=null)o.label=a.label;
+    const r=reset(objs,o);S._lbl='改尺寸線';return r;});
+  reg('dim.list','列出所有尺寸線','',()=>{const seen=new Set(),out=[];S.objs.forEach(o=>{if(!o.dim||seen.has(o.g))return;seen.add(o.g);const t=S.objs.find(q=>q.g===o.g&&q.type==='text');out.push({text:t&&t.text,length:+o.dim.len.toFixed(2),unit:o.dim.u});});return{nocommit:true,result:out};});
+  window.aiDim={build,measureSel,reset,fmt,snapPts};
+})();
