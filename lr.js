@@ -1255,3 +1255,45 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   const s=document.getElementById('bSync');if(s){const b=el('button','','配合曝光');b.id='bMatchExp';b.title='多選幾張後按：以目前這張為標準，把其他張的曝光調成一樣亮（Ctrl+Alt+Shift+M）';b.onclick=ui;s.after(b);}
   addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.altKey&&e.shiftKey&&e.key.toLowerCase()==='m'&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName)){e.preventDefault();ui();}});
 })();
+/* v171 顏色範圍遮罩（像 Lightroom 遮罩的「顏色範圍」）：在照片上點一個顏色（Shift 再點＝加一個顏色），跟這些顏色接近的地方就是遮罩範圍。
+   算法：geom（目前裁切）的照片縮到長邊 1600，Lab 距離（亮度權重 0.5）跟最近的挑選色比，amt（範圍 1-100）決定距離門檻，smoothstep 柔和邊緣；
+   結果存成筆刷遮罩（m.auto='color'，m.cr={cols:[[L,a,b]],amt}），所以之後一樣可以用筆刷補、擦、反轉、調滑桿。 */
+(function(){
+  const LIN=c=>{c/=255;return c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4);},f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  const LT=new Float32Array(256);for(let i=0;i<256;i++)LT[i]=LIN(i);
+  function lab(r,g,b){r=LT[r];g=LT[g];b=LT[b];const x=f((.4124*r+.3576*g+.1805*b)/.95047),y=f(.2126*r+.7152*g+.0722*b),z=f((.0193*r+.1192*g+.9505*b)/1.08883);return[116*y-16,500*(x-y),200*(y-z)];}
+  let SRC=null,SRCK='';
+  function srcOf(p){const k=p.id+'|'+JSON.stringify([p.s.asp,p.s.far,p.s.rot,p.s.flip,p.s.str,p.s.zoom,p.s.cx,p.s.cy,p.s.pv,p.s.ph]);if(SRC&&SRCK===k)return SRC;const g=geom(p,p.s,1600);const c=document.createElement('canvas');c.width=g.width;c.height=g.height;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(g,0,0);SRC={c,d:x.getImageData(0,0,c.width,c.height).data};SRCK=k;return SRC;}
+  function colAt(p,fx,fy){const S=srcOf(p),W=S.c.width,H=S.c.height,cx=Math.round(fx*(W-1)),cy=Math.round(fy*(H-1));let r=0,g=0,b=0,n=0;for(let y=cy-2;y<=cy+2;y++)for(let x=cx-2;x<=cx+2;x++){if(x<0||y<0||x>=W||y>=H)continue;const i=(y*W+x)*4;r+=S.d[i];g+=S.d[i+1];b+=S.d[i+2];n++;}return lab(r/n|0,g/n|0,b/n|0);}
+  function maskData(p,cr){const S=srcOf(p),W=S.c.width,H=S.c.height,k=512/Math.max(W,H),w=Math.max(8,Math.round(W*k)),h=Math.max(8,Math.round(H*k));
+    const big=document.createElement('canvas');big.width=W;big.height=H;const bx=big.getContext('2d'),id=bx.createImageData(W,H),D=id.data;const T=6+(cr.amt||30)*.55,T0=T*.45;
+    const cache=new Map();for(let i=0;i<D.length;i+=4){const key=(S.d[i]>>2)<<12|(S.d[i+1]>>2)<<6|(S.d[i+2]>>2);let v=cache.get(key);
+      if(v===undefined){const q=lab(S.d[i],S.d[i+1],S.d[i+2]);let best=1e9;for(const c of cr.cols){const dl=(q[0]-c[0])*.5,da=q[1]-c[1],db=q[2]-c[2];const d=Math.sqrt(dl*dl+da*da+db*db);if(d<best)best=d;}
+        const t=Math.max(0,Math.min(1,(T-best)/(T-T0)));v=Math.round(t*t*(3-2*t)*255);cache.set(key,v);}D[i]=D[i+1]=D[i+2]=255;D[i+3]=v;}
+    bx.putImageData(id,0,0);const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.filter='blur(0.6px)';x.drawImage(big,0,0,w,h);return c.toDataURL('image/png');}
+  function addColor(fx,fy,o){o=o||{};const p=need();const col=colAt(p,fx,fy);let mk=p.s.mk||[];let m=o.extend&&L.mkSel!=null&&mk[L.mkSel]&&mk[L.mkSel].cr?mk[L.mkSel]:null;
+    if(m){m.cr={...m.cr,cols:[...m.cr.cols,col].slice(-5)};}else{runCmd('mask.add',{type:'brush'});mk=p.s.mk;m=mk[mk.length-1];m.auto='color';m.cr={cols:[col],amt:o.amount!=null?+o.amount:30};m.name='顏色範圍 '+mk.filter(q=>q.auto==='color').length;
+      if(o.invert)m.inv=true;const a={};for(const key of ['exp','con','hi','sh','temp','tint','sat','clar'])if(o[key]!=null)a[key]=+o[key];m.a=a;}
+    m.data=maskData(p,m.cr);return{name:m.name,colors:m.cr.cols.length,amount:m.cr.amt};}
+  function setAmt(v){const p=need(),m=(p.s.mk||[])[L.mkSel];if(!m||!m.cr)throw new Error('先選一個顏色範圍遮罩');m.cr={...m.cr,amt:Math.max(1,Math.min(100,+v||30))};m.data=maskData(p,m.cr);return m.cr.amt;}
+  reg('mask.colorRange','顏色範圍遮罩：照片上跟某個顏色接近的地方（例如只調藍天、只調衣服、只調綠葉）','x, y（照片上的位置 0-1）, extend（true＝加到目前選的顏色範圍遮罩）, amount（範圍 1-100，預設 30）, invert, exp, con, hi, sh, temp, tint, sat, clar',a=>{
+    if(a.amount!=null&&a.x==null)return setAmt(a.amount);return addColor(+a.x,+a.y,a);});
+  // 在照片上點
+  let picking=false,ext=false;const v=$('#view');
+  addEventListener('pointerdown',e=>{if(!picking||!cur())return;const vr=v.getBoundingClientRect();if(e.clientX<vr.left||e.clientX>vr.right||e.clientY<vr.top||e.clientY>vr.bottom||(e.target.closest&&e.target.closest('button,input,select,#mkBox,.panel')))return;e.preventDefault();e.stopImmediatePropagation();const[fx,fy]=viewXY(e);
+    try{const r=addColor(fx,fy,{extend:ext||e.shiftKey});commit();window.__lr.buildMk();render();toast(r.colors>1?'已加入第 '+r.colors+' 個顏色':'已選出跟這個顏色接近的地方，用下面的滑桿調。Shift 點照片＝再加一個顏色');}catch(er){toast(er.message);}
+    if(!e.shiftKey){picking=false;ext=false;v.classList.remove('picking');}},true);
+  addEventListener('keydown',e=>{if(picking&&e.key==='Escape'){picking=false;v.classList.remove('picking');}});
+  function start(extend){if(!cur())return toast('請先加入照片');picking=true;ext=!!extend;v.classList.add('picking');toast(extend?'點照片上要再加進來的顏色':'點照片上想調的顏色（例如藍天、衣服、草地）；按住 Shift 可以連續點好幾個顏色');}
+  window.lrColorRange={start,addColor,setAmt};
+  const addRow=()=>{const box=document.getElementById('mkBox');if(!box)return;const row=box.querySelector('.mkAuto');if(row&&!row.querySelector('[data-auto=color]')){const b=document.createElement('button');b.textContent='＋ 顏色範圍';b.dataset.auto='color';b.title='點照片上一個顏色，跟它接近的地方都選進來（只調藍天、衣服、葉子）';b.onclick=()=>start(false);row.append(b);}
+    const p=cur(),m=p&&p.s.mk&&p.s.mk[L.mkSel];const old=box.querySelector('.crRow');if(!m||!m.cr){if(old)old.remove();return;}if(old&&old.dataset.k===String(L.mkSel))return;if(old)old.remove();
+    const r=document.createElement('div');r.className='crRow';r.dataset.k=String(L.mkSel);r.style.cssText='display:flex;align-items:center;gap:6px;margin:6px 0;flex-wrap:wrap';const lb=document.createElement('span');lb.textContent='顏色範圍寬窄';lb.style.fontSize='12px';
+    const s=document.createElement('input');s.type='range';s.min=1;s.max=100;s.value=m.cr.amt;s.style.flex='1';let tm=0;s.oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>{try{setAmt(+s.value);render();}catch(e){}},80);};s.onchange=()=>{try{setAmt(+s.value);commit();render();}catch(e){}};
+    const add=document.createElement('button');add.textContent='＋ 再挑一個顏色';add.onclick=()=>start(true);
+    const sw=document.createElement('span');sw.style.cssText='display:flex;gap:3px';m.cr.cols.forEach(c=>{const d=document.createElement('span');const y=(c[0]+16)/116,X=.95047*Math.pow(y+c[1]/500,3),Y=Math.pow(y,3),Z=1.08883*Math.pow(y-c[2]/200,3);const g=u=>Math.round(255*Math.max(0,Math.min(1,u<=.0031308?u*12.92:1.055*Math.pow(u,1/2.4)-.055)));
+      d.style.cssText=`width:14px;height:14px;border-radius:4px;border:1px solid #fff4;background:rgb(${g(3.2406*X-1.5372*Y-.4986*Z)},${g(-.9689*X+1.8758*Y+.0415*Z)},${g(.0557*X-.204*Y+1.057*Z)})`;sw.append(d);});
+    r.append(lb,sw,s,add);const anchor=box.querySelector('.mkAuto');(anchor||box.firstChild).after(r);};
+  const st=()=>{const box=document.getElementById('mkBox');if(!box)return setTimeout(st,300);new MutationObserver(()=>setTimeout(addRow)).observe(box,{childList:true,subtree:false});addRow();};st();
+  const _bm=window.__lr&&window.__lr.buildMk;if(_bm)window.__lr.buildMk=function(){const r=_bm.apply(this,arguments);setTimeout(addRow);return r;};
+})();
