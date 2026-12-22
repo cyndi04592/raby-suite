@@ -3014,3 +3014,44 @@ window.lrRedEye=(function(){
   const ref=document.getElementById('bFocus')||document.getElementById('bPano')||document.getElementById('bHdr');if(ref){const b=el('button','','放大照片');b.id='bEnlarge';b.title='把照片放大 1.5-4 倍存成新的一張（印大尺寸、裁切太多時用；是插值放大，不是 AI 生成細節）';b.onclick=ui;ref.after(b);}
   window.lrEnlarge={enlarge};
 })();
+
+/* v403 畫一條線拉正（像相片軟體裁切裡的「角度尺」）：上方「拉正」那列的「畫線」或裁切模式（R）裡按住 Ctrl 拖曳，沿著地平線、建築邊畫一條線，
+   放開就照那條線轉正（離水平近＝轉成水平，離垂直近＝轉成垂直）。改的是 s.str（拉正 ±15°），一步復原。 */
+(function(){
+  const NS='http://www.w3.org/2000/svg',ov=document.createElementNS(NS,'svg');ov.id='strOv';ov.style.cssText='position:fixed;display:none;z-index:45;cursor:crosshair;touch-action:none';
+  const ln=document.createElementNS(NS,'line'),ln2=document.createElementNS(NS,'line'),tx=document.createElementNS(NS,'text');
+  ln2.setAttribute('stroke','rgba(0,0,0,.55)');ln2.setAttribute('stroke-width','3.5');ln.setAttribute('stroke','#ffd400');ln.setAttribute('stroke-width','1.6');ln.setAttribute('stroke-dasharray','6 4');
+  tx.setAttribute('fill','#ffd400');tx.setAttribute('font-size','13');tx.setAttribute('paint-order','stroke');tx.setAttribute('stroke','#000');tx.setAttribute('stroke-width','3');
+  const tip=document.createElement('div');tip.style.cssText='position:fixed;display:none;z-index:46;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:4px 10px;border-radius:10px;pointer-events:none;white-space:nowrap';
+  tip.textContent='沿著應該是水平或垂直的線（地平線、牆邊、柱子）拖一條線；Esc 取消';ov.append(ln2,ln,tx);document.body.append(ov,tip);
+  let mode=false,drag=null;
+  const area=()=>{if(L.cropMode){const o=$('#cropOv');if(o&&o.style.display!=='none')return o.getBoundingClientRect();}const v=$('#view');return v?v.getBoundingClientRect():null;};
+  function show(r){ov.style.display='block';Object.assign(ov.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});ov.setAttribute('width',r.width);ov.setAttribute('height',r.height);
+    tip.style.display='block';tip.style.left=(r.left+r.width/2)+'px';tip.style.top=(r.top+8)+'px';tip.style.transform='translateX(-50%)';}
+  function hide(){ov.style.display='none';tip.style.display='none';[ln,ln2].forEach(e=>{e.setAttribute('x1',0);e.setAttribute('x2',0);e.setAttribute('y1',0);e.setAttribute('y2',0);});tx.textContent='';}
+  /* 線在畫面上的角度（度，y 往下）→ 要再轉幾度：離最近的水平／垂直差多少 */
+  function devOf(dx,dy){const a=Math.atan2(dy,dx)*180/Math.PI;let d=a-Math.round(a/90)*90;return{dev:d,axis:Math.abs(Math.round(a/90))%2?'v':'h'};}
+  function apply(x1,y1,x2,y2,W,H){const p=cur();if(!p)throw new Error('先選一張照片');const dx=(x2-x1)*W,dy=(y2-y1)*H;if(Math.hypot(dx,dy)<8)throw new Error('線太短了，拖長一點');
+    const {dev,axis}=devOf(dx,dy),old=p.s.str||0;let v=old-dev;const clipped=Math.abs(v)>15;v=Math.max(-15,Math.min(15,v));v=Math.round(v*10)/10;
+    p.s.str=v;geoKey='';commit();render();syncUI();return{straighten:v,before:old,lineAngle:Math.round(dev*100)/100,axis,clipped};}
+  function msg(r){toast(Math.abs(r.lineAngle)<.05?'這條線已經是'+(r.axis==='h'?'水平':'垂直')+'的了':('已照那條線轉成'+(r.axis==='h'?'水平':'垂直')+'：拉正 '+(r.straighten>0?'+':'')+r.straighten+'°'+(r.clipped?'（拉正最多 ±15°，還差一點）':'')));}
+  function start(){const p=cur();if(!p)return toast('先加入照片');if(L.pick&&window.stopPick)try{stopPick();}catch(_){}const r=area();if(!r||!r.width)return;mode=true;show(r);const b=$('#bStrLine');if(b)b.classList.add('pri');}
+  function stop(){mode=false;drag=null;hide();const b=$('#bStrLine');if(b)b.classList.remove('pri');}
+  function setLine(a,b,r){for(const e of [ln,ln2]){e.setAttribute('x1',a[0]);e.setAttribute('y1',a[1]);e.setAttribute('x2',b[0]);e.setAttribute('y2',b[1]);}
+    const {dev}=devOf(b[0]-a[0],b[1]-a[1]);tx.setAttribute('x',b[0]+8);tx.setAttribute('y',b[1]-8);tx.textContent=(dev>0?'+':'')+dev.toFixed(1)+'°';}
+  function begin(e,r,temp){drag={r,a:[e.clientX-r.left,e.clientY-r.top],temp};if(temp)show(r);setLine(drag.a,drag.a,r);ov.setPointerCapture&&ov.setPointerCapture(e.pointerId);}
+  ov.addEventListener('pointerdown',e=>{if(e.button||!mode)return;e.preventDefault();e.stopPropagation();begin(e,ov.getBoundingClientRect(),false);});
+  /* 裁切模式：按住 Ctrl 拖曳＝角度尺（不用先按按鈕）*/
+  addEventListener('pointerdown',e=>{if(e.button||mode||!L.cropMode||!(e.ctrlKey||e.metaKey))return;const r=area();if(!r||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
+    e.preventDefault();e.stopImmediatePropagation();begin(e,r,true);},true);
+  addEventListener('pointermove',e=>{if(!drag)return;e.preventDefault();setLine(drag.a,[e.clientX-drag.r.left,e.clientY-drag.r.top],drag.r);},true);
+  addEventListener('pointerup',e=>{if(!drag)return;const d=drag,b=[e.clientX-d.r.left,e.clientY-d.r.top];drag=null;const W=d.r.width,H=d.r.height;
+    try{const r=apply(d.a[0]/W,d.a[1]/H,b[0]/W,b[1]/H,W,H);msg(r);stop();}catch(er){toast(er.message);if(d.temp)hide();else setLine([0,0],[0,0],d.r);}},true);
+  addEventListener('keydown',e=>{if(mode&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stop();}},true);
+  const lab=[...document.querySelectorAll('#panel label,.srow label,label')].find(x=>x.textContent==='拉正');const row=lab&&lab.parentElement;
+  if(row){const b=el('button','','畫線');b.id='bStrLine';b.title='沿著地平線或牆邊在照片上畫一條線，照那條線轉正（裁切模式裡按住 Ctrl 拖曳也可以）';b.style.marginLeft='4px';b.onclick=()=>mode?stop():start();row.append(b);}
+  reg('crop.straightenLine','照一條線拉正：給畫面上的兩點（照片畫面的 0-1），這條線會被轉成水平或垂直（看它比較接近哪個）','x1, y1, x2, y2（目前畫面上照片範圍的 0-1）',a=>{const r=area();if(!r||!r.width)throw new Error('先選一張照片');
+    const v=[a.x1,a.y1,a.x2,a.y2].map(Number);if(v.some(x=>!isFinite(x)))throw new Error('x1、y1、x2、y2 要是數字');return apply(v[0],v[1],v[2],v[3],r.width,r.height);});
+  reg('crop.straightenTool','打開或關掉「畫線拉正」','on',a=>{const on=a&&a.on!=null?!!a.on:!mode;on?start():stop();return{on:mode};});
+  window.lrStraightenLine={apply,start,stop,devOf};
+})();
