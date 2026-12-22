@@ -900,7 +900,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const ov=fitT?'':mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp')){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -2941,4 +2941,62 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     it.marks=[...(it.marks||[]),m];commit();if(E.on&&E.i===i)renderMarksDom();const r=value(m);return{value:+r.v.toFixed(4),unit:r.u+(r.sq?'²':''),label:label(m)};});
   reg('measure.scale','設定測量的比例尺','scale（例如 100＝1:100）, unit（mm、cm、m、km、in、ft）',a=>{const r=setScale(a.scale!=null?+a.scale:A.msr.r,a.unit||A.msr.u);return{nocommit:true,result:r};});
   reg('measure.list','列出量過的結果','',()=>{const out=[];A.items.forEach((it,i)=>(it.marks||[]).forEach(m=>{if(m.k==='msr'){const r=value(m);out.push({page:i+1,type:m.t,value:+r.v.toFixed(4),unit:r.u+(r.sq?'²':''),label:label(m)});}}));return{nocommit:true,result:out};});
+})();
+/* v183 標註圖形（像 Acrobat 留言工具的矩形、橢圓、直線、箭頭）：編輯畫面「圖形」模式，先選種類，在頁面上拖一下畫出來。
+   記號 {k:'shp',t:'rect'|'ellipse'|'line'|'arrow',p0,p1（頁面 pt），color,w（線粗 pt）,text（留言）}；點圖形＝選取，點兩下＝寫留言，Delete 刪，Shift＝正方／正圓／45°。
+   匯出成真的 PDF 註解（Square／Circle／Line，箭頭用 /LE /OpenArrow，含 AP 外觀、/Contents 留言），Acrobat 的留言清單看得到、可以回覆。 */
+(function(){
+  const NAMES={rect:'矩形',ellipse:'橢圓',line:'直線',arrow:'箭頭'};E.shpT=E.shpT||'rect';E.shpC=E.shpC||'#e11d48';E.shpW=E.shpW||2;
+  const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  function svgOf(){const ov=$('#edOv');let s=ov.querySelector('svg.shpSvg');if(!s){s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','shpSvg');s.style.cssText='position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:3';ov.append(s);}
+    const pg=$('#edPage');s.setAttribute('width',pg.clientWidth);s.setAttribute('height',pg.clientHeight);return s;}
+  function headV(a,b,L){const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),s=.45;return[[b[0]-L*Math.cos(ang-s),b[1]-L*Math.sin(ang-s)],[b[0]-L*Math.cos(ang+s),b[1]-L*Math.sin(ang+s)]];}
+  function shape(m,idx){const a=toView(m.p0[0],m.p0[1]),b=toView(m.p1[0],m.p1[1]),k=E.cssBase?Math.hypot(E.cssBase[0],E.cssBase[1]):1,w=Math.max(1,(m.w||2)*k),c=m.color||'#e11d48',sel=idx===E.sel;
+    const pe=idx==null?'':` data-si="${idx}" style="pointer-events:${m.t==='rect'||m.t==='ellipse'?'visibleStroke':'stroke'};cursor:pointer"`,hit=idx==null?'':` stroke-width="${Math.max(w,10)}"`;
+    const x=Math.min(a[0],b[0]),y=Math.min(a[1],b[1]),W=Math.abs(b[0]-a[0]),H=Math.abs(b[1]-a[1]);let g='';
+    const sty=`fill="none" stroke="${c}" stroke-width="${w}"${sel?' stroke-dasharray="6 3"':''}`;
+    if(m.t==='rect')g=`<rect x="${x}" y="${y}" width="${W}" height="${H}" ${sty}/>`+(idx!=null?`<rect x="${x}" y="${y}" width="${W}" height="${H}" fill="none" stroke="transparent"${hit}${pe}/>`:'');
+    else if(m.t==='ellipse')g=`<ellipse cx="${x+W/2}" cy="${y+H/2}" rx="${W/2}" ry="${H/2}" ${sty}/>`+(idx!=null?`<ellipse cx="${x+W/2}" cy="${y+H/2}" rx="${W/2}" ry="${H/2}" fill="none" stroke="transparent"${hit}${pe}/>`:'');
+    else{g=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" ${sty} stroke-linecap="round"/>`;if(m.t==='arrow'){const h=headV(a,b,Math.max(9,w*4));g+=`<polyline points="${h[0].join(',')} ${b.join(',')} ${h[1].join(',')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;}
+      if(idx!=null)g+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="transparent"${hit}${pe}/>`;}
+    if(m.text){g+=`<text x="${Math.max(a[0],b[0])+4}" y="${Math.min(a[1],b[1])-4}" font-size="11" fill="${c}" paint-order="stroke" stroke="#fff" stroke-width="3">💬 ${esc(m.text.slice(0,24))}${m.text.length>24?'…':''}</text>`;}return g;}
+  function drawShp(){const it=A.items[E.i];if(!it||!E.cssBase||!$('#edOv'))return;const s=svgOf();let h='';(it.marks||[]).forEach((m,i)=>{if(m.k==='shp')h+=shape(m,i);});if(E.shpDraft)h+=shape(E.shpDraft,null);s.innerHTML=h;
+    s.querySelectorAll('[data-si]').forEach(n=>{const i=+n.dataset.si;n.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();
+      const now=performance.now(),lc=E.shpLast;E.shpLast={t:now,i};if(lc&&lc.i===i&&now-lc.t<450){comment(i);return;}E.sel=i;renderMarksDom();});});}
+  async function comment(i){const it=A.items[E.i],m=it&&it.marks[i];if(!m)return;const v=await rabyAsk('這個圖形的留言（會跟著 PDF 註解，Acrobat 的留言清單看得到；空白＝不留言）',m.text||'');if(v==null)return;
+    setMarks(it.marks.map((x,j)=>j===i?{...x,text:String(v).trim()||undefined}:x));commit();renderMarksDom();}
+  const _rm=renderMarksDom;renderMarksDom=function(){_rm.apply(this,arguments);drawShp();};
+  const inPage=e=>{const pg=$('#edPage');return pg&&e.target instanceof Node&&pg.contains(e.target)&&E.on;};
+  const cons=(t,a,p)=>{let dx=p[0]-a[0],dy=p[1]-a[1];if(t==='rect'||t==='ellipse'){const L=Math.max(Math.abs(dx),Math.abs(dy));return[a[0]+Math.sign(dx||1)*L,a[1]+Math.sign(dy||1)*L];}
+    const L=Math.hypot(dx,dy),ang=Math.round(Math.atan2(dy,dx)/(Math.PI/4))*(Math.PI/4);return[a[0]+L*Math.cos(ang),a[1]+L*Math.sin(ang)];};
+  window.addEventListener('pointerdown',e=>{if(E.mode!=='shp'||e.button!==0||!inPage(e)||!E.cssBase)return;if(e.target.closest('[data-si],.mkm,#edPop,.mk'))return;e.preventDefault();e.stopImmediatePropagation();
+    const p0=toPage(e);E.sel=-1;E.shpDraft={k:'shp',t:E.shpT,p0,p1:p0,color:E.shpC,w:E.shpW};drawShp();
+    const mv=ev=>{let p=toPage(ev);if(ev.shiftKey)p=cons(E.shpT,p0,p);E.shpDraft.p1=p;drawShp();};
+    const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);const D=E.shpDraft;E.shpDraft=null;if(!D)return;const a=toView(D.p0[0],D.p0[1]),b=toView(D.p1[0],D.p1[1]);
+      if(Math.hypot(b[0]-a[0],b[1]-a[1])<6){drawShp();return;}add(E.i,D);};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  function add(i,D){const it=A.items[i],m={k:'shp',t:D.t,p0:D.p0.map(v=>+v.toFixed(2)),p1:D.p1.map(v=>+v.toFixed(2)),color:D.color||'#e11d48',w:+D.w||2};if(D.text)m.text=D.text;
+    if(E.on&&i===E.i){setMarks([...(it.marks||[]),m]);E.sel=it.marks.length-1;}else it.marks=[...(it.marks||[]),m];commit();if(E.on&&E.i===i)renderMarksDom();return m;}
+  async function pick(){const v=await rabyChoose('要畫什麼？（拖一下畫出來，Shift＝正方／正圓／45°；點兩下圖形可以寫留言）',[['rect','矩形','框起來'],['ellipse','橢圓','圈起來'],['arrow','箭頭','指給對方看'],['line','直線','劃線'],['color','顏色和粗細…',`目前 ${E.shpC}、${E.shpW} pt`]],{def:['rect','ellipse','arrow','line'].indexOf(E.shpT)});
+    if(v==='color'){const c=await rabyChoose('顏色',[['#e11d48','紅'],['#f59e0b','橘'],['#16a34a','綠'],['#2563eb','藍'],['#111111','黑']]);if(c)E.shpC=c;const w=await rabyChoose('粗細',[['1','細 1 pt'],['2','一般 2 pt'],['4','粗 4 pt']]);if(w)E.shpW=+w;return pick();}
+    if(!v)return false;E.shpT=v;setMode('shp');return true;}
+  const tools=$('#edTools'),ref=tools&&tools.querySelector('[data-mode="msr"]');if(tools){const b=document.createElement('button');b.dataset.mode='shp';b.title='畫矩形、橢圓、箭頭、直線（會變成 PDF 留言註解）';b.textContent='圖形';b.onclick=()=>pick();if(ref)ref.after(b);else tools.append(b);}
+  const _sm=setMode;setMode=async function(m){if(m!=='shp')E.shpDraft=null;const r=await _sm.apply(this,arguments);if(m==='shp'&&$('#edHint'))$('#edHint').textContent=`畫${NAMES[E.shpT]}：在頁面上拖一下。Shift＝正方／正圓／45°。點圖形選取、點兩下寫留言、Delete 刪除。`;return r;};
+  /* 匯出 */
+  const _ao=annotObjs;annotObjs=async function(W,it,pageNum){const out=await _ao.apply(this,arguments);
+    for(const m of it.marks||[]){if(m.k!=='shp')continue;const c=cssRgb(m.color||'#e11d48').map(fx).join(' '),w=+m.w||2,a=m.p0,b=m.p1,pad=w/2+(m.t==='arrow'?w*4+2:1);
+      const x0=Math.min(a[0],b[0])-pad,y0=Math.min(a[1],b[1])-pad,x1=Math.max(a[0],b[0])+pad,y1=Math.max(a[1],b[1])+pad;let ap=`q ${c} RG ${fx(w)} w 1 J 1 j\n`;
+      if(m.t==='rect')ap+=`${fx(Math.min(a[0],b[0]))} ${fx(Math.min(a[1],b[1]))} ${fx(Math.abs(b[0]-a[0]))} ${fx(Math.abs(b[1]-a[1]))} re S\n`;
+      else if(m.t==='ellipse'){const cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2,rx=Math.abs(b[0]-a[0])/2,ry=Math.abs(b[1]-a[1])/2,K=.5523;ap+=`${fx(cx+rx)} ${fx(cy)} m ${fx(cx+rx)} ${fx(cy+ry*K)} ${fx(cx+rx*K)} ${fx(cy+ry)} ${fx(cx)} ${fx(cy+ry)} c ${fx(cx-rx*K)} ${fx(cy+ry)} ${fx(cx-rx)} ${fx(cy+ry*K)} ${fx(cx-rx)} ${fx(cy)} c ${fx(cx-rx)} ${fx(cy-ry*K)} ${fx(cx-rx*K)} ${fx(cy-ry)} ${fx(cx)} ${fx(cy-ry)} c ${fx(cx+rx*K)} ${fx(cy-ry)} ${fx(cx+rx)} ${fx(cy-ry*K)} ${fx(cx+rx)} ${fx(cy)} c S\n`;}
+      else{ap+=`${fx(a[0])} ${fx(a[1])} m ${fx(b[0])} ${fx(b[1])} l S\n`;if(m.t==='arrow'){const h=headV(a,b,Math.max(6,w*4));ap+=`${fx(h[0][0])} ${fx(h[0][1])} m ${fx(b[0])} ${fx(b[1])} l ${fx(h[1][0])} ${fx(h[1][1])} l S\n`;}}
+      ap+='Q\n';const st=W.stream(`/Type /XObject /Subtype /Form /BBox [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}]`,enc(ap));
+      const common=`/Rect [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /C [${c}] /BS << /W ${fx(w)} >> /F 4 /P ${pageNum} 0 R /M ${pdfDate()} /T ${pdfText('Raby')}${m.text?' /Contents '+pdfText(m.text):''} /AP << /N ${st} 0 R >>`;let d;
+      if(m.t==='rect')d=`<< /Type /Annot /Subtype /Square ${common} >>`;else if(m.t==='ellipse')d=`<< /Type /Annot /Subtype /Circle ${common} >>`;
+      else d=`<< /Type /Annot /Subtype /Line /L [${fx(a[0])} ${fx(a[1])} ${fx(b[0])} ${fx(b[1])}] /LE [/None /${m.t==='arrow'?'OpenArrow':'None'}] ${common} >>`;out.push(W.add([d]));}
+    return out;};
+  if(typeof fitMarks==='function'){const _fm=fitMarks;fitMarks=function(marks,M){const r=_fm.apply(this,arguments),[s,,,,ox,oy]=M;return r.map(o=>o.k==='shp'?{...o,p0:[o.p0[0]*s+ox,o.p0[1]*s+oy],p1:[o.p1[0]*s+ox,o.p1[1]*s+oy],w:(o.w||2)*s}:o);};}
+  window.pdfShapes={add,NAMES};
+  reg('shape.add','在頁面上畫標註圖形（矩形、橢圓、直線、箭頭，會變成 PDF 留言註解）','page（第幾頁）, type（rect、ellipse、line、arrow）, from（[x,y] pt，從頁面左上角）, to（[x,y]）, color（#色碼）, width（線粗 pt）, text（留言）',a=>{const i=a.page?(+a.page-1):(E.i||0),it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');
+    const t=a.type||'rect';if(!NAMES[t])throw new Error('type 只能是 rect、ellipse、line、arrow');const f=(a.from||[]).map(Number),to=(a.to||[]).map(Number);if(f.length<2||to.length<2||[...f,...to].some(v=>!isFinite(v)))throw new Error('from、to 要是 [x,y]');
+    const[,PH]=itemSize(it);const m=add(i,{t,p0:[f[0],PH-f[1]],p1:[to[0],PH-to[1]],color:a.color||'#e11d48',w:a.width||2,text:a.text});return{page:i+1,type:t};});
+  reg('shape.list','列出頁面上的標註圖形','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach(m=>{if(m.k==='shp')out.push({page:i+1,type:m.t,from:[m.p0[0],PH-m.p0[1]],to:[m.p1[0],PH-m.p1[1]],color:m.color,text:m.text||''});});});return{nocommit:true,result:out};});
 })();
