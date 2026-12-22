@@ -2921,3 +2921,38 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   reg('edit.overwrite','三點剪輯：覆蓋（蓋掉播放頭後面那一段）','media, in, out, at, track',a=>({nocommit:true,result:edit('overwrite',a)}));
   window.prSource={open,close,edit,io,SM};
 })();
+/* v293 提取／挖空（像專業剪輯軟體的 Extract ' 和 Lift ;）＋對應畫面：
+   用入點出點（I／O，P.io）圍一段：挖空＝所有沒鎖的軌道把那段拿掉、留空白；提取＝拿掉之後後面全部往前補（標記也跟著移）。
+   跨過範圍的片段用 clip.split 切開（關鍵影格跟著平移），整段在範圍裡的刪掉；巢狀、變速曲線、音樂自動配長度的片段跨過邊界時不切（會提示）。
+   影片 1 本來就會自動靠攏，所以挖空在影片 1 上看起來跟提取一樣（會提示）。
+   對應畫面：選了片段，在來源監看打開它的素材、跳到播放頭那一格（可以接著設入出點、用三點剪輯放回去）。 */
+(function(){
+  const EPS=.02;
+  function range(o){o=o||{};let a=o.in!=null?+o.in:P.io?P.io.a:null,b=o.out!=null?+o.out:P.io?P.io.b:null;if(a==null||b==null||!(b-a>.04))throw new Error('先用 I（入點）和 O（出點）在時間軸上圍出要拿掉的那段');return[Math.max(0,a),b];}
+  function remove(mode,o){const[a,b]=range(o),len=b-a,skipped=[];let cut=0,del=0;
+    const top=()=>P.clips.filter(c=>!c.nest&&!trackLocked(c));
+    for(const t of[a,b])for(const c of top()){if(!(t>c.start+EPS&&t<c.start+c.dur-EPS))continue;if(c.kind==='nest'||c.ramp||c.remix){skipped.push(c);continue;}CMDS['clip.split'].run({clip:c.id,at:t});cut++;}
+    const sk=new Set(skipped.map(c=>c.id)),gone=new Set();for(const c of top()){if(sk.has(c.id))continue;if(c.start>=a-EPS&&c.start+c.dur<=b+EPS){gone.add(c.id);del++;}}
+    P.clips=P.clips.filter(c=>!gone.has(c.id)&&!(c.nest&&gone.has(c.nest)));
+    let moved=0;if(mode==='extract'){for(const c of top()){if(sk.has(c.id))continue;if(c.start>=b-EPS){c.start=Math.max(0,c.start-len);moved++;}}if(Array.isArray(P.markers))P.markers=P.markers.filter(m=>!(m.t>a+EPS&&m.t<b-EPS)).map(m=>m.t>=b-EPS?{...m,t:m.t-len}:m);}
+    const locked=TRACKS.filter(t=>t.lock).map(t=>t.id);P.sel=null;P.io=null;P.t=a;P._lbl=mode==='extract'?'提取（後面往前補）':'挖空（留空白）';commit();buildProps();
+    const v1=mode==='lift'&&P.clips.some(c=>c.track==='V1'&&!c.nest);
+    toast(`${mode==='extract'?'提取':'挖空'} ${len.toFixed(2)} 秒：拿掉 ${del} 段${skipped.length?`，${skipped.length} 段（巢狀／變速曲線／自動配長度）沒切`:''}${locked.length?`，鎖住的 ${locked.join('、')} 沒動（可能會對不上）`:''}${v1?'；影片 1 會自動靠攏所以那裡沒有留空白':''}`);
+    return{removed:del,cut,moved,seconds:+len.toFixed(3),skipped:skipped.map(c=>c.id),locked};}
+  function matchFrame(o){o=o||{};const c=o.clip!=null?P.clips.find(x=>x.id===+o.clip):sel();if(!c)throw new Error('先選一段影片或聲音');const m=mediaOf(c);if(!m||c.kind==='nest'||c.text!=null&&!m)throw new Error('這段沒有素材（字幕、巢狀不能對應）');
+    if(!window.prSource)throw new Error('來源監看還沒載入');const t=o.at!=null?+o.at:P.t;const lt=clamp(t,c.start,c.start+c.dur-1e-3)-c.start,mt=m.kind==='image'?0:clamp(c.rev?c.in+(c.dur-lt)*c.speed:c.in+lt*(c.speed||1),0,(m.dur||0));
+    prSource.open(m);const v=document.querySelector('.srcMon video,.srcMon audio');if(v){const go=()=>{try{v.currentTime=mt;}catch(e){}};if(v.readyState>=1)go();else v.addEventListener('loadedmetadata',go,{once:true});}return{media:m.id,name:m.name,time:+mt.toFixed(3)};}
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;if(e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.key==="'"||e.key===';'){e.preventDefault();e.stopImmediatePropagation();try{remove(e.key==="'"?'extract':'lift');}catch(er){toast(er.message);}}
+    else if(e.shiftKey&&(e.key==='T'||e.key==='t')&&sel()){e.preventDefault();e.stopImmediatePropagation();try{matchFrame();}catch(er){toast(er.message);}}},true);
+  const _b=buildProps;buildProps=function(){_b.apply(this,arguments);try{const c=sel(),r=$('#bReplace');if(!c||!r||!mediaOf(c)||c.kind==='nest')return;if($('#bMatchF'))return;const b=el('button','','對應畫面');b.id='bMatchF';b.title='在來源監看打開這段的原始素材，跳到播放頭這一格（Shift+T）';b.onclick=()=>{try{matchFrame();}catch(er){toast(er.message);}};r.after(b);}catch(e){}};
+  /* 入出點有設定時，尺上方多兩顆按鈕 */
+  function bar(){let w=$('#ioXbar');if(!P.io){if(w)w.remove();return;}if(!w){w=el('div');w.id='ioXbar';w.style.cssText='position:fixed;z-index:40;display:flex;gap:4px;font-size:11px';
+      const B=(t,ti,f)=>{const b=el('button','',t);b.title=ti;b.style.cssText='font-size:11px;padding:2px 8px';b.onclick=f;w.append(b);};B('挖空 ;','把入點到出點這段從所有沒鎖的軌道拿掉，留空白',()=>{try{remove('lift');}catch(er){toast(er.message);}});B("提取 '",'拿掉這段，後面全部往前補',()=>{try{remove('extract');}catch(er){toast(er.message);}});document.body.append(w);}
+    const tl=$('#tlScroll');if(tl){const r=tl.getBoundingClientRect();w.style.left=(r.right-150)+'px';w.style.top=(r.top-28)+'px';}}
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);try{bar();}catch(e){}return r;};setInterval(()=>{try{bar();}catch(e){}},700);
+  window.prExtract={remove,matchFrame};
+  reg('edit.extract','提取：把入點到出點那段從所有沒鎖的軌道拿掉，後面全部往前補',"in, out（秒，不給＝I／O 設的範圍）",a=>({nocommit:true,result:remove('extract',a)}));
+  reg('edit.lift','挖空：把入點到出點那段拿掉，留空白（影片 1 會自動靠攏）','in, out',a=>({nocommit:true,result:remove('lift',a)}));
+  reg('clip.matchFrame','對應畫面：在來源監看打開這段的原始素材，跳到同一格','clip, at（時間軸秒數，不給＝播放頭）',a=>({nocommit:true,result:matchFrame(a)}));
+})();
