@@ -4123,3 +4123,45 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('comments.reply','回覆一則留言（自己加的或原本檔案裡的都可以，匯出後閱讀器的留言清單看得到）','index（照 comments.list 順序，從 1 算；篩選參數同 comments.list）, text, author（不給＝審閱章名字）',a=>{const c=pick(a);reply(c,a.text,a);return{nocommit:true,result:{page:c.page,to:c.kind}};});
   reg('comments.status','設定一則留言的審閱狀態','index, status（已接受／已拒絕／已完成／已取消／清掉狀態，或 Accepted、Rejected、Completed、Cancelled、None）, author',a=>{const c=pick(a);status(c,a.status,a);return{nocommit:true,result:{page:c.page,status:STN[stOf(a.status)]}};});
 })();
+
+/* v297 輸出預覽（分色）：把頁面換成印刷四色（跟匯出 CMYK 同一套簡單換算 cmyk1），
+   可以只看某幾個色版、標出總油墨量超過門檻的地方、滑鼠指到哪裡顯示那點的 C M Y K。 */
+(function(){
+  const CACHE=new Map();
+  async function pageCanvas(it,long){const v=itemSize(it),k=Math.min(4,long/Math.max(v[0],v[1]));
+    if(it.src.type==='pdf')return(await renderItem(it,k,true)).canvas;
+    if(it.src.blank){const c=document.createElement('canvas');c.width=Math.round(v[0]*k);c.height=Math.round(v[1]*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);return c;}
+    if(it.src.jpeg){const bm=await createImageBitmap(new Blob([it.src.jpeg],{type:'image/jpeg'}));const r=((it.rot%360)+360)%360,c=document.createElement('canvas'),s=Math.min(1,long/Math.max(bm.width,bm.height)),w=bm.width*s,h=bm.height*s;c.width=Math.round(r%180?h:w);c.height=Math.round(r%180?w:h);const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(r*Math.PI/180);x.drawImage(bm,-w/2,-h/2,w,h);return c;}
+    throw new Error('這一頁的種類不能預覽分色');}
+  async function sep(i,long){const it=A.items[i];if(!it)throw new Error('沒有第 '+(i+1)+' 頁');long=long||1000;const key=it.id+'|'+long+'|'+JSON.stringify(it.marks||[]).length+'|'+(it.rot||0);const h=CACHE.get(i);if(h&&h.key===key)return h;
+    const c=await pageCanvas(it,long),W=c.width,H=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,n=W*H,P=new Uint8Array(n*4);
+    const S=[0,0,0,0];let mx=0;for(let p=0,q=0;p<n;p++,q+=4){const a=d[q+3]/255,r=(d[q]*a+255*(1-a))/255,g=(d[q+1]*a+255*(1-a))/255,b=(d[q+2]*a+255*(1-a))/255,v=cmyk1(r,g,b);let t=0;for(let j=0;j<4;j++){const u=Math.round(Math.max(0,Math.min(1,v[j]))*255);P[q+j]=u;S[j]+=u;t+=u;}if(t>mx)mx=t;}
+    const o={key,W,H,P,max:mx/2.55,cov:S.map(s=>s/n/2.55)};CACHE.clear();CACHE.set(i,o);return o;}
+  function stats(o,limit){const L=limit*2.55,P=o.P;let over=0;for(let q=0;q<P.length;q+=4)if(P[q]+P[q+1]+P[q+2]+P[q+3]>L)over++;return{maxInk:Math.round(o.max),overPct:+(over/(o.W*o.H)*100).toFixed(2),coverage:{c:+o.cov[0].toFixed(1),m:+o.cov[1].toFixed(1),y:+o.cov[2].toFixed(1),k:+o.cov[3].toFixed(1)}};}
+  function paint(o,cv,plates,limit,mark){cv.width=o.W;cv.height=o.H;const x=cv.getContext('2d'),im=x.createImageData(o.W,o.H),d=im.data,P=o.P,u=[0,1,2,3].map(j=>plates.includes('cmyk'[j])?1:0),L=limit*2.55;
+    for(let q=0;q<P.length;q+=4){const C=P[q]*u[0]/255,M=P[q+1]*u[1]/255,Y=P[q+2]*u[2]/255,K=P[q+3]*u[3]/255;if(mark&&P[q]+P[q+1]+P[q+2]+P[q+3]>L){d[q]=0;d[q+1]=255;d[q+2]=110;d[q+3]=255;continue;}
+      d[q]=255*(1-C)*(1-K);d[q+1]=255*(1-M)*(1-K);d[q+2]=255*(1-Y)*(1-K);d[q+3]=255;}x.putImageData(im,0,0);}
+  function at(o,u,v){const X=Math.max(0,Math.min(o.W-1,Math.floor(u*o.W))),Y=Math.max(0,Math.min(o.H-1,Math.floor(v*o.H))),q=(Y*o.W+X)*4,r=[0,1,2,3].map(j=>Math.round(o.P[q+j]/2.55));return{c:r[0],m:r[1],y:r[2],k:r[3],total:r[0]+r[1]+r[2]+r[3]};}
+  const pct=s=>`${s}%`;
+  async function ui(page){page=page||(A.sel&&A.sel.size?A.items.findIndex(i=>A.sel.has(i.id))+1:1)||1;let d=document.getElementById('opDlg');if(d)d.remove();d=document.createElement('dialog');d.id='opDlg';d.className='opDlg';
+    d.style.cssText='background:var(--panel,#1e1e24);color:var(--tx,#eee);border:1px solid var(--line,#333);border-radius:14px;padding:14px;max-width:96vw;max-height:94vh';
+    const lim=+(localStorage.getItem('raby_pdf_inklim')||260);
+    d.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><b>輸出預覽（分色）</b><label>第 <input id="opPg" type="number" min="1" max="${A.items.length}" value="${page}" style="width:56px"> 頁／${A.items.length}</label>
+      ${['青 C','洋紅 M','黃 Y','黑 K'].map((t,j)=>`<label><input type="checkbox" class="opPl" value="${'cmyk'[j]}" checked> ${t}</label>`).join('')}
+      <label><input type="checkbox" id="opMark"> 標出總油墨超過</label><input id="opLim" type="number" min="100" max="400" step="10" value="${lim}" style="width:58px">%<button id="opClose" style="margin-left:auto">關閉</button></div>
+      <div style="position:relative;display:flex;justify-content:center;background:#555;border-radius:8px;padding:8px"><canvas id="opCv" style="max-width:min(80vw,900px);max-height:68vh;cursor:crosshair;box-shadow:0 2px 12px #0006"></canvas></div>
+      <div id="opRead" style="margin-top:6px;font:12px ui-monospace,monospace;min-height:16px"></div><div id="opStat" class="hint" style="opacity:.8;font-size:12px"></div>
+      <div class="hint" style="opacity:.6;font-size:11px;margin-top:4px">顏色是用簡單公式從畫面顏色換算的（不是印刷廠的描述檔），原本就是 CMYK 的檔案也會先變成螢幕顏色再換回來，數字是參考值，正式以印刷廠打樣為準。這裡用的是「黑色盡量用 K」的配方（跟匯出 CMYK 一樣），所以總油墨最多不會超過 300%；印刷廠如果要求 260% 或 240% 以下（模造紙、報紙），把門檻改成那個數字就看得到哪裡超過。</div>`;
+    document.body.append(d);d.showModal();const cv=d.querySelector('#opCv'),$q=s=>d.querySelector(s);let o=null;
+    const plates=()=>[...d.querySelectorAll('.opPl:checked')].map(c=>c.value).join(''),limit=()=>Math.max(100,Math.min(400,+$q('#opLim').value||260));
+    const redraw=()=>{if(!o)return;paint(o,cv,plates(),limit(),$q('#opMark').checked);const s=stats(o,limit());$q('#opStat').textContent=`最高總油墨 ${s.maxInk}%，超過 ${limit()}% 的面積 ${s.overPct}%｜平均用量 C ${s.coverage.c}% M ${s.coverage.m}% Y ${s.coverage.y}% K ${s.coverage.k}%`+(s.maxInk>limit()?'（太多油墨可能不乾、背面沾到，深色可改成 K 多一點的配方）':'');};
+    const load=async()=>{const i=Math.max(1,Math.min(A.items.length,+$q('#opPg').value||1))-1;$q('#opStat').textContent='換算中…';try{o=await sep(i,1000);redraw();}catch(e){$q('#opStat').textContent=e.message;}};
+    $q('#opPg').onchange=load;d.querySelectorAll('.opPl').forEach(c=>c.onchange=redraw);$q('#opMark').onchange=redraw;$q('#opLim').onchange=()=>{try{localStorage.setItem('raby_pdf_inklim',limit());}catch(e){}redraw();};
+    cv.onmousemove=e=>{if(!o)return;const r=cv.getBoundingClientRect(),v=at(o,(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);$q('#opRead').textContent=`C ${pct(v.c)}  M ${pct(v.m)}  Y ${pct(v.y)}  K ${pct(v.k)}  總計 ${v.total}%`;};
+    $q('#opClose').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());await load();return d;}
+  window.pdfInk={sep,stats,at,ui,paint};
+  const ref=document.getElementById('bPreflight');if(ref){const b=document.createElement('button');b.id='bInk';b.textContent='輸出預覽';b.title='送印前看分色：只看青、洋紅、黃、黑某幾版，標出油墨太多的地方';b.onclick=()=>ui();ref.after(b);}
+  reg('output.preview','輸出預覽（分色）：某一頁換成印刷四色的用量、最高總油墨、超過門檻的面積；給 x、y 讀那一點','page（第幾頁，預設 1）, limit（總油墨門檻 %，預設 260）, x, y（0-1，頁面上的位置，左上是 0,0）, show（true＝打開預覽視窗）, plates（例如 "ck"，只在 show 時有用）',async a=>{a=a||{};const i=Math.max(1,+a.page||1)-1;
+    if(a.show){const d=await ui(i+1);if(a.plates){d.querySelectorAll('.opPl').forEach(c=>c.checked=String(a.plates).includes(c.value));}if(a.limit)d.querySelector('#opLim').value=a.limit;if(a.mark!=null)d.querySelector('#opMark').checked=!!a.mark;d.querySelector('#opMark').dispatchEvent(new Event('change'));}
+    const o=await sep(i,1000),r={page:i+1,width:o.W,height:o.H,...stats(o,+a.limit||260)};if(a.x!=null&&a.y!=null)r.at=at(o,+a.x,+a.y);return{nocommit:true,result:r};});
+})();
