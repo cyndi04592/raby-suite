@@ -23,7 +23,7 @@ const sel=()=>C.layers.find(l=>l.id===C.sel)||null;
 const cpL=l=>({...l,kf:Object.fromEntries(Object.entries(l.kf).map(([k,a])=>[k,a.map(x=>({...x}))]))});
 function newLayer(type,o){const id=uid++;return Object.assign({id,type,name:({text:'文字',shape:'形狀',image:'圖片',particles:'粒子'})[type]+' '+id,pk:'confetti',count:60,psize:1.6,rn:1,rdx:6,rdy:0,rrot:0,rsc:100,rdl:.08,in:0,out:C.dur,x:50,y:50,scale:100,rot:0,op:100,kf:{},anIn:'fade',inDur:.5,anOut:'none',outDur:.5,loop:'none',
     text:'輸入文字',size:9,color:'#ffffff',weight:'900',stroke:'#000000',strokeW:0,kind:'rect',fill:'#d291ff',w:40,h:10,radius:0,img:null},o);}
-function commit(){hist=hist.slice(0,hi+1);hist.push({w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,sel:C.sel,layers:C.layers.map(cpL)});if(hist.length>80)hist.shift();hi=hist.length-1;refresh();}
+function commit(){hist=hist.slice(0,hi+1);hist.push({w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,sel:C.sel,layers:C.layers.map(cpL),markers:(C.markers||[]).map(m=>({...m})),wa:C.wa?{...C.wa}:null});if(hist.length>80)hist.shift();hi=hist.length-1;refresh();}
 function restore(i){const h=hist[i];if(!h)return;hi=i;Object.assign(C,{w:h.w,h:h.h,dur:h.dur,bg:h.bg,bg2:h.bg2,sel:h.sel});C.layers=h.layers.map(cpL);cv.width=C.w;cv.height=C.h;C.t=Math.min(C.t,C.dur);refresh();}
 const undo=()=>{if(hi>0)restore(hi-1);},redo=()=>{if(hi<hist.length-1)restore(hi+1);};
 
@@ -212,9 +212,9 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__ae={C,play,pause,val,state,TPL,commit};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('ae',{save:()=>!C.layers.length?null:{data:{w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,layers:C.layers.map(l=>{const o=cpL(l);delete o._bb;o.src=l.img&&!l.vfile?l.img.src:null;delete o.img;delete o.vid;delete o.aud;delete o._ab;if(l.vfile){o.vf=l.vfile.name+'|'+l.vfile.size;delete o.vfile;}return o;})},files:C.layers.filter(l=>l.vfile).map(l=>l.vfile)},
+const auto=rabyAuto('ae',{save:()=>!C.layers.length?null:{data:{w:C.w,h:C.h,dur:C.dur,bg:C.bg,bg2:C.bg2,markers:C.markers||[],wa:C.wa||null,layers:C.layers.map(l=>{const o=cpL(l);delete o._bb;o.src=l.img&&!l.vfile?l.img.src:null;delete o.img;delete o.vid;delete o.aud;delete o._ab;if(l.vfile){o.vf=l.vfile.name+'|'+l.vfile.size;delete o.vfile;}return o;})},files:C.layers.filter(l=>l.vfile).map(l=>l.vfile)},
   load:async s=>{const d=s.data,ls=[];for(const o of d.layers){const l={...o,img:null};if(o.vf){const f=(s.files||[]).find(f=>f.name+'|'+f.size===o.vf);delete l.vf;if(!f||!window.__aeMediaAttach)continue;try{await window.__aeMediaAttach(l,f);}catch(e){continue;}ls.push(l);continue;}if(o.src){const im=new Image();await new Promise(r=>{im.onload=r;im.onerror=r;im.src=o.src;});if(!im.naturalWidth)continue;l.img=im;}delete l.src;ls.push(l);}
-    pause();Object.assign(C,{w:d.w,h:d.h,dur:d.dur,bg:d.bg,bg2:d.bg2,sel:null,t:0,noWelcome:true});C.layers=ls;cv.width=C.w;cv.height=C.h;uid=Math.max(0,...ls.map(l=>l.id))+1;hist=[];hi=-1;commit();}});
+    pause();Object.assign(C,{w:d.w,h:d.h,dur:d.dur,bg:d.bg,bg2:d.bg2,sel:null,t:0,noWelcome:true});C.markers=d.markers||[];C.wa=d.wa||null;C.layers=ls;cv.width=C.w;cv.height=C.h;uid=Math.max(0,...ls.map(l=>l.id))+1;hist=[];hi=-1;commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__ae.auto=auto;
 
@@ -308,7 +308,7 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
 (function(){
   const KEYS=[[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
   function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
-    if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';return null;}
+    if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';if(JSON.stringify(a.wa||null)!==JSON.stringify(b.wa||null))return'工作區域';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
     if(lab===null&&prev&&h!==prev){hist.pop();hi=hist.length-1;}else h.label=lab||'編輯';window.rabyHist&&rabyHist.refresh();};
   const _r=restore;restore=function(){const v=_r.apply(this,arguments);window.rabyHist&&rabyHist.refresh();return v;};
@@ -697,7 +697,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   window.__aeMix=mix;
   const _enc=rabyFast.encode;rabyFast.encode=async function(o){if(!exporting)return _enc.apply(this,arguments);
     ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});
-    const rf=o.renderFrame;o={...o,renderFrame:async(i,t)=>{await prep(t);return rf(i,t);}};
+    const rf=o.renderFrame;const t0=window.__aeWA0||0;o={...o,renderFrame:async(i,t)=>{await prep(t+t0);return rf(i,t);}};
     if(!o.audio){try{o.audio=await mix(o.duration);}catch(e){o.audio=null;}}
     try{return await _enc.call(this,o);}finally{window.__aeExpSeek=false;}};
   // 匯入：影片、聲音交給這裡，其他照舊
@@ -1075,4 +1075,46 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
         const bs=el('select');Object.entries(BAND).forEach(([v,t])=>bs.append(new Option(t,v)));bs.value=l.ar.band;bs.onchange=()=>{bs.blur();go({band:bs.value});};box.append(row('聽',bs));
         const mk=(k,t,mn,mx,st)=>{const r=el('input');r.type='range';r.min=mn;r.max=mx;r.step=st;r.value=l.ar[k];r.oninput=()=>{l.ar={...l.ar,[k]:+r.value};draw();};r.onchange=()=>{commit();r.blur();};box.append(row(t,r));};mk('amt','強度',0,200,1);mk('rel','放開',.05,1,.05);}}
     const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/^抖動$/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
+
+/* v205 AE 工作區域（只匯出一段）＋合成標記：B／N 設開始／結束、Ctrl+Shift+X 清掉；M 加標記、Shift+M／Alt+M 下一個／上一個。
+   C.wa={a,b}（秒）、C.markers=[{t,name}]，都跟著復原、自動存檔。快速匯出（MP4）照工作區域；錄影方式匯出整段（會提示）。 */
+(function(){
+  C.markers=C.markers||[];C.wa=C.wa||null;
+  const _r=restore;restore=function(i){_r.apply(this,arguments);const h=hist[i];if(h){C.markers=(h.markers||[]).map(m=>({...m}));C.wa=h.wa?{...h.wa}:null;buildTL();}};
+  if(hist[hi]){hist[hi].markers=[];hist[hi].wa=null;}
+  const R3=v=>Math.round(v*1000)/1000;
+  function setWA(o){if(o.clear){C.wa=null;commit();return null;}let a=o.in!=null?+o.in:(C.wa?C.wa.a:0),b=o.out!=null?+o.out:(C.wa?C.wa.b:C.dur);a=clamp(a,0,C.dur);b=clamp(b,0,C.dur);
+    if(o.in!=null&&b<=a+.05)b=C.dur;if(o.out!=null&&b<=a+.05)a=0;if(b-a<.05)throw new Error('工作區域太短');C.wa=(a<=0.0005&&b>=C.dur-.0005)?null:{a:R3(a),b:R3(b)};commit();return C.wa;}
+  function addMarker(t,name){t=R3(clamp(t==null?C.t:+t,0,C.dur));if(C.markers.some(m=>Math.abs(m.t-t)<.01))throw new Error('這裡已經有標記');const n=name||('標記 '+(C.markers.length+1));C.markers=[...C.markers,{t,name:n}].sort((x,y)=>x.t-y.t);commit();return{t,name:n};}
+  function jump(dir){const ts=C.markers.map(m=>m.t);const t=dir>0?ts.find(x=>x>C.t+.001):ts.filter(x=>x<C.t-.001).pop();if(t==null){toast(dir>0?'後面沒有標記了':'前面沒有標記了');return;}pause();C.t=t;syncProps();}
+  // 時間軸：在尺上畫工作區域和標記
+  const _b=buildTL;buildTL=function(){_b.apply(this,arguments);const rul=document.querySelector('#tracks .rul');if(!rul)return;const p=pps();
+    if(C.wa){const w=el('div','waBar');w.style.left=(LBL+C.wa.a*p)+'px';w.style.width=((C.wa.b-C.wa.a)*p)+'px';w.title='工作區域 '+C.wa.a.toFixed(2)+'–'+C.wa.b.toFixed(2)+' 秒（快速匯出只匯出這段；B／N 改、Ctrl+Shift+X 清掉）';rul.append(w);
+      for(const sd of['a','b']){const h=el('i','waH');h.style.left=(LBL+C.wa[sd]*p-4)+'px';h.title='拖曳改工作區域';h.onpointerdown=e=>{e.stopPropagation();e.preventDefault();const x0=e.clientX,v0=C.wa[sd];const mv=ev=>{const v=R3(clamp(v0+(ev.clientX-x0)/p,0,C.dur));if(sd==='a'&&v<C.wa.b-.05)C.wa.a=Math.round(v*C.fps)/C.fps;if(sd==='b'&&v>C.wa.a+.05)C.wa.b=Math.round(v*C.fps)/C.fps;buildTL();};const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);commit();};addEventListener('pointermove',mv);addEventListener('pointerup',up);};rul.append(h);}}
+    C.markers.forEach((m,i)=>{const k=el('b','mkr');k.style.left=(LBL+m.t*p)+'px';k.title=m.name+'（'+m.t.toFixed(2)+' 秒）點＝跳過去、點兩下改名、右鍵刪除';const lb=el('span','mkrL',m.name);k.append(lb);
+      k.onpointerdown=e=>{e.stopPropagation();pause();C.t=m.t;syncProps();};
+      k.ondblclick=async e=>{e.stopPropagation();const v=await rabyAsk('標記名稱',m.name);if(v==null)return;C.markers=C.markers.map((q,j)=>j===i?{...q,name:v.trim()||q.name}:q);commit();};
+      k.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();C.markers=C.markers.filter((q,j)=>j!==i);commit();toast('已刪除標記');};rul.append(k);});};
+  const st=document.createElement('style');st.textContent=`.waBar{position:absolute;top:0;height:5px;background:#7aa7ff;opacity:.85;border-radius:3px;pointer-events:none}
+.waH{position:absolute;top:0;width:8px;height:12px;background:#7aa7ff;border-radius:2px;cursor:ew-resize;z-index:2}
+.mkr{position:absolute;bottom:0;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid #3ecf8e;transform:translateX(-6px);cursor:pointer;z-index:3}
+.mkrL{position:absolute;left:7px;top:-15px!important;font:10px sans-serif;color:#3ecf8e!important;white-space:nowrap;pointer-events:none;border:0!important;padding:0!important;height:auto!important}`;document.head.append(st);
+  // 匯出：快速匯出只做工作區域
+  const _e=rabyFast.encode;rabyFast.encode=async function(o){if(!exporting||!C.wa)return _e.apply(this,arguments);const a=C.wa.a,b=Math.min(C.wa.b,o.duration);
+    if(!o.audio&&window.__aeMix){try{const full=await window.__aeMix(b);if(full){const sr=full.sampleRate,s0=Math.floor(a*sr),n=Math.max(1,Math.floor((b-a)*sr));const ab=new AudioBuffer({length:n,numberOfChannels:full.numberOfChannels,sampleRate:sr});for(let c=0;c<full.numberOfChannels;c++)ab.copyToChannel(full.getChannelData(c).subarray(s0,s0+n),c);o={...o,audio:ab};}}catch(er){}}
+    const rf=o.renderFrame;o={...o,duration:b-a,renderFrame:(i,t)=>rf(i,t+a)};window.__aeWA0=a;try{return await _e.call(this,o);}finally{window.__aeWA0=0;}};
+  const _se=startExport;startExport=async function(){if(C.wa&&$('#eFmt').value!=='fast')toast('錄影方式會匯出整段；只要工作區域請選「快速匯出」');return _se.apply(this,arguments);};
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]')||exporting)return;const k=(e.key||'').toLowerCase(),mod=e.ctrlKey||e.metaKey;
+    try{if(!mod&&!e.altKey&&!e.shiftKey&&k==='b'){setWA({in:C.t});toast('工作區域開始 '+C.t.toFixed(2)+' 秒');}
+    else if(!mod&&!e.altKey&&!e.shiftKey&&k==='n'){setWA({out:C.t});toast('工作區域結束 '+C.t.toFixed(2)+' 秒');}
+    else if(mod&&e.shiftKey&&k==='x'){e.preventDefault();setWA({clear:true});toast('已清掉工作區域');}
+    else if(!mod&&!e.altKey&&!e.shiftKey&&k==='m'){addMarker();toast('已加標記（點兩下改名）');}
+    else if(!mod&&e.shiftKey&&k==='m'){jump(1);}else if(!mod&&e.altKey&&k==='m'){e.preventDefault();jump(-1);}else return;}catch(er){toast(er.message);}
+    e.stopImmediatePropagation();},true);
+  reg('comp.workArea','工作區域（只匯出一段）',{in:'開始秒',out:'結束秒',clear:'true＝清掉'},a=>setWA(a||{}));
+  reg('marker.add','加標記',{at:'秒（預設播放頭）',name:'名稱'},a=>addMarker(a&&a.at,a&&a.name));
+  reg('marker.delete','刪標記',{at:'秒',index:'第幾個'},a=>{const i=a.index!=null?+a.index:C.markers.findIndex(m=>Math.abs(m.t-(+a.at))<.02);if(i<0||!C.markers[i])throw new Error('找不到標記');C.markers=C.markers.filter((q,j)=>j!==i);commit();});
+  reg('marker.list','列出標記',{},()=>C.markers.map(m=>({...m})));
+  window.aeWorkArea={set:setWA,addMarker,jump};
 })();
