@@ -3793,3 +3793,62 @@ var aiThread=(function(){
   reg('font.panel','打開尋找字體','',()=>{ui();return{nocommit:true,result:true};});
   window.aiFindFont={list,replace,addFont,has,ui};
 })();
+/* v366 符號噴灑器（像符號噴灑器工具）：選一個符號，在畫面上拖曳＝沿著拖的地方撒很多個分身（大小、角度隨機，固定亂數），
+   Alt 拖＝把碰到的同一個符號分身吸掉（刪除）。每個分身還是一般的符號分身（o.sym／o.symI／o.g），所以「更新符號」會一起換、可以單獨移動。
+   同一次噴的分身記 o.sset（同一個號碼），屬性面板可以「選取這一次噴的全部」。 */
+(function(){
+  const rng=seed=>{let a=seed>>>0||1;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};};
+  const SP={sym:null,r:+localStorage.getItem('raby_ai_spr')||60,den:+localStorage.getItem('raby_ai_spd')||5,size:100,sj:40,rot:30,seed:1};
+  try{Object.assign(SP,JSON.parse(localStorage.getItem('raby_ai_spray')||'{}'));}catch(e){}
+  const saveSP=()=>{try{const{sym,...o}=SP;localStorage.setItem('raby_ai_spray',JSON.stringify(o));}catch(e){}};
+  const symOf=v=>{const L=symList();if(v==null)return L.find(s=>s.id===SP.sym)||L[L.length-1]||null;return L.find(s=>s.id===+v||s.name===v)||null;};
+  /* 沿點列每隔 spacing 取一個位置 */
+  function stations(pts,spacing){const out=[];if(!pts.length)return out;out.push(pts[0]);let acc=0;for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]);let s=spacing-acc;while(s<=d){const t=s/d;out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);s+=spacing;}acc=(acc+d)%spacing;}return out;}
+  function spray(o){o=o||{};const d=symOf(o.symbol);if(!d)throw new Error('還沒有符號：先選東西，到「物件 → 符號庫」做成符號');const pts=(o.points||[]).map(p=>Array.isArray(p)?[+p[0],+p[1]]:[+p.x,+p.y]);if(!pts.length)throw new Error('要給 points（[[x,y]]）');
+    const r=Math.max(1,+(o.radius??SP.r)),den=Math.max(.2,Math.min(60,+(o.density??SP.den))),size=Math.max(5,+(o.size??SP.size))/100,sj=Math.max(0,Math.min(95,+(o.sizeJitter??SP.sj)))/100,rot=Math.max(0,Math.min(180,+(o.rotate??SP.rot))),R=rng((o.seed??SP.seed)*7919+pts.length);
+    const st=stations(pts,100/den),set=uid++,ids=[];if(st.length>2000)throw new Error('一次太多了（超過 2000 個），請把密度調低');
+    for(const p of st){const a=R()*Math.PI*2,q=Math.sqrt(R())*r,cx=p[0]+Math.cos(a)*q,cy=p[1]+Math.sin(a)*q,s=size*(1-sj*R()),deg=(R()*2-1)*rot;
+      const bb=aabb(d.objs.map(clone)),mem=symPlace(d.id,cx-bb.w/2,cy-bb.h/2).map(byId);
+      for(const m of mem){if(Math.abs(s-1)>1e-6){const src=clone(m),b0=boxOf(src);scaleAbout(m,src,b0,cx,cy,s);}if(Math.abs(deg)>1e-6){const src=clone(m),b0=boxOf(src);rotateAbout(m,src,b0,cx,cy,deg);}m.sset=set;ids.push(m.id);}}
+    setSel(ids);S._lbl='噴灑符號';return{placed:st.length,set,objects:ids.length};}
+  function suck(o){o=o||{};const pts=(o.points||[]).map(p=>Array.isArray(p)?[+p[0],+p[1]]:[+p.x,+p.y]),r=Math.max(1,+(o.radius??SP.r)),d=o.symbol!=null?symOf(o.symbol):null;
+    const groups=new Map();for(const x of S.objs){if(!x.sym||(d&&x.sym!==d.id)||Lk(x))continue;(groups.get(x.symI)||groups.set(x.symI,[]).get(x.symI)).push(x);}
+    const kill=new Set();for(const [ins,mem] of groups){const b=aabb(mem),cx=b.x+b.w/2,cy=b.y+b.h/2;if(pts.some(p=>Math.hypot(p[0]-cx,p[1]-cy)<=r))kill.add(ins);}
+    if(!kill.size)return{removed:0};S.objs=S.objs.filter(x=>!kill.has(x.symI));setSel([]);S._lbl='吸掉符號';return{removed:kill.size};}
+  window.aiSpray={spray,suck,SP,stations};
+  reg('symbol.spray','符號噴灑：沿著一串點撒很多個符號分身（大小、角度隨機）','symbol（id 或名稱，不給＝最近用的）, points（[[x,y]] 畫布座標）, radius（撒開的範圍半徑）, density（每 100 像素幾個）, size（大小 %）, sizeJitter（大小隨機變小 0-95 %）, rotate（隨機角度 ±度）, seed',a=>spray(a));
+  reg('symbol.suck','吸掉碰到的符號分身（像噴灑器按住 Alt）','points, radius, symbol（不給＝任何符號）',a=>suck(a));
+  reg('symbol.sprayOptions','設定符號噴灑器','symbol, radius, density, size, sizeJitter, rotate, seed',a=>{a=a||{};if(a.symbol!=null){const d=symOf(a.symbol);if(!d)throw new Error('找不到符號');SP.sym=d.id;}
+    const M={radius:'r',density:'den',size:'size',sizeJitter:'sj',rotate:'rot',seed:'seed'};for(const k in M)if(a[k]!=null)SP[M[k]]=+a[k];saveSP();return{nocommit:true,result:{...SP}};});
+  reg('symbol.selectSet','選取同一次噴出來的全部分身','object（不給＝選取的第一個）',a=>{const o=a&&a.object!=null?byId(+a.object):selObjs().find(x=>x.sset);if(!o||!o.sset)throw new Error('選到的不是噴出來的符號');const ids=S.objs.filter(x=>x.sset===o.sset).map(x=>x.id);setSel(ids);return{nocommit:true,result:{count:new Set(S.objs.filter(x=>x.sset===o.sset).map(x=>x.symI)).size}};});
+  /* 工具 */
+  const tb=$('#tools'),after=tb&&(tb.querySelector('button[data-t="smooth"]')||tb.querySelector('button[data-t="shaper"]'));
+  if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 16l4-4"/><rect x="6.5" y="8.5" width="4" height="4" rx="1" transform="rotate(45 8.5 10.5)"/><circle cx="13" cy="5" r="1.2"/><circle cx="16" cy="8" r="1"/><circle cx="12.5" cy="9.5" r=".9"/><circle cx="16.5" cy="3.5" r=".8"/></svg><span>噴灑</span>';
+    b.dataset.t='spray';b.title='符號噴灑器（Shift+S）：拖曳撒很多個符號，Alt 拖＝吸掉';b.setAttribute('aria-label',b.title);b.onclick=()=>setTool('spray');after?after.after(b):tb.append(b);}
+  Object.assign(LABEL,{spray:'符號噴灑'});Object.assign(HINTS,{spray:'在畫面上拖曳撒符號（Alt 拖＝吸掉，[ ] 改範圍）；上方小條選符號和密度'});
+  let D=null,ring=null,bar=null;
+  function showRing(e){if(S.tool!=='spray'){ring&&ring.remove();ring=null;return;}if(!ring){ring=document.createElement('div');ring.style.cssText='position:fixed;pointer-events:none;border:1.5px dashed #ffb02e;border-radius:50%;z-index:40;box-shadow:0 0 0 1px #0006';document.body.append(ring);}
+    const d=SP.r*S.zoom*2;Object.assign(ring.style,{width:d+'px',height:d+'px',left:(e.clientX-d/2)+'px',top:(e.clientY-d/2)+'px',borderColor:e.altKey?'#ff5a5a':'#ffb02e'});}
+  function showBar(){if(S.tool!=='spray'){bar&&bar.remove();bar=null;return;}if(bar){fillBar();return;}bar=document.createElement('div');bar.className='spBar';bar.style.cssText='position:fixed;top:58px;left:50%;transform:translateX(-50%);z-index:45;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:12px;box-shadow:0 4px 14px #0006';document.body.append(bar);fillBar();}
+  function fillBar(){const L=symList();bar.innerHTML='';const lab=t=>{const s=document.createElement('span');s.textContent=t;return s;};
+    if(!L.length){bar.append(lab('還沒有符號：先選東西，到「物件 → 符號庫」做成符號'));return;}
+    const s=document.createElement('select');s.id='spSym';L.forEach(x=>s.append(new Option(x.name,x.id)));s.value=(symOf()||L[0]).id;s.onchange=()=>{SP.sym=+s.value;s.blur();};SP.sym=+s.value;
+    const R=(t,k,mn,mx,st)=>{const i=document.createElement('input');i.type='range';i.min=mn;i.max=mx;i.step=st;i.value=SP[k];i.id='sp_'+k;i.style.width='70px';i.oninput=()=>{SP[k]=+i.value;saveSP();};i.onchange=()=>i.blur();bar.append(lab(t),i);};
+    bar.append(lab('符號'),s);R('範圍','r',5,400,1);R('密度','den',.5,30,.5);R('大小','size',10,300,1);R('大小隨機','sj',0,90,1);R('角度隨機','rot',0,180,1);}
+  const _st=setTool;setTool=function(t){const r=_st.apply(this,arguments);try{showBar();}catch(e){}return r;};
+  svg.addEventListener('pointermove',e=>{showRing(e);if(!D)return;e.stopImmediatePropagation();const p=toDoc(e);const q=D.pts[D.pts.length-1];if(Math.hypot(p.x-q[0],p.y-q[1])<2)return;D.pts.push([p.x,p.y]);
+    if(D.dots){const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',p.x);c.setAttribute('cy',p.y);c.setAttribute('r',3/S.zoom);c.setAttribute('fill',D.alt?'#ff5a5a':'#ffb02e');D.dots.append(c);}},true);
+  svg.addEventListener('pointerleave',()=>{ring&&ring.remove();ring=null;});
+  svg.addEventListener('pointerdown',e=>{if(S.tool!=='spray'||e.button!==0||spaceDown||e.ctrlKey||e.metaKey)return;e.stopImmediatePropagation();if(!e.altKey&&!symOf()){toast('還沒有符號：先選東西，到「物件 → 符號庫」做成符號');return;}
+    svg.setPointerCapture(e.pointerId);const p=toDoc(e);D={pts:[[p.x,p.y]],alt:e.altKey,seed:Date.now()%100000};
+    try{const w=document.getElementById('world')||svg;D.dots=document.createElementNS('http://www.w3.org/2000/svg','g');D.dots.setAttribute('pointer-events','none');w.append(D.dots);}catch(_){D.dots=null;}},true);
+  svg.addEventListener('pointerup',e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;try{d.dots&&d.dots.remove();}catch(_){}
+    try{const r=d.alt?suck({points:d.pts}):spray({points:d.pts,seed:d.seed});if(d.alt&&!r.removed){toast('沒有碰到符號分身');render();return;}commit();buildProps&&buildProps();toast(d.alt?'吸掉 '+r.removed+' 個':'撒了 '+r.placed+' 個');}catch(err){toast(err.message);render();}},true);
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+    if(e.key==='S'&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopImmediatePropagation();setTool('spray');return;}
+    if(S.tool==='spray'&&(e.key==='['||e.key===']')){e.preventDefault();e.stopImmediatePropagation();SP.r=Math.max(5,Math.min(400,Math.round(SP.r*(e.key===']'?1.25:.8))));saveSP();toast('範圍 '+SP.r);if(bar)fillBar();}},true);
+  /* 屬性面板：選到噴出來的分身時 */
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);try{const o=selObjs().find(x=>x.sset);const P=$('#props');if(!o||!P)return r;const n=new Set(S.objs.filter(x=>x.sset===o.sset).map(x=>x.symI)).size;
+    const box=document.createElement('div');box.className='spBox';box.innerHTML='<h4>噴出來的符號</h4>';const b=document.createElement('button');b.id='bSpSet';b.textContent='選取這一次噴的全部（'+n+' 個）';b.onclick=()=>{runCmd('symbol.selectSet',{});buildProps();render();};box.append(b);P.prepend(box);}catch(e){}return r;};
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(['符號噴灑器（撒很多個符號）','Shift+S',()=>setTool('spray')]);
+})();
