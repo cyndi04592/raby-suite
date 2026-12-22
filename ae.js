@@ -50,7 +50,8 @@ function drawParticles(l,lt,bw,bh,W,a0){const n=clamp(Math.round(l.count)||60,1,
     if(k==='snow'){ctx.fillStyle=l.color;ctx.beginPath();ctx.arc(x,y,sz*(.25+.5*r3),0,7);ctx.fill();}else{ctx.save();ctx.translate(x,y);ctx.rotate(ph*(6+r3*10)+r2*6);ctx.scale(1,Math.cos(ph*14+r0*6));ctx.fillStyle=i%6===0?l.color:PCOL[i%5];ctx.fillRect(-sz*.5,-sz*.3,sz,sz*.6);ctx.restore();}}
   ctx.globalAlpha=a0;}
 function drawLayer(l,t0,ri){ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.out||t<l.in)return;const s=state(l,t);if(ri){s.x+=ri*l.rdx;s.y+=ri*l.rdy;s.rot+=ri*l.rrot;s.sc*=Math.pow(l.rsc/100,ri);}if(s.op<=0||s.sc<=0)return;const W=C.w,H=C.h;ctx.save();ctx.globalAlpha=s.op;if(s.blur>.2)ctx.filter=`blur(${s.blur}px)`;ctx.translate(s.x/100*W,s.y/100*H);ctx.rotate(s.rot*Math.PI/180);ctx.scale(s.sc,s.sc);let bw=0,bh=0;
-  if(l.type==='text'){const px=l.size/100*W,lines=String(l.text).split('\n'),total=lines.join('').length;let left=Math.ceil(total*s.chars-1e-6);ctx.font=`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`;if('letterSpacing' in ctx){ctx.letterSpacing=(s.ls?s.ls/100*px:0)+'px';if(s.ls)ctx.translate(s.ls/100*px/2,0);/* 最後一個字後面也有字距，置中時往右補一半 */}ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';const lh=px*1.25;
+  if(l.type==='text'&&l.tp&&l.tp.k&&window.aeTpDraw){const r=aeTpDraw(l,s,t,W);bw=r.w;bh=r.h;}
+  else if(l.type==='text'){const px=l.size/100*W,lines=String(l.text).split('\n'),total=lines.join('').length;let left=Math.ceil(total*s.chars-1e-6);ctx.font=`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`;if('letterSpacing' in ctx){ctx.letterSpacing=(s.ls?s.ls/100*px:0)+'px';if(s.ls)ctx.translate(s.ls/100*px/2,0);/* 最後一個字後面也有字距，置中時往右補一半 */}ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';const lh=px*1.25;
     lines.forEach((ln,i)=>{bw=Math.max(bw,ctx.measureText(ln).width);const full=ctx.measureText(ln).width,show=s.chars<1?ln.slice(0,Math.max(0,left)):ln;left-=ln.length;if(!show)return;const y=(i-(lines.length-1)/2)*lh;if(s.ta&&window.taDraw&&taDraw(l,s,ln,i,lines,full,y,px,W,total))return;if(s.seq<1){ctx.textAlign='left';let cx=-full/2;const chs=[...ln],base=lines.slice(0,i).join('').length;chs.forEach((ch,j)=>{const cw=ctx.measureText(ch).width,q=clamp(s.seq*(total+4)-(base+j),0,4)/4;if(q>0){const e=ez('back',q),dy=(1-e)*px*.55;ctx.globalAlpha=s.op*Math.min(1,q*2.5);if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(ch,cx,y+dy);}ctx.fillStyle=l.color;ctx.fillText(ch,cx,y+dy);}cx+=cw;});ctx.globalAlpha=s.op;return;}let x=0;if(s.chars<1){ctx.textAlign='left';x=-full/2;}else ctx.textAlign='center';
       if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(show,x,y);}ctx.fillStyle=l.color;ctx.fillText(show,x,y);});bh=lines.length*lh;if('letterSpacing' in ctx)ctx.letterSpacing='0px';}
   else if(l.type==='shape'){bw=l.w/100*W;bh=l.kind==='line'?Math.max((l.sw||0)/1000*W,W/150)*3:l.h/100*H;shapeDraw(l,bw,bh,t,W);}
@@ -728,4 +729,50 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   async function addUrl(a){if(!a.url)throw new Error('要給影片或聲音的網址');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到');const b=await r.blob();const nm=decodeURIComponent(String(a.url).split('/').pop()||'media');
     const isA=a.audio!=null?!!a.audio:/^audio\//.test(b.type)||/\.(mp3|wav|m4a|aac|ogg)$/i.test(nm);const l=await addMedia(new File([b],nm,{type:b.type}),{audio:isA,at:a.at,fit:a.fit});C.noWelcome=true;commit();refresh();return{layer:l.id,dur:l.mdur,comp:C.dur};}
   reg('layer.media','改影片／聲音圖層','layer, volume（0-2）, mute, start（素材從第幾秒開始）',a=>{const l=cmdLayer(a);if(!l.vid&&!l.aud)throw new Error('這層不是影片或聲音');if(a.volume!=null)l.vol=num(a.volume,0,2,1);if(a.mute!=null)l.mute=!!a.mute;if(a.start!=null){l.vin=num(a.start,0,Math.max(0,l.mdur-.1),0);l.out=Math.min(C.dur,R(l.in+(l.mdur-l.vin)),l.out);}});
+})();
+/* v159 路徑文字（文字沿著弧線、圓圈、波浪排）：文字圖層 l.tp={k:'arc'|'smile'|'circle'|'wave'|'custom',r（半徑，畫面寬 %）,amp,wl（波浪高、波長 %）,pts（custom：[[x,y]] 圖層內座標，單位＝畫面寬）,flip}；
+   l.tpo＝沿路徑位移（路徑長的 %，可做關鍵影格 key.set prop tpo＝讓字沿著路徑跑）。畫法：路徑取樣成折線，每個字放在對應長度的點、轉到切線方向。
+   打字機（s.chars）、透明、模糊、字距、外框照用；逐字動畫（ta）在路徑上不作用。 */
+(function(){
+  function poly(l,W,tw){const p=l.tp,R=Math.max(1,(p.r||35)/100*W),pts=[];let closed=false;
+    if(p.k==='arc'||p.k==='circle'){const cy=p.k==='arc'?R:0;for(let i=0;i<=360;i++){const a=(90+i)*Math.PI/180;pts.push([R*Math.cos(a),cy+R*Math.sin(a)]);}closed=p.k==='circle';}
+    else if(p.k==='smile'){for(let i=0;i<=360;i++){const a=(270-i)*Math.PI/180;pts.push([R*Math.cos(a),-R+R*Math.sin(a)]);}}
+    else if(p.k==='wave'){const A=(p.amp==null?6:p.amp)/100*W,lam=Math.max(2,(p.wl||40)/100*W),half=Math.max(tw*.6,W*.2);for(let i=0;i<=240;i++){const x=-half+2*half*i/240;pts.push([x,A*Math.sin(2*Math.PI*x/lam)]);}}
+    else if(p.k==='custom'&&Array.isArray(p.pts)&&p.pts.length>1){for(const q of p.pts)pts.push([q[0]*W,q[1]*W]);}
+    else{pts.push([-W/2,0],[W/2,0]);}
+    if(p.flip)pts.reverse();
+    const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return{pts,cum,L:cum[cum.length-1]||1,closed};}
+  function at(P,d){const{pts,cum,L,closed}=P;if(closed){d=((d%L)+L)%L;}
+    if(d<=0){const[a,b]=[pts[0],pts[1]],ang=Math.atan2(b[1]-a[1],b[0]-a[0]);return[a[0]+Math.cos(ang)*d,a[1]+Math.sin(ang)*d,ang];}
+    if(d>=L){const a=pts[pts.length-2],b=pts[pts.length-1],ang=Math.atan2(b[1]-a[1],b[0]-a[0]),e=d-L;return[b[0]+Math.cos(ang)*e,b[1]+Math.sin(ang)*e,ang];}
+    let lo=0,hi=cum.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(cum[m]<=d)lo=m;else hi=m;}const a=pts[lo],b=pts[hi],f=(d-cum[lo])/((cum[hi]-cum[lo])||1);return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,Math.atan2(b[1]-a[1],b[0]-a[0])];}
+  window.aeTpDraw=function(l,s,t0,W){/* ctx 已經照圖層位置、旋轉、縮放、透明、模糊設好 */
+    const px=l.size/100*W,txt=String(l.text).replace(/\n/g,' '),chs=[...txt];ctx.font=`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`;if('letterSpacing' in ctx)ctx.letterSpacing='0px';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.lineJoin='round';
+    const ls=(s.ls||0)/100*px,ws=chs.map(c=>ctx.measureText(c).width),tw=ws.reduce((a,b)=>a+b,0)+ls*Math.max(0,chs.length-1);
+    const P=poly(l,W,tw),off=(val(l,'tpo',t0)||0)/100*P.L;let d=P.L*.5-tw/2+off;
+    const show=s.chars<1?Math.ceil(chs.length*s.chars-1e-6):chs.length,base=px*.33/* 讓字的中間（不是底線）貼在路徑上 */;
+    let hw=0,hh=0;
+    for(let i=0;i<chs.length;i++){const w=ws[i],[x,y,a]=at(P,d+w/2);d+=w+ls;if(i>=show||chs[i]===' ')continue;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a);if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(chs[i],0,base);}ctx.fillStyle=l.color;ctx.fillText(chs[i],0,base);ctx.restore();
+      hw=Math.max(hw,Math.abs(x)+px/2);hh=Math.max(hh,Math.abs(y)+px/2);}
+    return{w:hw*2,h:hh*2};};
+  // 關鍵影格可以設 tpo
+  const K=CMDS['key.set'],run1=K.run;K.params=K.params.replace('文字還有 ls 字距','文字還有 ls 字距、tpo 沿路徑位移 %');
+  K.run=a=>{if(a.prop!=='tpo')return run1(a);const l=cmdLayer(a);if(l.type!=='text')throw new Error('tpo 只有文字圖層有');const t=R(num(a.t,0,C.dur,0)),arr=l.kf.tpo||(l.kf.tpo=[]),i=arr.findIndex(x=>Math.abs(x.t-t)<.5/C.fps),k={t,v:clamp(+a.value||0,-400,400),e:pick(a.ease,EASE,'inout')};if(i>=0)arr[i]=k;else arr.push(k);arr.sort((p,q)=>p.t-q.t);};
+  const KINDS=[['','不要（一般排字）'],['arc','往上彎的弧線'],['smile','往下彎的弧線（微笑）'],['circle','繞一整圈'],['wave','波浪']];
+  function setTp(l,a){if(a.path===''||a.path==='none'||a.path===null){delete l.tp;delete l.kf.tpo;l.tpo=0;return;}
+    const tp={...(l.tp||{k:'arc',r:35,amp:6,wl:40})};if(a.path)tp.k=String(a.path);if(a.radius!=null)tp.r=clamp(+a.radius,2,200);if(a.amp!=null)tp.amp=clamp(+a.amp,-50,50);if(a.wavelength!=null)tp.wl=clamp(+a.wavelength,2,200);if(a.flip!=null)tp.flip=!!a.flip;
+    if(Array.isArray(a.points)&&a.points.length>1){tp.k='custom';tp.pts=a.points.map(q=>[+q[0]/100-.5,+q[1]/100*C.h/C.w-.5*C.h/C.w]);}
+    if(!KINDS.some(k=>k[0]===tp.k)&&tp.k!=='custom')throw new Error('path 可用：arc、smile、circle、wave，或給 points');l.tp=tp;if(a.offset!=null)l.tpo=clamp(+a.offset,-400,400);}
+  reg('text.path','讓文字沿著路徑排（弧線、圓圈、波浪）','layer, path（arc 往上彎、smile 往下彎、circle 一整圈、wave 波浪、none 取消）, radius（半徑，畫面寬 %）, amp（波浪高 %）, wavelength（波長 %）, offset（沿路徑位移 %）, flip（反方向）, points（自己的路徑：[[x%,y%],…] 畫面座標，相對圖層位置）, run（true＝整段時間沿路徑跑一圈）',a=>{
+    const l=cmdLayer(a);if(l.type!=='text')throw new Error('要選文字圖層');setTp(l,a);if(a.run&&l.tp){l.kf.tpo=[{t:R(l.in),v:l.tp.k==='circle'?0:-60,e:'linear'},{t:R(l.out),v:l.tp.k==='circle'?100:60,e:'linear'}];}return{tp:l.tp||null,offset:l.tpo||0};});
+  // 屬性面板：文字圖層多一段「路徑文字」
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type!=='text')return;const P=$('#props');const box=el('div','tpBox');box.append(el('h4','','路徑文字（沿弧線、圓圈排）'));
+    box.append(row('形狀',uiSel(()=>l.tp?l.tp.k:'',v=>{setTp(l,{path:v||'none'});commit();buildProps();},KINDS)));
+    if(l.tp){if(l.tp.k!=='wave')box.append(row('半徑',uiRange(()=>l.tp.r||35,v=>{l.tp={...l.tp,r:v};},2,120,.5)));
+      else{box.append(row('波浪高',uiRange(()=>l.tp.amp==null?6:l.tp.amp,v=>{l.tp={...l.tp,amp:v};},-30,30,.5)));box.append(row('波長',uiRange(()=>l.tp.wl||40,v=>{l.tp={...l.tp,wl:v};},5,150,1)));}
+      box.append(row('沿路徑位移',uiRange(()=>val(l,'tpo',C.t)||0,v=>{if(l.kf.tpo&&l.kf.tpo.length)setProp(l,'tpo',v);else l.tpo=v;},-100,100,.5)));
+      const b=el('div','btns');const run=el('button','','字沿著路徑跑');run.title='整段時間文字沿著路徑移動（做兩個關鍵影格，可以再改）';run.onclick=()=>{act('text.path',{layer:l.id,run:true});buildProps();};
+      const fl=el('button','','反方向');fl.onclick=()=>{l.tp={...l.tp,flip:!l.tp.flip};commit();};const st=el('button','','停止跑');st.onclick=()=>{delete l.kf.tpo;commit();buildProps();};b.append(run,fl,st);box.append(b);}
+    const ref=P.querySelector('.srow');P.insertBefore(box,P.children[2]||null);syncProps();};
 })();
