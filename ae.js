@@ -1394,3 +1394,37 @@ var aePcReset;
     box.append(b,row('平滑',sm),row('速度',spd),tip);let n=h.nextSibling;h.parentNode.insertBefore(box,n);};
   window.aeSketch={apply,simplify};
 })();
+/* v247 數字跳動（像動態設計常做的計數器）：文字圖層 `l.cnt={from,to,st（圖層開始後幾秒開始跳）,dur,e（變化方式，同 EASE）,dec（小數位）,sep（千分位：','／' '／''）,pre,suf,unit（''／'K'／'萬'）}`。
+   畫的時候把字暫時換成算出來的數字（drawLayer 包一層），所以字型、顏色、描邊、漸層、逐字動畫、進出場、遮罩都照用。
+   現成：金額（NT$）、百分比、人數（+）、年份（不加千分位）、倒數。限制：數字寬度會跟著變（不是等寬數字），置中的字會左右晃一點，靠左對齊比較穩。 */
+(function(){
+  const PRE={money:['金額 NT$ 0 → 1,280,000',{from:0,to:1280000,pre:'NT$ ',dec:0,sep:','}],pct:['百分比 0% → 98%',{from:0,to:98,suf:'%',dec:0}],people:['人數 0 → 25,000+',{from:0,to:25000,suf:'+',dec:0,sep:','}],
+    year:['年份 1990 → 2026',{from:1990,to:2026,dec:0,sep:''}],rating:['評分 0.0 → 4.9',{from:0,to:4.9,dec:1}],down:['倒數 10 → 0',{from:10,to:0,dec:0,e:'linear'}],wan:['萬 0 → 120 萬',{from:0,to:1200000,unit:'萬',dec:0}]};
+  function valueAt(l,t){const c=l.cnt,st=+c.st||0,d=Math.max(.05,c.dur??Math.max(.5,(l.out-l.in)-st-.3)),p=clamp((t-l.in-st)/d,0,1);return c.from+(c.to-c.from)*ez(c.e||'out',p);}
+  function fmt(c,v){let u='';if(c.unit==='萬'){v/=1e4;u='萬';}else if(c.unit==='K'){v/=1e3;u='K';}else if(c.unit==='M'){v/=1e6;u='M';}
+    const d=clamp(c.dec|0,0,4);let s=Math.abs(v).toFixed(d);if(c.sep!==''){const sp=c.sep??',',[i,f]=s.split('.');s=i.replace(/\B(?=(\d{3})+(?!\d))/g,sp)+(f!=null?'.'+f:'');}return (v<0&&+s.replace(/[^\d.]/g,'')!==0?'-':'')+(c.pre||'')+s+u+(c.suf||'');}
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!l||l.type!=='text'||!l.cnt)return _dl.apply(this,arguments);const old=l.text;l.text=fmt(l.cnt,valueAt(l,t0));try{return _dl.apply(this,arguments);}finally{l.text=old;}};
+  function set(l,a){if(l.type!=='text')throw new Error('數字跳動只能用在文字圖層');if(a.off){delete l.cnt;return null;}let c={...(l.cnt||{from:0,to:1000,dec:0,sep:',',e:'out'})};
+    if(a.preset){const p=PRE[a.preset];if(!p)throw new Error('沒有這個現成樣式');c={from:0,to:1000,dec:0,sep:',',e:'out',...p[1],p:a.preset};}
+    const num=(k,v)=>{if(v!=null&&Number.isFinite(+v))c[k]=+v;};num('from',a.from);num('to',a.to);num('st',a.start);num('dec',a.decimals);if(a.dur!=null)c.dur=+a.dur>0?+a.dur:undefined;
+    if(a.sep!=null)c.sep=String(a.sep);if(a.prefix!=null)c.pre=String(a.prefix);if(a.suffix!=null)c.suf=String(a.suffix);if(a.unit!=null)c.unit=String(a.unit);if(a.ease)c.e=pick(a.ease,EASE,'out');
+    if(!a.preset&&['from','to','decimals','prefix','suffix','sep','unit'].some(k=>a[k]!=null))delete c.p;l.cnt=c;if(!l.text||/^[\d,.\s]*$/.test(l.text))l.text=fmt(c,c.to);return c;}
+  reg('text.counter','數字跳動：文字變成從一個數字跳到另一個數字（金額、百分比、人數）','layer, preset（'+Object.keys(PRE).join('、')+'）, from, to, start（圖層開始後幾秒開始）, dur（跳幾秒，不給＝到圖層結束前）, decimals, sep（千分位符號，空字串＝不要）, prefix, suffix, unit（K、萬、M）, ease, off',a=>{const l=cmdLayer(a);const r=set(l,a);commit();buildProps&&buildProps();return r;});
+  reg('layer.addCounter','新增一個數字跳動的文字圖層','preset、from、to、prefix、suffix…（同 text.counter）, size, color',a=>{runCmd('layer.addText',{text:'0',size:a.size||14,color:a.color||'#ffffff',weight:900});const l=sel();l.anIn='none';l.anOut='none';set(l,{preset:a.preset||(a.from==null&&a.to==null?'people':null),...a});commit();buildProps&&buildProps();return{layer:l.id,cnt:l.cnt};});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||l.type!=='text')return;
+    const box=el('div','cntBox'),h=el('h4','','數字跳動');box.append(h);const run=a=>{try{set(l,a);commit();buildProps();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeCnt';s.append(new Option('不要（一般文字）',''));Object.entries(PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));s.append(new Option('自訂','custom'));
+    s.value=l.cnt?(l.cnt.p&&PRE[l.cnt.p]?l.cnt.p:'custom'):'';s.onchange=()=>{s.blur();run(s.value===''?{off:true}:s.value==='custom'?{from:0,to:1000}:{preset:s.value});};box.append(row('數字',s));
+    if(l.cnt){const c=l.cnt,inp=(k,v,f,w)=>{const i=el('input');i.value=v??'';i.style.width=(w||70)+'px';i.onchange=()=>{f(i.value);i.blur();};return i;};
+      box.append(row('從',inp('from',c.from,v=>run({from:v})),el('span','hint','到'),inp('to',c.to,v=>run({to:v}))));
+      box.append(row('前面',inp('pre',c.pre,v=>run({prefix:v}),60),el('span','hint','後面'),inp('suf',c.suf,v=>run({suffix:v}),60)));
+      const dc=el('select');[0,1,2].forEach(n=>dc.append(new Option(n?n+' 位小數':'整數',n)));dc.value=c.dec|0;dc.onchange=()=>{dc.blur();run({decimals:+dc.value});};
+      const sp=el('select');[[',','1,000'],['','1000'],[' ','1 000']].forEach(([v,t])=>sp.append(new Option(t,v)));sp.value=c.sep??',';sp.onchange=()=>{sp.blur();run({sep:sp.value});};
+      const un=el('select');[['','不換單位'],['K','K（千）'],['萬','萬'],['M','M（百萬）']].forEach(([v,t])=>un.append(new Option(t,v)));un.value=c.unit||'';un.onchange=()=>{un.blur();run({unit:un.value});};box.append(row('格式',dc,sp,un));
+      const ea=el('select');EASE.filter(x=>x[0]!=='hold').forEach(([v,t])=>ea.append(new Option(t,v)));ea.value=c.e||'out';ea.onchange=()=>{ea.blur();run({ease:ea.value});};
+      box.append(row('開始',inp('st',c.st||0,v=>run({start:v}),50),el('span','hint','秒後，跳'),inp('dur',c.dur??'',v=>run({dur:v||0}),50),el('span','hint','秒（空白＝到結束）')),row('變化',ea));
+      const tip=el('div','hint');tip.textContent='數字會變寬變窄，靠左對齊比較不會晃。';box.append(tip);}
+    const at=P.querySelector('.gfBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
+  const ref=document.getElementById('bNull')||document.getElementById('bCam');if(ref){const b=el('button','','＋數字');b.id='bCounter';b.title='加一個會跳動的數字（金額、百分比、人數）';b.onclick=async()=>{const v=await rabyChoose('數字跳動',Object.entries(PRE).map(([k,p])=>[k,p[0],'']));if(!v)return;try{CMDS['layer.addCounter'].run({preset:v});C.t=0;}catch(e){toast(e.message);}};ref.after(b);}
+  window.aeCounter={valueAt,fmt,PRE,set};
+})();
