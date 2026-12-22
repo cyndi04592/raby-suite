@@ -910,7 +910,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
       for(const r of Array.isArray(top)?top:[])if(r instanceof Ref)flds.push(cp.mapRef(r));
       if(!da&&F.af.get('DA')){const o=[];ser(F.af.get('DA'),o,cp.mapRef);da=o;}if(!dr&&F.af.get('DR')){const o=[];ser(F.af.get('DR'),o,cp.mapRef);dr=o;}await cp.flush();}
     fldFinish(W);const nf=W._flds||[];nf.forEach(n=>flds.push(n+' 0 R'));if(nf.length){const fo=fldFonts(W);if(!da)da=['(/Helv 0 Tf 0 g)'];if(!dr)dr=[`<< /Font << /Helv ${fo.helv} 0 R /ZaDb ${fo.zadb} 0 R >> >>`];}
-    if(flds.length){const o=[`<< /Fields [${flds.join(' ')}]`];if(da)o.push(' /DA ',...da);if(dr)o.push(' /DR ',...dr);o.push(' >>');afs=' /AcroForm '+W.add(o)+' 0 R';}}
+    if(flds.length){const o=[`<< /Fields [${flds.join(' ')}]`];if(W._calc&&W._calc.length&&window.pdfFldCO)o.push(pdfFldCO(W._calc));if(da)o.push(' /DA ',...da);if(dr)o.push(' /DR ',...dr);o.push(' >>');afs=' /AcroForm '+W.add(o)+' 0 R';}}
   const ol=outlineObjs(W,items,nums,opt);
   const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol}${window.pdfMetaCat?pdfMetaCat(opt):''}${window.pdfAttachCat?await pdfAttachCat(W,items,opt,!!ol):''} >>`]),info=W.add([window.pdfInfoDict?pdfInfoDict(opt):'<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
 /* 整頁變圖片（塗黑碰到圖片時，才能保證底下的東西刪乾淨） */
@@ -2289,7 +2289,7 @@ function fldWidget(W,m,pageNum){const fo=fldFonts(W),x0=m.cx-m.w/2,y0=m.cy-m.h/2
   if(m.ft==='check'){const sz=Math.min(m.w,m.h)*.8,on=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}] /Resources << /Font << /ZaDb ${fo.zadb} 0 R >> >>`,enc(box+(()=>{const W2=m.w,H2=m.h,k=Math.min(W2,H2);const P=(u,v)=>fx(W2/2+(u-.5)*k*.8)+' '+fx(H2/2+(v-.5)*k*.8);return`q 0 G ${fx(Math.max(1,k*.12))} w 1 J 1 j ${P(.12,.52)} m ${P(.4,.2)} l ${P(.9,.85)} l S Q\n`;})())),off=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}]`,enc(box));
     return W.add([`<< /Type /Annot /Subtype /Widget /FT /Btn /T ${pdfText(m.name)} /V /Off /AS /Off /Rect ${R} /F 4 /P ${pageNum} 0 R /DA (/ZaDb 0 Tf 0 g) /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] /CA (4) >> /AP << /N << /Yes ${on} 0 R /Off ${off} 0 R >> >> >>`]);}
   const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [0 0 ${w} ${h}] /Resources << /Font << /Helv ${fo.helv} 0 R >> >>`,enc(box+'/Tx BMC EMC\n'));
-  return W.add([`<< /Type /Annot /Subtype /Widget /FT /Tx /T ${pdfText(m.name)}${m.ft==='multi'?' /Ff 4096':''} /V () /Rect ${R} /F 4 /P ${pageNum} 0 R /DA (/Helv 0 Tf 0 g) /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] >> /AP << /N ${ap} 0 R >> >>`]);}
+  const _n=W.add([`<< /Type /Annot /Subtype /Widget /FT /Tx /T ${pdfText(m.name)}${(m.ft==='multi'?4096:0)|(m.calc?1:0)?' /Ff '+((m.ft==='multi'?4096:0)|(m.calc?1:0)):''} /V () /Rect ${R} /F 4 /P ${pageNum} 0 R /DA (/Helv 0 Tf 0 g) /MK << /BC [0.55 0.55 0.55] /BG [1 1 1] >> /AP << /N ${ap} 0 R >>${window.pdfFldAA?pdfFldAA(m):''} >>`]);if(m.calc)(W._calc=W._calc||[]).push({n:_n,name:m.name});return _n;}
 function allFldNames(){const n=new Set();A.items.forEach(it=>(it.marks||[]).forEach(m=>{if(m.k==='fld')n.add(m.name);}));return n;}
 function fldName(ft){const base=ft==='check'?'勾選':ft==='multi'?'多行文字':ft==='radio'?'單選':ft==='combo'?'下拉選單':'文字',used=allFldNames();let i=1;while(used.has(base+i))i++;return base+i;}
 async function fldRename(idx){const it=A.items[E.i],m=it.marks[idx];if(!m)return;
@@ -4324,4 +4324,71 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   reg('export.permissions','匯出有權限限制的 PDF（不用密碼也能打開，但限制列印／修改／複製）','owner（權限密碼）, print（high／low／none）, change（none／pages／forms／comments／any）, copy（true／false）, password（打開密碼，可省略）, compress, name, noDownload',async a=>{a=a||{};if(!A.items.length)throw new Error('還沒有加入任何檔案');
     const perm=norm({owner:a.owner,print:a.print,change:a.change,copy:a.copy});const{blob,msg}=await makeOutPDF({compress:a.compress||'none',password:a.password||'',perm,formFlat:!!a.formFlat});
     if(!a.noDownload)download(blob,(a.name||'raby-pdf')+'-'+stamp()+'.pdf');window.__pdfLast={blob,msg};toast(msg);return{nocommit:true,result:{bytes:blob.size,P:blob.perm.P,msg}};});
+})();
+/* v321 表單欄位的格式、計算（像 Acrobat 準備表單裡文字欄位的「格式」「計算」「驗證」，做法自己寫）：
+   自己做的文字欄位記號（k:'fld'）多 fmt＝{t:'num'|'cur'|'pct'|'date',dec,sep,sym,date,min,max}、calc＝{op:'sum'|'prod'|'avg'|'min'|'max',of:[欄位名稱]} 或 {expr:'數量*單價'}。
+   匯出時寫成標準的表單動作（/AA 的 /F 格式、/K 打字檢查、/V 範圍、/C 計算，用 Acrobat 內建的 AFNumber_Format、AFSimple_Calculate…），
+   AcroForm /CO＝計算順序（照相依關係排，被用到的先算）。有計算的欄位設成唯讀（/Ff 1）。 */
+(function(){
+  const js=s=>`<< /S /JavaScript /JS ${pdfText(s)} >>`,q=s=>JSON.stringify(String(s));
+  const OPS={sum:'SUM',prod:'PRD',avg:'AVG',min:'MIN',max:'MAX'},ON={sum:'加總',prod:'相乘',avg:'平均',min:'最小',max:'最大'};
+  function tokens(expr){const out=[];const re=/\s*([+\-*/()])\s*|\s*(\d+(?:\.\d+)?)\s*|\s*([^+\-*/()]+?)\s*(?=[+\-*/()]|$)/gy;let m,last=0;expr=String(expr).trim();
+    while(last<expr.length&&(m=re.exec(expr))){if(m[0]==='')break;last=re.lastIndex;out.push(m[1]?{op:m[1]}:m[2]?{num:m[2]}:{name:m[3].trim()});}if(last<expr.length)throw new Error('看不懂的公式：'+expr);return out;}
+  const depsOf=c=>!c?[]:c.of?c.of.slice():tokens(c.expr).filter(t=>t.name).map(t=>t.name);
+  function calcJS(c){if(c.of)return`AFSimple_Calculate(${q(OPS[c.op])}, new Array(${c.of.map(q).join(', ')}));`;
+    return'event.value = '+tokens(c.expr).map(t=>t.op?t.op:t.num?t.num:`AFMakeNumber(this.getField(${q(t.name)}).value)`).join(' ')+';';}
+  window.pdfFldAA=m=>{if(m.k!=='fld'||(m.ft&&m.ft!=='text'&&m.ft!=='multi'))return'';const f=m.fmt,c=m.calc,a=[];if(!f&&!c)return'';
+    if(f){const d=Math.max(0,Math.min(6,f.dec==null?(f.t==='pct'?0:2):+f.dec|0)),sp=f.sep===false?1:0;
+      if(f.t==='num'||f.t==='cur'){const cur=f.t==='cur'?(f.sym||'NT$'):'';a.push('/F '+js(`AFNumber_Format(${d}, ${sp}, 0, 0, ${q(cur)}, true);`),'/K '+js(`AFNumber_Keystroke(${d}, ${sp}, 0, 0, ${q(cur)}, true);`));}
+      else if(f.t==='pct')a.push('/F '+js(`AFPercent_Format(${d}, ${sp});`),'/K '+js(`AFPercent_Keystroke(${d}, ${sp});`));
+      else if(f.t==='date'){const p=f.date||'yyyy/mm/dd';a.push('/F '+js(`AFDate_FormatEx(${q(p)});`),'/K '+js(`AFDate_KeystrokeEx(${q(p)});`));}
+      if(f.min!=null||f.max!=null)a.push('/V '+js(`AFRange_Validate(${f.min!=null}, ${f.min!=null?+f.min:0}, ${f.max!=null}, ${f.max!=null?+f.max:0});`));}
+    if(c)a.push('/C '+js(calcJS(c)));return' /AA << '+a.join(' ')+' >>';};
+  function fields(){const o=[];A.items.forEach((it,pi)=>(it.marks||[]).forEach((m,mi)=>{if(m.k==='fld')o.push({it,pi,mi,m});}));return o;}
+  function order(list){const by=new Map(list.map(x=>[x.name,x])),done=new Set(),out=[],vis=new Set();const all=fields();
+    const go=(nm,stack)=>{if(done.has(nm))return;if(stack.has(nm))throw new Error('計算繞圈了：'+[...stack,nm].join(' → '));const f=all.find(x=>x.m.name===nm);stack.add(nm);for(const d of depsOf(f&&f.m.calc))go(d,stack);stack.delete(nm);done.add(nm);if(by.has(nm))out.push(by.get(nm));};
+    list.forEach(x=>go(x.name,new Set()));return out;}
+  window.pdfFldCO=list=>{try{return' /CO ['+order(list).map(x=>x.n+' 0 R').join(' ')+']';}catch(e){return' /CO ['+list.map(x=>x.n+' 0 R').join(' ')+']';}};
+  function find(name){const f=fields().filter(x=>x.m.name===name);if(!f.length)throw new Error('找不到叫「'+name+'」的欄位（只有自己做的表單欄位可以設格式和計算）');const t=f.find(x=>x.m.ft==='text'||x.m.ft==='multi'||!x.m.ft);if(!t)throw new Error('「'+name+'」不是文字欄位');return t;}
+  function put(t,patch){const list=t.it.marks.slice(),m={...list[t.mi]};for(const[k,v]of Object.entries(patch)){if(v==null)delete m[k];else m[k]=v;}list[t.mi]=m;t.it.marks=list;return m;}
+  function setFormat(a){const t=find(a.name);const tt={number:'num',num:'num',數字:'num',currency:'cur',cur:'cur',金額:'cur',percent:'pct',pct:'pct',百分比:'pct',date:'date',日期:'date',none:null,'':null}[a.format==null?'':a.format];
+    if(tt===undefined)throw new Error('格式要是 number／currency／percent／date／none');if(!tt){put(t,{fmt:null});return{name:a.name,format:'none'};}
+    const f={t:tt};if(a.decimals!=null)f.dec=Math.max(0,Math.min(6,+a.decimals|0));if(a.sep===false)f.sep=false;if(tt==='cur')f.sym=a.currency!=null?String(a.currency).slice(0,6):'NT$';if(tt==='date')f.date=a.pattern||'yyyy/mm/dd';
+    if(a.min!=null&&a.min!=='')f.min=+a.min;if(a.max!=null&&a.max!=='')f.max=+a.max;put(t,{fmt:f});return{name:a.name,format:f};}
+  function setCalc(a){const t=find(a.name);const op=a.op||(a.expr?'expr':null);if(!op||op==='none'){put(t,{calc:null});return{name:a.name,calc:'none'};}
+    let c;if(op==='expr'||a.expr){c={expr:String(a.expr)};tokens(c.expr);}else{if(!OPS[op])throw new Error('op 要是 sum／prod／avg／min／max 或給 expr');let of=a.of;if(typeof of==='string')of=of.split(/[,，、]/).map(s=>s.trim()).filter(Boolean);if(!of||!of.length)throw new Error('要給 of（用哪些欄位）');c={op,of};}
+    const names=new Set(fields().map(x=>x.m.name));for(const d of depsOf(c)){if(!names.has(d))throw new Error('沒有叫「'+d+'」的欄位');if(d===a.name)throw new Error('不能用自己算自己');}
+    const old=t.m.calc;put(t,{calc:c});try{order(fields().filter(x=>x.m.calc).map(x=>({name:x.m.name})));}catch(e){put(t,{calc:old||null});throw e;}return{name:a.name,calc:c};}
+  function preview(values){const F=fields().filter(x=>x.m.ft!=='check'&&x.m.ft!=='radio'&&x.m.ft!=='combo'),v={...values};const num=x=>{const n=parseFloat(String(x==null?'':x).replace(/[^\d.\-]/g,''));return isFinite(n)?n:0;};
+    const calcs=order(F.filter(x=>x.m.calc).map(x=>({name:x.m.name,m:x.m})));for(const c of calcs){const k=c.m.calc;let r;
+      if(k.of){const a=k.of.map(n=>num(v[n]));r=k.op==='sum'?a.reduce((s,x)=>s+x,0):k.op==='prod'?a.reduce((s,x)=>s*x,1):k.op==='avg'?a.reduce((s,x)=>s+x,0)/(a.length||1):k.op==='min'?Math.min(...a):Math.max(...a);}
+      else{const ex=tokens(k.expr).map(t=>t.op||t.num||String(num(v[t.name]))).join('');r=Function('"use strict";return ('+ex.replace(/[^\d.+\-*/() ]/g,'')+')')();}
+      v[c.name]=Math.round(r*1e6)/1e6;}const fmt=(m,x)=>{const f=m.fmt;if(!f||x===''||x==null)return x;const n=num(x),d=f.dec==null?(f.t==='pct'?0:2):f.dec;
+      const s=f.t==='pct'?(n*100).toFixed(d):n.toFixed(d);const p=s.split('.');if(f.sep!==false)p[0]=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,',');const t=p.join('.');return f.t==='cur'?(f.sym||'NT$')+t:f.t==='pct'?t+'%':f.t==='date'?x:t;};
+    const out={};F.forEach(x=>{if(v[x.m.name]!==undefined)out[x.m.name]=fmt(x.m,v[x.m.name]);});return out;}
+  window.pdfFldCalc={setFormat,setCalc,preview,fields:()=>fields().map(x=>({name:x.m.name,type:x.m.ft||'text',page:x.pi+1,format:x.m.fmt||null,calc:x.m.calc||null}))};
+  reg('form.fieldFormat','表單欄位格式：數字、金額、百分比、日期（自己做的文字欄位）','name, format（number／currency／percent／date／none）, decimals, sep（false＝不加千分位）, currency（預設 NT$）, pattern（日期，預設 yyyy/mm/dd）, min, max（數字範圍檢查）',a=>{const r=setFormat(a||{});A._lbl='欄位格式';return r;});
+  reg('form.fieldCalc','表單欄位自動計算（加總、相乘、平均、最小、最大，或公式）','name, op（sum／prod／avg／min／max／none）, of（欄位名稱陣列或用逗號隔開）, expr（例如 數量*單價，可用 + - * / 括號和數字）',a=>{const r=setCalc(a||{});A._lbl='欄位計算';return r;});
+  reg('form.calcPreview','試算：給一些欄位的值，看計算欄位會變多少（照匯出後的格式顯示）','values（{欄位名稱:值}）',a=>({nocommit:true,result:preview(a&&a.values||{})}));
+  reg('form.fieldList','列出自己做的表單欄位（含格式和計算）','',()=>({nocommit:true,result:window.pdfFldCalc.fields()}));
+  // 介面：做表單欄位時點兩下文字欄位＝選要改名字、格式或計算
+  {const _c=commit;commit=function(){const r=_c.apply(this,arguments);if(A._lbl){try{const H=RABY_HIST.list(),h=H[RABY_HIST.cur()];if(h)h.label=A._lbl;window.rabyHist&&rabyHist.refresh();}catch(e){}A._lbl=null;}return r;};}
+  let _frT=0;document.addEventListener('dblclick',e=>{if(!E.on||Date.now()-_frT<700)return;const mk=[...document.querySelectorAll('#edOv .mk.mk-fld')].find(d=>{const r=d.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;});if(!mk)return;e.preventDefault();fldRename(+mk.dataset.i);},true);
+  const _fr=fldRename;fldRename=async function(idx){_frT=Date.now();const it=A.items[E.i],m=it&&it.marks[idx];if(!m||!(m.ft==='text'||m.ft==='multi'||!m.ft))return _fr.apply(this,arguments);
+    const fd=m.fmt?({num:'數字',cur:'金額',pct:'百分比',date:'日期'})[m.fmt.t]:'沒有',cd=m.calc?(m.calc.expr||ON[m.calc.op]+' '+m.calc.of.join('、')):'沒有';
+    const w=await rabyChoose('「'+m.name+'」要改什麼？',[['name','名字',''],['fmt','格式（數字、金額、百分比、日期）','目前：'+fd],['calc','自動計算（加總、公式）','目前：'+cd],['try','試算看看','']]);if(!w)return;
+    try{if(w==='name')return _fr.apply(this,arguments);
+      if(w==='fmt'){const t=await rabyChoose('格式',[['number','數字（1,234.00）'],['currency','金額（NT$1,234）'],['percent','百分比（12%）'],['date','日期（2026/12/22）'],['none','不設格式']]);if(!t)return;const a={name:m.name,format:t};
+        if(t==='number'||t==='currency'||t==='percent'){const d=await rabyAsk('小數幾位？',t==='currency'?'0':t==='percent'?'0':'2');if(d==null)return;a.decimals=+d;if(t==='currency'){const c=await rabyAsk('貨幣符號','NT$');if(c==null)return;a.currency=c;}
+          const rg=await rabyAsk('限制範圍（例如 0-100，空白＝不限制）','');if(rg){const mm=String(rg).match(/^\s*(-?[\d.]+)?\s*[-~～]\s*(-?[\d.]+)?\s*$/);if(mm){if(mm[1]!=null)a.min=+mm[1];if(mm[2]!=null)a.max=+mm[2];}}}
+        else if(t==='date'){const p=await rabyChoose('日期樣子',[['yyyy/mm/dd','2026/12/22'],['yyyy-mm-dd','2026-12-22'],['mm/dd/yyyy','12/22/2026'],['dd/mm/yyyy','22/12/2026']]);if(!p)return;a.pattern=p;}
+        setFormat(a);A._lbl='欄位格式';commit();renderMarksDom();toast('已設定格式（在 Acrobat、瀏覽器等支援表單的閱讀器裡打字會自動變成這個樣子）');}
+      if(w==='calc'){const names=fields().map(x=>x.m.name).filter(n=>n!==m.name);const op=await rabyChoose('怎麼算？',[['sum','加總（幾個欄位相加）'],['prod','相乘'],['avg','平均'],['min','最小'],['max','最大'],['expr','自己打公式（例如 數量*單價）'],['none','不計算']]);if(!op)return;
+        if(op==='none'){setCalc({name:m.name,op:'none'});}else if(op==='expr'){const e=await rabyAsk('公式（欄位名稱、+ - * /、括號、數字）。可以用的欄位：'+names.join('、'),m.calc&&m.calc.expr||'');if(!e)return;setCalc({name:m.name,expr:e});}
+        else{const e=await rabyAsk('用哪些欄位（用逗號隔開）。可以用的欄位：'+names.join('、'),m.calc&&m.calc.of?m.calc.of.join(','):'');if(!e)return;setCalc({name:m.name,op,of:e});}A._lbl='欄位計算';commit();renderMarksDom();toast('已設定計算：別的欄位填好，這格會自動算（這格變成唯讀）');}
+      if(w==='try'){const F=fields().filter(x=>!x.m.calc&&(x.m.ft==='text'||x.m.ft==='multi'||!x.m.ft)).map(x=>x.m.name);const s=await rabyAsk('給幾個欄位的值試算（例如 '+F.slice(0,3).map((n,i)=>n+'='+(i+2)).join(', ')+'）','');if(!s)return;
+        const v={};String(s).split(/[,，]/).forEach(p=>{const k=p.split(/[=＝:：]/);if(k.length===2)v[k[0].trim()]=k[1].trim();});const r=preview(v);toast(Object.entries(r).map(([k,x])=>k+'＝'+x).join('、'));}}
+    catch(e){toast(e.message);}};
+  // 畫面：有格式或計算的欄位標小字
+  const _rd=renderMarksDom;renderMarksDom=function(){const r=_rd.apply(this,arguments);try{if(!E.on)return r;const it=A.items[E.i];document.querySelectorAll('#edOv [data-i]').forEach(d=>{const i=+d.dataset.i,m=it&&it.marks[i];if(!m||m.k!=='fld'||!(m.fmt||m.calc))return;if(d.querySelector('.fcTag'))return;const t=el('span','fcTag',(m.calc?'Σ ':'')+(m.fmt?({num:'123',cur:'$',pct:'%',date:'日期'})[m.fmt.t]:''));t.style.cssText='position:absolute;right:2px;top:1px;font-size:9px;color:#1c7ed6;pointer-events:none';d.append(t);});}catch(e){}return r;};
 })();
