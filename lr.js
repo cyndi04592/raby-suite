@@ -417,7 +417,7 @@ window.__lr.auto=auto;
       const r=el('div','srow');r.append(el('label','','組合'),os);box.append(r);if(m.op)box.append(el('p','hint','這一塊只用來改上一個遮罩的範圍（用上一個的調整），自己的滑桿不作用。例：天空遮罩＋筆刷「扣掉」把大樓擦掉。'));}
     const S=(key,lab,mn,mx,get,set)=>{const sl=slider(lab,mn,mx,()=>{const q=selM();return q?get(q):0;},v=>{const q=selM();if(q)set(q,v);});ctl['_k'+key]=sl;box.append(sl.r);return sl;};
     if(m.type==='brush'){const bs=el('div','srow');const sz=(lab,k,mn,mx)=>{const sl=slider(lab,mn,mx,()=>L.brush[k],v=>{L.brush[k]=v;});ctl['_kb'+k]=sl;box.append(sl.r);};sz('筆刷大小','size',1,40);sz('柔和度','soft',0,100);sz('流量','flow',5,100);
-      const er=el('div','srow');er.append(el('label','',''),ck('擦除（或按住 Alt）',()=>L.brush.erase,v=>{L.brush.erase=v;}));box.append(er);box.append(el('p','hint','在照片上塗；[ ] 改大小。塗好用下面滑桿調這一塊。'));}
+      const er=el('div','srow');er.append(el('label','',''),ck('擦除（或按住 Alt）',()=>L.brush.erase,v=>{L.brush.erase=v;}));box.append(er);const am=el('div','srow');am.append(el('label','',''),ck('自動找邊（只塗到相近的顏色）',()=>L.brush.auto,v=>{window.lrAutoBrush.set(v);buildMk();}));am.title='像 Lightroom 筆刷的自動遮色片：塗天空不會塗到建築、塗臉不會塗到背景。筆刷中心要放在要塗的那一邊';box.append(am);if(L.brush.auto){const ts=slider('找邊範圍',0,100,()=>L.brush.atol,v=>{window.lrAutoBrush.set(null,v);});box.append(ts.r);}box.append(el('p','hint','在照片上塗；[ ] 改大小。塗好用下面滑桿調這一塊。'));}
     if(m.type==='radial'){S('fe','羽化',0,100,q=>q.feather==null?50:q.feather,(q,v)=>q.feather=v);S('ro','角度',0,180,q=>Math.round(q.rot||0)%180,(q,v)=>q.rot=v);}
     S('lo','亮度下限',0,100,q=>q.rg?q.rg[0]:0,(q,v)=>{q.rg=[v,q.rg?q.rg[1]:100];});S('hi2','亮度上限',0,100,q=>q.rg?q.rg[1]:100,(q,v)=>{q.rg=[q.rg?q.rg[0]:0,v];});
     const sep=el('div','mkSep','這一塊的調整');box.append(sep);
@@ -436,9 +436,27 @@ window.__lr.auto=auto;
   window.brushPreload=async s=>{for(const m of (s.mk||[]).filter(m=>m.type==='brush'&&m.data)){const c=MKC.get(m.data);if(c&&c.ok)continue;await new Promise(res=>{const cv=document.createElement('canvas'),im=new Image();im.onload=()=>{cv.width=im.width;cv.height=im.height;cv.getContext('2d').drawImage(im,0,0);cv.ok=1;MKC.set(m.data,cv);res();};im.onerror=res;im.src=m.data;});}MKV++;};
   function stamp(x,cx,cy,r,soft,flow,erase){const g=x.createRadialGradient(cx,cy,0,cx,cy,r),k=Math.max(0,Math.min(.98,1-soft/100));g.addColorStop(0,`rgba(255,255,255,${flow})`);g.addColorStop(k,`rgba(255,255,255,${flow})`);g.addColorStop(1,'rgba(255,255,255,0)');
     x.globalCompositeOperation=erase?'destination-out':'source-over';x.fillStyle=g;x.beginPath();x.arc(cx,cy,r,0,7);x.fill();}
-  function startPaint(m){const [w,h]=mres(),cv=document.createElement('canvas');cv.width=w;cv.height=h;const old=m.data&&MKC.get(m.data);if(old&&old.ok)cv.getContext('2d').drawImage(old,0,0,w,h);paint={m,cv,x:cv.getContext('2d'),last:null};return paint;}
+  /* v314 自動找邊：每一點只塗到跟筆刷中心顏色相近的地方（像 Lightroom 筆刷的自動遮色片） */
+  L.brush.auto=localStorage.getItem('raby_lr_automask')==='1';L.brush.atol=+(localStorage.getItem('raby_lr_automask_tol')||40);
+  function amSrc(w,h){const p=cur();if(!p)return null;const g=geomM(p,p.s,Math.max(w,h)*2),c=document.createElement('canvas');c.width=g.w;c.height=g.h;const x=c.getContext('2d');x.setTransform(g.M);x.drawImage(window.healSrc?healSrc(p,p.s):p.bm,-p.w/2,-p.h/2);
+    const t=document.createElement('canvas');t.width=w;t.height=h;const tx=t.getContext('2d');tx.imageSmoothingQuality='high';tx.drawImage(c,0,0,w,h);return tx.getImageData(0,0,w,h);}
+  function autoDab(P0,cx,cy,r,soft,flow,erase){const S0=P0.src,W=S0.width,H=S0.height,d=S0.data;let R=0,G=0,B=0,n=0;
+    for(let yy=-1;yy<=1;yy++)for(let xx=-1;xx<=1;xx++){const X=Math.round(cx)+xx,Y=Math.round(cy)+yy;if(X<0||Y<0||X>=W||Y>=H)continue;const i=(Y*W+X)*4;R+=d[i];G+=d[i+1];B+=d[i+2];n++;}if(!n)return;R/=n;G/=n;B/=n;
+    const x0=Math.max(0,Math.floor(cx-r)),y0=Math.max(0,Math.floor(cy-r)),x1=Math.min(W,Math.ceil(cx+r)),y1=Math.min(H,Math.ceil(cy+r)),bw=x1-x0,bh=y1-y0;if(bw<1||bh<1)return;
+    const id=new ImageData(bw,bh),o=id.data,k=Math.max(0,Math.min(.98,1-soft/100)),T=10+(L.brush.atol||40)*1.2,T0=T*.55;
+    for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const X=x0+x,Y=y0+y,q=Math.hypot(X+.5-cx,Y+.5-cy)/r;if(q>=1)continue;let a=q<=k?1:1-(q-k)/(1-k);
+      const i=(Y*W+X)*4,dr=d[i]-R,dg=d[i+1]-G,db=d[i+2]-B,dd=Math.sqrt(.3*dr*dr+.59*dg*dg+.11*db*db)*1.4;let w=dd<=T0?1:dd>=T?0:1-(dd-T0)/(T-T0);w=w*w*(3-2*w);a*=w*flow;if(a<=0)continue;
+      const j=(y*bw+x)*4;o[j]=o[j+1]=o[j+2]=255;o[j+3]=Math.round(a*255);}
+    if(!P0.tmp)P0.tmp=document.createElement('canvas');P0.tmp.width=bw;P0.tmp.height=bh;P0.tmp.getContext('2d').putImageData(id,0,0);
+    P0.x.globalCompositeOperation=erase?'destination-out':'source-over';P0.x.drawImage(P0.tmp,x0,y0);}
+  window.lrAutoBrush={get:()=>({on:!!L.brush.auto,tolerance:L.brush.atol}),set:(on,tol)=>{if(on!=null){L.brush.auto=!!on;localStorage.setItem('raby_lr_automask',on?'1':'0');}if(tol!=null){L.brush.atol=Math.max(0,Math.min(100,+tol));localStorage.setItem('raby_lr_automask_tol',L.brush.atol);}return window.lrAutoBrush.get();}};
+  reg('mask.autoBrush','筆刷遮罩的「自動找邊」：開了以後只塗到跟筆刷中心顏色相近的地方（on、tolerance 0-100）','on, tolerance',a=>{a=a||{};const r=window.lrAutoBrush.set(a.on,a.tolerance);if(window.__lr&&window.__lr.buildMk)window.__lr.buildMk();return{nocommit:true,result:r};});
+  reg('mask.brushPaint','在目前選到的筆刷遮罩上塗（strokes:[{size,erase,points:[[x,y]…]}] 0-1、auto、tolerance）','strokes, auto, tolerance',a=>{a=a||{};const m=selM();if(!m||m.type!=='brush')throw new Error('先選一個筆刷遮罩');const sv=[L.brush.auto,L.brush.atol];if(a.auto!=null)L.brush.auto=!!a.auto;if(a.tolerance!=null)L.brush.atol=+a.tolerance;
+    try{brushStrokes(m,a.strokes||[]);}finally{L.brush.auto=sv[0];L.brush.atol=sv[1];}return{nocommit:true,result:{ok:true}};});
+  function startPaint(m){const [w,h]=mres(),cv=document.createElement('canvas');cv.width=w;cv.height=h;const old=m.data&&MKC.get(m.data);if(old&&old.ok)cv.getContext('2d').drawImage(old,0,0,w,h);paint={m,cv,x:cv.getContext('2d'),last:null,src:null};if(L.brush.auto){try{paint.src=amSrc(w,h);}catch(e){}}return paint;}
   function paintTo(fx,fy,erase){const P0=paint,[w]=[P0.cv.width],r=L.brush.size/100*w/2*1.6,step=Math.max(1,r*.25),fl=L.brush.flow/100*.5;const x=fx*P0.cv.width,y=fy*P0.cv.height;
-    if(!P0.last)stamp(P0.x,x,y,r,L.brush.soft,fl,erase);else{const d=Math.hypot(x-P0.last[0],y-P0.last[1]),n=Math.ceil(d/step);for(let i=1;i<=n;i++)stamp(P0.x,P0.last[0]+(x-P0.last[0])*i/n,P0.last[1]+(y-P0.last[1])*i/n,r,L.brush.soft,fl,erase);}P0.last=[x,y];MKV++;}
+    const st_=(X,Y)=>P0.src?autoDab(P0,X,Y,r,L.brush.soft,fl,erase):stamp(P0.x,X,Y,r,L.brush.soft,fl,erase);
+    if(!P0.last)st_(x,y);else{const d=Math.hypot(x-P0.last[0],y-P0.last[1]),n=Math.ceil(d/step);for(let i=1;i<=n;i++)st_(P0.last[0]+(x-P0.last[0])*i/n,P0.last[1]+(y-P0.last[1])*i/n);}P0.last=[x,y];MKV++;}
   function endPaint(){if(!paint)return;const m=paint.m,url=paint.cv.toDataURL('image/png');paint.cv.ok=1;MKC.set(url,paint.cv);if(MKC.size>80)MKC.delete(MKC.keys().next().value);paint=null;
     const p=cur();if(p&&p.s.mk){const i=p.s.mk.indexOf(m);if(i>=0){const mk=p.s.mk.slice();mk[i]={...m,a:{...m.a},data:url};p.s.mk=mk;}}commit();render();}
   window.brushStrokes=(m,strokes)=>{startPaint(m);for(const st of strokes){paint.last=null;const er=!!st.erase;if(st.size)L.brush.size=st.size;for(const pt of st.points||[])paintTo(pt[0],pt[1],er);}endPaint();};
