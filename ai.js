@@ -151,7 +151,7 @@ function render(only){
     for(const k in a)if(e.getAttribute(k)!==String(a[k]))e.setAttribute(k,a[k]);
     {const pe=Lk(o)?'none':o.type==='path'?'visiblePainted':'all';if(e.getAttribute('pointer-events')!==pe)e.setAttribute('pointer-events',pe);const dp=V(o)&&!o.isMask?'':'none';if(e.style.display!==dp)e.style.display=dp;}
     if(o.type==='image'&&e.getAttribute('href')!==o.href)e.setAttribute('href',o.href);
-    if(o.type==='text'){const lines=tLines(o),tpp=tpOf(o),key=o.text+'|'+o.x+'|'+o.size+'|'+(o.lh||1.25)+'|'+(o.bw?[o.bw,o.font,o.weight,o.italic,o.ls].join(','):'')+'|'+(tpp?tpp.id+'@'+(o.po||0):'');if(e._t!==key){e.textContent='';if(tpp){const t=sv('textPath',{href:'#tp'+tpp.id,startOffset:(o.po||0)+'%'});t.textContent=o.text.replace(/\n/g,' ');e.append(t);}else lines.forEach((s,i)=>{const t=sv('tspan',{x:R(o.x),dy:i?R(o.size*(o.lh||1.25)):0});t.textContent=s||' ';e.append(t);});e._t=key;}}
+    if(o.type==='text'){const lines=tLines(o),tpp=tpOf(o),key=o.text+'|'+o.x+'|'+o.size+'|'+(o.lh||1.25)+'|'+(o.bw?[o.bw,o.font,o.weight,o.italic,o.ls].join(','):'')+'|'+(tpp?tpp.id+'@'+(o.po||0):'')+'|'+tParaKey(o);if(e._t!==key){e.textContent='';if(tpp){const t=sv('textPath',{href:'#tp'+tpp.id,startOffset:(o.po||0)+'%'});t.textContent=o.text.replace(/\n/g,' ');e.append(t);}else tSpanList(o).forEach(q=>{const t=sv('tspan',q.a);t.textContent=q.s||' ';e.append(t);});e._t=key;}}
     /* v57：順序沒變就不重新排 DOM（以前每次每個元素都重新 append，5000 個物件拖一下就要整頁重排） */
     const cm=clipOf(o);if(cm){let w=wraps.get(o.id);if(!w){w=sv('g',{});wraps.set(o.id,w);}const cp_=`url(#c${cm.id})`,an_=cm.om?'mask':'clip-path';if(w.getAttribute(an_)!==cp_)w.setAttribute(an_,cp_);w.removeAttribute(cm.om?'clip-path':'mask');if(e.parentNode!==w)w.append(e);order.push(w);}else{const w=wraps.get(o.id);if(w){w.remove();wraps.delete(o.id);}order.push(e);}
     if(!e.parentNode||e.parentNode===content||e.parentNode.parentNode===content)syncAp(o,e);
@@ -496,7 +496,7 @@ function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(
     if(o.type==='image')a.href=o.href;
     const mk1=a=>{const at=Object.keys(a).map(k=>`${k}="${esc(a[k])}"`).join(' ');
     if(o.type==='text'&&tpOf(o))return(`<text ${at}><textPath href="#tp${tpOf(o).id}" startOffset="${o.po||0}%">${esc(o.text.replace(/\n/g,' '))}</textPath></text>`);
-    if(o.type==='text')return(`<text ${at}>${tLines(o).map((s,i)=>`<tspan x="${R(o.x)}" dy="${i?R(o.size*(o.lh||1.25)):0}">${esc(s||' ')}</tspan>`).join('')}</text>`);
+    if(o.type==='text')return(`<text ${at}>${tSpanList(o).map(q=>`<tspan ${Object.entries(q.a).map(([k,v])=>k+'="'+v+'"').join(' ')}>${esc(q.s||' ')}</tspan>`).join('')}</text>`);
     return(`<${tag} ${at}/>`);};
     return W((o.ap||[]).map(q=>mk1(apAttrs(a,q))).join('')+mk1(a)+(hasWp(o)?`<path d="${wpD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:'')+(typeof hasArrow==='function'&&hasArrow(o)?`<path d="${arrowD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:''));}).join('\n  ');
   const g=gradDefs();return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bd.w+bl*2}" height="${bd.h+bl*2}" viewBox="${bd.x-bl} ${bd.y-bl} ${bd.w+bl*2} ${bd.h+bl*2}">\n${g?'  <defs>'+g+'</defs>\n':''}${S.doc.bgOn?`  <rect x="${bd.x-bl}" y="${bd.y-bl}" width="${bd.w+bl*2}" height="${bd.h+bl*2}" fill="${S.doc.bg}"/>\n`:''}  ${body}\n</svg>\n`;}
@@ -1843,7 +1843,7 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
 /* v93：文字樣式（像 Illustrator 的字元樣式）：S.doc.tstyles=[{id,name,p:{font,size,weight,fill,ls,lh,italic,ul}}]（每次換新陣列，復原才不會壞），
    文字 o.ts＝連到哪個樣式。「更新樣式」會把所有連著這個樣式的文字一起改（品牌字體、標題規格統一用）。 */
 (function(){
-  const KEYS=['font','size','weight','ls','lh','italic','ul','anchor'];/* v97：加了 anchor（對齊），樣式同時管段落對齊 */
+  const KEYS=['font','size','weight','ls','lh','italic','ul','anchor','pi','pl','pr','ps','jus'];/* v236：段落縮排、段後間距、左右對齊 *//* v97：加了 anchor（對齊），樣式同時管段落對齊 */
   const grab=o=>{const p={};KEYS.forEach(k=>{if(o[k]!=null)p[k]=o[k];});p.fill=o.fill&&o.fill.c;return p;};
   const put=(o,p)=>{KEYS.forEach(k=>{if(p[k]!=null)o[k]=p[k];else delete o[k];});if(p.fill)o.fill={...(o.fill||{t:'solid',a:0}),t:'solid',c:p.fill};};
   const list=()=>S.doc.tstyles||[];const find=n=>list().find(s=>s.id===n||s.name===n);
@@ -2644,4 +2644,44 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   reg('glyph.list','列出字符面板的分類和符號','',()=>CAT.map(([n,s])=>({name:n,chars:s.split(' ')})));
   reg('text.punctuation','標點整理：中文標點變全形、引號變正式引號','mode（cjk／smart／both）, objects（不給＝選取的，沒選＝全部文字）',a=>{const r=punctObjs(a.mode||'both',a.objects);if(r.changed)S._lbl='標點整理';return r;});
   window.aiGlyph={insert,punct,ui};
+})();
+/* v236 段落設定（像段落面板）：o.pi 首行縮排（負＝凸排，項目符號用）、o.pl 左縮排、o.pr 右縮排、o.ps 段後間距（都是畫布像素），o.jus 左右對齊（只對段落文字框、靠左時；每段最後一行照常靠左）。
+   tLinesP() 照每行可用寬度換行（首行扣 pi），tSpanList() 給 render 和 toSVG 用：每行一個 tspan，x 照縮排、dy 加上段後間距，左右對齊用 textLength＋lengthAdjust="spacing"。
+   tLines() 換成同一套，所以文字轉外框等用到行的地方一樣。文字樣式（v93）也記這些欄位。 */
+function tParaKey(o){return [o.pi||0,o.pl||0,o.pr||0,o.ps||0,o.jus?1:0,o.anchor||''].join(',');}
+function tLinesP(o){const raw=String(o.text||'').split('\n'),out=[];const pi=+o.pi||0,pl=+o.pl||0,pr=+o.pr||0;
+  if(!(o.bw>0)){raw.forEach((s,i)=>out.push({s,first:true,last:true,para:i}));return out;}
+  tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>tMeasure.measureText(s).width+sp*s.length;
+  raw.forEach((para,pidx)=>{if(!para){out.push({s:'',first:true,last:true,para:pidx});return;}const toks=para.match(/[A-Za-z0-9\u00C0-\u024F'’\-]+\s*|\s+|./gu)||[];let line='',first=true;const W=()=>Math.max(o.size,o.bw-pl-pr-(first?pi:0));
+    const push=()=>{out.push({s:line.replace(/\s+$/,''),first,last:false,para:pidx});first=false;line='';};
+    for(const t of toks){const tryL=line+t;if(!line||wd(tryL.replace(/\s+$/,''))<=W()){line=tryL;continue;}
+      if(NOHEAD.includes(t[0])){line=tryL;continue;}
+      if(wd(t)>W()&&t.length>1){for(const ch of t){if(line&&wd((line+ch).replace(/\s+$/,''))>W())push();line+=ch;}continue;}
+      push();line=t.replace(/^\s+/,'');}
+    out.push({s:line.replace(/\s+$/,''),first,last:true,para:pidx});});
+  return out;}
+tLines=function(o){return tLinesP(o).map(q=>q.s);};
+function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+o.pl||0,pr=+o.pr||0,ps=+o.ps||0,an=o.anchor||'start',R2=v=>Math.round(v*100)/100;
+  const sp=(o.ls||0)/1000*o.size;if(o.jus&&o.bw>0)tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;
+  return L.map((q,i)=>{const ind=an==='start'?pl+(q.first?pi:0):an==='middle'?(pl-pr+(q.first?pi:0))/2:-pr;const a={x:R2(o.x+ind),dy:i?R2(lh+(q.first?ps:0)):0};
+    if(o.jus&&o.bw>0&&an==='start'&&!q.last&&q.s.length>1){const w=o.bw-pl-pr-(q.first?pi:0),nat=tMeasure.measureText(q.s).width+sp*q.s.length;if(nat>w*.6&&nat<w){a.textLength=R2(w-sp);a.lengthAdjust='spacing';}}
+    return{s:q.s,a};});}
+(function(){
+  if(typeof reg!=='function')return;
+  function setPara(objs,v){const l=objs.filter(o=>o.type==='text');if(!l.length)throw new Error('先選文字');const n=(x,lo,hi)=>Math.max(lo,Math.min(hi,+x||0));
+    l.forEach(o=>{if(v.first!=null)o.pi=n(v.first,-2000,2000);if(v.left!=null)o.pl=n(v.left,0,4000);if(v.right!=null)o.pr=n(v.right,0,4000);if(v.after!=null)o.ps=n(v.after,0,2000);if(v.justify!=null)o.jus=!!v.justify;const al=v.align||(v.justify?'start':null);if(al){const na={left:'start',center:'middle',right:'end',start:'start',middle:'middle',end:'end'}[al]||o.anchor;if(na!==(o.anchor||'start')&&o.bw>0){const F={start:0,middle:.5,end:1};const left=o.x-F[o.anchor||'start']*o.bw;o.x=left+F[na]*o.bw;}o.anchor=na;}
+      ['pi','pl','pr','ps'].forEach(k=>{if(!o[k])delete o[k];});if(!o.jus)delete o.jus;});return l.length;}
+  /* 屬性面板：文字段落「對齊」那列後面加「段落」設定 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const P=$('#props')||document.querySelector('#props');const l=selObjs().filter(o=>o.type==='text');if(!P||!l.length||P.querySelector('.paraBox'))return;const o=l[0];
+    const box=document.createElement('div');box.className='paraBox';box.style.cssText='margin:6px 0;padding:6px 0;border-top:1px solid var(--line,#333)';
+    const h=document.createElement('div');h.textContent='段落';h.style.cssText='font-weight:600;font-size:12px;margin-bottom:4px';box.append(h);
+    const F=[['首行縮排','pi','first','負數＝凸排（項目符號、編號用）'],['左縮排','pl','left',''],['右縮排','pr','right',''],['段後間距','ps','after','每段（按 Enter 分段）下面多空多少']];
+    const unit=o.size;F.forEach(([t,k,arg,tip])=>{const r=document.createElement('label');r.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:2px 0';r.title=tip;const s=document.createElement('span');s.textContent=t;s.style.width='64px';const inp=document.createElement('input');inp.type='number';inp.step=1;inp.value=Math.round(o[k]||0);inp.style.width='70px';inp.dataset.para=arg;
+      const em=document.createElement('button');em.textContent='＝1 字';em.title='設成一個字的寬度（'+Math.round(unit)+'）';em.style.cssText='font-size:11px;padding:1px 6px';em.onclick=()=>{inp.value=Math.round(arg==='first'?unit*2:unit);inp.dispatchEvent(new Event('change'));};
+      inp.onchange=()=>{setPara(selObjs(),{[arg]:+inp.value});S._lbl='段落設定';commit();};r.append(s,inp,em);box.append(r);});
+    const j=document.createElement('label');j.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin-top:4px';const cb=document.createElement('input');cb.type='checkbox';cb.id='paraJus';cb.checked=!!o.jus;cb.disabled=!(o.bw>0);j.append(cb,document.createTextNode(o.bw>0?'左右對齊（每行撐滿，最後一行靠左）':'左右對齊（要先改成段落文字框）'));
+    cb.onchange=()=>{setPara(selObjs(),{justify:cb.checked,align:cb.checked?'left':undefined});S._lbl='段落設定';commit();buildProps();};box.append(j);
+    const rows=[...P.querySelectorAll('*')].filter(e=>e.textContent==='對齊'&&e.children.length===0);const anchorRow=rows.length?rows[0].closest('div'):null;if(anchorRow&&anchorRow.parentNode)anchorRow.after(box);else P.append(box);}catch(e){console.warn(e);}};
+  reg('text.paragraph','段落設定（縮排、段後間距、左右對齊）','first（首行縮排，負＝凸排）, left, right, after（段後間距，都是畫布像素）, justify（true／false，段落文字框才有用）, align（left/center/right）, objects',a=>{const objs=a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs();const n=setPara(objs,a);S._lbl='段落設定';return n;});
+  window.aiPara={setPara,tSpanList,tLinesP};
 })();
