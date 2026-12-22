@@ -3734,3 +3734,62 @@ var aiThread=(function(){
   reg('anchors.average','平均錨點：選到的錨點對齊到平均位置','axis h（水平線）／v（垂直線）／both',a=>({nocommit:true,result:average(a.axis||'both')}));
   reg('anchors.list','列出選到的錨點','',()=>({nocommit:true,result:list()}));
 })();
+/* v355 尋找字體＋電腦裡的字型（像排版軟體的「尋找／取代字體」，做法自己寫）：
+   列出文件用到的每一種字型（文字、文字樣式、符號裡的文字）、幾個、這台電腦有沒有（量字寬判斷），可以選出來、整批換成別的字型。
+   字型清單可以加電腦裡的字型（queryLocalFonts 或自己打名字），存在 localStorage raby-ai-fonts，加進 FONTS（屬性面板字型下拉就看得到）。 */
+(function(){
+  const GEN=new Set(['serif','sans-serif','monospace','cursive','fantasy','system-ui','ui-sans-serif','ui-serif']);
+  const fams=st=>String(st||'').split(',').map(s=>s.trim().replace(/^["']|["']$/g,'')).filter(Boolean);
+  const stackOf=name=>{const f=FONTS.find(x=>x[0]===name||x[1]===name);if(f)return f[1];const n=String(name||'').trim();if(!n)throw new Error('沒有字型名稱');return /,/.test(n)?n:'"'+n.replace(/"/g,'')+'",sans-serif';};
+  const nameOf=st=>{const f=FONTS.find(x=>x[1]===st);return f?f[0]:(fams(st)[0]||st);};
+  const MC=document.createElement('canvas').getContext('2d'),AV=new Map();
+  function has(fam){if(GEN.has(fam.toLowerCase()))return true;if(AV.has(fam))return AV.get(fam);const T='芮比設計 Agbq 123',w=f=>{MC.font='72px '+f;return MC.measureText(T).width;};
+    const r=['monospace','serif','sans-serif'].some(g=>Math.abs(w('"'+fam+'",'+g)-w(g))>.5);AV.set(fam,r);return r;}
+  function avail(st){const f=fams(st);const hit=f.find(x=>!GEN.has(x.toLowerCase())&&has(x));return{installed:hit||null,fallback:hit?null:(f.find(x=>GEN.has(x.toLowerCase()))||'sans-serif')};}
+  /* 文件裡所有用到字型的地方 */
+  function refs(){const out=[];for(const o of S.objs)if(o.type==='text')out.push({kind:'obj',o});(S.doc.tstyles||[]).forEach((s,i)=>{if(s.p&&s.p.font)out.push({kind:'style',i,s});});
+    (S.doc.symbols||[]).forEach((sy,i)=>(sy.objs||[]).forEach((o,j)=>{if(o.type==='text')out.push({kind:'sym',i,j,o});}));return out;}
+  const fontOf=r=>r.kind==='style'?r.s.p.font:r.o.font;
+  function list(){const m=new Map();for(const r of refs()){const f=fontOf(r)||FONTS[0][1];if(!m.has(f))m.set(f,{stack:f,name:nameOf(f),texts:0,styles:0,symbols:0,ids:[]});const e=m.get(f);if(r.kind==='obj'){e.texts++;e.ids.push(r.o.id);}else if(r.kind==='style')e.styles++;else e.symbols++;}
+    return[...m.values()].map(e=>({...e,...avail(e.stack)})).sort((a,b)=>b.texts-a.texts);}
+  function replace(from,to,o){o=o||{};const F=FONTS.find(x=>x[0]===from)?stackOf(from):from,T=stackOf(to);const only=o.objects?new Set(o.objects.map(Number)):null;let n=0;
+    const match=f=>f===F||nameOf(f)===from||fams(f)[0]===from;
+    for(const r of refs()){const f=fontOf(r)||FONTS[0][1];if(!match(f))continue;if(only&&!(r.kind==='obj'&&only.has(r.o.id)))continue;
+      if(r.kind==='style'){const ts=[...S.doc.tstyles];ts[r.i]={...r.s,p:{...r.s.p,font:T}};S.doc={...S.doc,tstyles:ts};}
+      else if(r.kind==='sym'){const sy=[...S.doc.symbols];sy[r.i]={...sy[r.i],objs:sy[r.i].objs.map((x,j)=>j===r.j?{...x,font:T}:x)};S.doc={...S.doc,symbols:sy};}
+      else r.o.font=T;n++;}
+    if(!n)throw new Error('文件裡沒有用到「'+from+'」');return{replaced:n,to:nameOf(T)};}
+  /* 字型清單 */
+  const KEY='raby-ai-fonts';const mine=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){return[];}};
+  function pushFonts(){for(const n of mine())if(!FONTS.some(x=>x[0]===n))FONTS.push([n,'"'+n.replace(/"/g,'')+'",sans-serif']);}pushFonts();
+  function addFont(names){const a=mine();let k=0;for(const n0 of [].concat(names)){const n=String(n0||'').trim().replace(/"/g,'');if(!n||a.includes(n)||FONTS.some(x=>x[0]===n))continue;a.push(n);k++;}localStorage.setItem(KEY,JSON.stringify(a.slice(-200)));pushFonts();return{added:k,fonts:FONTS.map(x=>x[0])};}
+  function delFont(n){localStorage.setItem(KEY,JSON.stringify(mine().filter(x=>x!==n)));const i=FONTS.findIndex(x=>x[0]===n);if(i>=8)FONTS.splice(i,1);}
+  async function local(){if(!window.queryLocalFonts)throw new Error('這個瀏覽器不能讀電腦裡的字型清單（請用電腦版 Chrome／Edge），可以直接打字型名稱');const l=await queryLocalFonts();return[...new Set(l.map(f=>f.family))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));}
+  /* 介面 */
+  let pan=null;
+  function ui(){if(pan){pan.remove();pan=null;}pan=document.createElement('div');pan.className='ffPan';pan.style.cssText='position:fixed;right:24px;top:90px;width:430px;max-height:76vh;overflow:auto;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:var(--r4,16px);box-shadow:var(--sh3);padding:12px;font-size:13px';
+    const draw=()=>{const L=list();pan.innerHTML='';const hd=document.createElement('div');hd.style.cssText='display:flex;align-items:center;gap:8px;margin-bottom:6px';hd.innerHTML='<b style="flex:1">尋找字體（文件用到 '+L.length+' 種）</b>';const x=document.createElement('button');x.textContent='✕';x.className='ffX';x.onclick=()=>{pan.remove();pan=null;};hd.append(x);pan.append(hd);
+      if(!L.length)pan.append(Object.assign(document.createElement('div'),{textContent:'文件裡還沒有文字'}));
+      const opts=()=>FONTS.map(([n])=>`<option>${esc(n)}</option>`).join('')+'<option value="__other">其他（打名字）…</option>';
+      L.forEach(e=>{const r=document.createElement('div');r.className='ffRow';r.style.cssText='border:1px solid var(--line);border-radius:10px;padding:8px;margin:6px 0';
+        const st=e.installed?'<span style="color:#46a758">這台電腦有'+(e.installed!==e.name?'（用 '+esc(e.installed)+'）':'')+'</span>':'<span style="color:#e5484d">這台電腦沒有，畫面用替代字（'+esc(e.fallback)+'）</span>';
+        r.innerHTML=`<div style="display:flex;gap:8px;align-items:baseline"><b style="font-family:${esc(e.stack)};font-size:15px;flex:1">${esc(e.name)}</b><span>${e.texts} 段文字${e.styles?'、'+e.styles+' 個樣式':''}${e.symbols?'、符號裡 '+e.symbols:''}</span></div><div style="margin:4px 0">${st}</div>`;
+        const row=document.createElement('div');row.style.cssText='display:flex;gap:6px;align-items:center';const bs=document.createElement('button');bs.textContent='選出來';bs.className='ffSel';bs.disabled=!e.texts;bs.onclick=()=>{setSel(e.ids);toast('選了 '+e.ids.length+' 段文字');};
+        const sel=document.createElement('select');sel.className='ffTo';sel.innerHTML=opts();sel.style.flex='1';const bt=document.createElement('button');bt.textContent='全部換成';bt.className='ffGo';
+        bt.onclick=async()=>{let to=sel.value;if(to==='__other'){to=await rabyAsk('換成哪個字型？（打電腦裡的字型名稱，例如 Noto Sans TC）','');if(!to)return;addFont(to);}try{const res=replace(e.stack,to);S._lbl='取代字體';commit();render();buildProps&&buildProps();toast('換了 '+res.replaced+' 處 → '+res.to);draw();}catch(er){toast(er.message);}};
+        row.append(bs,sel,bt);r.append(row);pan.append(r);});
+      const ft=document.createElement('div');ft.style.cssText='margin-top:10px;border-top:1px solid var(--line);padding-top:8px';ft.innerHTML='<b>字型清單</b><div style="color:var(--mut);margin:2px 0 6px">加進來的字型會出現在屬性面板的「字型」下拉。檔案給別人時，對方電腦也要有這個字型（不然請先轉外框）。</div>';
+      const b1=document.createElement('button');b1.textContent='從電腦挑字型…';b1.className='ffLocal';b1.onclick=async()=>{try{const fs=await local();const pick=await rabyChoose('要加哪個字型？（電腦裡有 '+fs.length+' 種）',fs.slice(0,400).map(f=>[f,f]));if(pick){addFont(pick);toast('加了 '+pick);draw();}}catch(er){toast(er.message);}};
+      const b2=document.createElement('button');b2.textContent='打名字加字型…';b2.className='ffAdd';b2.onclick=async()=>{const n=await rabyAsk('字型名稱（跟電腦裡的一樣，例如 Noto Sans TC、源泉圓體）','');if(!n)return;const r=addFont(n);const ok=has(n.trim());toast(r.added?('加了 '+n+(ok?'':'（這台電腦好像沒有這個字型）')):'已經有了');draw();};
+      ft.append(b1,b2);const my=mine();if(my.length){const d=document.createElement('div');d.style.marginTop='6px';my.forEach(n=>{const c=document.createElement('span');c.className='ffMine';c.style.cssText='display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin:2px;cursor:pointer';c.textContent=n+' ✕';c.title='從清單拿掉（已經用了的文字不會變）';c.onclick=()=>{delFont(n);draw();};d.append(c);});ft.append(d);}
+      pan.append(ft);};
+    draw();document.body.append(pan);}
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  try{const m=MENUS.find(m=>m[0]==='文字');if(m)m[1].push(null,['尋找字體（換掉文件裡的字型）…','',ui]);}catch(e){}
+  reg('font.find','列出文件用到的字型（幾段文字、這台電腦有沒有）','',()=>({nocommit:true,result:list().map(e=>({name:e.name,stack:e.stack,texts:e.texts,styles:e.styles,symbols:e.symbols,installed:e.installed,missing:!e.installed}))}));
+  reg('font.replace','把文件裡某個字型整批換掉（文字、文字樣式、符號裡的文字）','from（字型名稱或原本的字型字串）、to（字型清單的名稱或電腦裡的字型名稱）、objects（只換這些文字）',a=>{a=a||{};const r=replace(a.from,a.to,a);S._lbl='取代字體';return r;});
+  reg('font.add','把電腦裡的字型加進字型清單','name（或 names 陣列）',a=>({nocommit:true,result:addFont(a.names||a.name)}));
+  reg('font.remove','從字型清單拿掉自己加的字型','name',a=>{delFont(String(a.name||''));return{nocommit:true,result:FONTS.map(x=>x[0])};});
+  reg('font.panel','打開尋找字體','',()=>{ui();return{nocommit:true,result:true};});
+  window.aiFindFont={list,replace,addFont,has,ui};
+})();
