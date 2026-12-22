@@ -1489,3 +1489,65 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   reg('view.softProof','印刷預覽：模擬印出來的樣子或標出印不出來的顏色','on（不給＝切換）, mode（sim 模擬、warn 標出來）, paper（紙白墨黑 true/false）',a=>{a=a||{};if(a.mode)O.mode=a.mode==='warn'?'warn':'sim';if(a.paper!=null)O.paper=!!a.paper;save();const on=setOn(a.on);return{on,mode:O.mode,outOfGamut:last?+last.pct.toFixed(2):null};});
   window.lrProof={get:()=>({...O,pct:last&&last.pct})};
 })();
+/* v201 幻燈片影片（像相片軟體的「幻燈片放映」模組，做法自己寫）：選取的照片（或目前篩選看得到的）照各自的調整做成 MP4。
+   每張先用 GX 畫成長邊＝畫面長邊×1.25（推近拉遠才不會糊），每格：可能有兩張重疊（轉場），每張照自己的生命週期做慢慢推近／拉遠＋一點平移（Ken Burns，單雙張方向交替）。
+   轉場：fade 交叉淡化、black 先變黑再亮、cut 直接切。fit：cover 填滿、contain 整張放進（後面墊同一張模糊放大）。片頭字（開頭 2.5 秒）。
+   音樂：OfflineAudioContext 解碼裁到影片長度、最後 2 秒淡出。編碼用 shared/fastexport.js（rabyFast.encode，H.264＋AAC／Opus），需要時才載入。 */
+(function(){
+  const KEY='raby_lr_slides',D={size:'1920x1080',per:3,trans:.8,type:'fade',kb:true,fit:'cover',title:'',which:'auto',fps:30};
+  const cfg=()=>{try{return Object.assign({},D,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return Object.assign({},D);}};
+  let music=null;
+  function loadFast(){if(window.rabyFast)return Promise.resolve();return new Promise((ok,no)=>{const v=(document.querySelector('script[src*="lr.js"]')||{}).src||'';const q=(v.split('?')[1]||'');const s=document.createElement('script');s.src='shared/fastexport.js'+(q?'?'+q:'');s.onload=()=>ok();s.onerror=()=>no(new Error('匯出元件載入失敗'));document.head.append(s);});}
+  function listOf(w,ids){if(Array.isArray(ids))return L.photos.filter(p=>ids.includes(p.id));const vis=window.lrVisible?lrVisible():L.photos;const sel=vis.filter(p=>L.sel.has(p.id));if(w==='sel')return sel;if(w==='all')return vis;return sel.length>1?sel:vis;}
+  async function shot(p,side){if(window.brushPreload)await brushPreload(p.s);if(!GX)GX=makeGL(document.createElement('canvas'));const src=geom(p,p.s,side);GX.upload(src);GX.draw(p.s,false);const c=document.createElement('canvas');c.width=src.width;c.height=src.height;c.getContext('2d').drawImage(GX.canvas,0,0,c.width,c.height);return c;}
+  async function audioOf(file,T){const buf=await file.arrayBuffer(),dc=new OfflineAudioContext(2,48000,48000);let ab;try{ab=await dc.decodeAudioData(buf);}catch(e){throw new Error('音樂檔讀不出來（試試 MP3、M4A、WAV）');}
+    const sr=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*sr)),sr),s=oc.createBufferSource(),g=oc.createGain();s.buffer=ab;s.loop=ab.duration<T;s.connect(g);g.connect(oc.destination);const fo=Math.min(2,T/3);g.gain.setValueAtTime(1,Math.max(0,T-fo));g.gain.linearRampToValueAtTime(0,T);s.start();return oc.startRendering();}
+  async function make(o,onP){o=Object.assign(cfg(),o||{});const list=listOf(o.which,o.ids);if(!list.length)throw new Error('沒有照片：先加入照片');if(list.length>300)throw new Error('一次最多 300 張');
+    const m=/^(\d+)x(\d+)$/.exec(o.size)||[0,1920,1080],W=+m[1]&~1,H=+m[2]&~1,per=Math.max(1,Math.min(20,+o.per||3)),tr=o.type==='cut'?0:Math.max(.2,Math.min(per*.8,+o.trans||.8)),fps=o.fps===24||o.fps===25||o.fps===60?o.fps:30;
+    const T=list.length*per+tr;if(T>600)throw new Error('影片太長（最多 10 分鐘）：每張秒數少一點或少選幾張');await loadFast();
+    const chk=await rabyFast.check(W,H,fps,8e6,!!(o.musicFile));if(chk.why)throw new Error('這個瀏覽器不能匯出 MP4：'+chk.why);
+    const side=Math.round(Math.max(W,H)*1.25),imgs=[];for(let i=0;i<list.length;i++){imgs.push(await shot(list[i],side));onP&&onP(i/list.length*.25);}
+    const cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');x.imageSmoothingQuality='high';
+    const bgs=o.fit==='contain'?imgs.map(im=>{const b=document.createElement('canvas'),k=Math.max(W/im.width,H/im.height)/8;b.width=Math.max(4,Math.round(im.width*k));b.height=Math.max(4,Math.round(im.height*k));const bx=b.getContext('2d');bx.filter='blur(3px) brightness(70%)';bx.drawImage(im,0,0,b.width,b.height);return b;}):null;
+    const life=per+tr;
+    function slide(k,lt,al){const im=imgs[k],u=Math.max(0,Math.min(1,lt/life)),e=u*u*(3-2*u);x.save();x.globalAlpha=al;
+      const base=o.fit==='contain'?Math.min(W/im.width,H/im.height):Math.max(W/im.width,H/im.height);let z=1,dx=0,dy=0;if(o.kb){const zin=k%2===0;z=zin?1+.1*e:1.1-.1*e;const dir=[[1,0],[-1,0],[0,1],[0,-1]][k%4];dx=dir[0]*(e-.5)*W*.025;dy=dir[1]*(e-.5)*H*.025;}
+      if(bgs){const b=bgs[k],kb=Math.max(W/b.width,H/b.height)*1.05;x.drawImage(b,(W-b.width*kb)/2,(H-b.height*kb)/2,b.width*kb,b.height*kb);}
+      const s=base*z,w=im.width*s,h=im.height*s;x.drawImage(im,(W-w)/2+dx,(H-h)/2+dy,w,h);x.restore();}
+    function frame(t){x.globalAlpha=1;x.fillStyle='#000';x.fillRect(0,0,W,H);
+      for(let k=0;k<imgs.length;k++){const s0=k*per,e0=s0+life;if(t<s0||t>=e0+1e-6)continue;let al=1;
+        if(o.type==='fade'&&k>0)al=Math.min(1,(t-s0)/tr);
+        if(o.type==='black'){const into=t-s0,out=e0-t;if(k>0&&into<tr)al=Math.max(0,(into-tr/2)/(tr/2));if(k<imgs.length-1&&out<tr)al=Math.min(al,Math.max(0,(out-tr/2)/(tr/2)));}
+        if(o.type==='cut'&&k<imgs.length-1&&t>=s0+per)continue;
+        if(al>0)slide(k,t-s0,al);}
+      if(o.title&&t<3){const a=t<.4?t/.4:t>2.4?Math.max(0,(3-t)/.6):1;x.save();x.globalAlpha=a;const fs=Math.round(Math.min(W,H)*.075);x.font=`600 ${fs}px "Noto Serif TC","Songti TC",serif`;x.textAlign='center';x.textBaseline='middle';x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=fs*.4;x.fillStyle='#fff';x.fillText(String(o.title).slice(0,40),W/2,H/2);x.restore();}}
+    let audio=null;if(o.musicFile)audio=await audioOf(o.musicFile,T);
+    const blob=await rabyFast.encode({canvas:cv,w:W,h:H,fps,bitrate:Math.round(W*H*fps*.13),duration:T,audio,renderFrame:async(i,t)=>frame(t),onProgress:f=>onP&&onP(.25+f*.75)});
+    blob.seconds=T;blob.count=list.length;return blob;}
+  window.lrSlideshow={make};
+  reg('export.slideshow','把照片做成幻燈片影片（MP4）','ids（照片 id 陣列，不給＝選取的，沒多選就全部）, size（1920x1080、1080x1920、1080x1080、3840x2160）, per（每張秒數）, trans（轉場秒數）, type（fade 淡化、black 經過黑畫面、cut 直接切）, kb（true＝慢慢推近拉遠）, fit（cover 填滿、contain 整張放進）, title（片頭字）, music（音樂網址）, fps（24/25/30/60）, name, noDownload',async a=>{a=a||{};
+    if(a.music){const r=await fetch(a.music);if(!r.ok)throw new Error('音樂下載失敗');a.musicFile=new File([await r.blob()],'music');}
+    const b=await make(a,f=>{});if(!a.noDownload)download(b,(a.name||'raby-幻燈片')+'.mp4');return{size:b.size,seconds:b.seconds,photos:b.count,audio:b.audioCodec||''};});
+  /* 介面 */
+  function dlg(){if(!L.photos.length)return toast('請先加入照片');const c=cfg(),d=document.createElement('dialog');d.className='ssDlg';d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:16px;padding:16px 18px;min-width:360px';
+    const n=listOf(c.which).length;d.innerHTML=`<h3 style="margin:0 0 10px">幻燈片影片</h3><div style="font-size:12px;color:var(--mut,#999);margin-bottom:8px">共 ${n} 張（多選時只用選取的）。每張照片用你調好的樣子。</div>
+    <div class="srow"><label>畫面</label><select data-k="size"><option value="1920x1080">橫的 16:9（1920×1080）</option><option value="1080x1920">直的 9:16（限動、短影音）</option><option value="1080x1080">正方形 1:1</option><option value="3840x2160">4K 橫的</option></select></div>
+    <div class="srow"><label>每張幾秒</label><input data-k="per" type="number" min="1" max="20" step=".5" style="width:70px"></div>
+    <div class="srow"><label>轉場</label><select data-k="type"><option value="fade">交叉淡化</option><option value="black">經過黑畫面</option><option value="cut">直接切換</option></select> <input data-k="trans" type="number" min=".2" max="5" step=".1" style="width:60px"> 秒</div>
+    <div class="srow"><label>照片</label><select data-k="fit"><option value="cover">填滿畫面（會裁邊）</option><option value="contain">整張放進（後面墊模糊）</option></select></div>
+    <div class="srow"><label><input data-k="kb" type="checkbox"> 慢慢推近拉遠（有動態感）</label></div>
+    <div class="srow"><label>片頭字</label><input data-k="title" type="text" placeholder="可以不填" style="flex:1"></div>
+    <div class="srow"><label>音樂</label><button data-m>選音樂…</button> <span data-mn style="font-size:12px;color:var(--mut,#999)">${music?music.name:'沒有音樂'}</span></div>
+    <div data-bar style="height:6px;background:#0004;border-radius:3px;margin:10px 0;overflow:hidden"><div style="height:100%;width:0;background:var(--acc,#4da3ff)"></div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">做成影片</button></div>`;
+    d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;if(e.type==='checkbox')e.checked=!!c[k];else e.value=c[k];});
+    d.querySelector('[data-m]').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='audio/*';i.onchange=()=>{music=i.files[0]||null;d.querySelector('[data-mn]').textContent=music?music.name:'沒有音樂';};i.click();};
+    d.querySelector('[data-x]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());
+    d.querySelector('[data-ok]').onclick=async()=>{const o={};d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;o[k]=e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value;});try{localStorage.setItem(KEY,JSON.stringify(Object.assign(c,o)));}catch(e){}
+      const ok=d.querySelector('[data-ok]');ok.disabled=true;ok.textContent='做影片中…';const bar=d.querySelector('[data-bar] div');
+      try{const b=await make({...o,musicFile:music},f=>{bar.style.width=Math.round(f*100)+'%';});download(b,'raby-幻燈片.mp4');toast(`幻燈片影片好了：${b.count} 張、${b.seconds.toFixed(1)} 秒`+(music&&!b.audioCodec?'（這個瀏覽器不能編聲音，影片沒有音樂）':''));d.close();}
+      catch(e){toast(e.message);ok.disabled=false;ok.textContent='做成影片';}};
+    document.body.append(d);d.showModal();}
+  window.lrSlideshowUI=dlg;
+  const ref=document.getElementById('bProof')||document.getElementById('bSheet');if(ref){const b=el('button','','幻燈片影片');b.id='bSlides';b.title='把照片做成有轉場、慢慢推近、可配音樂的 MP4（給客戶看、放社群）';b.onclick=dlg;ref.after(b);}
+})();
