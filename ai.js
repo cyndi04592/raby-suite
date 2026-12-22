@@ -170,7 +170,7 @@ function render(only){
   $('#sZoom').textContent=Math.round(S.zoom*100)+'%';{const cb=curBoard();$("#sDoc").textContent=`${cb.w} × ${cb.h} px`;}
 }
 function drawOverlay(){overlay.textContent='';const u=1/S.zoom,C='#4da3ff';
-  guides.forEach(g=>overlay.append(sv('line',g.x!=null?{x1:g.x,y1:-1e5,x2:g.x,y2:1e5,stroke:'#ff3dc8','stroke-width':u,'pointer-events':'none'}:{x1:-1e5,y1:g.y,x2:1e5,y2:g.y,stroke:'#ff3dc8','stroke-width':u,'pointer-events':'none'})));
+  guides.forEach(g=>g.dist?aiDrawDist(g,u):overlay.append(sv('line',g.x!=null?{x1:g.x,y1:-1e5,x2:g.x,y2:1e5,stroke:'#ff3dc8','stroke-width':u,'pointer-events':'none'}:{x1:-1e5,y1:g.y,x2:1e5,y2:g.y,stroke:'#ff3dc8','stroke-width':u,'pointer-events':'none'})));
   const hsq=(x,y,h)=>overlay.append(sv('rect',{x:x-4*u,y:y-4*u,width:8*u,height:8*u,fill:'#fff',stroke:C,'stroke-width':1.5*u,'data-h':h}));
   const list=selObjs().filter(o=>V(o));
   if(S.tool==='select'&&list.length===1){const o=list[0],b=boxOf(o),a=rad(b.rot),c=corners(b);
@@ -240,7 +240,7 @@ function polyBool(A,B,op){B=B.map((p,i)=>({x:p.x+1e-4*(((i*7919)%13)-6)/6+3.1e-5
   return out;}
 function boolOp(op){try{pathfinder(op);commit();}catch(e){toast(e.message);}}
 function simplifyClosed(pts,tol){if(pts.length<4)return pts;let m=1,md=0;for(let i=1;i<pts.length;i++){const d=Math.hypot(pts[i].x-pts[0].x,pts[i].y-pts[0].y);if(d>md){md=d;m=i;}}return simplify(pts.slice(0,m+1),tol).slice(0,-1).concat(simplify(pts.slice(m).concat([pts[0]]),tol).slice(0,-1));}
-function snapTargets(list){const GL=window.rabyRulers?rabyRulers.snapLines():{xs:[],ys:[]},xs=[0,S.doc.w/2,S.doc.w,...GL.xs],ys=[0,S.doc.h/2,S.doc.h,...GL.ys];S.objs.filter(o=>V(o)&&!list.includes(o)).slice(-60).forEach(o=>{const b=aabb([o]);xs.push(b.x,b.x+b.w/2,b.x+b.w);ys.push(b.y,b.y+b.h/2,b.y+b.h);});return{xs,ys};}
+function snapTargets(list){const GL=window.rabyRulers?rabyRulers.snapLines():{xs:[],ys:[]},xs=[0,S.doc.w/2,S.doc.w,...GL.xs],ys=[0,S.doc.h/2,S.doc.h,...GL.ys];const boxes=[];S.objs.filter(o=>V(o)&&!list.includes(o)).slice(-60).forEach(o=>{const b=aabb([o]);xs.push(b.x,b.x+b.w/2,b.x+b.w);ys.push(b.y,b.y+b.h/2,b.y+b.h);boxes.push({x0:b.x,x1:b.x+b.w,y0:b.y,y1:b.y+b.h});});return{xs,ys,boxes};}
 function delSel(){if(!S.sel.length)return;S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];S.edit=null;S.node=null;commit();}
 // 對齊：同一個群組算一個單位（整組一起動，不會把群組裡面拆散）；只有一個單位或 to==='board' 時對齊目前畫板
 function alignUnits(list){const m=new Map();for(const o of list){const k=o.g?'g'+o.g:'o'+o.id;if(!m.has(k))m.set(k,[]);m.get(k).push(o);}return[...m.values()];}
@@ -395,7 +395,8 @@ svg.addEventListener('pointermove',e=>{
     guides=[];if(!S.snap&&d.bb&&!e.ctrlKey){const th=6/S.zoom,b=d.bb;let bx=null,by=null;
       for(const m of[b.x,b.x+b.w/2,b.x+b.w])for(const t of d.sn.xs){const dd=t-(m+dx);if(Math.abs(dd)<th&&(!bx||Math.abs(dd)<Math.abs(bx.d)))bx={d:dd,t};}
       for(const m of[b.y,b.y+b.h/2,b.y+b.h])for(const t of d.sn.ys){const dd=t-(m+dy);if(Math.abs(dd)<th&&(!by||Math.abs(dd)<Math.abs(by.d)))by={d:dd,t};}
-      if(bx){dx+=bx.d;guides.push({x:bx.t});}if(by){dy+=by.d;guides.push({y:by.t});}}
+      if(bx){dx+=bx.d;guides.push({x:bx.t});}if(by){dy+=by.d;guides.push({y:by.t});}
+      if(d.sn.boxes){const r=aiSpacing({x0:b.x+dx,x1:b.x+b.w+dx,y0:b.y+dy,y1:b.y+b.h+dy},d.sn.boxes,th,!bx,!by);dx+=r.dx;dy+=r.dy;guides.push(...r.marks);}}
     d.moved=true;d.orig.forEach(src=>{const o=byId(src.id);if(o)translate(o,src,dx,dy);});if(d.full){d.full=false;render();}else if(d.orig.length>150&&liteMove(d,dx,dy)){drawOverlay();}else render(d.orig.map(q=>byId(q.id)).filter(Boolean));refreshProps();return;}
   if(d.mode==='rotate'){let a=(Math.atan2(raw.y-d.py,raw.x-d.px)-d.a0)*180/Math.PI;if(e.shiftKey)a=Math.round(a/15)*15;d.orig.forEach((src,i)=>{const o=byId(src.id);if(o)rotateAbout(o,src,d.boxes[i],d.px,d.py,a);});d.moved=true;render(d.orig.map(q=>byId(q.id)).filter(Boolean));refreshProps();return;}
   if(d.mode==='mscale'){const s=Math.max(.01,Math.hypot(raw.x-d.px,raw.y-d.py)/d.d0);d.orig.forEach((src,i)=>{const o=byId(src.id);if(o)scaleAbout(o,src,d.boxes[i],d.px,d.py,s);});d.moved=true;render();refreshProps();return;}
@@ -1899,3 +1900,19 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
     const b=el('div','btns');b.append(uiBtn('把選取的做成花紋',makeUI,'選一些物件（花、點點、線條），變成可以重複的花紋'));if(o.fill.t==='pat')b.append(uiBtn('刪除這個花紋',async()=>{const p=pl().find(x=>x.id===o.fill.pid);if(p&&await rabyConfirm('刪掉花紋「'+p.name+'」？用到它的物件會改回單色')){runCmd('pattern.delete',{pattern:p.id});render();buildProps();}}));box.append(b);
     const h=[...P.querySelectorAll('h4')].find(x=>/^填色/.test(x.textContent));const nxt=h&&[...P.children].slice([...P.children].indexOf(h)+1).find(x=>x.tagName==='H4');if(nxt)nxt.before(box);else P.append(box);refreshProps&&refreshProps();};
 })();
+
+/* v103：拖曳時顯示到旁邊物件的距離、兩邊差不多就自動等距（跟 PS v102 一樣的規則） */
+function aiSpacing(cb,boxes,th,okX,okY){let dx=0,dy=0;const marks=[];
+  const near=H=>{let lo=null,hi=null;for(const b of boxes){const ov=H?Math.min(b.y1,cb.y1)-Math.max(b.y0,cb.y0):Math.min(b.x1,cb.x1)-Math.max(b.x0,cb.x0);if(ov<=0)continue;
+      if(H){if(b.x1<=cb.x0+.01&&(!lo||b.x1>lo.x1))lo=b;if(b.x0>=cb.x1-.01&&(!hi||b.x0<hi.x0))hi=b;}else{if(b.y1<=cb.y0+.01&&(!lo||b.y1>lo.y1))lo=b;if(b.y0>=cb.y1-.01&&(!hi||b.y0<hi.y0))hi=b;}}return[lo,hi];};
+  let[L,Rt]=near(true);if(okX&&L&&Rt){const diff=(Rt.x0-cb.x1)-(cb.x0-L.x1);if(Math.abs(diff)/2<th){dx=diff/2;cb={...cb,x0:cb.x0+dx,x1:cb.x1+dx};}}
+  let[T,B]=near(false);if(okY&&T&&B){const diff=(B.y0-cb.y1)-(cb.y0-T.y1);if(Math.abs(diff)/2<th){dy=diff/2;cb={...cb,y0:cb.y0+dy,y1:cb.y1+dy};}}
+  [L,Rt]=near(true);[T,B]=near(false);const gl=L&&cb.x0-L.x1,gr=Rt&&Rt.x0-cb.x1,gt=T&&cb.y0-T.y1,gb=B&&B.y0-cb.y1,eqX=!!(L&&Rt&&Math.abs(gl-gr)<.05),eqY=!!(T&&B&&Math.abs(gt-gb)<.05);
+  const my=b=>(Math.max(b.y0,cb.y0)+Math.min(b.y1,cb.y1))/2,mx=b=>(Math.max(b.x0,cb.x0)+Math.min(b.x1,cb.x1))/2,f=v=>Math.round(v*10)/10;
+  if(L&&gl>0)marks.push({dist:1,a:[L.x1,my(L)],b:[cb.x0,my(L)],t:f(gl),eq:eqX});if(Rt&&gr>0)marks.push({dist:1,a:[cb.x1,my(Rt)],b:[Rt.x0,my(Rt)],t:f(gr),eq:eqX});
+  if(T&&gt>0)marks.push({dist:1,a:[mx(T),T.y1],b:[mx(T),cb.y0],t:f(gt),eq:eqY});if(B&&gb>0)marks.push({dist:1,a:[mx(B),cb.y1],b:[mx(B),B.y0],t:f(gb),eq:eqY});
+  return{dx,dy,marks};}
+function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=g.b,v=Math.abs(ax-bx)<1e-6,e=4*u,P={stroke:col,'stroke-width':u,'pointer-events':'none'};
+  overlay.append(sv('line',{x1:ax,y1:ay,x2:bx,y2:by,...P}));if(v){overlay.append(sv('line',{x1:ax-e,y1:ay,x2:ax+e,y2:ay,...P}),sv('line',{x1:bx-e,y1:by,x2:bx+e,y2:by,...P}));}else{overlay.append(sv('line',{x1:ax,y1:ay-e,x2:ax,y2:ay+e,...P}),sv('line',{x1:bx,y1:by-e,x2:bx,y2:by+e,...P}));}
+  const t=String(g.t),w=(t.length*6.5+8)*u,h=15*u,cx=(ax+bx)/2,cy=(ay+by)/2;overlay.append(sv('rect',{x:cx-w/2,y:cy-h/2,width:w,height:h,rx:4*u,fill:col,'pointer-events':'none'}));
+  const tx=sv('text',{x:cx,y:cy+4*u,'font-size':11*u,'font-weight':600,'font-family':'sans-serif','text-anchor':'middle',fill:'#fff','pointer-events':'none'});tx.textContent=t;overlay.append(tx);}
