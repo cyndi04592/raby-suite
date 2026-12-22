@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icon-192.png">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="lr.css?v=425">
-<link rel="stylesheet" href="shared/theme.css?v=425">
+<link rel="stylesheet" href="lr.css?v=426">
+<link rel="stylesheet" href="shared/theme.css?v=426">
 </head>
 <body>
 <div id="app">
@@ -41,7 +41,7 @@
         <div><b>3　套用並匯出</b>按「套用到全部」讓整批一致，再按「匯出全部」。</div>
       </div>
       <div class="wrow"><button class="pri" id="wOpen">選擇照片</button></div>
-      <div class="hint" style="margin-top:12px">照片只在你的電腦裡處理，不會上傳。目前不支援相機 RAW 檔和 HEIC，照片長邊超過 4096 會先縮小。滑桿點兩下可以歸零。</div>
+      <div class="hint" style="margin-top:12px">照片只在你的電腦裡處理，不會上傳。相機 RAW 檔還不能開，請先轉成 JPG。</div>
     </div></div>
   </div>
   <div id="side"><canvas id="hist" width="320" height="64"></canvas><div id="panel"></div></div>
@@ -57,12 +57,13 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/canvasfilter.js?v=425"></script>
-<script src="shared/ai-connect.js?v=425"></script>
-<script src="shared/nav.js?v=425"></script>
-<script src="shared/autosave.js?v=425"></script>
-<script src="shared/inpaint.js?v=425"></script>
-<script src="shared/subject.js?v=425"></script>
-<script src="lr.js?v=425"></script>
+<script src="shared/canvasfilter.js?v=426"></script>
+<script src="shared/ai-connect.js?v=426"></script>
+<script src="shared/nav.js?v=426"></script>
+<script src="shared/autosave.js?v=426"></script>
+<script src="shared/inpaint.js?v=426"></script>
+<script src="shared/subject.js?v=426"></script>
+<script src="shared/compact.js?v=426"></script>
+<script src="lr.js?v=426"></script>
 </body>
 </html>

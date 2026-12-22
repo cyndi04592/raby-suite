@@ -132,3 +132,32 @@ button,select{min-height:34px}input[type=range]{min-height:28px}
 .th.sel{border-color:#d8dbe6;box-shadow:0 0 0 3px #ffffff26}
 .th.on.sel{border-color:var(--acc)}
 .th .ed{position:absolute;left:4px;bottom:2px;font-size:9px;color:var(--acc);text-shadow:0 0 3px #000}
+
+/* ---------- v426 精簡介面（對照 RA 桌面上的照片軟體）：選單、右邊面板＋最右邊一排圖示、下面整條底片 ---------- */
+#menuBox{position:fixed;left:300px;bottom:330px;width:1px;height:1px;overflow:hidden;visibility:hidden}#menuBox>*{position:absolute!important;left:0;top:0}
+#rabyKeysBtn{display:none!important}
+#aiCmd,#aiCmdGo{display:none}#top.aiOn #aiCmd{display:block;flex:0 1 340px}#top.aiOn #aiCmdGo{display:inline-block}
+@media (min-width:821px){.cmpUI #app{grid-template-columns:minmax(0,1fr) 316px 46px;grid-template-rows:auto minmax(0,1fr) auto}.cmpUI #top{grid-column:1/-1}.cmpUI #stage{grid-column:1;grid-row:2}.cmpUI #stripWrap{grid-column:1;grid-row:3;border-right:0;border-top:1px solid var(--line)}.cmpUI #side{grid-column:2;grid-row:2/4}#rail{grid-column:3;grid-row:2/4}
+  .noPanels.cmpUI #app{grid-template-columns:minmax(0,1fr) 0 46px}.noPanels #side{display:none}.noStrip #strip{display:none!important}}
+#rail{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}#rail button{display:grid;place-items:center;width:36px;height:36px;padding:0;background:none;border-color:transparent;box-shadow:none;color:var(--mut)}#rail button:hover{background:#ffffff14;color:var(--tx)}#rail button.on{background:color-mix(in srgb,var(--acc) 26%,transparent);color:#fff}#rail button>span{display:none}body.showTxt #rail button{height:48px;width:42px}body.showTxt #rail button>span{display:block;font-size:10px;line-height:1}
+#sBar{display:flex;align-items:center;gap:2px;padding:3px 10px;min-width:0;color:var(--mut);font-size:12px}#sBar .sep{height:16px;margin:0 7px}#sBar .icB{width:30px;height:27px}#sBar .on.icB{color:var(--acc)}#sBar .dim{opacity:.4}
+.cmpUI #count{border:0;padding:0 10px 0 0;white-space:nowrap}.cmpUI #info{position:static;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#sStars{display:inline-flex;margin-left:4px}#sStars button{padding:2px;width:19px;height:26px;background:none;border-color:transparent;box-shadow:none;color:#ffffff2e;font-size:15px;line-height:1}#sStars button.on{color:#ffcf4a}#sStars button:hover{color:#ffe08a}
+@media (min-width:821px){.cmpUI #strip{flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:4px 10px 8px;gap:6px;height:92px;flex:none;align-items:stretch}.cmpUI #strip:empty{display:none}.cmpUI .th{height:100%;min-width:44px}.cmpUI .th img{height:100%;width:auto;max-width:150px;object-fit:cover}}
+.sPop{min-width:250px!important;padding:12px!important;gap:8px!important}.sPop .pr{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut)}.sPop .pr>span{width:78px;flex:none}.sPop .pr>select,.sPop .pr>input{flex:1;min-width:0;width:130px;font-size:12.5px;user-select:text}.sPop.srt{min-width:210px!important}.sPop.srt .pr>span{width:36px}.cmpPop.sPop>button{background:var(--panel2)!important;justify-content:center}.cmpPop.sPop>button:disabled{opacity:.4}
+#pHead{display:flex;align-items:center;gap:4px;padding:9px 14px 7px;min-height:44px}#pHead b{font-size:13.5px;font-weight:600}#pHead .hB{padding:3px 10px;font-size:12px;height:26px}#pHead .hB.on{background:var(--acc);color:#10131a;border-color:var(--acc)}
+.cmpUI #panel{padding:0 14px 14px}.lrS{display:none}
+#panel[data-m=edit]>.lrS[data-m=edit],#panel[data-m=preset]>.lrS[data-m=preset],#panel[data-m=crop]>.lrS[data-m=crop],#panel[data-m=heal]>.lrS[data-m=heal],#panel[data-m=mask]>.lrS[data-m=mask],#panel[data-m=snap]>.lrS[data-m=snap],#panel[data-m=export]>.lrS[data-m=export]{display:block}
+#panel .cmpH{letter-spacing:0}.cmpH .cv{margin-left:auto;font-weight:400;color:var(--mut);font-size:12px}.cmpH .cv+.inf{margin-left:0}.lrS>*:last-child{margin-bottom:8px}
+#panel .lrS[data-m=mask]>.cmpH,#panel .lrS[data-m=snap]>.cmpH{border-top:0}
+.cmpUI .srow{margin:3px 0;min-height:24px}.cmpUI .srow>label:first-child{width:56px;font-size:12.5px;line-height:1.2}.cmpUI .srow .val{width:36px;cursor:text;border-radius:5px;padding:2px 3px}.cmpUI .srow .val:hover{background:#ffffff14;color:var(--tx)}.valIn{width:32px;padding:0!important;height:18px;border:0!important;background:none!important;box-shadow:none!important;text-align:right;font-size:12px;user-select:text;color:var(--tx)}
+.cmpUI .srow>button{font-size:12px;padding:3px 8px}.cmpUI .srow>select{min-width:0;flex:1 1 50px}.cmpUI .wheel .srow>label:first-child{width:26px}.cmpUI .pcvRow{font-size:12.5px}
+.fHide{display:none!important}.cmpAdvB{display:block;border:0!important;background:none!important;box-shadow:none!important;color:var(--mut)!important;font-size:12px;padding:5px 0!important;text-align:left;width:100%}.cmpAdvB:hover{color:var(--tx)!important}
+body:not(.showTxt) #panel .hint:is(p,div):not(.cmpS):not(#expSzHint){display:none}#bCropOn{display:none}
+.lrExpB{display:flex;gap:8px;margin-top:14px}.lrExpB button{flex:1;padding:8px}
+.cmpUI .wbox{background:var(--panel)}
+@media (max-width:820px){.cmpUI #app{grid-template-rows:auto 46vh auto auto auto}.cmpUI #stripWrap{grid-row:3}#rail{grid-row:4;grid-column:1;flex-direction:row;justify-content:space-around;border:0;border-top:1px solid var(--line)}.cmpUI #side{grid-row:5}#strip>*{height:72px}.cmpUI #info,#top .grow{display:none}#sBar{overflow-x:auto}}
+.cmpUI .srow{flex-wrap:nowrap}.cmpUI .srow:has(>#expSide),.cmpUI #expPreRow{flex-wrap:wrap}.srow>#expSide,.srow>#expFmt,.srow>#expPack{flex:1 1 84px!important}.lutBox select{min-width:0;flex:1}.lrS[data-m=heal] .hlBox>div:not(.srow)>span,.lrS[data-m=heal] .reBox>div:not(.srow)>span{color:var(--mut);font-size:12.5px;width:56px;flex:none}
+#rail i{width:22px;border-top:1px solid var(--line);margin:4px 0}#sZoom{background:none;border-color:transparent;box-shadow:none;font-size:12px;color:var(--mut);padding:3px 8px;height:27px}#sZoom:hover{background:#ffffff14;color:var(--tx)}#sZoom.on{color:var(--acc)}
+.cmpPop.sPop>button[style*="none"]{display:none!important}
+@media (min-width:821px){.cmpUI #toast{bottom:142px}.cmpUI .qdPan{right:378px!important}}

@@ -591,3 +591,11 @@
   - 工具列 `#bar > #aeTools`：選取 V、形狀 Q（矩形、橢圓、多邊形、星形、線）、鋼筆 G、文字 T、遮罩、操控點。形狀和文字改成「在畫面上拖出來／點一下」才加（以前是按了就放在正中間；`#bText`、`#bRect` 和「＋圖層」選單還是直接加）。用完回選取，Esc 取消。右邊六顆對齊：選一個＝對齊畫面、好幾個＝互相對齊。
   - 時間軸：名字欄 `LBL` 改 230，開關在左邊（圖示），▸ 或 U 展開每個屬性一列（可單獨拖、點兩下刪），拖上緣改高度（localStorage `raby_ae_tlh`）。P／S／R 跳到位置／大小／旋轉的數字欄，標題左右拖也能改數字，Tab 藏屬性面板。F9 在 AE 是「平滑」，步驟記錄從選單開。
   - 測試 /home/user/t/v425（備份 /mnt/project-files/handoff/tests-v425）：`sh all.sh "text 圖層 0/3" …`（真的滑鼠點每個選單每一項，四個同時跑）、ui.mjs（工具、面板）、u2-u5.mjs（時間軸、播放列、快捷鍵、加圖層、視窗大小）、re.mjs（自動存檔還原、範本）、perf.mjs、ba.mjs。測 filechooser 要先掛 `p.on('filechooser')`，不然第一次會漏接。
+- LR v426 精簡介面（lr.js 最後一個區塊＋lr.css 最下面，跟其他五個工具同一套 `shared/compact.js`；對照 RA 桌面上的 Lightroom 主畫面和選單）：
+  - 版面：上方選單、中間照片、最下面整條橫的底片 `#stripWrap`（上面一列 `#sBar`：單張／格狀／並排、篩選、排序、旗標、星等、複製貼上調色、張數和檔名、100%、前後對照），右邊面板 `#side`＋最右邊一排圖示 `#rail`。`#aiCmd` 平常藏著，按 / 打開。
+  - `#rail` 換面板的頁：編輯 edit、風格 preset、快照 snap、裁切 crop、修復 heal、遮罩 mask，按「匯出」＝export。每個段落屬於哪一頁、標題、一開始要不要打開寫在 `LR_SEC`；新段落照舊用 h4 開頭加進 `#panel`（要在這個區塊之前執行），再到 `LR_SEC` 加一行，沒寫的放在編輯頁。`setMode()` 進裁切、修復頁會自動打開工具，離開會關掉；反過來按 R、Q、M、K 也會自動換頁（看 `#bCropOn`、`.hlBox` 按鈕、`#bRedEye` 的 class 和 `#mkBox` 的變化）。
+  - 選單 `lrMenus()`：`id()` 按原本有 id 的按鈕（搬進看不見的 `#menuBox`，清單 `MB`；新按鈕照舊加在上方列，再把 id 加進 `MB` 和選單）、`pb(名稱,頁,'按鈕開頭的字' 或 '#id')` 先換頁再按面板裡的按鈕、`cmd()` 跑指令、`key()` 送快捷鍵、`show()` 換頁或打開段落。
+  - 太長的滑桿名稱在 `SHORT` 縮短（完整說明變成滑過提示）；少用的用 `fold(key,標題,列)` 收起（記在 localStorage `raby_lr_folds`，段落開關 `raby_lr_secs`）。數字可以點一下直接打。Tab 藏右邊面板。
+  - `K.sections` 的 main 名稱前面加 `=` 代表要完全一樣（不然「顏色」會連「顏色混合」一起打開）。
+  - 順便修好：換照片時風格縮圖偶爾會畫成別張照片（`drawThumbs()` 每一格重新上傳來源圖）。
+  - 測試 /home/user/t/v426（備份 /mnt/project-files/handoff/tests-v426）：`sh all.sh "one 照片" "multi 工具" …`（真的滑鼠點每個選單每一項，one／multi／mask／empty 四種狀態）、ui.mjs（88 項）、re.mjs（自動存檔還原、40 張照片新舊速度）、ba.mjs。量「好像沒反應」時選單本身算一個面板會互抵，要單獨看。
