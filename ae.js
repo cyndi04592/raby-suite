@@ -1354,3 +1354,43 @@ var aePcReset;
   reg('export.frame','目前這一格（或 at 秒）存成 PNG','at, alpha（預設 true）, scale, name, noDownload',a=>still(a));
   window.aeAlphaExport={seq,still};
 })();
+/* v241 動態草圖（像動畫軟體的「用滑鼠錄位置」）：按「用滑鼠畫路徑」後，在畫面上按住拖曳，從目前時間開始照真實時間（可調錄製速度）記下滑鼠位置，放開就停。
+   記下的每格位置用「照時間的道格拉斯-普克」精簡成關鍵影格（誤差＝平滑程度），取代錄製時間範圍內原本的位置關鍵影格，變化方式等速，3 格以上自動開「路徑變平滑曲線」。
+   限制：有父圖層的圖層不能錄（位置是相對父圖層的）；錄的是滑鼠在畫面上的位置（圖層中心跟著走）。 */
+(function(){
+  let arm=null,rec=null;
+  function simplify(P,tol){/* P=[[t,x,y]]，保留時間：中間點的誤差＝跟「兩端照時間內插」的距離 */
+    if(P.length<=2)return P.slice();const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const st=[[0,P.length-1]];
+    while(st.length){const [a,b]=st.pop();let md=-1,mi=-1;for(let i=a+1;i<b;i++){const u=(P[i][0]-P[a][0])/((P[b][0]-P[a][0])||1),x=P[a][1]+(P[b][1]-P[a][1])*u,y=P[a][2]+(P[b][2]-P[a][2])*u,d=Math.hypot(P[i][1]-x,(P[i][2]-y)*C.h/C.w);if(d>md){md=d;mi=i;}}
+      if(md>tol&&mi>0){keep[mi]=1;st.push([a,mi],[mi,b]);}}return P.filter((p,i)=>keep[i]);}
+  function apply(l,pts,smooth){if(l.par)throw new Error('有父圖層的圖層不能用滑鼠錄路徑（先取消「跟著別的圖層」）');
+    pts=pts.map(p=>[+p[0],+p[1],+p[2]]).filter(p=>p.every(Number.isFinite)).sort((a,b)=>a[0]-b[0]);if(pts.length<2)throw new Error('至少要 2 個點');
+    const fps=C.fps||30,t0=pts[0][0],t1=pts[pts.length-1][0];/* 先照影格重新取樣 */const S=[];for(let t=t0;t<=t1+1e-6;t+=1/fps){let i=0;while(i<pts.length-2&&pts[i+1][0]<t)i++;const p=pts[i],q=pts[i+1],u=clamp((t-p[0])/((q[0]-p[0])||1),0,1);S.push([R(t),p[1]+(q[1]-p[1])*u,p[2]+(q[2]-p[2])*u]);}
+    if(S[S.length-1][0]<t1-1e-4)S.push([R(t1),pts[pts.length-1][1],pts[pts.length-1][2]]);
+    const sm=clamp(smooth??30,0,100),K=simplify(S,.15+sm*.04);const lo=K[0][0]-.5/fps,hi=K[K.length-1][0]+.5/fps;l.kf={...l.kf};
+    for(const [k,j] of[['x',1],['y',2]]){const a=(l.kf[k]||[]).filter(f=>f.t<lo||f.t>hi).map(f=>({...f}));K.forEach(p=>a.push({t:p[0],v:+p[j].toFixed(3),e:'linear'}));a.sort((p,q)=>p.t-q.t);l.kf[k]=a;}
+    if(K.length>=3)l.mps=true;return{keys:K.length,samples:S.length,from:K[0][0],to:K[K.length-1][0]};}
+  reg('layer.motionSketch','動態草圖：照一串（時間, 位置）點做成位置關鍵影格（滑鼠錄路徑也是走這個）','layer, points（[[秒, x%, y%]…] 畫面百分比）, smooth（0-100 越大關鍵影格越少，預設 30）',a=>{const l=cmdLayer(a);if(!Array.isArray(a.points))throw new Error('要給 points');const r=apply(l,a.points,a.smooth);commit();buildProps&&buildProps();return r;});
+  const ptOf=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*100,(e.clientY-r.top)/r.height*100];};
+  window.addEventListener('pointerdown',e=>{if(!arm||e.target!==cv||e.button)return;const l=C.layers.find(x=>x.id===arm.id);if(!l){arm=null;return;}
+    e.preventDefault();e.stopImmediatePropagation();if(C.playing)pause&&pause();cv.setPointerCapture(e.pointerId);
+    const t0=clamp(C.t,l.in,l.out),snap=JSON.stringify(l.kf),ox=l.x,oy=l.y,sp=arm.speed||1;let m=ptOf(e);rec={l,t0,pts:[[t0,m[0],m[1]]],st:performance.now(),snap,ox,oy};
+    const mv=ev=>{m=ptOf(ev);};const tick=()=>{if(!rec)return;const t=Math.min(rec.t0+(performance.now()-rec.st)/1000*sp,l.out,C.dur);rec.pts.push([t,m[0],m[1]]);C.t=t;
+      /* 錄的時候圖層直接跟著滑鼠 */l.kf={...l.kf,x:[],y:[]};l.x=m[0];l.y=m[1];if(t>=Math.min(l.out,C.dur)-1e-6){end();return;}requestAnimationFrame(tick);};
+    const end=()=>{if(!rec)return;cv.removeEventListener('pointermove',mv);cv.removeEventListener('pointerup',end);cv.removeEventListener('pointercancel',end);const R0=rec;rec=null;arm=null;
+      l.kf=JSON.parse(R0.snap);l.x=R0.ox;l.y=R0.oy;if(R0.pts.length<3||R0.pts[R0.pts.length-1][0]-R0.t0<.1){toast('錄太短了，沒有改動');buildProps&&buildProps();return;}
+      try{const r=apply(l,R0.pts,+($('#aeSkSm')?.value??30));C.t=R0.t0;commit();buildProps&&buildProps();toast(`錄好了：${r.from.toFixed(2)}～${r.to.toFixed(2)} 秒，${r.keys} 個關鍵影格`);}catch(err){toast(err.message);buildProps&&buildProps();}};
+    cv.addEventListener('pointermove',mv);cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);requestAnimationFrame(tick);},true);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&arm&&!rec){arm=null;toast('取消錄路徑');buildProps&&buildProps();}});
+  const _d=draw;draw=function(){const r=_d.apply(this,arguments);if(!rec||rec.pts.length<2)return r;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.strokeStyle='#ff4d6d';ctx.lineWidth=C.w/500;ctx.beginPath();rec.pts.forEach((p,i)=>{const x=p[1]/100*C.w,y=p[2]/100*C.h;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();ctx.restore();return r;};
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();if(!l||l.type==='camera'||l.type==='audio')return;const h=[...$('#props').querySelectorAll('h4')].find(x=>x.textContent==='運動路徑');if(!h)return;
+    const box=el('div');box.className='skBox';box.style.cssText='margin:6px 0 8px;padding:6px 8px;border:1px solid var(--line,#333);border-radius:8px';
+    const b=el('button');b.id='aeSketch';b.textContent=arm?'在畫面上按住拖曳…（Esc 取消）':'用滑鼠畫路徑（動態草圖）';if(arm)b.style.outline='2px solid #ff4d6d';
+    const sm=el('select');sm.id='aeSkSm';[[10,'照手抖（很多關鍵影格）'],[30,'一般'],[60,'平滑'],[90,'很平滑']].forEach(([v,t])=>{const o=el('option');o.value=v;o.textContent=t;sm.append(o);});sm.value=localStorage.getItem('raby_ae_sksm')||'30';sm.onchange=()=>{try{localStorage.setItem('raby_ae_sksm',sm.value);}catch(e){}sm.blur();};
+    const spd=el('select');spd.id='aeSkSp';[[1,'照真實速度'],[.5,'慢放（錄 2 秒＝動畫 1 秒）'],[2,'快放（錄 1 秒＝動畫 2 秒）']].forEach(([v,t])=>{const o=el('option');o.value=v;o.textContent=t;spd.append(o);});spd.value=String(arm?.speed||1);
+    b.onclick=()=>{if(l.par){toast('有父圖層的圖層不能錄路徑');return;}arm=arm?null:{id:l.id,speed:+spd.value};toast(arm?'從目前時間開始錄：在畫面上按住拖曳，放開就停':'取消錄路徑');buildProps();};
+    const tip=el('div');tip.style.cssText='font-size:11px;color:var(--mut,#999);margin-top:4px';tip.textContent='錄下來會取代那段時間原本的位置動畫。圖層中心跟著滑鼠走。';
+    const row=(t,c)=>{const d=el('label');d.style.cssText='display:flex;gap:6px;align-items:center;margin-top:4px;font-size:12px';d.append(document.createTextNode(t),c);return d;};
+    box.append(b,row('平滑',sm),row('速度',spd),tip);let n=h.nextSibling;h.parentNode.insertBefore(box,n);};
+  window.aeSketch={apply,simplify};
+})();
