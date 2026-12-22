@@ -713,7 +713,7 @@ async function encryptPDF(blob,userPw,lock){const doc=await PDFDoc.load(await bl
   for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;const v=doc.get(n);if(v==null)continue;const out=[];ser(await walk(v),out,r=>r.n+' 0 R');W.set(n,out);}
   const en=W.add([`<< /Filter /Standard /V 5 /R 6 /Length 256 /CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> /StmF /StdCF /StrF /StdCF /O ${hexOf(O)} /U ${hexOf(U)} /OE ${hexOf(OE)} /UE ${hexOf(UE)} /P ${P} /Perms ${hexOf(Perms)} /EncryptMetadata true >>`]);
   const id=hexOf(rnd(16));return W.build(doc.trailer.get('Root').n,doc.trailer.get('Info').n,`/Encrypt ${en} 0 R /ID [${id} ${id}] `);}
-async function makeWatermark(W,o){const c=document.createElement('canvas'),x=c.getContext('2d'),font='900 120px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';x.font=font;const lines=String(o.text).split('\n'),lh=150;let tw=10;lines.forEach(l=>tw=Math.max(tw,x.measureText(l).width));
+async function makeWatermark(W,o){if(o.img&&window.pdfWmImg)return pdfWmImg.make(W,o);const c=document.createElement('canvas'),x=c.getContext('2d'),font='900 120px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';x.font=font;const lines=String(o.text).split('\n'),lh=150;let tw=10;lines.forEach(l=>tw=Math.max(tw,x.measureText(l).width));
   c.width=Math.ceil(tw)+40;c.height=lines.length*lh+20;x.font=font;x.textBaseline='middle';x.textAlign='center';x.fillStyle=o.color;lines.forEach((l,i)=>x.fillText(l,c.width/2,10+lh*(i+.5)));
   const d=x.getImageData(0,0,c.width,c.height).data,n=c.width*c.height,rgb=new Uint8Array(n*3),al=new Uint8Array(n),k=clamp(o.opacity,0,1);for(let i=0;i<n;i++){rgb[i*3]=d[i*4];rgb[i*3+1]=d[i*4+1];rgb[i*3+2]=d[i*4+2];al[i]=Math.round(d[i*4+3]*k);}
   const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al));
@@ -874,7 +874,7 @@ async function rewriteContent(pg,marks,extra){const po=await pageOps(pg),rep=new
   const n=parts.reduce((a,b)=>a+b.length,0),out=new Uint8Array(n);let q=0;for(const x of parts){out.set(x,q);q+=x.length;}return out;}
 async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任何頁面');const W=new Writer(),pagesNum=W.alloc(),nums=items.map(()=>W.alloc()),pmaps=new Map(),copiers=new Map(),S={img:new Map(),t3:[],assets:opt.assets},cmp=CMP[opt.cmp]||null;
   items.forEach((it,i)=>{if(it.src.type!=='pdf')return;const d=it.src.page.doc;if(!pmaps.has(d))pmaps.set(d,new Map());const pm=pmaps.get(d),n=it.src.page.num;if(n!=null&&!pm.has(n))pm.set(n,nums[i]);});
-  const fontNum=opt.pn.on?W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']):0,wm=opt.wm.text.trim()?await makeWatermark(W,opt.wm):null,imgObj=new Map();
+  const fontNum=opt.pn.on?W.add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']):0,wm=(opt.wm.text.trim()||opt.wm.img)?await makeWatermark(W,opt.wm):null,imgObj=new Map();
   const flatPages=[];
   for(let i=0;i<items.length;i++){const it=items[i],dict=new Map();let box,rot,resources,contents,mapRef=()=>'null',cp=null,doc=null,noMarks=false;
     const plan=it.src.type==='pdf'&&!opt.noFlat?await redactPlan(it.src.page,it.marks,0):null;
@@ -916,7 +916,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
   const ol=outlineObjs(W,items,nums,opt);
   const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol}${window.pdfMetaCat?pdfMetaCat(opt):''}${window.pdfAttachCat?await pdfAttachCat(W,items,opt,!!ol):''} >>`]),info=W.add([window.pdfInfoDict?pdfInfoDict(opt):'<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
 /* 整頁變圖片（塗黑碰到圖片時，才能保證底下的東西刪乾淨） */
-async function flattenItem(it,opt){const tmp=await buildPDF([it],{...opt,cmp:null,noFlat:true,wm:{...opt.wm,text:''},pn:{...opt.pn,on:false}}),d=await PDFDoc.load(await tmp.arrayBuffer(),'flat'),k=200/72,r=await renderPage(d.pages[0],k,{});
+async function flattenItem(it,opt){const tmp=await buildPDF([it],{...opt,cmp:null,noFlat:true,wm:{...opt.wm,text:'',img:''},pn:{...opt.pn,on:false}}),d=await PDFDoc.load(await tmp.arrayBuffer(),'flat'),k=200/72,r=await renderPage(d.pages[0],k,{});
   const b=await new Promise(res=>r.canvas.toBlob(res,'image/jpeg',.9)),data=new Uint8Array(await b.arrayBuffer());const w=r.canvas.width,h=r.canvas.height;r.canvas.width=1;return{data,w,h,PW:w/k,PH:h/k};}
 function imgGeom(im,mode){let PW,PH,dw,dh;if(mode==='orig'){PW=dw=im.w*.75;PH=dh=im.h*.75;}else{const land=im.w>im.h;PW=land?841.89:595.28;PH=land?595.28:841.89;const m=mode==='a4m'?28:0,k=Math.min((PW-2*m)/im.w,(PH-2*m)/im.h);dw=im.w*k;dh=im.h*k;}return{PW,PH,dw,dh};}
 
@@ -1082,7 +1082,7 @@ async function cmpExport(){const R=C.res;if(!R)return toast('請先比對');cons
     if(c.rb.length)it.marks.push({k:'hl',type:'hl',color:'#7ee787',rs:c.rb.filter(q=>q.pi===c.pb).map(q=>({cx:q.cx,cy:q.cy,w:q.w,h:q.h,a:q.a})),text:c.kind==='mod'?'原本是：'+c.del:'新增：'+c.ins});
     if(c.kind==='del'||c.box){let cx,cy;if(c.box){cx=c.box[2]+4;cy=c.box[3];}else{const b=pageBase(C.b.pages[c.pb],1,0),q=c.aB;cx=q?Math.max(12,q.x-14):24;cy=q?q.y-q.size*.6:(b.H-30);}
       it.marks.push({k:'note',cx,cy,w:18,h:18,color:c.box?'#ffb347':'#ff8a80',text:c.box?'這裡的圖片或圖形跟舊版不一樣':'這裡刪掉了：'+c.del});}}
-  const blob=await buildPDF(items,{...A,cmp:null,wm:{...A.wm,text:''},pn:{...A.pn,on:false},noForm:false});download(blob,(C.b.name||'新版').replace(/\.pdf$/i,'')+'-比對標記-'+stamp()+'.pdf');toast('已匯出：新版加上標記（綠色＝新加或改過的字，便利貼＝刪掉的字和圖片變動）');}
+  const blob=await buildPDF(items,{...A,cmp:null,wm:{...A.wm,text:'',img:''},pn:{...A.pn,on:false},noForm:false});download(blob,(C.b.name||'新版').replace(/\.pdf$/i,'')+'-比對標記-'+stamp()+'.pdf');toast('已匯出：新版加上標記（綠色＝新加或改過的字，便利貼＝刪掉的字和圖片變動）');}
 /* ============ 狀態 ============ */
 const A={items:[],sel:new Set(),wm:{text:'',size:60,angle:30,opacity:.18,color:'#888888',tile:false},pn:{on:false,fmt:'nt',pos:'c',size:10,skip:0,vpos:'b'},bm:true,img:'a4m',noWelcome:false,fills:new Map()};
 let uid=1,hist=[],hi=-1,prevURL='',prevT=0;
@@ -1140,7 +1140,7 @@ reg('pages.move','把一頁移到另一個位置','from（頁碼）, to（頁碼
 reg('pages.reverse','把頁面順序整個反過來','無',()=>{A.items.reverse();});
 reg('pages.duplicate','複製頁面','pages',a=>{const s=pagesOf(a.pages);for(let k=s.length-1;k>=0;k--){const it=A.items[s[k]];A.items.splice(s[k]+1,0,{...it,id:uid++});}});
 reg('watermark.set','設定浮水印（每一頁都會有）','text（文字，可換行）, size（寬度佔頁面百分比 10-100）, angle（角度）, opacity（0.05-1）, color（#RRGGBB）, tile（true 表示鋪滿）',a=>{if(a.text!=null)A.wm.text=String(a.text).slice(0,60);if(a.size!=null)A.wm.size=clamp(+a.size||60,10,100);if(a.angle!=null)A.wm.angle=clamp(+a.angle||0,-180,180);if(a.opacity!=null)A.wm.opacity=clamp(+a.opacity||.18,.03,1);if(/^#[0-9a-fA-F]{6}$/.test(a.color||''))A.wm.color=a.color;if(a.tile!=null)A.wm.tile=!!a.tile;});
-reg('watermark.clear','拿掉浮水印','無',()=>{A.wm.text='';});
+reg('watermark.clear','拿掉浮水印（文字和 Logo）','無',()=>{A.wm.text='';A.wm.img='';if(window.pdfWmImg)pdfWmImg.sync();});
 reg('pagenumber.set','設定頁碼','on（true、false）, format（"n"＝1、"nt"＝1 / 5、"p"＝- 1 -）, position（"l" 左、"c" 中、"r" 右）, size（字級 6-36）, skip（前幾頁不編號，例如封面 1）, start（第一個號碼，預設 1）, vpos（"b" 頁尾、"t" 頁首）',a=>{A.pn.on=a.on!==false;if(a.skip!=null)A.pn.skip=clamp(Math.round(+a.skip)||0,0,50);if(a.start!=null)A.pn.start=Math.max(0,Math.round(+a.start)||1);if(['b','t'].includes(a.vpos))A.pn.vpos=a.vpos;if(['n','nt','p'].includes(a.format))A.pn.fmt=a.format;if(['l','c','r'].includes(a.position))A.pn.pos=a.position;if(a.size!=null)A.pn.size=clamp(+a.size||10,6,36);});
 function runCmd(id,args){const c=CMDS[id];if(!c)throw new Error('沒有這個指令：'+id);return c.run(args&&typeof args==='object'?args:{});}
 async function runBatch(list){let ok=0;const fail=[];for(const it of(Array.isArray(list)?list:[]).slice(0,40)){try{await runCmd(it.cmd,it.args);ok++;}catch(e){fail.push((it&&it.cmd)+'：'+e.message);}}if(ok){commit();syncForm();}return{ok,fail};}
@@ -1157,7 +1157,7 @@ A.assets=new Map();
 const E={on:false,i:0,zoom:1,mode:'edit',scale:1,cssBase:null,res:null,lines:[],pg:null,base:null,tok:0,sel:-1,pop:null};
 const totalRot=it=>it.src.type==='pdf'?((it.src.page.doc.box(it.src.page).rot+it.rot)%360):it.rot%360;
 async function itemPage(it){if(it.src.type==='pdf')return it.src.page;if(it._vp&&it._vp.key===A.img&&it._vp.src===it.src)return it._vp.pg;
-  const blob=await buildPDF([{...it,rot:0,marks:[]}],Object.assign({},A,{wm:{...A.wm,text:''},pn:{...A.pn,on:false}})),d=await PDFDoc.load(await blob.arrayBuffer(),'img');it._vp={key:A.img,src:it.src,pg:d.pages[0]};return d.pages[0];}
+  const blob=await buildPDF([{...it,rot:0,marks:[]}],Object.assign({},A,{wm:{...A.wm,text:'',img:''},pn:{...A.pn,on:false}})),d=await PDFDoc.load(await blob.arrayBuffer(),'img');it._vp={key:A.img,src:it.src,pg:d.pages[0]};return d.pages[0];}
 const imgCache=new Map();function assetImg(id){const a=A.assets.get(id);if(!a)return null;let im=imgCache.get(a.url);if(!im){im=new Image();im.src=a.url;imgCache.set(a.url,im);}return im;}
 /* 在畫布上畫簽名／印章／遮蓋（縮圖和轉圖片用） */
 function drawMarkCanvas(ctx,base,m){if(m.k==='edit'||m.k==='text'||m.k==='ocr')return;
@@ -3304,7 +3304,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
 (function(){
   async function batch(files,o){o=o||{};if(!files||!files.length)throw new Error('請選要處理的檔案');
     const keep={items:A.items,sel:A.sel,files:A.files,fills:A.fills,meta:A.meta,atts:A.atts,wm:A.wm,pn:A.pn,clean:A.clean,noWelcome:A.noWelcome},realCommit=commit,realToast=toast,msgs=[],out=[],fail=[];
-    const wm=o.watermark===false?{...A.wm,text:''}:A.wm,pn0=A.pn,pn={...pn0,on:o.pageNumbers===false?false:pn0.on,hf:pn0.hf?{...pn0.hf,on:o.headerFooter===false?false:pn0.hf.on}:pn0.hf};
+    const wm=o.watermark===false?{...A.wm,text:'',img:''}:A.wm,pn0=A.pn,pn={...pn0,on:o.pageNumbers===false?false:pn0.on,hf:pn0.hf?{...pn0.hf,on:o.headerFooter===false?false:pn0.hf.on}:pn0.hf};
     commit=function(){};toast=function(m){msgs.push(String(m));};
     try{for(let i=0;i<files.length;i++){const f=files[i];o.onProgress&&o.onProgress(i,files.length,f.name);
         A.items=[];A.sel=new Set();A.files=[];A.fills=new Map();A.meta=null;A.atts=[];A.wm=wm;A.pn=pn;A.clean=o.clean?{on:true,comments:!!o.cleanComments}:keep.clean;
@@ -3323,11 +3323,11 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   /* 介面 */
   function ui(){document.querySelector('.bDlg')?.remove();const st=JSON.parse(localStorage.getItem('raby_pdf_batch')||'null')||{compress:'normal',clean:false,formFlat:false,cmyk:false,lock:false,suffix:'-處理後',zip:true,wm:true,pn:true,hf:true};
     const d=document.createElement('dialog');d.className='bDlg';d.style.cssText='background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:var(--r3,14px);padding:16px 18px;width:440px;max-width:94vw';
-    const hasWm=!!(A.wm&&A.wm.text),hasPn=!!(A.pn&&A.pn.on),hasHf=!!(A.pn&&A.pn.hf&&A.pn.hf.on);
+    const hasWm=!!(A.wm&&(A.wm.text||A.wm.img)),hasPn=!!(A.pn&&A.pn.on),hasHf=!!(A.pn&&A.pn.hf&&A.pn.hf.on);
     d.innerHTML=`<h3 style="margin:0 0 4px">批次處理</h3><p class="hint" style="margin:0 0 10px">很多個檔案各自做一樣的處理，每個檔案輸出一個 PDF。目前畫面上的文件不會被改到。</p>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><button class="bPick">選檔案…</button><span class="bCnt hint">還沒選</span></div>
       <div class="bOpts" style="display:grid;gap:5px;font-size:13px">
-      <label><input type="checkbox" class="oWm" ${hasWm?'':'disabled'}> 加浮水印${hasWm?`（目前：「${A.wm.text.replace(/</g,'&lt;').slice(0,20)}」）`:'（先在右邊設定浮水印字）'}</label>
+      <label><input type="checkbox" class="oWm" ${hasWm?'':'disabled'}> 加浮水印${hasWm?`（目前：「${(A.wm.text||'Logo 圖片').replace(/</g,'&lt;').slice(0,20)}」）`:'（先在右邊設定浮水印字）'}</label>
       <label><input type="checkbox" class="oPn" ${hasPn?'':'disabled'}> 加頁碼${hasPn?'（照右邊的設定）':'（先在右邊打開頁碼）'}</label>
       <label><input type="checkbox" class="oHf" ${hasHf?'':'disabled'}> 加頁首頁尾${hasHf?'（照右邊的設定）':'（先在右邊打開頁首頁尾）'}</label>
       <label>壓縮 <select class="oCmp"><option value="none">不壓縮</option><option value="normal">一般</option><option value="small">最小</option></select></label>
@@ -3829,7 +3829,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     let last=0;for(const c of rows){if(c.page!==last){y+=6;put('第 '+c.page+' 頁',14,{bold:true,color:'#0b57d0'});last=c.page;}
       put(`${c.irt!=null?'↳ 回覆　':''}${c.kind}${c.author?'　'+c.author:''}${c.date?'　'+c.date:''}`,10,{color:'#666666',ind:c.irt!=null?14:0});
       for(const ln of wrap(c.text||'（沒有文字）',11,W-m*2-(c.irt!=null?28:14)))put(ln,11,{ind:c.irt!=null?28:14});y+=4;}
-    const items=pages.map(mk=>{const it=blankItem(W,H);it.marks=mk;return it;});return await buildPDF(items,{...A,cmp:null,wm:{...A.wm,text:''},pn:{...A.pn,on:false,hf:A.pn&&A.pn.hf?{...A.pn.hf,on:false}:undefined},atts:[],bm:false,keepOl:false,noForm:true});}
+    const items=pages.map(mk=>{const it=blankItem(W,H);it.marks=mk;return it;});return await buildPDF(items,{...A,cmp:null,wm:{...A.wm,text:'',img:''},pn:{...A.pn,on:false,hf:A.pn&&A.pn.hf?{...A.pn.hf,on:false}:undefined},atts:[],bm:false,keepOl:false,noForm:true});}
   async function exportSummary(o){o=o||{};const rows=filtered(o);if(!rows.length)throw new Error('沒有留言可以匯出');const nm=((A.files&&A.files[0]&&A.files[0].name)||'文件').replace(/\.pdf$/i,'')+'-留言摘要';
     if(o.format==='pdf'){const b=await summaryPdf(rows);if(!o.noDownload)download(b,nm+'.pdf');return{count:rows.length,format:'pdf',size:b.size,blob:o.noDownload?b:undefined};}
     const t=csv(rows),b=new Blob([t],{type:'text/csv'});if(!o.noDownload)download(b,nm+'.csv');return{count:rows.length,format:'csv',text:o.noDownload?t:undefined};}
@@ -5116,4 +5116,42 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   const ref=document.getElementById('bBmView');if(ref){const b=el('button',null,'編輯書籤…');b.id='bBmEdit';b.title='拖曳排書籤順序、改層級、改名、刪除（像 Acrobat 的書籤面板）';b.onclick=open;ref.after(b);}
   reg('bookmarks.panel','打開／關掉書籤編輯面板','',()=>{open();return{nocommit:true,result:{open:!!P}};});
   window.pdfBookmarks={edit,flat:info,open};
+})();
+
+/* ============ v392 Logo 圖片浮水印 ============
+   A.wm.img＝圖片（dataURL，長邊最多 1600）、A.wm.imgGray＝變黑白。有圖片時浮水印用圖片（有字的話字放在圖片下面），
+   大小、角度、濃淡、鋪滿照原本浮水印設定。匯出時變成一張有透明度的圖片放在每一頁（跟文字浮水印同一條路）。 */
+(function(){
+  const loadImg=src=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>no(new Error('圖片讀不進來'));im.src=src;});
+  async function make(W,o){const im=await loadImg(o.img),font='900 120px "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',c=document.createElement('canvas'),x=c.getContext('2d');
+    const lines=String(o.text||'').trim()?String(o.text).split('\n'):[],lh=150;x.font=font;let tw=0;lines.forEach(l=>tw=Math.max(tw,x.measureText(l).width));
+    let L=Math.min(1600,Math.max(480,im.naturalWidth));if(tw)L=Math.max(L,Math.min(1600,tw));const LH=Math.round(L*im.naturalHeight/im.naturalWidth);
+    c.width=Math.ceil(Math.max(L,tw))+40;c.height=LH+20+(lines.length?lines.length*lh+20:0);
+    x.drawImage(im,(c.width-L)/2,10,L,LH);
+    if(lines.length){x.font=font;x.textBaseline='middle';x.textAlign='center';x.fillStyle=o.color||'#888888';lines.forEach((l,i)=>x.fillText(l,c.width/2,LH+30+lh*(i+.5)));}
+    const d=x.getImageData(0,0,c.width,c.height).data,n=c.width*c.height,rgb=new Uint8Array(n*3),al=new Uint8Array(n),k=clamp(o.opacity,0,1);
+    for(let i=0;i<n;i++){let r=d[i*4],g=d[i*4+1],b=d[i*4+2];if(o.imgGray){const y=Math.round(.299*r+.587*g+.114*b);r=g=b=y;}rgb[i*3]=r;rgb[i*3+1]=g;rgb[i*3+2]=b;al[i]=Math.round(d[i*4+3]*k);}
+    const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al));
+    const num=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${sm} 0 R`,await deflate(rgb));return{num,asp:c.height/c.width};}
+  async function toData(src){const im=await loadImg(src),s=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*s));c.height=Math.max(1,Math.round(im.naturalHeight*s));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return{url:c.toDataURL('image/png'),w:c.width,h:c.height};}
+  const fileUrl=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(new Error('檔案讀不進來'));r.readAsDataURL(f);});
+  async function set(a){a=a||{};let info=null;
+    if(a.remove){A.wm.img='';}
+    else if(a.url||a.file||a.dataUrl){const src=a.file?await fileUrl(a.file):a.dataUrl||a.url;let r;try{r=await toData(src);}catch(e){throw new Error('圖片讀不進來（請用 PNG、JPG、SVG）');}A.wm.img=r.url;info={w:r.w,h:r.h};}
+    if(a.gray!=null)A.wm.imgGray=!!a.gray;
+    if(a.size!=null)A.wm.size=clamp(+a.size||40,10,100);if(a.angle!=null)A.wm.angle=clamp(+a.angle||0,-180,180);if(a.opacity!=null)A.wm.opacity=clamp(+a.opacity||.18,.03,1);if(a.tile!=null)A.wm.tile=!!a.tile;
+    if(a.keepText===false)A.wm.text='';
+    A._lbl=A.wm.img?'Logo 浮水印':'拿掉 Logo 浮水印';sync();return{on:!!A.wm.img,size:A.wm.size,angle:A.wm.angle,opacity:A.wm.opacity,tile:A.wm.tile,gray:!!A.wm.imgGray,text:A.wm.text||'',image:info};}
+  function sync(){const p=$('#wmImgPrev'),d=$('#wmImgDel'),g=$('#wmImgGray');if(!p)return;p.hidden=!A.wm.img;if(A.wm.img)p.src=A.wm.img;else p.removeAttribute('src');d.hidden=!A.wm.img;g.checked=!!A.wm.imgGray;}
+  function ui(){const t=$('#wmTile');if(!t||$('#wmImgRow'))return;const row=t.closest('.row'),r=document.createElement('div');r.className='row';r.id='wmImgRow';r.title='公司 Logo 當浮水印（大小、角度、濃淡、鋪滿用上面的設定；有打字的話字放在 Logo 下面）';
+    r.innerHTML='<label>Logo</label><button id="wmImgPick">選圖片…</button><img id="wmImgPrev" hidden alt="" style="height:26px;max-width:90px;object-fit:contain;background:repeating-conic-gradient(#555 0 25%,#777 0 50%) 0 0/8px 8px;border-radius:4px"><label class="chk"><input type="checkbox" id="wmImgGray"> 黑白</label><button id="wmImgDel" hidden>拿掉</button><input type="file" id="wmImgFile" accept="image/*" hidden>';
+    row.after(r);
+    $('#wmImgPick').onclick=()=>$('#wmImgFile').click();
+    $('#wmImgFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const first=!A.wm.img&&!A.wm.text;await set({file:f});if(first){A.wm.size=35;A.wm.angle=0;A.wm.opacity=.15;}syncForm();commit();toast('已放上 Logo 浮水印：每一頁正中間（大小、角度、濃淡可以用上面的滑桿調）');}catch(err){toast(err.message);}};
+    $('#wmImgDel').onclick=()=>{set({remove:true});commit();toast('已拿掉 Logo 浮水印');};
+    $('#wmImgGray').onchange=e=>{set({gray:e.target.checked});commit();};sync();}
+  syncForm=(f=>function(){const r=f.apply(this,arguments);sync();return r;})(syncForm);
+  ui();
+  window.pdfWmImg={make,set,sync};
+  reg('watermark.image','Logo 圖片浮水印（每一頁都有；大小、角度、濃淡、鋪滿跟文字浮水印共用）','url 或 dataUrl 或 file（圖片）, remove（true＝拿掉）, gray（變黑白）, size（寬度佔頁面 % 10-100）, angle, opacity（0.03-1）, tile（鋪滿）, keepText（false＝拿掉浮水印字）',async a=>set(a));
 })();
