@@ -911,7 +911,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     fldFinish(W);const nf=W._flds||[];nf.forEach(n=>flds.push(n+' 0 R'));if(nf.length){const fo=fldFonts(W);if(!da)da=['(/Helv 0 Tf 0 g)'];if(!dr)dr=[`<< /Font << /Helv ${fo.helv} 0 R /ZaDb ${fo.zadb} 0 R >> >>`];}
     if(flds.length){const o=[`<< /Fields [${flds.join(' ')}]`];if(da)o.push(' /DA ',...da);if(dr)o.push(' /DR ',...dr);o.push(' >>');afs=' /AcroForm '+W.add(o)+' 0 R';}}
   const ol=outlineObjs(W,items,nums,opt);
-  const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol}${window.pdfMetaCat?pdfMetaCat(opt):''} >>`]),info=W.add([window.pdfInfoDict?pdfInfoDict(opt):'<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
+  const root=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R${afs}${ol}${window.pdfMetaCat?pdfMetaCat(opt):''}${window.pdfAttachCat?await pdfAttachCat(W,items,opt,!!ol):''} >>`]),info=W.add([window.pdfInfoDict?pdfInfoDict(opt):'<< /Producer (Raby PDF) >>']);const out=W.build(root,info);out.flatPages=flatPages;return out;}
 /* 整頁變圖片（塗黑碰到圖片時，才能保證底下的東西刪乾淨） */
 async function flattenItem(it,opt){const tmp=await buildPDF([it],{...opt,cmp:null,noFlat:true,wm:{...opt.wm,text:''},pn:{...opt.pn,on:false}}),d=await PDFDoc.load(await tmp.arrayBuffer(),'flat'),k=200/72,r=await renderPage(d.pages[0],k,{});
   const b=await new Promise(res=>r.canvas.toBlob(res,'image/jpeg',.9)),data=new Uint8Array(await b.arrayBuffer());const w=r.canvas.width,h=r.canvas.height;r.canvas.width=1;return{data,w,h,PW:w/k,PH:h/k};}
@@ -1673,10 +1673,10 @@ window.raby={run:act,batch:runBatch,commands:CMDS,summary};
 window.__pdf={pdfToWord,ocrRun,findLines,A,E,PDFDoc,buildPDF,formOf,addFiles,renderPage,textLines,openEditor,exportImages,libGet,encryptPDF};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
+const auto=rabyAuto('pdf',{save:()=>!A.items.length?null:{data:{items:A.items.map(i=>({fi:i.fi,pi:i.pi,rot:i.rot,marks:i.marks||[],crop:i.crop||undefined,fit:i.fit||undefined,bm:i.bm||undefined,bl:i.fi===-1?{w:i.src.w,h:i.src.h}:undefined,sk:i.scanKey||undefined})),assets:[...A.assets],meta:A.meta||undefined,clean:A.clean||undefined,atts:A.atts&&A.atts.length?A.atts.map(x=>({name:x.name,desc:x.desc,mime:x.mime,data:x.data,mt:x.mt})):undefined,keepAtt:A.keepAtt,wm:{...A.wm},pn:{...A.pn},img:A.img},files:A.files||[]},
   load:async s=>{A.items=[];A.files=[];A.sel.clear();await addFiles(s.files);const map=new Map(A.items.map(i=>[i.fi+'_'+i.pi,i]));(s.data.assets||[]).forEach(([k,v])=>A.assets.set(k,v));A.items=s.data.items.map(x=>{const b=x.bl?blankItem(x.bl.w,x.bl.h):map.get(x.fi+'_'+x.pi);return b?{...b,id:uid++,rot:x.rot,marks:x.marks||[],...(x.crop?{crop:x.crop}:{}),...(x.fit?{fit:x.fit}:{}),...(x.bm?{bm:x.bm}:{}),...(x.sk?{_sk:x.sk}:{})}:null;}).filter(Boolean);
     for(const it of A.items){if(!it._sk)continue;const sk=it._sk;delete it._sk;const u=A.assets.get(sk);if(!u||!window.__scanSrc)continue;try{it.src=await __scanSrc(u,it.src.name);it.scanKey=sk;it.rot=0;}catch(e){}}
-    if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
+    if(s.data.meta)A.meta={...s.data.meta};if(s.data.clean)A.clean={...s.data.clean};if(s.data.atts)A.atts=s.data.atts.map((x,i)=>({...x,id:'r'+i}));if(s.data.keepAtt!=null)A.keepAtt=s.data.keepAtt;setTimeout(()=>window.pdfAttach&&pdfAttach.sync(),0);setTimeout(()=>window.pdfMeta&&pdfMeta.sync(),0);Object.assign(A.wm,s.data.wm);Object.assign(A.pn,s.data.pn);A.img=s.data.img;A.noWelcome=true;hist=[];hi=-1;syncForm();commit();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pdf.auto=auto;
 /* 裝成電腦上的程式後，在 PDF 檔上點兩下會從這裡進來 */
@@ -2769,4 +2769,61 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   window.pdfMeta={sync:syncMeta};
   // 匯出後提示拿掉幾個東西
   const _mk=makeOutPDF;makeOutPDF=async function(o){window.__pdfCleanGone=0;const r=await _mk.apply(this,arguments);if(A.clean&&A.clean.on&&window.__pdfCleanGone)setTimeout(()=>toast('已移除隱藏資訊（拿掉 '+window.__pdfCleanGone+' 個附件／程式動作／註解）'),1600);return r;};
+})();
+
+/* v165 附件（像 Acrobat 的「附加檔案」）：A.atts=[{id,name,desc,mime,data(Uint8Array),mt}]，匯出時寫成文件層級的 EmbeddedFiles（Names 樹）。
+   原檔裡本來的附件：A.keepAtt（預設開）時一起帶出去（同名同大小只放一個）；勾「移除隱藏資訊」時原檔附件不帶。 */
+(function(){
+  if(!A.atts)A.atts=[];if(A.keepAtt==null)A.keepAtt=true;let aid=1;
+  const MIME={pdf:'application/pdf',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',txt:'text/plain',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',zip:'application/zip',ai:'application/postscript',psd:'image/vnd.adobe.photoshop',svg:'image/svg+xml',mp4:'video/mp4',mov:'video/quicktime',json:'application/json'};
+  const mimeOf=n=>MIME[(String(n).split('.').pop()||'').toLowerCase()]||'application/octet-stream';
+  // 讀原檔的附件
+  async function srcAtts(doc){if(doc._atts)return doc._atts;const out=[];try{const root=doc.res(doc.trailer.get('Root')),nm=doc.res(root.get('Names')),ef=nm instanceof Map?doc.res(nm.get('EmbeddedFiles')):null;const specs=[];let budget=2000;
+      const walk=(n,d)=>{n=doc.res(n);if(!(n instanceof Map)||d>20||budget--<0)return;const a=doc.res(n.get('Names'));if(Array.isArray(a))for(let i=0;i+1<a.length;i+=2)specs.push([txtOf(doc.res(a[i])),doc.res(a[i+1])]);const k=doc.res(n.get('Kids'));if(Array.isArray(k))k.forEach(x=>walk(x,d+1));};if(ef)walk(ef,0);
+      for(const[key,fs]of specs){if(!(fs instanceof Map))continue;const E=doc.res(fs.get('EF'));if(!(E instanceof Map))continue;const st=doc.res(E.get('UF')||E.get('F'));if(!st||!st.dict)continue;
+        let data;try{data=await decodeStream(st);}catch(e){continue;}const name=txtOf(doc.res(fs.get('UF')))||txtOf(doc.res(fs.get('F')))||key||'附件';
+        const sub=doc.res(st.dict.get('Subtype'));out.push({id:'s'+out.length,name,desc:txtOf(doc.res(fs.get('Desc'))),mime:sub&&sub.s?sub.s.replace(/#2F/gi,'/'):mimeOf(name),data,orig:true,from:doc.name});}}catch(e){}
+    return doc._atts=out;}
+  async function origAll(items){const docs=[];for(const it of items||A.items){const d=it.src&&it.src.page&&it.src.page.doc;if(d&&!docs.includes(d))docs.push(d);}const out=[];for(const d of docs)for(const a of await srcAtts(d))out.push(a);return out;}
+  const pdfStr=t=>'('+String(t).replace(/[^\x20-\x7e]/g,'_').replace(/[\\()]/g,m=>'\\'+m)+')';
+  const nameTok=m=>'/'+String(m).replace(/[^A-Za-z0-9.+\-]/g,c=>'#'+c.charCodeAt(0).toString(16).padStart(2,'0').toUpperCase());
+  const pad=n=>String(n).padStart(2,'0');const pdfDate=t=>{const d=new Date(t||Date.now());return`D:${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;};
+  async function zOf(a){if(a._z&&a._zd===a.data)return a._z;const z=a.data.length>=256?await deflate(a.data):null;a._z=z&&z.length<a.data.length?z:'raw';a._zd=a.data;return a._z;}
+  window.pdfAttachCat=async function(W,items,opt,hasOl){if(!opt||opt.atts!==A.atts)return'';let list=[...A.atts];
+    if(A.keepAtt&&!(A.clean&&A.clean.on))for(const o of await origAll(items))if(!list.some(a=>a.name===o.name&&a.data.length===o.data.length))list.push(o);
+    if(!list.length)return'';const used=new Set(),ent=[];
+    for(const a of list){let key=a.name,k=2;while(used.has(key)){const m=a.name.match(/^(.*?)(\.[^.]*)?$/);key=m[1]+'-'+(k++)+(m[2]||'');}used.add(key);
+      const z=await zOf(a),dict=`/Type /EmbeddedFile /Subtype ${nameTok(a.mime||mimeOf(a.name))} /Params << /Size ${a.data.length} /ModDate (${pdfDate(a.mt)}) >>`;
+      const sn=z==='raw'?W.stream(dict,a.data):W.stream(dict+' /Filter /FlateDecode',z);
+      const fs=W.add([`<< /Type /Filespec /F ${pdfStr(key)} /UF ${pdfHexStr(key)}${a.desc?' /Desc '+pdfHexStr(a.desc):''} /EF << /F ${sn} 0 R /UF ${sn} 0 R >> /AFRelationship /Supplement >>`]);ent.push([pdfHexStr(key),fs]);}
+    ent.sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);window.__pdfAttN=ent.length;
+    return ` /Names << /EmbeddedFiles << /Names [${ent.map(e=>e[0]+' '+e[1]+' 0 R').join(' ')}] >> >>`+(hasOl?'':' /PageMode /UseAttachments');};
+  async function addAtt(file,o){o=o||{};const data=new Uint8Array(await file.arrayBuffer());if(data.length>200*1024*1024)throw new Error('附件太大（上限 200MB）');
+    const a={id:aid++,name:String(o.name||file.name||'附件').slice(0,200),desc:String(o.desc||'').slice(0,500),mime:file.type||mimeOf(o.name||file.name),data,mt:file.lastModified||Date.now()};A.atts=[...A.atts,a];sync();return{name:a.name,size:data.length};}
+  const fmt=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+  async function list(){const o=A.keepAtt&&!(A.clean&&A.clean.on)?await origAll():[];return[...A.atts.map(a=>({name:a.name,size:a.data.length,desc:a.desc,from:'自己加的'})),...o.filter(x=>!A.atts.some(a=>a.name===x.name&&a.data.length===x.data.length)).map(a=>({name:a.name,size:a.data.length,desc:a.desc,from:'原檔：'+a.from}))];}
+  reg('attach.add','加附件：把任何檔案（Excel、原始設計檔、照片…）夾帶在 PDF 裡','url 或 file, name（檔名）, desc（說明）',async a=>{let f=a.file;if(!f&&a.url){const b=await (await fetch(a.url)).blob();f=new File([b],a.name||decodeURIComponent(a.url.split('/').pop().split('?')[0]),{type:b.type});}if(!f)throw new Error('要給 url 或 file');return{nocommit:true,result:await addAtt(f,a)};});
+  reg('attach.remove','拿掉自己加的附件','name 或 index',a=>{const i=a.name!=null?A.atts.findIndex(x=>x.name===a.name):+a.index;if(!(i>=0&&i<A.atts.length))throw new Error('找不到這個附件');A.atts=A.atts.filter((x,j)=>j!==i);sync();return{nocommit:true,result:A.atts.length};});
+  reg('attach.list','列出匯出時會夾帶的附件（自己加的＋原檔本來的）','',async()=>({nocommit:true,result:await list()}));
+  reg('attach.keepOriginal','原檔本來的附件要不要一起帶出去','on（true／false）',a=>{A.keepAtt=a.on!==false;sync();return{nocommit:true,result:A.keepAtt};});
+  reg('attach.save','把某個附件另存到電腦','name',async a=>{const all=[...A.atts,...await origAll()];const x=all.find(z=>z.name===a.name);if(!x)throw new Error('找不到這個附件');download(new Blob([x.data],{type:x.mime}),x.name);return{nocommit:true};});
+  // 介面
+  let btn,pan;function sync(){if(btn)list().then(l=>{btn.textContent=l.length?'附件（'+l.length+'）…':'附件…';});if(pan&&pan.isConnected)draw();try{auto.touch();}catch(e){}}
+  async function draw(){const l=await list();const box=pan.querySelector('.attList');box.textContent='';if(!l.length){const e=document.createElement('div');e.style.cssText='color:var(--mut);padding:8px 2px';e.textContent='還沒有附件。按「＋ 加檔案」把 Excel、原始設計檔、照片等夾帶在 PDF 裡，收到的人在 PDF 閱讀器的「附件」就能打開。';box.append(e);}
+    l.forEach((a,i)=>{const r=document.createElement('div');r.className='attRow';const t=document.createElement('div');t.style.cssText='flex:1;min-width:0';const n=document.createElement('div');n.textContent='📎 '+a.name;n.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';const s=document.createElement('div');s.style.cssText='font-size:11px;color:var(--mut)';s.textContent=fmt(a.size)+'　'+a.from+(a.desc?'　'+a.desc:'');t.append(n,s);
+      const sv=document.createElement('button');sv.textContent='另存';sv.onclick=()=>runCmd('attach.save',{name:a.name});r.append(t,sv);
+      if(i<A.atts.length){const d=document.createElement('button');d.textContent='拿掉';d.onclick=()=>runCmd('attach.remove',{index:i});r.append(d);}box.append(r);});
+    const kc=pan.querySelector('#attKeep');kc.checked=!!A.keepAtt;kc.disabled=!!(A.clean&&A.clean.on);pan.querySelector('.attNote').textContent=A.clean&&A.clean.on?'已勾「移除隱藏資訊」：原檔本來的附件不會帶出去（自己加的會）':'';}
+  function open(){if(pan&&pan.isConnected){pan.remove();return;}pan=document.createElement('div');pan.className='attPan';
+    pan.style.cssText='position:fixed;right:24px;top:90px;width:380px;max-height:70vh;overflow:auto;z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:var(--r4,14px);box-shadow:var(--sh3,0 10px 40px #0008);padding:14px;color:var(--tx,#eee);font-size:13px';
+    pan.innerHTML='<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">附件（夾帶在 PDF 裡的檔案）</b><button class="attX">✕</button></div><div class="attList" style="display:flex;flex-direction:column;gap:6px"></div><div style="display:flex;gap:8px;margin-top:10px"><button class="attAdd">＋ 加檔案</button></div><label class="chk" style="display:block;margin-top:10px"><input type="checkbox" id="attKeep"> 原檔本來的附件一起帶出去</label><div class="attNote" style="font-size:11px;color:var(--mut);margin-top:4px"></div>';
+    const st=document.createElement('style');st.textContent='.attRow{display:flex;gap:6px;align-items:center;padding:6px 8px;background:var(--panel2,#2a2a2a);border-radius:var(--r2,8px)}';pan.append(st);
+    pan.querySelector('.attX').onclick=()=>pan.remove();pan.querySelector('#attKeep').onchange=e=>runCmd('attach.keepOriginal',{on:e.target.checked});
+    pan.querySelector('.attAdd').onclick=()=>{const i=document.createElement('input');i.type='file';i.multiple=true;i.style.display='none';document.body.append(i);i.onchange=async()=>{const fl=[...i.files];i.remove();let n=0;for(const f of fl){try{await addAtt(f,{});n++;}catch(e){toast(f.name+'：'+e.message);}}if(n)toast('已加入 '+n+' 個附件，匯出時會夾帶在 PDF 裡');};i.click();};
+    document.body.append(pan);draw();}
+  window.pdfAttach={open,list,add:addAtt,sync};
+  const mb=document.getElementById('bMeta');if(mb){btn=document.createElement('button');btn.id='bAtt';btn.textContent='附件…';btn.title='把 Excel、原始設計檔、照片等檔案夾帶在 PDF 裡（PDF 閱讀器的「附件」打得開）';btn.onclick=open;btn.style.marginLeft='6px';mb.after(btn);}
+  ['cleanOn'].forEach(id=>{const c=document.getElementById(id);if(c)c.addEventListener('change',()=>sync());});
+  const _mk=makeOutPDF;makeOutPDF=async function(o){window.__pdfAttN=0;const r=await _mk.apply(this,arguments);if(window.__pdfAttN)setTimeout(()=>toast('已夾帶 '+window.__pdfAttN+' 個附件'),2600);return r;};
+  setTimeout(sync,0);
 })();
