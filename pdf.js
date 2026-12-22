@@ -901,7 +901,7 @@ async function buildPDF(items,opt){if(!items.length)throw new Error('沒有任�
     const ov=fitT?'':mk+overlay(box,rot,i,items.length,opt,wm);
     if(ov){if(wm)resources.get('XObject').set('RabyWM',new NewRef(wm.num));if(fontNum)resources.get('Font').set('RabyF',new NewRef(fontNum));
       contents=[new NewRef(W.stream('',enc('q\n'))),...contents,new NewRef(await zStream(W,'\nQ\n'+ov))];}
-    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp'||m.k==='rst')||(it.orep&&it.orep.length)){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
+    if(!noMarks&&(it.marks||[]).some(m=>m.k==='hl'||m.k==='note'||m.k==='fld'||m.k==='lnk'||m.k==='msr'||m.k==='shp'||m.k==='rst'||m.k==='ftx')||(it.orep&&it.orep.length)){W._nums=nums;const nw=await annotObjs(W,fitT&&window.fitMarks?{...it,marks:fitMarks(it.marks,fitT.m)}:it,nums[i]),old=dict.get('Annots'),oa=doc&&old!=null?doc.res(old):null;dict.set('Annots',[...(Array.isArray(oa)?oa:[]),...nw.map(n=>new NewRef(n))]);}
     for(const k of['XObject','Font','ExtGState'])if(!resources.get(k).size)resources.delete(k);
     dict.set('Type',new Name('Page'));dict.set('Parent',new NewRef(pagesNum));dict.set('Rotate',rot);dict.set('Resources',resources);dict.set('Contents',contents);
     const out=[];ser(dict,out,mapRef);W.set(nums[i],out);if(cp)await cp.flush();}
@@ -3786,7 +3786,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
    和原本檔案裡就有的註解（讀 Annots：Text、FreeText、Highlight、Square… 的 Contents、T 作者、M 時間；IRT 回覆縮排在下面；原本的只能看）。
    點一下＝打開那頁並閃一下位置；點兩下自己的＝改留言；✕ 刪。可以照種類、作者、文字篩選。匯出摘要：CSV（Excel 打得開，UTF-8 BOM）或 PDF（每頁一段，頁碼＋種類＋作者＋內容）。 */
 (function(){
-  const KN={hl:'螢光筆',ul:'底線',so:'刪除線',note:'便利貼',shp:'圖形',rst:'審閱章',msr:'測量'};
+  const KN={hl:'螢光筆',ul:'底線',so:'刪除線',note:'便利貼',shp:'圖形',rst:'審閱章',msr:'測量',ftx:'文字框'};
   const ON={Text:'便利貼',FreeText:'文字框',Highlight:'螢光筆',Underline:'底線',StrikeOut:'刪除線',Squiggly:'波浪底線',Square:'方框',Circle:'圓圈',Line:'線',Polygon:'多邊形',PolyLine:'折線',Ink:'手繪',Stamp:'印章',Caret:'插入記號',FileAttachment:'附件',Sound:'聲音'};
   const who=()=>localStorage.getItem('raby_pdf_stampname')||'';
   const boxOf=m=>{if(m.k==='hl'&&m.rs&&m.rs.length){const r=m.rs[0];return{cx:r.cx,cy:r.cy,w:r.w,h:r.h,a:r.a||0};}
@@ -4112,7 +4112,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     if(st&&st.s&&st.s!=='None')out.push(W.add([`<< /Type /Annot /Subtype /Text /Rect [${rect}] /IRT ${parent} /State ${pdfText(st.s)} /StateModel (Review) /F 30 /P ${pageNum} 0 R /M ${dt(st.ts)}${st.a?' /T '+pdfText(st.a):''} /Contents ${pdfText((st.a||'')+' 設定狀態：'+(STN[st.s]||st.s))} >>`]));return out;}
   const _ao=annotObjs;annotObjs=async function(W,it,pageNum){const mk=it.marks||[],sp=mk.filter(m=>(m.reps&&m.reps.length)||m.st);const hasO=it.orep&&it.orep.length;
     if(!sp.length&&!hasO)return _ao.apply(this,arguments);
-    const rest=mk.filter(m=>!sp.includes(m)),out=rest.some(m=>['hl','note','fld','lnk','msr','shp','rst'].includes(m.k))?await _ao.call(this,W,{...it,marks:rest},pageNum):[];
+    const rest=mk.filter(m=>!sp.includes(m)),out=rest.some(m=>['hl','note','fld','lnk','msr','shp','rst','ftx'].includes(m.k))?await _ao.call(this,W,{...it,marks:rest},pageNum):[];
     for(const m of sp){const o=await _ao.call(this,W,{...it,marks:[m]},pageNum);out.push(...o);if(o.length)out.push(...subs(W,o[0]+' 0 R',rectOf(m),pageNum,m.reps,m.st));}
     if(hasO&&it.src&&it.src.type==='pdf'&&!it.fit&&!(A.clean&&A.clean.on&&A.clean.comments)){const doc=it.src.page.doc,cp=(CPS.get(W)||new Map()).get(doc);let an=null;try{an=doc.res(it.src.page.dict.get('Annots'));}catch(e){}
       if(cp&&Array.isArray(an)){const by=new Map();for(const r of it.orep){if(!by.has(r.i))by.set(r.i,[]);by.get(r.i).push(r);}
@@ -4391,4 +4391,107 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
     catch(e){toast(e.message);}};
   // 畫面：有格式或計算的欄位標小字
   const _rd=renderMarksDom;renderMarksDom=function(){const r=_rd.apply(this,arguments);try{if(!E.on)return r;const it=A.items[E.i];document.querySelectorAll('#edOv [data-i]').forEach(d=>{const i=+d.dataset.i,m=it&&it.marks[i];if(!m||m.k!=='fld'||!(m.fmt||m.calc))return;if(d.querySelector('.fcTag'))return;const t=el('span','fcTag',(m.calc?'Σ ':'')+(m.fmt?({num:'123',cur:'$',pct:'%',date:'日期'})[m.fmt.t]:''));t.style.cssText='position:absolute;right:2px;top:1px;font-size:9px;color:#1c7ed6;pointer-events:none';d.append(t);});}catch(e){}return r;};
+})();
+/* v327 文字框留言（像 Acrobat 留言工具的「文字方塊」「說明框」，做法自己寫）：編輯畫面「文字框」模式，在頁面上拖一個框（點一下＝預設大小）就打字；選「有箭頭的說明框」時，按下的地方＝箭頭尖，放開的地方＝框。
+   記號 {k:'ftx',cx,cy,w,h（頁面 pt，PDF 座標 y 往上）,text,fs（字級 pt）,tc（字色）,bc（框線色，''＝沒框）,bg（底色，''＝透明）,cl:[x,y]（箭頭尖，可沒有）}。
+   框是一般記號的 div，所以拖曳移動、拉右下角改大小、Delete 都照原本；點兩下改字（多行），選取時上面有小工具列（字大小、顏色、底色、箭頭）。字太多時框自動長高。
+   匯出成真的 /FreeText 註解（說明框用 /IT /FreeTextCallout /CL，箭頭 /LE /OpenArrow），/Contents＝文字（Acrobat 留言清單看得到、可回覆），外觀是 4 倍解析的圖片（中文才顯示得出來）＋向量箭頭線。 */
+(function(){
+  const PAD=4,LH=1.3;const FONT='"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif';
+  const COLS=[['#111111','黑'],['#e11d48','紅'],['#2563eb','藍'],['#16a34a','綠'],['#f59e0b','橘']],BGS=[['#fffbe6','淡黃'],['#ffffff','白'],['#e0f2fe','淡藍'],['','透明']];
+  const mc=document.createElement('canvas').getContext('2d');
+  function wrap(g,text,maxW){const out=[];for(const para of String(text||'').split('\n')){let line='';const toks=para.match(/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u303F]|[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u303F]+|\s+/g)||[''];
+      for(const t of toks){const tryL=line+t;if(line&&g.measureText(tryL).width>maxW&&!/^\s+$/.test(t)){if(/^[，。、；：！？）」』,.;:!?)]$/.test(t)){line=tryL;continue;}out.push(line.replace(/\s+$/,''));line=t.replace(/^\s+/,'');}
+        else line=tryL;if(g.measureText(line).width>maxW&&[...line].length>1){/* 很長的英文字：一個字一個字切 */let cur='';for(const ch of line){if(cur&&g.measureText(cur+ch).width>maxW){out.push(cur);cur=ch;}else cur+=ch;}line=cur;}}
+      out.push(line.replace(/\s+$/,''));}return out;}
+  function needH(m){const fs=+m.fs||12;mc.font=`${fs}px ${FONT}`;return wrap(mc,m.text,Math.max(10,m.w-PAD*2)).length*fs*LH+PAD*2;}
+  function grow(m){const h=Math.ceil(needH(m));if(h>m.h){const top=m.cy+m.h/2;m.h=h;m.cy=top-h/2;}return m;}
+  const cvC=new Map();
+  function boxCv(m,K){const key=JSON.stringify([m.text,m.w,m.h,m.fs,m.tc,m.bc,m.bg,K]);let c=cvC.get(key);if(c)return c;if(cvC.size>60)cvC.clear();
+    c=document.createElement('canvas');c.width=Math.max(2,Math.round(m.w*K));c.height=Math.max(2,Math.round(m.h*K));const g=c.getContext('2d');g.scale(K,K);
+    if(m.bg){g.fillStyle=m.bg;g.fillRect(0,0,m.w,m.h);}if(m.bc){g.strokeStyle=m.bc;g.lineWidth=1;g.strokeRect(.5,.5,m.w-1,m.h-1);}
+    const fs=+m.fs||12;g.font=`${fs}px ${FONT}`;g.fillStyle=m.tc||'#111';g.textBaseline='alphabetic';const L=wrap(g,m.text,Math.max(10,m.w-PAD*2));
+    g.save();g.beginPath();g.rect(0,0,m.w,m.h);g.clip();L.forEach((t,i)=>g.fillText(t,PAD,PAD+fs*(i*LH+1.0)));g.restore();cvC.set(key,c);return c;}
+  /* 箭頭線：從框邊最靠近箭頭尖的點到尖 */
+  function knee(m){const x0=m.cx-m.w/2,x1=m.cx+m.w/2,y0=m.cy-m.h/2,y1=m.cy+m.h/2,[tx,ty]=m.cl;const px=Math.max(x0,Math.min(x1,tx)),py=Math.max(y0,Math.min(y1,ty));
+    if(px>x0&&px<x1&&py>y0&&py<y1)return[m.cx,y0];/* 尖在框裡：從下緣中間 */
+    const dx=tx<x0?x0:tx>x1?x1:m.cx,dy=ty<y0?y0:ty>y1?y1:m.cy;return(tx<x0||tx>x1)?[dx,m.cy]:[m.cx,dy];}
+  function headPts(a,b,L){const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),s=.45;return[[b[0]-L*Math.cos(ang-s),b[1]-L*Math.sin(ang-s)],[b[0]-L*Math.cos(ang+s),b[1]-L*Math.sin(ang+s)]];}
+  /* 畫面：一般記號的 div 裡放圖；箭頭用 SVG */
+  function decorate(){const it=A.items[E.i],ov=$('#edOv');if(!it||!ov||!E.cssBase)return;let svg=ov.querySelector('svg.ftxSvg');
+    (it.marks||[]).forEach((m,i)=>{if(m.k!=='ftx')return;const d=ov.querySelector(`.mk-ftx[data-i="${i}"]`);if(!d)return;const c=boxCv(m,Math.max(1,E.scale)*(devicePixelRatio||1));const im=document.createElement('img');im.src=c.toDataURL();im.draggable=false;im.style.cssText='width:100%;height:100%;display:block;pointer-events:none';d.prepend(im);
+      d.title='文字框留言：點兩下改字，拖曳移動，拉右下角改寬度';if(i===E.sel)bar(d,i);});
+    const ms=(it.marks||[]).map((m,i)=>[m,i]).filter(([m])=>m.k==='ftx'&&m.cl);if(!ms.length){if(svg)svg.remove();return;}
+    if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','ftxSvg');svg.style.cssText='position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:2';ov.prepend(svg);}
+    const pg=$('#edPage');svg.setAttribute('width',pg.clientWidth);svg.setAttribute('height',pg.clientHeight);const k=Math.hypot(E.cssBase[0],E.cssBase[1]);let h='';
+    for(const[m]of ms){const a=toView(...knee(m)),b=toView(m.cl[0],m.cl[1]),c=m.bc||m.tc||'#e11d48',w=Math.max(1,1.2*k),hp=headPts(a,b,Math.max(8,7*k));
+      h+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width="${w}"/><polyline points="${hp[0].join(',')} ${b.join(',')} ${hp[1].join(',')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round"/>`;}svg.innerHTML=h;}
+  function bar(d,i){const b=document.createElement('div');b.className='ftxBar';b.style.cssText='position:absolute;left:0;bottom:100%;margin-bottom:6px;display:flex;gap:3px;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:8px;padding:3px;z-index:9;white-space:nowrap;transform:none';
+    const B=(t,ti,f)=>{const x=document.createElement('button');x.textContent=t;x.title=ti;x.style.cssText='font-size:11px;padding:2px 6px;min-width:0';x.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();});x.addEventListener('click',e=>{e.stopPropagation();f();});b.append(x);};
+    B('字−','字小一點',()=>set(i,{fs:Math.max(6,(+cur(i).fs||12)-1)}));B('字＋','字大一點',()=>set(i,{fs:Math.min(72,(+cur(i).fs||12)+1)}));
+    B('顏色','字和框線的顏色',async()=>{const v=await rabyChoose('字的顏色',COLS.map(([c,n])=>[c,n]));if(v)set(i,{tc:v,bc:cur(i).bc?v:''});});
+    B('底色','框的底色',async()=>{const v=await rabyChoose('底色',BGS.map(([c,n])=>[c||'none',n]));if(v)set(i,{bg:v==='none'?'':v});});
+    B(cur(i).bc?'無框':'加框','框線開關',()=>{const m=cur(i);set(i,{bc:m.bc?'':(m.tc&&m.tc!=='#111111'?m.tc:'#e11d48')});});
+    B(cur(i).cl?'拿掉箭頭':'加箭頭','說明框的箭頭（加了之後拖紅點改位置）',()=>{const m=cur(i);set(i,{cl:m.cl?null:[m.cx-m.w/2-40,m.cy-m.h/2-30]});});d.append(b);
+    if(cur(i).cl){/* 箭頭尖拖曳點 */const m=cur(i),v=toView(m.cl[0],m.cl[1]);const dot=document.createElement('i');dot.className='ftxTip';dot.title='拖這裡改箭頭指的地方';
+      dot.style.cssText=`position:absolute;width:12px;height:12px;border-radius:50%;background:#e11d48;border:2px solid #fff;z-index:10;cursor:move;left:${v[0]-6}px;top:${v[1]-6}px;pointer-events:auto`;$('#edOv').append(dot);
+      dot.addEventListener('pointerdown',e=>{e.stopPropagation();e.preventDefault();const mv=ev=>{const p=toPage(ev);const it=A.items[E.i];it.marks=it.marks.map((x,j)=>j===i?{...x,cl:[+p[0].toFixed(2),+p[1].toFixed(2)]}:x);const vv=toView(p[0],p[1]);dot.style.left=vv[0]-6+'px';dot.style.top=vv[1]-6+'px';decorateSvgOnly();};
+        const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);commit();renderMarksDom();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);});}}
+  function decorateSvgOnly(){const s=$('#edOv')&&$('#edOv').querySelector('svg.ftxSvg');if(s)s.remove();decorateArrowsOnly();}
+  function decorateArrowsOnly(){const it=A.items[E.i],ov=$('#edOv');const ms=(it.marks||[]).filter(m=>m.k==='ftx'&&m.cl);if(!ms.length)return;const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','ftxSvg');svg.style.cssText='position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:2';ov.prepend(svg);
+    const k=Math.hypot(E.cssBase[0],E.cssBase[1]);let h='';for(const m of ms){const a=toView(...knee(m)),b=toView(m.cl[0],m.cl[1]),c=m.bc||m.tc||'#e11d48',w=Math.max(1,1.2*k),hp=headPts(a,b,Math.max(8,7*k));h+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width="${w}"/><polyline points="${hp[0].join(',')} ${b.join(',')} ${hp[1].join(',')}" fill="none" stroke="${c}" stroke-width="${w}"/>`;}svg.innerHTML=h;}
+  const cur=i=>A.items[E.i].marks[i];
+  function set(i,o,pi){const it=A.items[pi==null?E.i:pi];it.marks=it.marks.map((x,j)=>{if(j!==i)return x;const n={...x,...o};if(n.cl===null)delete n.cl;return grow(n);});A._lbl='文字框留言';commit();if(E.on&&(pi==null||pi===E.i))renderMarksDom();}
+  async function editText(i){const m=cur(i);if(!m)return;const v=await rabyAsk('文字框的字',m.text||'',{multi:true});if(v==null)return;if(!String(v).trim()){removeMark(i);return;}set(i,{text:String(v)});}
+  /* 點兩下：框在第一次按下時會重畫，所以自己算時間 */
+  let last=null;window.addEventListener('pointerdown',e=>{const d=e.target instanceof Element&&e.target.closest('.mk-ftx');if(!d||!E.on||e.button!==0||e.target.closest('.ftxBar,.mkdel,.mkrz'))return;const i=+d.dataset.i,now=performance.now();
+    if(last&&last.i===i&&now-last.t<450){last=null;e.preventDefault();e.stopImmediatePropagation();editText(i);return;}last={i,t:now};},true);
+  const _rm=renderMarksDom;renderMarksDom=function(){_rm.apply(this,arguments);try{decorate();}catch(e){console.warn(e);}};
+  /* 縮放邊框時重新長高 */
+  const _cm=commit;commit=function(){(A.items||[]).forEach(it=>{if((it.marks||[]).some(m=>m.k==='ftx'&&needH(m)>m.h+.5))it.marks=it.marks.map(m=>m.k==='ftx'?grow({...m}):m);});return _cm.apply(this,arguments);};
+  function make(o){const m={k:'ftx',cx:+o.cx,cy:+o.cy,w:Math.max(30,+o.w||180),h:+o.h>0?Math.max(14,+o.h):0,text:String(o.text||''),fs:+o.fs||12,tc:o.tc||'#111111',bc:o.bc==null?'#e11d48':o.bc,bg:o.bg==null?'#fffbe6':o.bg};if(o.cl)m.cl=o.cl.map(Number);
+    if(!m.h){m.h=0;const top=m.cy;m.h=Math.ceil(needH(m));m.cy=top-m.h/2;}else grow(m);return m;}
+  function add(i,m){const it=A.items[i];it.marks=[...(it.marks||[]),m];if(E.on&&i===E.i)E.sel=it.marks.length-1;A._lbl='文字框留言';commit();if(E.on&&E.i===i)renderMarksDom();return it.marks.length-1;}
+  const inPage=e=>{const pg=$('#edPage');return pg&&e.target instanceof Node&&pg.contains(e.target)&&E.on;};
+  window.addEventListener('pointerdown',e=>{if(E.mode!=='ftx'||e.button!==0||!inPage(e)||!E.cssBase)return;if(e.target.closest('.mk,.mkm,#edPop,.ftxBar,.ftxTip,[data-si],[data-ri]'))return;e.preventDefault();e.stopImmediatePropagation();
+    const p0=toPage(e),call=E.ftxCall;let p1=p0;const ghost=document.createElement('div');ghost.style.cssText='position:absolute;border:1.5px dashed #e11d48;pointer-events:none;z-index:5';$('#edOv').append(ghost);
+    const show=()=>{const a=toView(p0[0],p0[1]),b=toView(p1[0],p1[1]);if(call){ghost.style.cssText+=`;left:${b[0]}px;top:${b[1]}px;width:${180*E.scale}px;height:${22*E.scale}px`;}else{ghost.style.left=Math.min(a[0],b[0])+'px';ghost.style.top=Math.min(a[1],b[1])+'px';ghost.style.width=Math.abs(b[0]-a[0])+'px';ghost.style.height=Math.abs(b[1]-a[1])+'px';}};
+    const mv=ev=>{p1=toPage(ev);show();};
+    const up=async()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);ghost.remove();const a=toView(p0[0],p0[1]),b=toView(p1[0],p1[1]),drag=Math.hypot(b[0]-a[0],b[1]-a[1])>=8;
+      const v=await rabyAsk(call?'說明框要寫什麼？':'文字框要寫什麼？','',{multi:true});if(v==null||!String(v).trim())return;let o;
+      if(call){const bx=drag?p1:[p0[0]+50,p0[1]+40];o={cx:bx[0]+90,cy:bx[1],w:180,text:v,cl:[p0[0],p0[1]]};}
+      else if(drag){const x0=Math.min(p0[0],p1[0]),x1=Math.max(p0[0],p1[0]),y1=Math.max(p0[1],p1[1]),y0=Math.min(p0[1],p1[1]);o={cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0,text:v};}
+      else o={cx:p0[0]+90,cy:p0[1],w:180,text:v};
+      add(E.i,make({...o,fs:E.ftxFs,tc:E.ftxTc,bc:E.ftxBc,bg:E.ftxBg}));};
+    addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);},true);
+  async function pick(){const v=await rabyChoose('要加哪一種？（拖一個框或點一下，再打字；點兩下框可以改字）',[['box','文字框','一塊可以打字的框（像便條）'],['call','有箭頭的說明框','按下的地方＝箭頭指的位置，放開的地方＝框'],['plain','只有字（沒框沒底色）','像打字機直接寫在頁面上']],{def:E.ftxCall?1:0});
+    if(!v)return false;E.ftxCall=v==='call';if(v==='plain'){E.ftxBc='';E.ftxBg='';}else{E.ftxBc=undefined;E.ftxBg=undefined;}setMode('ftx');return true;}
+  const tools=$('#edTools'),ref=tools&&(tools.querySelector('[data-mode="rst"]')||tools.querySelector('[data-mode="shp"]'));if(tools){const b=document.createElement('button');b.dataset.mode='ftx';b.id='edFtx';b.title='文字框、說明框（會變成 PDF 的文字方塊留言）';b.textContent='文字框';b.onclick=()=>pick();if(ref)ref.after(b);else tools.append(b);}
+  const _sm=setMode;setMode=async function(m){const r=await _sm.apply(this,arguments);if(m==='ftx'&&$('#edHint'))$('#edHint').textContent=E.ftxCall?'說明框：在要指的地方按下，拖到放框的地方放開，再打字。':'文字框：在頁面上拖一個框（或點一下），再打字。點兩下框改字，Delete 刪除。';return r;};
+  /* 匯出 */
+  const _ao=annotObjs;annotObjs=async function(W,it,pageNum){const out=await _ao.apply(this,arguments);
+    for(const m of it.marks||[]){if(m.k!=='ftx')continue;const K=4,c=boxCv(m,K),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n=c.width*c.height,rgb=new Uint8Array(n*3),al=new Uint8Array(n);
+      for(let i=0,j=0;i<n;i++,j+=4){al[i]=d[j+3];rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
+      const sm=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`,await deflate(al));
+      const im=W.stream(`/Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true /SMask ${sm} 0 R /Filter /FlateDecode`,await deflate(rgb));
+      const bx0=m.cx-m.w/2,by0=m.cy-m.h/2,bx1=m.cx+m.w/2,by1=m.cy+m.h/2;let x0=bx0,y0=by0,x1=bx1,y1=by1,line='',extra='';const lc=cssRgb(m.bc||m.tc||'#e11d48').map(fx).join(' ');
+      if(m.cl){const a=knee(m),b=m.cl,hp=headPts(a,b,7);x0=Math.min(x0,b[0]-8);y0=Math.min(y0,b[1]-8);x1=Math.max(x1,b[0]+8);y1=Math.max(y1,b[1]+8);
+        line=`q ${lc} RG 1.2 w 1 J 1 j ${fx(a[0])} ${fx(a[1])} m ${fx(b[0])} ${fx(b[1])} l S ${fx(hp[0][0])} ${fx(hp[0][1])} m ${fx(b[0])} ${fx(b[1])} l ${fx(hp[1][0])} ${fx(hp[1][1])} l S Q\n`;
+        extra=` /IT /FreeTextCallout /CL [${fx(b[0])} ${fx(b[1])} ${fx(a[0])} ${fx(a[1])}] /LE /OpenArrow /RD [${fx(bx0-x0)} ${fx(by0-y0)} ${fx(x1-bx1)} ${fx(y1-by1)}]`;}
+      else extra=' /IT /FreeText';
+      const ap=W.stream(`/Type /XObject /Subtype /Form /BBox [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}] /Resources << /XObject << /F0 ${im} 0 R >> >>`,enc(line+`q ${fx(m.w)} 0 0 ${fx(m.h)} ${fx(bx0)} ${fx(by0)} cm /F0 Do Q`));
+      const tc=cssRgb(m.tc||'#111').map(fx).join(' ');const fs=+m.fs||12;
+      out.push(W.add([`<< /Type /Annot /Subtype /FreeText /Rect [${fx(x0)} ${fx(y0)} ${fx(x1)} ${fx(y1)}]${extra} /DA (/Helv ${fx(fs)} Tf ${tc} rg) /DS (font: ${fs}pt sans-serif; color: ${m.tc||'#111111'}) /Q 0${m.bg?' /C ['+cssRgb(m.bg).map(fx).join(' ')+']':''} /BS << /W ${m.bc?1:0} >> /F 4 /P ${pageNum} 0 R /M ${pdfDate()}${m.author?' /T '+pdfText(m.author):''} /Contents ${pdfText(m.text||'')} /AP << /N ${ap} 0 R >> >>`]));}
+    return out;};
+  if(typeof fitMarks==='function'){const _fm=fitMarks;fitMarks=function(marks,M){const r=_fm.apply(this,arguments),[s,,,,ox,oy]=M;return r.map(o=>o.k==='ftx'?{...o,cx:o.cx*s+ox,cy:o.cy*s+oy,w:o.w*s,h:o.h*s,fs:(+o.fs||12)*s,cl:o.cl?[o.cl[0]*s+ox,o.cl[1]*s+oy]:undefined}:o);};}
+  window.pdfTextBox={make,add,wrap,needH};
+  const pageOf=a=>{const i=a.page?(+a.page-1):(E.i||0);if(!A.items[i])throw new Error('沒有第 '+(i+1)+' 頁');return i;};
+  reg('textbox.add','加文字框留言（可以有箭頭＝說明框），會變成 PDF 的文字方塊註解','page, text, x, y（框的左上角，pt，從頁面左上角）, width（pt，預設 180）, size（字級）, color（字色）, border（框線色，none＝沒框）, bg（底色，none＝透明）, callout（[x,y] 箭頭指的地方，pt）',a=>{const i=pageOf(a);if(!String(a.text||'').trim())throw new Error('text 不能是空的');
+    const[,PH]=itemSize(A.items[i]);const x=+(a.x??72),y=+(a.y??72),w=+(a.width||180);if(![x,y,w].every(isFinite))throw new Error('x、y、width 要是數字');
+    const nz=v=>v==null?undefined:(v==='none'||v===''||v===false)?'':String(v);
+    const m=make({cx:x+w/2,cy:PH-y,w,text:String(a.text),fs:a.size,tc:a.color,bc:nz(a.border),bg:nz(a.bg),cl:a.callout?[+a.callout[0],PH-(+a.callout[1])]:null});const idx=add(i,m);return{nocommit:true,result:{page:i+1,index:idx,height:+m.h.toFixed(1)}};});
+  reg('textbox.set','改文字框留言','page, index（textbox.list 的 index）, text, width, size, color, border, bg, callout（[x,y] 或 null＝拿掉箭頭）',a=>{const i=pageOf(a),it=A.items[i],m=it.marks[+a.index];if(!m||m.k!=='ftx')throw new Error('找不到這個文字框（用 textbox.list 看 index）');const[,PH]=itemSize(it);const o={};
+    if(a.text!=null)o.text=String(a.text);if(a.size!=null)o.fs=+a.size;if(a.color)o.tc=a.color;if(a.border!=null)o.bc=a.border==='none'?'':a.border;if(a.bg!=null)o.bg=a.bg==='none'?'':a.bg;
+    if(a.width!=null){const L=m.cx-m.w/2;o.w=+a.width;o.cx=L+o.w/2;}if(a.callout!==undefined)o.cl=a.callout?[+a.callout[0],PH-(+a.callout[1])]:null;set(+a.index,o,i);const n=it.marks[+a.index];return{nocommit:true,result:{page:i+1,index:+a.index,height:+n.h.toFixed(1)}};});
+  reg('textbox.list','列出文字框留言','',()=>{const out=[];A.items.forEach((it,i)=>{const[,PH]=itemSize(it);(it.marks||[]).forEach((m,j)=>{if(m.k==='ftx')out.push({page:i+1,index:j,text:m.text,x:+(m.cx-m.w/2).toFixed(1),y:+(PH-m.cy-m.h/2).toFixed(1),w:m.w,h:+m.h.toFixed(1),size:m.fs,callout:m.cl?[m.cl[0],PH-m.cl[1]]:null});});});return{nocommit:true,result:out};});
 })();
