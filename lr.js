@@ -6,7 +6,7 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clea
 
 /* ---------- 調色引擎（WebGL，瀏覽器內建） ---------- */
 const BANDS=[['紅','#e5484d',0],['橙','#f08c2e',30],['黃','#e6c84a',58],['綠','#46a758',120],['青','#3fc1c9',180],['藍','#3e7bfa',225],['紫','#8e5cf7',275],['洋紅','#e24fb6',320]];
-const D={ldist:0,lca:0,pv:0,ph:0,tex:0,dz:0,exp:0,con:0,hi:0,sh:0,wh:0,bl:0,temp:0,tint:0,vib:0,sat:0,clar:0,sharp:0,smask:0,nr:0,cnr:0,vig:0,grain:0,fade:0,bw:false,hs:[0,0,0,0,0,0,0,0],hl:[0,0,0,0,0,0,0,0],hh:[0,0,0,0,0,0,0,0],cg:{sh:[0,0,0],mid:[0,0,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50},pc:null,cv:null,cal:null,pre:null,asp:'orig',rot:0,flip:false,str:0,zoom:1,cx:0,cy:0};
+const D={vm:50,vr:0,vf:50,vh:0,gs:25,gr:50,ldist:0,lca:0,pv:0,ph:0,tex:0,dz:0,exp:0,con:0,hi:0,sh:0,wh:0,bl:0,temp:0,tint:0,vib:0,sat:0,clar:0,sharp:0,smask:0,nr:0,cnr:0,vig:0,grain:0,fade:0,bw:false,hs:[0,0,0,0,0,0,0,0],hl:[0,0,0,0,0,0,0,0],hh:[0,0,0,0,0,0,0,0],cg:{sh:[0,0,0],mid:[0,0,0],hi:[0,0,0],gl:[0,0,0],bal:0,blend:50},pc:null,cv:null,cal:null,pre:null,asp:'orig',rot:0,flip:false,str:0,zoom:1,cx:0,cy:0};
 const cpCg=g=>{g=g||D.cg;return{sh:[...(g.sh||[0,0,0])],mid:[...(g.mid||[0,0,0])],hi:[...(g.hi||[0,0,0])],gl:[...(g.gl||[0,0,0])],bal:g.bal||0,blend:g.blend==null?50:g.blend};};
 /* 原色校正：把紅、綠、藍三個原色各自轉色相、改濃度（白色、灰色不變） */
 function calMat(c){if(!c||!['rh','rs','gh','gs','bh','bs'].some(k=>c[k]))return null;const L=[.2126,.7152,.0722],k=.57735,out=[];
@@ -24,7 +24,7 @@ const GAPL=BANDS.map((b,i)=>((b[2]-BANDS[(i+7)%8][2])+360)%360),GAPR=BANDS.map((
 function bandW(h){return BANDS.map((b,i)=>{let d=((h-b[2])%360+540)%360-180;return d<0?Math.max(0,1+d/GAPL[i]):Math.max(0,1-d/GAPR[i]);});}
 function rgbHue(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;if(d<1e-4)return{h:0,s:0};let h=mx===r?((g-b)/d+6)%6:mx===g?(b-r)/d+2:(r-g)/d+4;return{h:h*60,s:d};}
 const VS='attribute vec2 p;varying vec2 uvR;void main(){uvR=p*.5+.5;uvR.y=1.-uvR.y;gl_Position=vec4(p,0.,1.);}';
-const FS=`precision highp float;uniform sampler2D l3;uniform float lutN,lutOn,lutAmt;varying vec2 uvR;vec2 uv;uniform float ldist,lca,pv,ph;uniform sampler2D t;uniform vec2 px;uniform float exp_,con,hi,sh,wh,bl,temp,tint,vib,sat,clar,tex,dz,sharp,smask,nr,cnr,vig,grain,fade,bw,bypass;uniform float hs[8];uniform float hl[8];uniform float hh[8];uniform float hc[8];uniform float gpl[8];uniform float gr[8];uniform vec4 cgh,cgs,cgl;uniform vec2 cgb;uniform float pcOn,pcH,pcS,pcR,pcVis,cvOn,calOn;uniform mat3 calM;uniform sampler2D lut;uniform vec3 pcD;uniform float mN,mShow,asp;uniform vec4 mA[6];uniform vec4 mB[6];uniform vec4 mE[6];uniform vec4 mF[6];uniform vec2 mR[6];uniform sampler2D mtex;
+const FS=`precision highp float;uniform sampler2D l3;uniform float lutN,lutOn,lutAmt;varying vec2 uvR;vec2 uv;uniform float ldist,lca,pv,ph;uniform sampler2D t;uniform vec2 px;uniform float exp_,con,hi,sh,wh,bl,temp,tint,vib,sat,clar,tex,dz,sharp,smask,nr,cnr,vig,grain,fade,bw,bypass,vgM,vgR,vgF,vgH,grS,grR;uniform float hs[8];uniform float hl[8];uniform float hh[8];uniform float hc[8];uniform float gpl[8];uniform float gr[8];uniform vec4 cgh,cgs,cgl;uniform vec2 cgb;uniform float pcOn,pcH,pcS,pcR,pcVis,cvOn,calOn;uniform mat3 calM;uniform sampler2D lut;uniform vec3 pcD;uniform float mN,mShow,asp;uniform vec4 mA[6];uniform vec4 mB[6];uniform vec4 mE[6];uniform vec4 mF[6];uniform vec2 mR[6];uniform sampler2D mtex;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 vec3 hrot(vec3 c,float a){float co=cos(a),si=sin(a);vec3 k=vec3(.57735);return c*co+cross(k,c)*si+k*dot(k,c)*(1.-co);}
 vec3 chroma(float h){vec3 k=clamp(abs(mod(h/60.+vec3(0.,4.,2.),6.)-3.)-1.,0.,1.);return k-dot(k,vec3(.2126,.7152,.0722));}
@@ -73,8 +73,12 @@ void main(){uv=uvR;if(pv!=0.||ph!=0.){float a=pv*.6,b=ph*.6,sc=1./(1.+(abs(a)+ab
  if(lutOn>.5)c=mix(c,lut3(clamp(c,0.,1.)),lutAmt);
  if(bw>.5)c=vec3(lum(c));
  if(pcVis>.5&&pcOn>.5)c=mix(vec3(lum(c))*.6,c,pw);
- float d=distance(uv,vec2(.5))*1.414;c*=1.-vig*smoothstep(.35,1.,d)*.85;
- c+=(rnd(uv*1000.+fade)-.5)*grain*.16;
+ {vec2 q=abs(uv-.5)*2.;q.x*=mix(1.,px.y/px.x,max(vgR,0.));float pe=2.+max(-vgR,0.)*6.;float d=pow(pow(q.x,pe)+pow(q.y,pe),1./pe)/pow(2.,1./pe)*1.414;
+  float vin=vgM*.7,VMASK=smoothstep(vin,vin+mix(.05,1.25,vgF),d)*.85;
+  if(vig>0.)c*=1.-vig*VMASK*(1.-vgH*smoothstep(.5,1.,lum(c)));else c=mix(c,vec3(1.),-vig*VMASK);}
+ if(grain>0.){vec2 pc=uv/px;float cell=max(1.,(.6+grS*3.4)*max(1./px.x,1./px.y)/2000.);vec2 g=pc/cell,gi=floor(g),gf=fract(g);gf=gf*gf*(3.-2.*gf);
+  float n=mix(mix(rnd(gi+.37),rnd(gi+vec2(1.,0.)+.37),gf.x),mix(rnd(gi+vec2(0.,1.)+.37),rnd(gi+vec2(1.)+.37),gf.x),gf.y);
+  n=mix(n,rnd(floor(pc)+.71),grR*.7);c+=(n-.5)*grain*.16*mix(1.7,1.,grR);}
  if(mw>0.)c=mix(c,vec3(1.,.18,.25),mw*.5);
  gl_FragColor=vec4(clamp(c,0.,1.),1.);}`;
 function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffer:true,premultipliedAlpha:false});if(!gl)return null;
@@ -88,7 +92,7 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
   const U=n=>gl.getUniformLocation(pr,n);gl.uniform1i(U('t'),0);gl.uniform1i(U('l3'),3);gl.uniform1i(U('lut'),1);gl.uniform1i(U('mtex'),2);gl.uniform1fv(U('hc'),BANDS.map(b=>b[2]));gl.uniform1fv(U('gpl'),GAPL);gl.uniform1fv(U('gr'),GAPR);
   return{canvas,max:gl.getParameter(gl.MAX_TEXTURE_SIZE),
     upload(src){canvas.width=src.width;canvas.height=src.height;gl.viewport(0,0,src.width,src.height);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.uniform2f(U('px'),1/src.width,1/src.height);},
-    draw(s,bypass){const f=(n,v)=>gl.uniform1f(U(n),v);f('exp_',s.exp/100);for(const k of['con','hi','sh','wh','bl','temp','tint','vib','sat','clar','sharp','vig','grain','fade'])f(k,s[k]/100);for(const k of['smask','nr','cnr','tex','dz','ldist','lca','pv','ph'])f(k,(s[k]||0)/100);f('bw',s.bw?1:0);f('bypass',bypass?1:0);gl.uniform1fv(U('hs'),s.hs.map(v=>v/100));gl.uniform1fv(U('hl'),s.hl.map(v=>v/100));gl.uniform1fv(U('hh'),(s.hh||D.hh).map(v=>v/100));
+    draw(s,bypass){const f=(n,v)=>gl.uniform1f(U(n),v);f('exp_',s.exp/100);for(const k of['con','hi','sh','wh','bl','temp','tint','vib','sat','clar','sharp','vig','grain','fade'])f(k,s[k]/100);for(const k of['smask','nr','cnr','tex','dz','ldist','lca','pv','ph'])f(k,(s[k]||0)/100);{const VD={vm:50,vr:0,vf:50,vh:0,gs:25,gr:50},UN={vm:'vgM',vr:'vgR',vf:'vgF',vh:'vgH',gs:'grS',gr:'grR'};for(const k in VD)f(UN[k],(s[k]==null?VD[k]:s[k])/100);}f('bw',s.bw?1:0);f('bypass',bypass?1:0);gl.uniform1fv(U('hs'),s.hs.map(v=>v/100));gl.uniform1fv(U('hl'),s.hl.map(v=>v/100));gl.uniform1fv(U('hh'),(s.hh||D.hh).map(v=>v/100));
       const g=s.cg||D.cg,Z=['sh','mid','hi','gl'];gl.uniform4fv(U('cgh'),Z.map(z=>g[z][0]));gl.uniform4fv(U('cgs'),Z.map(z=>g[z][1]/100));gl.uniform4fv(U('cgl'),Z.map(z=>g[z][2]/100));gl.uniform2f(U('cgb'),g.bal/100,g.blend/100);
       const cm=calMat(s.cal);f('calOn',cm?1:0);if(cm)gl.uniformMatrix3fv(U('calM'),false,cm);
       const cv_=window.lrEffCv?lrEffCv(s):s.cv,cvk=cv_?JSON.stringify(cv_):'';f('cvOn',cvk?1:0);if(cvk&&cvk!==lutKey){lutKey=cvk;const A=curveLut(cv_.rgb),C=['r','g','b'].map(k=>curveLut(cv_[k])),b=new Uint8Array(1024);for(let x=0;x<256;x++){const v=A[x];for(let j=0;j<3;j++){const i=Math.min(255,Math.round(v)),fr=v-Math.floor(v);const lo=C[j][Math.floor(v)],hi=C[j][Math.min(255,Math.floor(v)+1)];b[x*4+j]=Math.round(lo+(hi-lo)*fr);}b[x*4+3]=255;}
@@ -182,7 +186,7 @@ function presetState(pr,keep,k){const v=pr[1],o=Object.assign(cps(D),keep),bs=ke
   if(v.cal){o.cal={};for(const c in v.cal)o.cal[c]=Math.round(v.cal[c]*k);}
   o.pre={name:pr[0],k:Math.round(k*100)};return o;}
 const CMDS={};function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
-const NUM={tex:[-100,100],dz:[-100,100],exp:[-300,300],con:[-100,100],hi:[-100,100],sh:[-100,100],wh:[-100,100],bl:[-100,100],temp:[-100,100],tint:[-100,100],vib:[-100,100],sat:[-100,100],clar:[-100,100],sharp:[0,100],smask:[0,100],nr:[0,100],cnr:[0,100],ldist:[-100,100],lca:[-100,100],pv:[-100,100],ph:[-100,100],vig:[-100,100],grain:[0,100],fade:[0,100]};
+const NUM={vm:[0,100],vr:[-100,100],vf:[0,100],vh:[0,100],gs:[0,100],gr:[0,100],tex:[-100,100],dz:[-100,100],exp:[-300,300],con:[-100,100],hi:[-100,100],sh:[-100,100],wh:[-100,100],bl:[-100,100],temp:[-100,100],tint:[-100,100],vib:[-100,100],sat:[-100,100],clar:[-100,100],sharp:[0,100],smask:[0,100],nr:[0,100],cnr:[0,100],ldist:[-100,100],lca:[-100,100],pv:[-100,100],ph:[-100,100],vig:[-100,100],grain:[0,100],fade:[0,100]};
 function need(){const p=cur();if(!p)throw new Error('請先加入照片');return p;}
 reg('develop.set','調整目前這張照片（沒寫到的項目不變）','exp（曝光 -300 到 300，100＝一級）, con（對比）, hi（亮部）, sh（陰影）, wh（白色）, bl（黑色）, temp（色溫，正值偏暖）, tint（色調，正值偏洋紅）, vib（鮮豔度）, sat（飽和度）, clar（清晰度）, tex（紋理：正＝細節更立體、負＝皮膚變柔）, dz（去除霧氣：正＝更通透、負＝加霧）, sharp（銳利 0-100）, smask（只銳利邊緣 0-100，越大平坦處越不銳利）, nr（減少雜訊 0-100）, cnr（減少顏色雜訊 0-100）, vig（暗角，正值變暗）, grain（顆粒 0-100）, fade（褪色 0-100）, bw（黑白 true/false）；以上除曝光外都是 -100 到 100',a=>{const s=need().s;for(const k in NUM)if(a[k]!=null&&isFinite(+a[k]))s[k]=clamp(Math.round(+a[k]),NUM[k][0],NUM[k][1]);if(a.bw!=null)s.bw=!!a.bw;});
 reg('develop.color','調整單一顏色的色相、飽和度和明亮度（例如把橘色往紅推、天空藍變深）','color（紅、橙、黃、綠、青、藍、紫、洋紅）, hue（-100 到 100，負值往前一個顏色偏、正值往後一個顏色偏，100＝轉 30 度）, sat（-100 到 100）, lum（-100 到 100）',a=>{const i=BANDS.findIndex(b=>b[0]===a.color);if(i<0)throw new Error('沒有這個顏色');const s=need().s;if(a.hue!=null)s.hh[i]=clamp(Math.round(+a.hue),-100,100);if(a.sat!=null)s.hs[i]=clamp(Math.round(+a.sat),-100,100);if(a.lum!=null)s.hl[i]=clamp(Math.round(+a.lum),-100,100);});
@@ -227,7 +231,7 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
   const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('這件事調色工具做不到');toast(`AI 調好了（${r.ok} 個動作）。按住「看原圖」可以比較，不滿意按復原`);}
 
 /* ---------- 畫面 ---------- */
-const SL=[['光線',[['exp','曝光',-300,300],['con','對比',-100,100],['hi','亮部',-100,100],['sh','陰影',-100,100],['wh','白色',-100,100],['bl','黑色',-100,100]]],['色彩',[['temp','色溫',-100,100],['tint','色調',-100,100],['vib','鮮豔度',-100,100],['sat','飽和度',-100,100]]],['質感',[['tex','紋理',-100,100],['clar','清晰度',-100,100],['dz','去除霧氣',-100,100],['fade','褪色',0,100],['grain','顆粒',0,100],['vig','暗角',-100,100]]],['細節',[['sharp','銳利',0,100],['smask','只銳利邊緣',0,100],['nr','減少雜訊',0,100],['cnr','減少顏色雜訊',0,100]]],['鏡頭校正',[['ldist','變形（桶狀／枕狀）',-100,100],['lca','紫邊綠邊（色差）',-100,100],['pv','垂直透視（往上拍變梯形）',-100,100],['ph','水平透視',-100,100]]]];
+const SL=[['光線',[['exp','曝光',-300,300],['con','對比',-100,100],['hi','亮部',-100,100],['sh','陰影',-100,100],['wh','白色',-100,100],['bl','黑色',-100,100]]],['色彩',[['temp','色溫',-100,100],['tint','色調',-100,100],['vib','鮮豔度',-100,100],['sat','飽和度',-100,100]]],['質感',[['tex','紋理',-100,100],['clar','清晰度',-100,100],['dz','去除霧氣',-100,100],['fade','褪色',0,100],['grain','顆粒',0,100],['vig','暗角',-100,100]]],['暗角與顆粒細項',[['vm','暗角範圍（中點）',0,100],['vf','暗角邊緣柔和',0,100],['vr','暗角形狀（圓↔方）',-100,100],['vh','暗角保留亮部',0,100],['gs','顆粒大小',0,100],['gr','顆粒粗糙',0,100]]],['細節',[['sharp','銳利',0,100],['smask','只銳利邊緣',0,100],['nr','減少雜訊',0,100],['cnr','減少顏色雜訊',0,100]]],['鏡頭校正',[['ldist','變形（桶狀／枕狀）',-100,100],['lca','紫邊綠邊（色差）',-100,100],['pv','垂直透視（往上拍變梯形）',-100,100],['ph','水平透視',-100,100]]]];
 const ctl={};
 function slider(label,min,max,get,set){const r=el('div','srow'),i=el('input'),v=el('span','val');i.type='range';i.min=min;i.max=max;r.append(el('label','',label),i,v);
   i.oninput=()=>{if(!cur())return;set(+i.value);v.textContent=i.value;render();};i.onchange=()=>commit();i.ondblclick=()=>{if(!cur())return;set(0);commit();render();syncUI();};return{r,sync(){const p=cur();i.disabled=!p;const x=p?get():0;i.value=x;v.textContent=x;}};}
@@ -325,7 +329,7 @@ function syncColorUI(){document.querySelectorAll('.mixTabs button[data-m]').forE
 (function init(){
   try{G=makeGL($('#view'));}catch(e){G=null;}if(!G)toast('這個瀏覽器沒有開啟 WebGL，無法調色。請用 Chrome 或 Edge');
   const P=$('#panel');P.append(el('h4','','風格'),presetUI());
-  SL.forEach(([title,list])=>{P.append(el('h4','',title));if(title==='色彩'){const b=el('button','','白平衡吸管：點照片上本來應該是白色或灰色的地方');b.id='bWb';b.style.cssText='width:100%;margin:2px 0 6px';b.onclick=()=>startPick('wb');P.append(b);}list.forEach(([k,label,mn,mx])=>{ctl[k]=slider(label,mn,mx,()=>cur().s[k],v=>cur().s[k]=v);P.append(ctl[k].r);});
+  SL.forEach(([title,list])=>{P.append(el('h4','',title));if(title==='色彩'){const b=el('button','','白平衡吸管：點照片上本來應該是白色或灰色的地方');b.id='bWb';b.style.cssText='width:100%;margin:2px 0 6px';b.onclick=()=>startPick('wb');P.append(b);}list.forEach(([k,label,mn,mx])=>{ctl[k]=slider(label,mn,mx,()=>cur().s[k]??D[k],v=>cur().s[k]=v);P.append(ctl[k].r);});
     if(title==='光線')P.append(curveUI());
     if(title==='色彩'){const r=el('div','srow');const lb=el('label','chk');const c=el('input');c.type='checkbox';c.id='bw';c.onchange=()=>{if(cur()){cur().s.bw=c.checked;commit();render();}};lb.append(c,' 黑白');r.append(el('label','',''),lb);P.append(r);}});
   buildColorUI(P);
@@ -563,7 +567,7 @@ window.__lr.auto=auto;
 (function(){
   L.sel=new Set();
   const GROUPS=[['wb','白平衡（色溫、色調）',['temp','tint'],true],['tone','亮度（曝光、對比、亮部、陰影、白色、黑色、曲線）',['exp','con','hi','sh','wh','bl','cv'],true],
-    ['color','顏色（飽和度、顏色混合、自選顏色、分區上色、黑白、原色校正）',['vib','sat','hs','hl','hh','pc','cg','cal','bw'],true],['fx','效果（清晰度、暈影、顆粒、褪色）',['clar','vig','grain','fade'],true],
+    ['color','顏色（飽和度、顏色混合、自選顏色、分區上色、黑白、原色校正）',['vib','sat','hs','hl','hh','pc','cg','cal','bw'],true],['fx','效果（清晰度、暈影、顆粒、褪色）',['clar','vig','grain','fade','vm','vr','vf','vh','gs','gr'],true],
     ['detail','細節（銳利化、減少雜訊）',['sharp','smask','nr','cnr'],true],['pre','風格（大師風格、一鍵變好看）',['pre','base'],true],['mk','局部調整（漸層、放射、筆刷遮罩）',['mk'],true],
     ['crop','裁切、角度和透視',['asp','rot','flip','str','zoom','cx','cy','pv','ph'],false],['sp','去除雜物（每張位置不同，通常不要同步）',['sp'],false],['lb','鏡頭模糊',['lb'],false]];
   const known=new Set(GROUPS.flatMap(g=>g[2]));
