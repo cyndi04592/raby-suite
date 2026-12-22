@@ -3108,3 +3108,58 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   const bs=$('#bSplit');if(bs){bs.onclick=ui;bs.textContent='拆分…';bs.title='拆成好幾個 PDF：每幾頁一份、照頁碼範圍、照書籤、照檔案大小（Shift+S）';}
   reg('pages.split','把文件拆成好幾個 PDF（預設打包 ZIP）','mode（every 每 N 頁、ranges 頁碼範圍、bookmarks 照最上層書籤、size 每份不超過幾 MB）, n, ranges（"1-3, 4-8, 9-end"）, mb, zip（預設 true）, noDownload',async a=>({nocommit:true,result:await split(a||{})}));
 })();
+/* v202 多頁合一／小冊子（像印刷對話框的「多頁」「小冊子」，做法自己寫）：先照常做好整份（改字、簽名、註解外觀都在，表單壓平），
+   再用自己的讀取器重讀，每一頁的內容變成表單物件（Form XObject，向量不變、字還能選），排到新的紙上：
+   mode 2／4／6／8／9／16＝一張紙放幾頁（自動挑直橫和欄列讓頁面最大），booklet＝騎馬釘小冊子（補空白頁到 4 的倍數，第 i 張正面＝最後-2i 和 2i、背面＝2i+1 和 最後-1-2i，折起來順序就對）。
+   紙張 same＝跟原本第一頁一樣（小冊子＝兩頁並排的大小）、a4、a3、letter；margin、gap 公釐；border 細框；order lr 先橫後直、tb 先直後橫。
+   原本的連結、留言在新檔案裡會拿掉（照實講）。 */
+(function(){
+  const MM=72/25.4,PAP={a4:[595.28,841.89],a3:[841.89,1190.55],a5:[419.53,595.28],letter:[612,792]},f=v=>String(+(+v).toFixed(3));
+  const GRID={2:[2,1],4:[2,2],6:[3,2],8:[4,2],9:[3,3],16:[4,4]};
+  async function impose(o){o=o||{};const mode=String(o.mode||'2');const items=o.pages?pagesOfArg(o.pages):A.items;if(!items.length)throw new Error('沒有頁面');
+    const blob=await buildPDF(items,{...A,formFlat:true,pn:items===A.items?A.pn:{...A.pn}});const doc=await PDFDoc.load(await blob.arrayBuffer(),'nup');const R=v=>doc.res(v);
+    const W=new Writer(),pagesNum=W.alloc(),cp=makeCopier(W,doc,new Map(),null),forms=[];
+    for(const pg of doc.pages){const b=doc.box(pg),bx=b.cb||b.mb,res=R(pg.inh.Resources);let cs=R(pg.dict.get('Contents'));cs=Array.isArray(cs)?cs:cs?[cs]:[];const parts=[];
+      for(const r of cs){const s=R(r);if(s instanceof Stream){try{parts.push(await decodeStream(s));}catch(e){}}}let n=0;for(const p of parts)n+=p.length+1;const body=new Uint8Array(n);let q=0;for(const p of parts){body.set(p,q);q+=p.length;body[q++]=10;}
+      const rn=W.alloc(),ro=[];ser(res instanceof Map?res:new Map(),ro,cp.mapRef);W.set(rn,ro);
+      const num=W.stream(`/Type /XObject /Subtype /Form /BBox [${bx.map(f).join(' ')}] /Resources ${rn} 0 R /Filter /FlateDecode`,await deflate(body));
+      const w=bx[2]-bx[0],h=bx[3]-bx[1],rot=b.rot;forms.push({num,bx,rot,vw:rot%180?h:w,vh:rot%180?w:h});}
+    await cp.flush();
+    const N=forms.length,fp=forms[0];let slots=[],PW,PH,cols,rows;
+    const paper=(o.paper||'same').toLowerCase(),m=Math.max(0,+o.margin||0)*MM,g=Math.max(0,o.gap==null?(mode==='booklet'?0:4):+o.gap)*MM;
+    if(mode==='booklet'){const n4=Math.ceil(N/4)*4,seq=[];for(let i=0;i<n4/4;i++){seq.push([n4-1-2*i,2*i],[2*i+1,n4-2-2*i]);}slots=seq.map(s=>s.map(k=>k<N?k:-1));cols=2;rows=1;
+      if(paper==='same'){PW=fp.vw*2+2*m+g;PH=fp.vh+2*m;}else{const p=PAP[paper]||PAP.a4;PW=Math.max(p[0],p[1]);PH=Math.min(p[0],p[1]);}}
+    else{const gr=GRID[mode];if(!gr)throw new Error('沒有這個版型：'+mode);const per=gr[0]*gr[1];
+      const base=paper==='same'?[fp.vw,fp.vh]:(PAP[paper]||PAP.a4),opts=[];for(const [pw,ph] of [[Math.min(...base),Math.max(...base)],[Math.max(...base),Math.min(...base)]])for(const [c,r] of [gr,[gr[1],gr[0]]]){if(o.orient==='p'&&pw>ph||o.orient==='l'&&pw<ph)continue;const cw=(pw-2*m-(c-1)*g)/c,ch=(ph-2*m-(r-1)*g)/r;opts.push({pw,ph,c,r,s:Math.min(cw/fp.vw,ch/fp.vh)});}
+      opts.sort((a,b)=>b.s-a.s);const best=opts[0];PW=best.pw;PH=best.ph;cols=best.c;rows=best.r;for(let i=0;i<N;i+=per){const s=[];for(let k=0;k<per;k++)s.push(i+k<N?i+k:-1);slots.push(s);}}
+    const cw=(PW-2*m-(cols-1)*g)/cols,ch=(PH-2*m-(rows-1)*g)/rows,pnums=[];
+    for(const s of slots){let txt='';const xo=[];s.forEach((k,j)=>{if(k<0)return;const F=forms[k];const c=o.order==='tb'?Math.floor(j/rows):j%cols,r=o.order==='tb'?j%rows:Math.floor(j/cols);
+        const sc=Math.min(cw/F.vw,ch/F.vh),dw=F.vw*sc,dh=F.vh*sc;let tx=m+c*(cw+g)+(cw-dw)/2,ty=PH-m-(r+1)*ch-r*g+(ch-dh)/2;
+        if(mode==='booklet')tx=j===0?m+cw-dw:m+cw+g;
+        const[x0,y0,x1,y1]=F.bx;let M=F.rot===90?[0,-1,1,0,-y0,x1]:F.rot===180?[-1,0,0,-1,x1,y1]:F.rot===270?[0,1,-1,0,y1,-x0]:[1,0,0,1,-x0,-y0];
+        M=[M[0]*sc,M[1]*sc,M[2]*sc,M[3]*sc,M[4]*sc+tx,M[5]*sc+ty];txt+=`q ${M.map(f).join(' ')} cm /P${j} Do Q\n`;xo.push(`/P${j} ${F.num} 0 R`);
+        if(o.border)txt+=`q 0.5 w 0.6 G ${f(tx)} ${f(ty)} ${f(dw)} ${f(dh)} re S Q\n`;});
+      if(mode==='booklet'&&o.fold!==false)txt+=`q 0.4 w 0.75 G [3 3] 0 d ${f(PW/2)} 0 m ${f(PW/2)} ${f(Math.min(m,12))} l S ${f(PW/2)} ${f(PH)} m ${f(PW/2)} ${f(PH-Math.min(m,12))} l S Q\n`;
+      const cn=await zStream(W,txt);pnums.push(W.add([`<< /Type /Page /Parent ${pagesNum} 0 R /MediaBox [0 0 ${f(PW)} ${f(PH)}] /Resources << /XObject << ${xo.join(' ')} >> >> /Contents ${cn} 0 R >>`]));}
+    W.set(pagesNum,[`<< /Type /Pages /Kids [${pnums.map(n=>n+' 0 R').join(' ')}] /Count ${pnums.length} >>`]);const cat=W.add([`<< /Type /Catalog /Pages ${pagesNum} 0 R >>`]),info=W.add(['<< /Producer (Raby PDF) >>']);
+    const out=W.build(cat,info);out.sheets=pnums.length;out.pages=N;out.paper=[Math.round(PW/MM),Math.round(PH/MM)];out.cells=mode==='booklet'?2:cols*rows;return out;}
+  function pagesOfArg(v){if(v==null||v==='all')return A.items;if(v==='selected')return A.items.filter(it=>A.sel.has(it.id));const n=A.items.length,ids=new Set();String(v).split(/[,，]/).forEach(p=>{const q=p.trim().split('-').map(x=>x==='end'?n:+x);if(q.length>1){for(let i=q[0];i<=q[1];i++)ids.add(i-1);}else if(q[0])ids.add(q[0]-1);});return [...ids].filter(i=>i>=0&&i<n).sort((a,b)=>a-b).map(i=>A.items[i]);}
+  window.pdfImpose=impose;
+  reg('export.nup','多頁合一／小冊子：把好幾頁排在一張紙上，或排成可以對折裝訂的小冊子','mode（2、4、6、8、9、16＝一張放幾頁，booklet＝騎馬釘小冊子）, paper（same＝跟原本一樣、a4、a3、a5、letter）, orient（p 直、l 橫，不給＝自動）, margin（四邊留白公釐）, gap（頁面之間公釐）, border（true＝每頁加細框）, order（lr 先橫後直、tb 先直後橫）, pages（"all"、"selected"、"1-8"）, name, noDownload',async a=>{a=a||{};const b=await impose(a);if(!a.noDownload)download(b,(a.name||'raby-pdf-'+(a.mode==='booklet'?'小冊子':a.mode+'合一'))+'.pdf');return{nocommit:true,result:{sheets:b.sheets,pages:b.pages,paperMM:b.paper,perSheet:b.cells,size:b.size}};});
+  const KEY='raby_pdf_nup';const cfg=()=>{try{return Object.assign({mode:'2',paper:'a4',orient:'',margin:8,gap:4,border:false,order:'lr'},JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){return{mode:'2',paper:'a4',margin:8,gap:4};}};
+  function dlg(){if(!A.items.length)return toast('請先加入 PDF');const c=cfg(),d=document.createElement('dialog');d.className='nupDlg';d.style.cssText='background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:16px;padding:16px 18px;min-width:360px';
+    d.innerHTML=`<h3 style="margin:0 0 8px">多頁合一／小冊子</h3><div style="font-size:12px;color:var(--mut,#999);margin-bottom:8px">做一份新的 PDF 給你印（原本的不會改）。原本的連結、留言在新檔案裡會拿掉。</div>
+    <div class="row"><label>排法 <select data-k="mode"><option value="2">一張 2 頁</option><option value="4">一張 4 頁</option><option value="6">一張 6 頁</option><option value="8">一張 8 頁</option><option value="9">一張 9 頁</option><option value="16">一張 16 頁</option><option value="booklet">小冊子（對折裝訂）</option></select></label></div>
+    <div class="row"><label>紙張 <select data-k="paper"><option value="a4">A4</option><option value="a3">A3</option><option value="letter">Letter</option><option value="same">跟原本一樣大</option></select></label> <label>方向 <select data-k="orient"><option value="">自動</option><option value="p">直</option><option value="l">橫</option></select></label></div>
+    <div class="row"><label>留白 <input data-k="margin" type="number" min="0" max="40" style="width:56px"> 公釐</label> <label>間距 <input data-k="gap" type="number" min="0" max="30" style="width:56px"> 公釐</label></div>
+    <div class="row"><label>順序 <select data-k="order"><option value="lr">先左右再往下</option><option value="tb">先往下再左右</option></select></label> <label class="chk"><input data-k="border" type="checkbox"> 每頁加細框</label></div>
+    <div data-info style="font-size:12px;color:var(--mut,#999);margin:6px 0"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">做成 PDF</button></div>`;
+    d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;if(e.type==='checkbox')e.checked=!!c[k];else e.value=c[k]==null?'':c[k];});
+    const info=()=>{const md=d.querySelector('[data-k=mode]').value,n=A.items.length;d.querySelector('[data-info]').textContent=md==='booklet'?`${n} 頁 → ${Math.ceil(n/4)} 張紙（正反兩面，補 ${Math.ceil(n/4)*4-n} 頁空白），印好對折就是小冊子；印表機選「短邊翻頁」`:`${n} 頁 → ${Math.ceil(n/+md)} 張`;};info();d.querySelector('[data-k=mode]').onchange=info;
+    d.querySelector('[data-x]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());
+    d.querySelector('[data-ok]').onclick=async()=>{const o={};d.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;o[k]=e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value;});try{localStorage.setItem(KEY,JSON.stringify(o));}catch(e){}
+      const ok=d.querySelector('[data-ok]');ok.disabled=true;ok.textContent='做檔案中…';try{const b=await impose(o);download(b,'raby-pdf-'+(o.mode==='booklet'?'小冊子':o.mode+'合一')+'.pdf');toast(`好了：${b.pages} 頁排成 ${b.sheets} 頁（紙 ${b.paper[0]}×${b.paper[1]} 公釐）`);d.close();}catch(e){toast(e.message);ok.disabled=false;ok.textContent='做成 PDF';}};
+    document.body.append(d);d.showModal();}
+  window.pdfImposeUI=dlg;
+  const ref=document.getElementById('bPreflight')||document.getElementById('bMeta');if(ref){const b=document.createElement('button');b.id='bImpose';b.textContent='多頁合一／小冊子';b.title='好幾頁排在一張紙上（省紙、講義），或排成對折裝訂的小冊子';b.style.marginLeft='6px';b.onclick=dlg;ref.after(b);}
+})();
