@@ -2559,3 +2559,46 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   try{const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['個別變形（每個各自縮放旋轉移動，可隨機）…','Ctrl+Alt+Shift+D',eachUI]);const tm=MENUS.find(m=>m[0]==='文字');if(tm)tm[1].push(null,['尋找與取代…','',frUI]);}catch(e){}
   window.aiEach={eachTf,eachUI,frUI,findText,replaceText};
 })();
+
+/* v224 AI 形狀運算：修剪、合併、裁切（學 Illustrator 路徑管理員下排的做法）
+   修剪 trim：由上往下，每個形狀扣掉「在它上面的所有選取形狀」，看不到的部分丟掉，外框線拿掉（跟 Illustrator 一樣），每個保留原本的顏色。
+   合併 merge：先修剪，再把同一個填色、互相碰到的塊併成一個。
+   裁切 crop：最上面的形狀當範圍，下面的只留在範圍裡面的部分（顏色照原本、外框線拿掉），最上面那個刪掉。
+   結果每個原形狀變成 0 到幾個物件（分開的塊各自一個，有洞的是複合路徑），整組群組。只吃單一封閉形狀（複合路徑先拆開）。 */
+(function(){
+  const area=r=>{let s=0;for(let i=0,j=r.length-1;i<r.length;j=i++)s+=(r[j].x+r[i].x)*(r[j].y-r[i].y);return Math.abs(s/2);};
+  function islands(rings){rings=rings.filter(r=>r.length>=3&&area(r)>.05);const outer=[],hole=[];
+    for(const r of rings){const d=rings.filter(q=>q!==r&&inPoly(r[0],q)).length;(d%2?hole:outer).push(r);}
+    return outer.map(o=>[o,...hole.filter(h=>inPoly(h[0],o)&&!outer.some(o2=>o2!==o&&inPoly(h[0],o2)&&inPoly(o2[0],o)))]);}
+  const net=r=>islands(r).reduce((s,isl)=>s+area(isl[0])-isl.slice(1).reduce((t,h)=>t+area(h),0),0);
+  function orU(p,m){const want=area(p)+area(m);/* 修剪後同色的塊不會重疊，所以合起來的面積＝兩塊相加 */let best=null,be=1e18;const cands=[()=>polyBool(p,m,'or'),()=>polyBool(m,p,'or'),...[[0,.03],[0,-.03],[.03,0],[-.03,0]].map(([dx,dy])=>()=>polyBool(p,m.map(q=>({x:q.x+dx,y:q.y+dy})),'or'))];for(const fn of cands){if(be<=want*.002)break;const r=fn();const e=Math.abs(net(r)-want);if(e<be){be=e;best=r;}}
+    return be<=want*.005+1?best:[p,m];}// 兩個方向都算，挑面積對的（貼邊的形狀 polyBool 有時會掉一塊）；都不對就不併
+  function unionAll(P){let cur=[];const holes=[];for(const Q of P){let m=Q;const rest=[];for(const p of cur){const r=orU(p,m);if(r.length===1)m=r[0];else if(r.length===2&&r[0]===p)rest.push(p);else{r.sort((a,b)=>area(b)-area(a));m=r[0];holes.push(...r.slice(1));}}cur=[...rest,m];}return[...cur,...holes];}
+  const fkey=o=>JSON.stringify(o.fill||{});
+  function noStroke(m,src){if(m.fill&&m.fill.t==='none'&&src.stroke&&src.stroke.c){m.fill={t:'solid',c:src.stroke.c};}m.stroke=Object.assign({},m.stroke||{},{w:0,c:'none'});return m;}
+  function run(op,ids){let list=(ids?ids.map(i=>byId(+i)).filter(Boolean):selObjs());list=shapesOf(list).filter(o=>!o.isMask&&!o.x3of);
+    if(list.length<2)throw new Error('請選 2 個以上的形狀（文字、圖片不能運算）');list.sort((a,b)=>S.objs.indexOf(a)-S.objs.indexOf(b));
+    const P=list.map(flat);const bad=list.filter((o,i)=>!P[i]).length;if(bad)throw new Error(bad+' 個不是單一封閉形狀（複合路徑請先拆開、線條請先轉成形狀）');
+    let pieces=[];// [src, rings]
+    if(op==='crop'){const C=P[P.length-1];for(let i=0;i<list.length-1;i++){const r=polyBool(P[i],C,'and');for(const isl of islands(r))pieces.push([list[i],isl]);}}
+    else{for(let i=list.length-1;i>=0;i--){let cur=[P[i]];for(let j=i+1;j<list.length;j++){const n=[];for(const p of cur)n.push(...polyBool(p,P[j],'sub'));cur=n;if(!cur.length)break;}
+        for(const isl of islands(cur))pieces.unshift([list[i],isl]);}
+      if(op==='merge'){const by=new Map();for(const[s,isl]of pieces){const k=fkey(s);if(!by.has(k))by.set(k,{src:s,rings:[]});by.get(k).rings.push(isl);}
+        pieces=[];for(const{src,rings}of by.values()){if(rings.length===1){pieces.push([src,rings[0]]);continue;}
+          const outs=unionAll(rings.map(r=>r[0])),hs=rings.flatMap(r=>r.slice(1));let res=islands(outs);// 原本的洞要再挖回去
+          if(hs.length)res=res.map(isl=>{let cur=[isl[0]];for(const h of hs){if(!inPoly(h[0],isl[0]))continue;const n=[];for(const p of cur)n.push(...polyBool(p,h,'sub'));cur=n;}return islands([...cur,...isl.slice(1)]).flat();});
+          for(const isl of res)pieces.push([src,isl]);}
+        pieces.sort((a,b)=>S.objs.indexOf(a[0])-S.objs.indexOf(b[0]));}}
+    if(!pieces.length)throw new Error('運算後沒有剩下任何形狀');
+    const NM={trim:'修剪',merge:'合併',crop:'裁切'}[op];const made=pieces.map(([s,isl])=>{const m=noStroke(polysToObj(s,isl,NM),s);m.L=s.L;return m;}).filter(m=>m.subs&&m.subs.length);
+    const g=uid++;made.forEach(m=>m.g=g);const idx=S.objs.indexOf(list[0]);const before=S.objs.slice(0,idx).filter(o=>!list.includes(o));S.objs=[...before,...made,...S.objs.slice(idx).filter(o=>!list.includes(o))];
+    S.sel=made.map(m=>m.id);S.edit=null;S._lbl=NM;commit();return{op,from:list.length,pieces:made.length};}
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const P=$('#props');const h=[...P.querySelectorAll('h4')].find(x=>x.textContent==='形狀運算');if(!h)return;
+    const bb=el('div','btns pfx2');[['trim','修剪','看不到的地方剪掉、外框線拿掉（每個顏色保留）'],['merge','合併','修剪後，同一個顏色碰在一起的併成一塊'],['crop','裁切','最上面的形狀當範圍，只留下面在範圍裡的部分']].forEach(([k,t,tip])=>{const b=uiBtn(t,()=>{try{const r=run(k);toast(t+'：'+r.from+' 個形狀變成 '+r.pieces+' 塊');}catch(e){toast(e.message);}},tip);b.dataset.pf=k;bb.append(b);});
+    const nx=h.nextElementSibling;(nx&&nx.classList.contains('btns')?nx:h).after(bb);};
+  const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));if(M['物件'])M['物件'].push(null,...[['trim','形狀運算：修剪（看不到的剪掉）'],['merge','形狀運算：合併（同色併起來）'],['crop','形狀運算：裁切（最上面當範圍）']].map(([k,t])=>[t,'',()=>{try{const r=run(k);toast(r.from+' 個形狀變成 '+r.pieces+' 塊');}catch(e){toast(e.message);}}]));
+  reg('pathfinder.trim','形狀運算 修剪：每個形狀扣掉蓋在它上面的，外框線拿掉','objects（id 陣列，不給＝目前選取）',a=>run('trim',a&&a.objects));
+  reg('pathfinder.merge','形狀運算 合併：修剪後同一個填色碰在一起的併成一塊','objects',a=>run('merge',a&&a.objects));
+  reg('pathfinder.crop','形狀運算 裁切：最上面的形狀當範圍，只留下面在範圍裡的部分','objects',a=>run('crop',a&&a.objects));
+  window.aiPfx={run,islands};
+})();
