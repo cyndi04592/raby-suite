@@ -1177,3 +1177,72 @@ var aePcReset;
   reg('precomp.unpack','拆開預合成','layer',a=>unPC(a&&a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel()));
   window.aePrecomp={precompose,openPC,closePC,unPC};
 })();
+
+/* v217 AE 控制圖層（像 After Effects 的空物件）、複製貼上動畫、依序排列圖層
+   控制圖層＝`l.nul:true` 的形狀圖層：匯出看不到，編輯時畫紅色小方框（點得到、拖得動），拿來當父圖層一次帶動很多層，
+   也能加抖動、表達式、跟著音樂動、運動路徑（都是 state() 算的）。
+   複製動畫＝選取圖層全部屬性的關鍵影格（時間記成相對第一格），貼到別的圖層的播放頭（覆蓋那段範圍裡原本的關鍵影格）。
+   依序排列＝圖層一個接一個出現（可重疊幾秒、可平均分配到整段），關鍵影格、遮罩形狀動畫、時間重新對應跟著移。 */
+(function(){
+  /* ---------- 控制圖層 ---------- */
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.nul)return _dl.apply(this,arguments);if(ri)return;if(t0<l.in||t0>=l.out){l._bb=null;return;}
+    const s=state(l,t0),W=C.w,H=C.h,z=W*.045*Math.max(.2,s.sc);l._bb={x:s.x/100*W,y:s.y/100*H,w:z,h:z,rot:s.rot};if(exporting)return;
+    ctx.save();ctx.translate(s.x/100*W,s.y/100*H);ctx.rotate(s.rot*Math.PI/180);ctx.strokeStyle=C.sel===l.id?'#ff5a5a':'#ff5a5aaa';ctx.lineWidth=Math.max(2,W/500);ctx.strokeRect(-z/2,-z/2,z,z);
+    ctx.beginPath();ctx.moveTo(-z*.25,0);ctx.lineTo(z*.25,0);ctx.moveTo(0,-z*.25);ctx.lineTo(0,z*.25);ctx.stroke();ctx.restore();};
+  function addNull(a){a=a||{};const l=newLayer('shape',{nul:true,anIn:'none',anOut:'none',inDur:0,outDur:0,in:0,out:C.dur,x:a.x!=null?+a.x:50,y:a.y!=null?+a.y:50,scale:100,rot:0,op:100,fill:'#ff5a5a'});
+    l.name=a.name?String(a.name).slice(0,30):'控制 '+l.id;C.layers.push(l);let n=0;
+    const kids=a.children==='all'?C.layers.filter(k=>k!==l&&k.par==null&&k.type!=='camera'&&k.type!=='audio'&&!k.nul).map(k=>k.id):Array.isArray(a.children)?a.children:[];
+    for(const id of kids){try{CMDS['layer.parent'].run({layer:id,to:l.id});n++;}catch(e){}}C.sel=l.id;return{id:l.id,children:n};}
+  reg('layer.addNull','加控制圖層（看不到的小方框，拿來當父圖層一次帶動很多層；匯出不會出現）','x, y（畫面 %）, name, children（要綁上去的圖層 id 陣列，或 "all"＝所有還沒有父圖層的）',a=>addNull(a));
+  const cam=document.getElementById('bCam')||document.getElementById('bPart');if(cam){const b=el('button','','＋控制');b.id='bNull';b.title='加一個控制圖層（看不到的小方框）：讓別的圖層「跟著」它，移動、縮放、旋轉它就整組一起動';
+    b.onclick=async()=>{const n=C.layers.filter(k=>k.par==null&&k.type!=='camera'&&k.type!=='audio'&&!k.nul).length;let all=false;if(n){const r=await rabyChoose('加控制圖層',[['none','只加控制圖層（之後在各圖層「跟著別的圖層」選它）'],['all',`把目前 ${n} 個圖層都綁上去`]]);if(r==null)return;all=r==='all';}
+      const run=(id,a)=>{const r=CMDS[id].run(a);C.noWelcome=true;commit();return r;};try{run('layer.addNull',all?{children:'all'}:{});}catch(e){return toast(e.message);}toast(all?'已加控制圖層，其他圖層都跟著它了：移動、縮放、旋轉它就整組一起動':'已加控制圖層（紅色小方框，匯出看不到）');};cam.after(b);}
+  /* ---------- 複製貼上動畫 ---------- */
+  let CLIP=null;
+  function copyKeys(l){const out={};let t0=Infinity,t1=-Infinity;for(const k in l.kf){const a=l.kf[k];if(!a||!a.length)continue;for(const f of a){t0=Math.min(t0,f.t);t1=Math.max(t1,f.t);}}
+    if(!isFinite(t0))throw new Error('這個圖層沒有關鍵影格（先按屬性旁的碼表做動畫）');for(const k in l.kf){const a=l.kf[k];if(a&&a.length)out[k]=a.map(f=>({dt:R(f.t-t0),v:f.v,e:f.e}));}
+    CLIP={keys:out,span:R(t1-t0),from:l.name};return{props:Object.keys(out),span:CLIP.span,count:Object.values(out).reduce((s,a)=>s+a.length,0)};}
+  function pasteKeys(l,at){if(!CLIP)throw new Error('還沒有複製動畫（先選有動畫的圖層按「複製動畫」）');at=R(clamp(at==null?C.t:+at,0,C.dur));const end=at+CLIP.span;let n=0,cut=0;l.kf=l.kf||{};
+    for(const k in CLIP.keys){if(k==='ts'||k==='te'||k==='inr'){if(l.type!=='shape')continue;}if(k==='ls'&&l.type!=='text')continue;if(k==='tpo'&&!l.tp)continue;
+      const keep=(l.kf[k]||[]).filter(f=>f.t<at-1e-4||f.t>end+1e-4),add=[];for(const f of CLIP.keys[k]){const t=R(at+f.dt);if(t>C.dur+1e-6){cut++;continue;}add.push({t,v:f.v,e:f.e});n++;}
+      l.kf[k]=keep.concat(add).sort((a,b)=>a.t-b.t);}
+    if(!n)throw new Error('這個圖層用不到複製來的動畫屬性');return{pasted:n,at,cut};}
+  reg('key.copy','複製圖層的動畫（全部屬性的關鍵影格，時間記成相對第一格）','layer',a=>copyKeys(cmdLayer(a)));
+  reg('key.paste','把複製的動畫貼到圖層（從播放頭或 at 秒開始，會蓋掉那段範圍裡原本的關鍵影格）','layer, at（秒，預設播放頭）',a=>pasteKeys(cmdLayer(a),a.at));
+  addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)||document.querySelector('dialog[open]')||exporting)return;
+    if(!(e.ctrlKey||e.metaKey)||!e.altKey||e.shiftKey)return;const k=rabyKey(e);if(k!=='c'&&k!=='v')return;e.preventDefault();e.stopImmediatePropagation();
+    try{if(k==='c'){const r=copyKeys(cmdLayer({}));toast(`已複製動畫：${r.count} 個關鍵影格（${r.span} 秒）。選別的圖層按 Ctrl+Alt+V 貼在播放頭`);}else{const r=CMDS['key.paste'].run({});commit();toast(`已貼上 ${r.pasted} 個關鍵影格`+(r.cut?`（${r.cut} 個超過結尾沒貼）`:''));}}catch(er){toast(er.message);}},true);
+  /* ---------- 依序排列 ---------- */
+  function shiftL(l,d){if(!d)return;l.in=R(l.in+d);l.out=R(l.out+d);for(const k in l.kf)l.kf[k]=l.kf[k].map(f=>({...f,t:R(f.t+d)}));
+    if(l.masks)l.masks=l.masks.map(m=>m.kf?{...m,kf:m.kf.map(q=>({...q,t:R(q.t+d)}))}:m);if(Array.isArray(l.tr))l.tr=l.tr.map(q=>({...q,t:R(q.t+d)}));}
+  function sequence(a){a=a||{};let L=Array.isArray(a.layers)?a.layers.map(v=>C.layers.find(x=>x.id===+v)||C.layers.find(x=>x.name===v)).filter(Boolean)
+      :C.layers.filter(k=>k.type!=='camera'&&k.type!=='audio'&&!k.nul&&!k.vid&&!(k.in<=.001&&k.out>=C.dur-.001&&k.type==='image'&&!a.layers&&C.layers.indexOf(k)===0));
+    if(a.order==='top')L=L.slice().reverse();if(L.length<2)throw new Error('至少要兩個圖層才能依序排列');
+    const ov=Math.max(0,+a.overlap||0),st=clamp(+a.start||0,0,C.dur-.1);let durs=L.map(l=>l.out-l.in);
+    if(a.fit){const d=(C.dur-st+ov*(L.length-1))/L.length;if(d<.2)throw new Error('圖層太多、重疊太長，每層分不到 0.2 秒');durs=L.map(()=>d);}
+    let t=st,cut=0;L.forEach((l,i)=>{const d=durs[i];shiftL(l,t-l.in);l.out=R(l.in+d);if(l.out>C.dur){l.out=C.dur;cut++;}if(l.in>=C.dur-.05){l.in=Math.max(0,C.dur-.1);l.out=C.dur;}
+      for(const k in l.kf)l.kf[k]=l.kf[k].map(f=>({...f,t:clamp(f.t,0,C.dur)}));t=t+d-ov;});
+    return{layers:L.length,cut,end:R(Math.min(C.dur,t+ov))};}
+  reg('layers.sequence','依序排列圖層：一個接一個出現（像 After Effects 的依序排列圖層）','layers（id 陣列，預設＝所有一般圖層，不含滿版背景圖片、影片、聲音、鏡頭、控制圖層）, order（bottom＝先加的先出現，top＝時間軸最上面的先出現）, overlap（重疊秒數）, start（第一個開始秒數）, fit（true＝平均分配到整段）',a=>sequence(a));
+  /* 屬性面板：動畫複製貼上、依序排列；控制圖層只留用得到的段落 */
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l)return;
+    if(l.nul){const kill=/外框線|遮罩|效果|現成動畫|逐字|重複|動態模糊|顏色|文字|翻轉|形狀|預合成|路徑文字|影片/;
+      const prune=box=>{let on=false;for(const n of [...box.children]){if(n.tagName==='H4'){on=kill.test(n.textContent.trim());if(on)n.remove();continue;}if(n.querySelector&&n.querySelector('h4')){prune(n);if(on&&!n.querySelector('h4'))n.remove();continue;}if(on)n.remove();}};prune(P);
+      [...P.querySelectorAll('.srow')].forEach(r=>{const t=(r.querySelector('label')||{}).textContent||'';if(/^動態模糊/.test(t)||/^(不透明|顏色|填色|寬|高|圓角|形狀|角數|內圈|尖角變圓|前後距離|上下翻轉|左右翻轉)$/.test(t))r.remove();});
+      const info=el('p','hint','控制圖層：匯出看不到。讓別的圖層在「跟著別的圖層」選它，移動、縮放、旋轉它就整組一起動；也可以加抖動、表達式、跟著音樂動。');P.prepend(info);}
+    if(l.type==='camera'||l.type==='audio')return;
+    const box=el('div','kcBox'),h=el('h4','','動畫複製貼上、依序排列');box.append(h);
+    const bc=el('button','','複製動畫');bc.id='bKeyCopy';bc.title='複製這個圖層全部的關鍵影格（Ctrl+Alt+C）';bc.onclick=()=>{try{const r=copyKeys(l);toast(`已複製 ${r.count} 個關鍵影格（${r.span} 秒），選別的圖層按「貼上動畫」`);buildProps();}catch(e){toast(e.message);}};
+    const bv=el('button','','貼上動畫');bv.id='bKeyPaste';bv.disabled=!CLIP;bv.title='把複製的動畫貼在播放頭（Ctrl+Alt+V）';bv.onclick=()=>{try{const r=CMDS['key.paste'].run({});commit();toast(`已貼上 ${r.pasted} 個關鍵影格`);}catch(e){toast(e.message);}};
+    box.append(row('',bc,bv));if(CLIP)box.append(el('p','hint',`剪貼簿：「${CLIP.from}」的動畫，${CLIP.span} 秒`));
+    const bs=el('button','','依序排列圖層…');bs.id='bSeq';bs.title='讓圖層一個接一個出現';bs.onclick=seqUI;box.append(row('',bs));P.append(box);};
+  async function seqUI(){const d=el('dialog','seqDlg');d.innerHTML=`<h3 style="margin:0 0 8px">依序排列圖層</h3><p class="hint" style="margin:0 0 10px">圖層一個接一個出現，動畫跟著移。滿版背景圖片、影片、聲音、鏡頭、控制圖層不動。</p>
+      <div class="srow"><label>順序</label><select id="sqO"><option value="bottom">先加的先出現</option><option value="top">時間軸最上面的先出現</option></select></div>
+      <div class="srow"><label>每層長度</label><select id="sqF"><option value="">保持原本</option><option value="1">平均分配到整段</option></select></div>
+      <div class="srow"><label>重疊（秒）</label><input id="sqV" type="number" min="0" max="5" step="0.1" value="0.3"></div>
+      <div class="srow"><label>從第幾秒開始</label><input id="sqS" type="number" min="0" step="0.1" value="0"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="sqC">取消</button><button id="sqK" class="pri">排列</button></div>`;
+    d.style.cssText='background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:var(--r3,14px);padding:16px;min-width:340px';document.body.append(d);d.showModal();
+    d.querySelector('#sqC').onclick=()=>{d.close();d.remove();};d.querySelector('#sqK').onclick=()=>{try{const r=CMDS['layers.sequence'].run({order:d.querySelector('#sqO').value,fit:!!d.querySelector('#sqF').value,overlap:+d.querySelector('#sqV').value,start:+d.querySelector('#sqS').value});commit();d.close();d.remove();if(r)toast(`已依序排好 ${r.layers} 個圖層`+(r.cut?`（${r.cut} 個超出結尾被切短，可以把動畫加長或選「平均分配」）`:''));}catch(e){toast(e.message);}};}
+  window.aeV217={addNull,copyKeys,pasteKeys,sequence,clip:()=>CLIP};
+})();
