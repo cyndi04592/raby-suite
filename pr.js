@@ -2324,3 +2324,41 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const sp=a.dur!=null?stretch(c,'r',+a.dur-c.dur):stretch(c,a.side==='l'||a.side==='start'?'l':'r',+a.delta||0);window.__tlForce=true;return{speed:sp,dur:+c.dur.toFixed(3),start:+c.start.toFixed(3)};});
   if(typeof CMDS!=='undefined'&&CMDS['edit.tool']){const r0=CMDS['edit.tool'].run;CMDS['edit.tool'].run=a=>{if(a&&a.tool==='rate'){setRate();return{nocommit:true,result:{tool:'rate'}};}return r0(a);};CMDS['edit.tool'].params+='、rate 比例伸縮';}
 })();
+
+/* v210 軌道遮罩（像剪輯軟體的「軌道遮罩鍵」）：片段 `c.tmk={src:'text'|'above',mode:'alpha'|'luma',inv}`。
+   src text＝用這時間的字幕當遮罩（影片放進字裡）；above＝用上面最近一條有東西的影片軌那段當遮罩。當遮罩的那段不會直接畫出來。
+   alpha＝看遮罩不透明的地方、luma＝看遮罩的亮暗（白＝露出）；inv＝反過來（挖掉）。片段先畫到暫存畫布，destination-in／out 遮罩，再照片段的疊加方式疊回。預覽和匯出一樣。 */
+(function(){
+  const pool={};const get=(k,w,h)=>{let c=pool[k];if(!c)c=pool[k]=document.createElement('canvas');if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return c;};
+  const on=c=>c&&c.tmk&&c.tmk.src&&c.tmk.src!=='none'&&c.kind!=='text'&&c.kind!=='nest';
+  const act=(k,T)=>T>=k.start&&T<k.start+k.dur&&!k.nest;
+  function matteOf(c,T){if(c.tmk.src==='text')return P.clips.filter(k=>k.kind==='text'&&act(k,T)&&!(TRACKS.find(t=>t.id===k.track)||{}).hide);
+    const up=vTracksUp(),i=up.findIndex(t=>t.id===c.track);for(const t of up.slice(i+1)){if(t.hide)continue;const k=P.clips.find(q=>q.track===t.id&&q.kind!=='text'&&q.kind!=='nest'&&act(q,T)&&!(q.tmk&&q.tmk.src&&q.tmk.src!=='none'));if(k)return[k];}return[];}
+  let MS=new Set();
+  function srcOf(k){const m=mediaOf(k);if(!m||m.missing)return null;if(m.kind==='image')return[m.img,m.w,m.h];if(m.kind!=='video')return null;const r=elMap.get(k.id);if(!r||r.el.readyState<2||!r.el.videoWidth)return null;return[r.el,r.el.videoWidth,r.el.videoHeight];}
+  const _d=draw;draw=function(){MS=new Set();const T=P.t;for(const c of P.clips)if(on(c)&&act(c,T)&&!(TRACKS.find(t=>t.id===c.track)||{}).hide)for(const k of matteOf(c,T))MS.add(k.id);return _d.apply(this,arguments);};
+  const _dt=drawText;drawText=function(c,X,TT){if((!X||!X.save||X===ctx)&&MS.has(c.id))return;return _dt.apply(this,arguments);};
+  const _dv=drawVisual;drawVisual=function(c,sp){if(c&&MS.has(c.id))return;if(!on(c))return _dv.apply(this,arguments);const s=srcOf(c);if(!s)return;
+    const cw=cv.width,ch=cv.height,T=ctx.getTransform(),M=get('m',cw,ch),mg=M.getContext('2d'),O=get('o',cw,ch),og=O.getContext('2d');
+    for(const g of[mg,og]){g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.globalAlpha=1;g.filter='none';g.clearRect(0,0,cw,ch);g.setTransform(T);}
+    for(const k of matteOf(c,P.t)){if(k.kind==='text')_dt.call(this,k,mg,P.t);else{const q=srcOf(k);if(q)renderClip(mg,P.w,P.h,k,q[0],q[1],q[2],P.t);}}
+    renderClip(og,P.w,P.h,{...c,blend:'normal'},s[0],s[1],s[2],P.t,sp);
+    mg.setTransform(1,0,0,1,0,0);og.setTransform(1,0,0,1,0,0);
+    if(c.tmk.mode==='luma'){const d=mg.getImageData(0,0,cw,ch),a=d.data;for(let i=0;i<a.length;i+=4){const l=(a[i]*.2126+a[i+1]*.7152+a[i+2]*.0722)*a[i+3]/255;a[i]=a[i+1]=a[i+2]=255;a[i+3]=l;}mg.putImageData(d,0,0);}
+    og.globalCompositeOperation=c.tmk.inv?'destination-out':'destination-in';og.drawImage(M,0,0);og.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation=c.blend&&c.blend!=='normal'&&BLENDS[c.blend]?BLENDS[c.blend]:'source-over';ctx.drawImage(O,0,0);ctx.restore();};
+  function setTM(c,o){if(!c||c.kind==='text'||c.kind==='nest'||!mediaOf(c)||mediaOf(c).kind==='audio')throw new Error('先點選一段影片或圖片');
+    if(o.source==='none'||o.off){delete c.tmk;return null;}const n={src:o.source||(c.tmk&&c.tmk.src)||'text',mode:o.mode||(c.tmk&&c.tmk.mode)||'alpha',inv:o.invert!=null?!!o.invert:!!(c.tmk&&c.tmk.inv)};
+    if(!['text','above'].includes(n.src))throw new Error('source 要是 text 或 above');if(!['alpha','luma'].includes(n.mode))throw new Error('mode 要是 alpha 或 luma');c.tmk=n;
+    const T=clamp(P.t,c.start,c.start+c.dur-.01),ms=matteOf(c,T);return{...n,matteNow:ms.map(k=>k.kind==='text'?'字幕：'+k.text:'片段 '+k.id)};}
+  reg('clip.trackMatte','軌道遮罩：用字幕或上面那段當遮罩（例如影片放進字裡）','clip, source（text＝字幕／above＝上面那條影片軌／none＝取消）, mode（alpha 看透明、luma 看亮暗）, invert（true＝挖掉）',a=>setTM(cmdClip(a),a||{}));
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||c.kind==='text'||c.kind==='nest'||!mediaOf(c)||mediaOf(c).kind==='audio')return;
+    const box=el('div','psec');box.dataset.sec='軌道遮罩';const h=el('h4','','軌道遮罩（影片放進字裡）');const body=el('div','pbody');box.append(h,body);h.onclick=()=>box.classList.toggle('shut');
+    const s=el('select','');[['none','不用'],['text','用字幕當遮罩（影片只出現在字裡）'],['above','用上面那條影片軌當遮罩']].forEach(([v,t])=>s.append(new Option(t,v)));s.value=c.tmk?c.tmk.src:'none';
+    const m=el('select','');[['alpha','看形狀（透明的地方藏起來）'],['luma','看亮暗（白的地方露出）']].forEach(([v,t])=>m.append(new Option(t,v)));m.value=c.tmk?c.tmk.mode:'alpha';
+    const inv=el('input','');inv.type='checkbox';inv.checked=!!(c.tmk&&c.tmk.inv);const il=el('label','');il.append(inv,' 反過來（字的地方挖空）');
+    const go=()=>{try{const r=setTM(c,{source:s.value,mode:m.value,invert:inv.checked});commit();buildProps();if(r&&!r.matteNow.length)toast(s.value==='text'?'這段時間沒有字幕，加一句字幕放在同一段時間就會看到效果':'上面的軌道這段時間沒有東西');}catch(e){toast(e.message);}};
+    s.onchange=go;m.onchange=go;inv.onchange=go;body.append(uiRow('遮罩來源',s));if(c.tmk){body.append(uiRow('看什麼',m),il);const t=el('div','');t.style.cssText='font-size:11px;color:var(--mut,#999);margin-top:4px';t.textContent='當遮罩的字幕或片段不會直接顯示。字越粗越大，看得到的影片越多。';body.append(t);}
+    const P2=$('#props'),secs=[...P2.querySelectorAll('.psec')],at=secs.find(x=>x.dataset.sec==='遮罩')||secs.find(x=>x.dataset.sec==='畫面');if(at)at.after(box);else P2.append(box);};
+  window.prTrackMatte={set:setTM,matteOf};
+})();
