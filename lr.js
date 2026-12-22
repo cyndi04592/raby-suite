@@ -39,13 +39,16 @@ void main(){uv=uvR;if(pv!=0.||ph!=0.){float a=pv*.6,b=ph*.6,sc=1./(1.+(abs(a)+ab
   vec3 dn=mix(raw,acc/ws,min(1.,nr*1.3));if(cnr>0.)dn=mix(dn,lum(dn)+ca/cw,cnr);raw=dn;}
  vec3 c=raw;
  float e_=exp_,cn=con,hh_=hi,ss=sh,tp=temp,tn=tint,st_=sat,cl=clar,mw=0.,rl=lum(raw);vec2 q2=vec2(uv.x*asp,uv.y);
- for(int i=0;i<6;i++){if(float(i)>=mN)break;vec4 A=mA[i],B=mB[i];float w;
+ float gw=0.;vec4 gE=vec4(0.),gF=vec4(0.);float g0=0.;
+ for(int i=0;i<6;i++){if(float(i)>=mN)break;vec4 A=mA[i],B=mB[i];float w;float iv=mod(A.y,2.),op=floor(A.y/2.+.01);
   if(A.x<.5){vec2 a=vec2(B.x*asp,B.y),d=vec2(B.z*asp,B.w)-a;float t=dot(q2-a,d)/max(dot(d,d),1e-6);w=1.-smoothstep(0.,1.,t);}
   else if(A.x>1.5){w=dot(texture2D(mtex,uv),B);}
   else{float co=cos(A.w),si=sin(A.w);vec2 d=vec2(uv.x-B.x,uv.y-B.y);d=vec2(d.x*co+d.y*si,-d.x*si+d.y*co);float r=length(vec2(d.x/max(B.z,1e-4),d.y/max(B.w,1e-4)));w=1.-smoothstep(1.-max(A.z,.001),1.,r);}
-  if(A.y>.5)w=1.-w;
+  if(iv>.5)w=1.-w;
   vec2 R=mR[i];if(R.x>0.||R.y<1.)w*=smoothstep(R.x-.08,R.x+.02,rl)*(1.-smoothstep(R.y-.02,R.y+.08,rl));
-  e_+=w*mE[i].x;cn+=w*mE[i].y;hh_+=w*mE[i].z;ss+=w*mE[i].w;tp+=w*mF[i].x;tn+=w*mF[i].y;st_+=w*mF[i].z;cl+=w*mF[i].w;if(float(i)==mShow)mw=w;}
+  if(op<.5){e_+=gw*gE.x;cn+=gw*gE.y;hh_+=gw*gE.z;ss+=gw*gE.w;tp+=gw*gF.x;tn+=gw*gF.y;st_+=gw*gF.z;cl+=gw*gF.w;if(mShow>=g0&&mShow<float(i))mw=gw;gw=w;gE=mE[i];gF=mF[i];g0=float(i);}
+  else if(op<1.5)gw=max(gw,w);else if(op<2.5)gw*=1.-w;else gw*=w;}
+ e_+=gw*gE.x;cn+=gw*gE.y;hh_+=gw*gE.z;ss+=gw*gE.w;tp+=gw*gF.x;tn+=gw*gF.y;st_+=gw*gF.z;cl+=gw*gF.w;if(mShow>=g0&&mShow<mN)mw=gw;
  if(sharp!=0.||cl!=0.){vec3 n=(texture2D(t,uv+vec2(px.x,0.)).rgb+texture2D(t,uv-vec2(px.x,0.)).rgb+texture2D(t,uv+vec2(0.,px.y)).rgb+texture2D(t,uv-vec2(0.,px.y)).rgb)*.25;float sm_=1.;if(smask>0.){vec2 q=px*2.;vec3 gx=texture2D(t,uv+vec2(q.x,q.y*.5)).rgb+texture2D(t,uv+vec2(q.x,-q.y*.5)).rgb-texture2D(t,uv-vec2(q.x,q.y*.5)).rgb-texture2D(t,uv-vec2(q.x,-q.y*.5)).rgb,gy=texture2D(t,uv+vec2(q.x*.5,q.y)).rgb+texture2D(t,uv+vec2(-q.x*.5,q.y)).rgb-texture2D(t,uv-vec2(q.x*.5,q.y)).rgb-texture2D(t,uv-vec2(-q.x*.5,q.y)).rgb;float g=(abs(lum(gx))+abs(lum(gy)))*.5;sm_=smoothstep(smask*.25,smask*.25+.08,g);}c+=(raw-n)*sharp*1.6*sm_;
   vec2 r=px*9.;vec3 w=(texture2D(t,uv+r).rgb+texture2D(t,uv-r).rgb+texture2D(t,uv+vec2(r.x,-r.y)).rgb+texture2D(t,uv+vec2(-r.x,r.y)).rgb+texture2D(t,uv+vec2(r.x*1.4,0.)).rgb+texture2D(t,uv-vec2(r.x*1.4,0.)).rgb+texture2D(t,uv+vec2(0.,r.y*1.4)).rgb+texture2D(t,uv-vec2(0.,r.y*1.4)).rgb)*.125;float m=lum(raw);c+=(raw-w)*cl*.9*(1.-abs(m-.5)*1.4);}
  if(tex!=0.){vec2 r=px*3.;vec3 w=(texture2D(t,uv+r).rgb+texture2D(t,uv-r).rgb+texture2D(t,uv+vec2(r.x,-r.y)).rgb+texture2D(t,uv+vec2(-r.x,r.y)).rgb+texture2D(t,uv+vec2(r.x*1.4,0.)).rgb+texture2D(t,uv-vec2(r.x*1.4,0.)).rgb+texture2D(t,uv+vec2(0.,r.y*1.4)).rgb+texture2D(t,uv-vec2(0.,r.y*1.4)).rgb)*.125;float m=lum(raw);c+=(raw-w)*tex*(tex>0.?1.6:1.)*(1.-abs(m-.5)*1.2);}
@@ -99,7 +102,7 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
         gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,b);gl.activeTexture(gl.TEXTURE0);}
       const pc=s.pc;f('pcOn',pc?1:0);f('pcVis',pc&&L.pcVis?1:0);if(pc){f('pcH',pc.h);f('pcS',pc.s);f('pcR',pc.r||30);gl.uniform3f(U('pcD'),(pc.dh||0)/100,(pc.ds||0)/100,(pc.dl||0)/100);}const mk=(s.mk||[]).slice(0,6),n=mk.length;f('mN',n);f('mShow',L.mkShow&&L.mkSel!=null&&L.mkSel<n&&!bypass&&canvas.id==='view'?L.mkSel:-1);f('asp',canvas.width/canvas.height);
       if(n){const A=[],B=[],E=[],F=[],R=[];for(let i=0;i<6;i++){const m=mk[i];if(!m){A.push(0,0,0,0);B.push(0,0,0,0);E.push(0,0,0,0);F.push(0,0,0,0);R.push(0,1);continue;}const a=m.a||{};
-        A.push(m.type==='brush'?2:m.type==='radial'?1:0,m.inv?1:0,(m.feather==null?50:m.feather)/100,(m.rot||0)*Math.PI/180);B.push(...(m.type==='brush'?[0,1,2,3].map(c=>c===(m.ch||0)?1:0):m.type==='radial'?[m.cx,m.cy,m.rx,m.ry]:[m.x0,m.y0,m.x1,m.y1]));
+        A.push(m.type==='brush'?2:m.type==='radial'?1:0,(m.inv?1:0)+2*(i>0?({add:1,sub:2,and:3})[m.op]||0:0),(m.feather==null?50:m.feather)/100,(m.rot||0)*Math.PI/180);B.push(...(m.type==='brush'?[0,1,2,3].map(c=>c===(m.ch||0)?1:0):m.type==='radial'?[m.cx,m.cy,m.rx,m.ry]:[m.x0,m.y0,m.x1,m.y1]));
         E.push((a.exp||0)/100,(a.con||0)/100,(a.hi||0)/100,(a.sh||0)/100);F.push((a.temp||0)/100,(a.tint||0)/100,(a.sat||0)/100,(a.clar||0)/100);R.push(m.rg?m.rg[0]/100:0,m.rg?m.rg[1]/100:1);}
         gl.uniform4fv(U('mA[0]'),A);gl.uniform4fv(U('mB[0]'),B);gl.uniform4fv(U('mE[0]'),E);gl.uniform4fv(U('mF[0]'),F);gl.uniform2fv(U('mR[0]'),R);
         const bk=window.brushKey?brushKey(mk):'';if(bk&&bk!==mtKey){mtKey=bk;const bc=brushCompose(mk);gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bc);gl.activeTexture(gl.TEXTURE0);}}
@@ -386,19 +389,19 @@ window.__lr.auto=auto;
   const list=()=>{const p=cur();return p&&p.s.mk||[];};
   const selM=()=>{const m=list();return L.mkSel!=null&&m[L.mkSel]||null;};
   function idxOf(a){const n=list().length;const i=a.index!=null?(+a.index)-(a.index>0&&a.oneBased?1:0):L.mkSel;if(i==null||!(i>=0&&i<n))throw new Error(n?'沒有這個遮罩（目前有 '+n+' 個，從 0 開始數）':'還沒有遮罩，先用 mask.add 加一個');return i;}
-  function setProps(m,a){for(const k of['x0','y0','x1','y1','cx','cy','rx','ry'])if(a[k]!=null)m[k]=clamp(+a[k],-1,2);for(const k of['rx','ry'])if(a[k]!=null)m[k]=clamp(+a[k],.01,2);
+  function setProps(m,a){if(a.op!=null){if(['add','sub','and'].includes(a.op))m.op=a.op;else delete m.op;}for(const k of['x0','y0','x1','y1','cx','cy','rx','ry'])if(a[k]!=null)m[k]=clamp(+a[k],-1,2);for(const k of['rx','ry'])if(a[k]!=null)m[k]=clamp(+a[k],.01,2);
     if(a.feather!=null)m.feather=clamp(+a.feather,0,100);if(a.rotate!=null)m.rot=((+a.rotate%360)+360)%360;if(a.invert!=null)m.inv=!!a.invert;if(a.name)m.name=String(a.name).slice(0,20);
     if(a.range){const r=Array.isArray(a.range)?a.range:[a.range.lo,a.range.hi];m.rg=[clamp(+r[0]||0,0,100),clamp(r[1]==null?100:+r[1],0,100)];if(m.rg[0]===0&&m.rg[1]===100)m.rg=null;}
     for(const[k,,mn,mx]of MKA)if(a[k]!=null)m.a[k]=clamp(Math.round(+a[k]),mn,mx);}
   reg('mask.add','加一個局部調整（遮罩），只調照片的某一塊：漸層＝從一邊慢慢變淡（天空、地面），放射＝圓形／橢圓（臉、主角、打光）',
-    'type（linear 漸層、radial 放射）, 漸層：x0,y0（效果最強那邊）x1,y1（效果消失那邊），放射：cx,cy（中心）rx,ry（半徑，都是 0-1 照片比例）, feather（放射邊緣柔和 0-100）, rotate（放射角度）, invert（true＝反過來，改外面）, range（[最暗,最亮] 0-100，只影響這段亮度，例如 [60,100] 只改亮的天空）, exp, con, hi, sh, temp, tint, sat, clar（這塊的調整，同右邊滑桿）',a=>{
+    'type（linear 漸層、radial 放射）, 漸層：x0,y0（效果最強那邊）x1,y1（效果消失那邊），放射：cx,cy（中心）rx,ry（半徑，都是 0-1 照片比例）, feather（放射邊緣柔和 0-100）, rotate（放射角度）, invert（true＝反過來，改外面）, op（第 2 個以後：new 獨立／add 加到上一個／sub 從上一個扣掉／and 跟上一個重疊，組合時用上一個的調整）, range（[最暗,最亮] 0-100，只影響這段亮度，例如 [60,100] 只改亮的天空）, exp, con, hi, sh, temp, tint, sat, clar（這塊的調整，同右邊滑桿）',a=>{
     const p=need();const t=/brush|筆|刷/.test(a.type||'')?'brush':/rad|圓|放射/.test(a.type||'')?'radial':'linear';const mk=p.s.mk?p.s.mk.slice():[];if(mk.length>=MAXM)throw new Error('最多 '+MAXM+' 個遮罩');
     let m;if(t==='brush'){const used=mk.filter(x=>x.type==='brush').map(x=>x.ch);const ch=[0,1,2,3].find(c=>!used.includes(c));if(ch==null)throw new Error('筆刷遮罩最多 4 個');m={type:t,ch,data:null,inv:false,a:{}};if(a.strokes)setTimeout(()=>brushStrokes(m,a.strokes));}
     else m=t==='radial'?{type:t,cx:.5,cy:.5,rx:.28,ry:.34,feather:50,rot:0,inv:false,a:{}}:{type:t,x0:.5,y0:0,x1:.5,y1:.55,inv:false,a:{}};
     setProps(m,a);m.name=m.name||TN[t]+' '+(mk.filter(x=>x.type===t).length+1);mk.push(m);p.s.mk=mk;L.mkSel=mk.length-1;setTimeout(buildMk);});
   reg('mask.set','修改一個遮罩（沒寫到的不變）','index（第幾個，從 0 開始；不給＝目前選的）, 其他同 mask.add',a=>{const p=need(),i=idxOf(a);const mk=p.s.mk.map(x=>({...x,a:{...x.a}}));setProps(mk[i],a);p.s.mk=mk;L.mkSel=i;setTimeout(buildMk);});
   reg('mask.delete','刪掉一個遮罩','index（不給＝目前選的）, all（true＝全部刪掉）',a=>{const p=need();if(a.all){p.s.mk=null;L.mkSel=null;}else{const i=idxOf(a);const mk=p.s.mk.slice();mk.splice(i,1);p.s.mk=mk.length?mk:null;L.mkSel=mk.length?Math.min(i,mk.length-1):null;}setTimeout(buildMk);});
-  reg('mask.list','列出這張照片的遮罩','無',()=>list().map((m,i)=>({index:i,name:m.name,type:m.type,invert:!!m.inv,range:m.rg,adjust:m.a})));
+  reg('mask.list','列出這張照片的遮罩','無',()=>list().map((m,i)=>({index:i,name:m.name,type:m.type,invert:!!m.inv,op:i?m.op||'new':'new',range:m.rg,adjust:m.a})));
 
   /* 面板 */
   const P=$('#panel'),h=el('h4','','局部調整（遮罩）'),box=el('div','mkBox');box.id='mkBox';
@@ -406,10 +409,12 @@ window.__lr.auto=auto;
   function buildMk(){Object.keys(ctl).filter(k=>k.startsWith('_k')).forEach(k=>delete ctl[k]);box.textContent='';const p=cur(),mk=list();if(L.mkSel!=null&&!mk[L.mkSel])L.mkSel=mk.length?mk.length-1:null;
     const add=el('div','mkAdd');[['linear','＋ 漸層','從一邊慢慢變淡：天空壓暗、地面提亮（M）'],['radial','＋ 放射','圓形／橢圓：臉提亮、主角打光、四周壓暗（Shift+M）'],['brush','＋ 筆刷','用筆刷塗要改的地方：衣服、天空邊緣、某個物件（K）']].forEach(([t,lab,tip])=>{const b=el('button','',lab);b.title=tip;b.dataset.t=t;b.classList.toggle('on',L.mkNew===t);b.onclick=()=>t==='brush'?addBrush():newMode(t);add.append(b);});box.append(add);
     if(!mk.length){box.append(el('p','hint','按「＋ 漸層」或「＋ 放射」，再在照片上拖一下（只點一下會放在預設位置），然後用下面的滑桿調那一塊。沒有自動選主體／天空（那要 AI 模型），範圍要自己拉。'));updOv();return;}
-    const chips=el('div','mkChips');mk.forEach((m,i)=>{const c=el('button','mkChip'+(i===L.mkSel?' on':''),m.name);c.onclick=()=>{L.mkSel=i;buildMk();render();};const x=el('span','x','✕');x.title='刪掉這個遮罩';x.onclick=e=>{e.stopPropagation();act('mask.delete',{index:i});};c.append(x);chips.append(c);});box.append(chips);
+    const chips=el('div','mkChips');mk.forEach((m,i)=>{const c=el('button','mkChip'+(i===L.mkSel?' on':''),(i&&m.op?({add:'＋ ',sub:'－ ',and:'∩ '})[m.op]:'')+m.name);c.onclick=()=>{L.mkSel=i;buildMk();render();};const x=el('span','x','✕');x.title='刪掉這個遮罩';x.onclick=e=>{e.stopPropagation();act('mask.delete',{index:i});};c.append(x);chips.append(c);});box.append(chips);
     const m=selM();if(!m){updOv();return;}
     const opt=el('div','srow mkOpt');const ck=(lab,get,set)=>{const lb=el('label','chk'),c=el('input');c.type='checkbox';c.checked=get();c.onchange=()=>set(c.checked);lb.append(c,' '+lab);return lb;};
     opt.append(el('label','',''),ck('反轉（改外面）',()=>!!m.inv,v=>act('mask.set',{invert:v})),ck('顯示範圍',()=>L.mkShow,v=>{L.mkShow=v;render();}));box.append(opt);
+    if(L.mkSel>0){const os=el('select');os.id='mkOp';[['','獨立（用自己的調整）'],['add','加到上一個（範圍變大）'],['sub','從上一個扣掉'],['and','跟上一個重疊的地方']].forEach(([v,t])=>os.append(new Option(t,v)));os.value=m.op||'';os.onchange=()=>{os.blur();act('mask.set',{op:os.value||'new'});};
+      const r=el('div','srow');r.append(el('label','','組合'),os);box.append(r);if(m.op)box.append(el('p','hint','這一塊只用來改上一個遮罩的範圍（用上一個的調整），自己的滑桿不作用。例：天空遮罩＋筆刷「扣掉」把大樓擦掉。'));}
     const S=(key,lab,mn,mx,get,set)=>{const sl=slider(lab,mn,mx,()=>{const q=selM();return q?get(q):0;},v=>{const q=selM();if(q)set(q,v);});ctl['_k'+key]=sl;box.append(sl.r);return sl;};
     if(m.type==='brush'){const bs=el('div','srow');const sz=(lab,k,mn,mx)=>{const sl=slider(lab,mn,mx,()=>L.brush[k],v=>{L.brush[k]=v;});ctl['_kb'+k]=sl;box.append(sl.r);};sz('筆刷大小','size',1,40);sz('柔和度','soft',0,100);sz('流量','flow',5,100);
       const er=el('div','srow');er.append(el('label','',''),ck('擦除（或按住 Alt）',()=>L.brush.erase,v=>{L.brush.erase=v;}));box.append(er);box.append(el('p','hint','在照片上塗；[ ] 改大小。塗好用下面滑桿調這一塊。'));}
