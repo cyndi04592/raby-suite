@@ -2901,3 +2901,48 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     q('.cok').onclick=()=>{toast('計算中…');setTimeout(()=>{try{const r=contentScale(l,{w:+cw.value,h:+ch.value,fill:pan._fill&&+cw.value===S.doc.w&&+ch.value===S.doc.h,protect:q('.cp').value});close();toast(`已改成 ${r.to[0]}×${r.to[1]}`);}catch(e){toast(e.message);}},30);};}
   window.contentScaleUI=ui;
 })();
+/* v166 配合顏色（像 Photoshop 的「符合顏色」做法）：智慧型濾鏡 mcol，把這層的顏色、明暗分布調成跟另一層一樣（Lab 空間的平均值＋標準差對齊）。
+   p.src＝參考圖層 id（空白＝不用參考，只去掉偏色），lum 明暗、ci 顏色濃度、fade 淡化、neut 去偏色。合成照片時讓兩張色調一致。 */
+(function(){
+  const LIN=new Float32Array(256);for(let i=0;i<256;i++){const c=i/255;LIN[i]=c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4);}
+  const toS=v=>{v=v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055;return v<0?0:v>1?255:v*255+.5;};
+  const fL=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,iL=t=>{const c=t*t*t;return c>.008856?c:(t-16/116)/7.787;};
+  function lab(r,g,b,o){r=LIN[r];g=LIN[g];b=LIN[b];const x=fL((.4124*r+.3576*g+.1805*b)/.95047),y=fL(.2126*r+.7152*g+.0722*b),z=fL((.0193*r+.1192*g+.9505*b)/1.08883);o[0]=116*y-16;o[1]=500*(x-y);o[2]=200*(y-z);}
+  function rgb(L,a,b,o){const y=(L+16)/116,x=y+a/500,z=y-b/200,X=iL(x)*.95047,Y=iL(y),Z=iL(z)*1.08883;o[0]=toS(3.2406*X-1.5372*Y-.4986*Z);o[1]=toS(-.9689*X+1.8758*Y+.0415*Z);o[2]=toS(.0557*X-.204*Y+1.057*Z);}
+  const SC=new WeakMap();
+  function stats(cv){if(SC.has(cv))return SC.get(cv);const s=Math.min(1,Math.sqrt(250000/(cv.width*cv.height))),w=Math.max(1,Math.round(cv.width*s)),h=Math.max(1,Math.round(cv.height*s)),c=mk(w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(cv,0,0,w,h);
+    const d=x.getImageData(0,0,w,h).data,o=[0,0,0],S1=[0,0,0],S2=[0,0,0];let n=0;for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;lab(d[i],d[i+1],d[i+2],o);for(let k=0;k<3;k++){S1[k]+=o[k];S2[k]+=o[k]*o[k];}n++;}
+    const r=n?{m:S1.map(v=>v/n),s:S2.map((v,k)=>Math.sqrt(Math.max(1e-6,v/n-(S1[k]/n)**2)))}:null;SC.set(cv,r);return r;}
+  function refCv(id){const l=id&&S.layers.find(x=>String(x.id)===String(id));return l&&l.bmp?l.bmp:null;}
+  function match(src,p){const W=src.width,H=src.height,c=mk(W,H),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0);const id=x.getImageData(0,0,W,H),A=id.data;
+    const s0=stats(src),rc=refCv(p.src),s1=rc?stats(rc):null;if(!s0)return c;
+    const lum=(p.lum!=null?p.lum:100)/100,ci=(p.ci!=null?p.ci:100)/100,fade=(p.fade||0)/100,neut=!!p.neut||!s1;
+    const cl=v=>Math.max(.4,Math.min(2.5,v));
+    // 目標：L 的平均和範圍照參考（乘 lum），a、b 的平均照參考（去偏色＝往 0 拉），範圍照參考；ci 乘上顏色濃度
+    const mL=s1?s1.m[0]:s0.m[0],kL=s1?cl(s1.s[0]/s0.s[0]):1,ma=s1?s1.m[1]:s0.m[1],mb=s1?s1.m[2]:s0.m[2],ka=s1?cl(s1.s[1]/s0.s[1]):1,kb=s1?cl(s1.s[2]/s0.s[2]):1;
+    const tmL=s0.m[0]+(mL-s0.m[0])*lum,tkL=1+(kL-1)*Math.min(1,lum),tma=neut&&!s1?0:ma*(neut?.25:1),tmb=neut&&!s1?0:mb*(neut?.25:1);
+    const o=[0,0,0],q=[0,0,0];
+    for(let i=0;i<A.length;i+=4){if(!A[i+3])continue;lab(A[i],A[i+1],A[i+2],o);
+      const L=Math.max(0,Math.min(100,tmL+(o[0]-s0.m[0])*tkL)),a=(tma+(o[1]-s0.m[1])*ka)*ci,b=(tmb+(o[2]-s0.m[2])*kb)*ci;rgb(L,a,b,q);
+      if(fade){A[i]=q[0]+(A[i]-q[0])*fade;A[i+1]=q[1]+(A[i+1]-q[1])*fade;A[i+2]=q[2]+(A[i+2]-q[2])*fade;}else{A[i]=q[0];A[i+1]=q[1];A[i+2]=q[2];}}
+    x.putImageData(id,0,0);return c;}
+  const P=[['lum','明暗跟參考（%）',0,200,100],['ci','顏色濃度（%）',0,200,100],['fade','淡化（保留原本 %）',0,100,0],['neut','去掉偏色','chk',false]];
+  const srcRow=['src','參考哪一層','sel',''];Object.defineProperty(srcRow,4,{get(){const me=S.sel;return[['','（不用參考，只去偏色）'],...S.layers.filter(l=>l.bmp&&l.id!==me&&l.type!=='adjust'&&l.type!=='group').map(l=>[String(l.id),l.name||('圖層 '+l.id)])];}});
+  FILTERS.mcol={n:'配合顏色（跟另一張照片色調一致）',g:'光線',p:[srcRow,...P]};
+  const PV=4e6,_rf=runFilter;
+  runFilter=function(src,k,p,res){if(k!=='mcol')return _rf.apply(this,arguments);const W=src.width,H=src.height;
+    if(typeof fdlg!=='undefined'&&fdlg&&W*H>PV){const s=Math.sqrt(PV/(W*H)),w=Math.max(1,Math.round(W*s)),h=Math.max(1,Math.round(H*s)),c=mk(w,h),x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);
+      const r=match(c,p),u=mk(W,H),uc=u.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(r,0,0,W,H);u.__lowres=1;return u;}
+    return match(src,p);};
+  // 參考圖層改了內容（bmp 換新）時，fCache 的 key 要跟著變：參數裡多帶參考圖的代號
+  const _flt=filtered;filtered=function(l){if(l.sf&&l.sf.some(f=>f.k==='mcol')){const t=l.sf.filter(f=>f.k==='mcol').map(f=>{const c=refCv(f.p.src);return c?cvId(c):0;}).join();if(l._mcTok!==t){l._mcTok=t;fCache.delete(l.bmp);}}return _flt.apply(this,arguments);};
+  const _fd=filterDialog;
+  filterDialog=function(l,i){_fd.apply(this,arguments);const d=document.getElementById('fDlg');if(!d||!l.sf[i]||l.sf[i].k!=='mcol')return;
+    const note=el('div','','選一層當標準（例如背景照片），這層的明暗和顏色會跟它一致。合成時去背的人物、商品最好用。');note.style.cssText='color:var(--mut,#999);font-size:11px;margin-top:4px';d.querySelector('.btns').before(note);
+    d.querySelectorAll('.btns button').forEach(b=>{const f0=b.onclick;b.onclick=function(){const r=f0.apply(this,arguments);try{fCache.delete(l.bmp);}catch(e){}dirty();return r;};});};
+  window.__psMatch={match,stats};
+  reg('image.matchColor','配合顏色：把這層的顏色明暗調成跟另一層一樣（智慧型濾鏡，可再改）','layer（要改的層）, ref（參考的層 id；不給＝只去偏色）, luminance（0-200，預設 100）, intensity（0-200）, fade（0-100）, neutralize（true／false）',a=>{
+    if(a.layer!=null)S.sel=cmdLayer(a).id;if(a.ref!=null&&!S.layers.some(l=>String(l.id)===String(a.ref)&&l.bmp))throw new Error('找不到參考圖層（要是圖片圖層）');
+    const r=filterAdd('mcol',{src:a.ref!=null?String(a.ref):'',lum:a.luminance!=null?+a.luminance:100,ci:a.intensity!=null?+a.intensity:100,fade:+a.fade||0,neut:!!a.neutralize},{noSel:!!a.noSel});if(!r)throw new Error('這層不能加濾鏡');
+    S._lbl='配合顏色';return r.i;});
+})();
