@@ -1848,7 +1848,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   function pickRef(c){const end=x=>x.start+x.dur;let best=null,bs=-1;for(const o of P.clips){if(o===c||o.track===c.track||!hasAudio(o)||o.nest)continue;const ov=Math.min(end(o),end(c))-Math.max(o.start,c.start),s=ov>0?ov:-Math.abs(o.start-c.start)/1000;if(s>bs){bs=s;best=o;}}return best;}
   async function syncAudio(c,ref){if(!hasAudio(c))throw new Error('選的片段沒有聲音');ref=ref||pickRef(c);if(!ref)throw new Error('找不到另一條軌道上有聲音的片段可以對齊（要放在不同軌道）');if(!hasAudio(ref))throw new Error('參考的片段沒有聲音');
     if((c.speed||1)!==1||(ref.speed||1)!==1)throw new Error('有改過速度的片段不能用聲音對齊，先把速度改回 1×');
-    if(typeof trackLocked==='function'&&trackLocked(c.track))throw new Error('這條軌道鎖住了');
+    if(typeof trackLocked==='function'&&trackLocked(c))throw new Error('這條軌道鎖住了');
     const ma=mediaOf(ref),mb=mediaOf(c),[A,B]=await Promise.all([decodeAudioOf(ma),decodeAudioOf(mb)]);if(!A||!B)throw new Error('讀不到聲音（檔案太大或格式不支援）');
     const a0=ref.in||0,a1=Math.min(A.duration,a0+Math.min(ref.dur,300)),oa=onset(A,a0,a1),ob=onset(B,0,Math.min(B.duration,1500));if(!oa||!ob)throw new Error('聲音太短（至少要 1 秒）');
     const r=xcorr(oa,ob);if(r.ratio<1.25||r.score<.08)throw new Error('找不到兩段相同的聲音（要錄到同一段聲音，例如拍手、講話）');
@@ -2242,4 +2242,55 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);let b=d.querySelector('.revTag');
       if(c&&c.rev){if(!b){b=el('span','revTag','◀◀');b.title='倒著播放';b.style.cssText='position:absolute;right:4px;top:2px;font-size:10px;padding:0 4px;border-radius:6px;background:#0008;color:#ffd166;pointer-events:none;z-index:3';d.append(b);}}else if(b)b.remove();});return r;};
   reg('clip.reverse','片段倒著播放（畫面＋聲音）','clip, on（true／false，不給＝切換）',a=>{const c=cmdClip(a);return setRev(c,a.on);});
+})();
+/* v198 分割畫面版型（像剪映的分屏、Final Cut 的畫中畫做法，自己寫）：播放頭上不同影片軌的影片／圖片，照版型排好。
+   每格＝填滿（cover）＋裁切（cropL/R/T/B 從素材兩邊對稱切掉）＋位置；所以之後一樣可以用「畫面」段落微調。
+   版型：lr 左右、tb 上下、col3 三欄、row3 三列、grid4 四格、big1 左大右二、pip 子母畫面（主畫面滿版，其他縮小放角落、圓角白框）、reset 回滿版。
+   影片 1（最下面的軌道）是第 1 格，往上依序。gap＝格子之間的空隙（畫面短邊 %，空隙露出黑底）。 */
+(function(){
+  const LAY={lr:['左右兩格',2],tb:['上下兩格',2],col3:['三欄',3],row3:['三列',3],grid4:['四格',4],big1:['左大右二',3],pip:['子母畫面',2],reset:['回到滿版',1]};
+  function cells(k,n,W,H,g){const G=g*Math.min(W,H)/100,r=(x,y,w,h)=>({x:x+G/2,y:y+G/2,w:Math.max(8,w-G),h:Math.max(8,h-G)}),C=[];
+    if(k==='lr')for(let i=0;i<2;i++)C.push(r(i*W/2,0,W/2,H));
+    else if(k==='tb')for(let i=0;i<2;i++)C.push(r(0,i*H/2,W,H/2));
+    else if(k==='col3')for(let i=0;i<3;i++)C.push(r(i*W/3,0,W/3,H));
+    else if(k==='row3')for(let i=0;i<3;i++)C.push(r(0,i*H/3,W,H/3));
+    else if(k==='grid4')for(let i=0;i<4;i++)C.push(r((i%2)*W/2,(i>>1)*H/2,W/2,H/2));
+    else if(k==='big1'){if(W>=H){C.push(r(0,0,W*2/3,H),r(W*2/3,0,W/3,H/2),r(W*2/3,H/2,W/3,H/2));}else{C.push(r(0,0,W,H*2/3),r(0,H*2/3,W/2,H/3),r(W/2,H*2/3,W/2,H/3));}}
+    return C;}
+  const visual=c=>c.kind!=='text'&&c.kind!=='nest'&&!c.nest&&kindOf(c)==='v'&&!(window.isAdjClip&&isAdjClip(c))&&mediaOf(c)&&mediaOf(c).kind!=='audio';
+  function pick(t){const out=[];for(let i=TRACKS.length-1;i>=0;i--){const tk=TRACKS[i];if(tk.kind!=='v'||tk.hide)continue;const c=P.clips.find(c=>c.track===tk.id&&visual(c)&&c.start<=t+1e-3&&c.start+c.dur>t+1e-3);if(c)out.push(c);}return out;}
+  function fitCell(c,cell,W,H){const m=mediaOf(c),sw=m.w||W,sh=m.h||H,base=Math.max(W/sw,H/sh),s=Math.max(cell.w/sw,cell.h/sh);
+    c.fit='cover';c.scale=R(s/base*1000)/1000;const fw=cell.w/(sw*s),fh=cell.h/(sh*s);c.cropL=c.cropR=R((1-fw)/2*100);c.cropT=c.cropB=R((1-fh)/2*100);
+    c.x=R((cell.x+cell.w/2-W/2)/W*100);c.y=R((cell.y+cell.h/2-H/2)/H*100);c.rot=0;c.mask='none';c.border=0;c.kf=undefined;}
+  function full(c){c.fit='cover';c.scale=1;c.x=0;c.y=0;c.cropL=c.cropR=c.cropT=c.cropB=0;c.rot=0;c.mask='none';c.border=0;}
+  function apply(k,o){o=o||{};if(!LAY[k])throw new Error('沒有這個版型：'+k);const t=o.at!=null?+o.at:P.t;let L=o.clips?o.clips.map(id=>P.clips.find(c=>c.id===id)).filter(Boolean):pick(t);
+    if(!L.length)throw new Error('播放頭上沒有影片或圖片（版型要用不同影片軌上、同時出現的片段）');
+    const lock=L.filter(c=>trackLocked(c));if(lock.length)throw new Error('有片段的軌道鎖住了');
+    const W=P.w,H=P.h,g=o.gap==null?0:clamp(+o.gap,0,10),need=LAY[k][1];let msg='';
+    if(k==='reset')L.forEach(full);
+    else if(k==='pip'){if(L.length<2)throw new Error('子母畫面要兩段以上：主畫面放影片 1，小畫面放上面的軌道');full(L[0]);
+      const pos=o.corner||'br',sz=clamp(o.size==null?32:+o.size,10,60)/100,M=Math.min(W,H)*.04;
+      L.slice(1,5).forEach((c,i)=>{const m=mediaOf(c),sw=m.w||W,sh=m.h||H,base=Math.max(W/sw,H/sh),w=W*sz,s=w/sw,h=sh*s,cs=['br','bl','tr','tl'],cn=i===0?pos:cs.filter(q=>q!==pos)[i-1]||'tl';
+        const cx=cn[1]==='r'?W-M-w/2:M+w/2,cy=cn[0]==='b'?H-M-h/2:M+h/2;c.fit='cover';c.scale=R(s/base*1000)/1000;c.cropL=c.cropR=c.cropT=c.cropB=0;c.x=R((cx-W/2)/W*100);c.y=R((cy-H/2)/H*100);c.rot=0;c.mask='round';c.radius=10;c.border=4;c.borderColor='#ffffff';c.kf=undefined;});
+      if(L.length>5)msg='只排前 5 段';}
+    else{const C=cells(k,need,W,H,g);L.slice(0,need).forEach((c,i)=>fitCell(c,C[i],W,H));if(L.length<need)msg=`這個版型有 ${need} 格，只找到 ${L.length} 段，空的格子是黑的`;else if(L.length>need)msg=`只排了下面 ${need} 條軌道的片段，上面的沒動`;}
+    commit();if(typeof buildProps==='function')buildProps();if(msg)toast(msg);return{layout:k,clips:L.slice(0,k==='pip'?5:k==='reset'?L.length:need).map(c=>c.id),note:msg||undefined};}
+  window.prSplit={apply,LAY};
+  reg('layout.split','分割畫面版型：播放頭上不同影片軌的片段排成左右、上下、四格、子母畫面','layout（lr 左右、tb 上下、col3 三欄、row3 三列、grid4 四格、big1 左大右二、pip 子母畫面、reset 回滿版）, gap（格子空隙，畫面短邊 %，0-10）, corner（子母畫面小畫面位置 br/bl/tr/tl）, size（小畫面寬度 %）, clips（指定片段 id 陣列，第一個＝第 1 格）, at（時間，不給＝播放頭）',a=>apply(a.layout||'lr',a));
+  /* 時間軸按鈕＋小面板 */
+  const ref=document.getElementById('bMulti')||document.getElementById('bDup');
+  if(ref){const b=document.createElement('button');b.id='bSplitLay';b.textContent='分割畫面';b.title='把播放頭上不同軌道的影片排成左右、上下、四格或子母畫面';ref.after(b);
+    b.onclick=e=>{e.stopPropagation();let pan=document.querySelector('.slPan');if(pan){pan.remove();return;}pan=el('div','slPan');
+      pan.style.cssText='position:fixed;z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:14px;padding:10px;box-shadow:0 10px 30px #0008;display:grid;grid-template-columns:repeat(4,72px);gap:8px';
+      const r=b.getBoundingClientRect();pan.style.left=Math.max(8,Math.min(innerWidth-340,r.left))+'px';pan.style.bottom=(innerHeight-r.top+6)+'px';
+      const gapI=el('input');gapI.type='range';gapI.min=0;gapI.max=6;gapI.step=.5;gapI.value=localStorage.getItem('raby_pr_splitgap')||0;
+      Object.keys(LAY).forEach(k=>{const bt=el('button');bt.title=LAY[k][0];bt.style.cssText='display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;font-size:11px';
+        const cv=el('canvas');cv.width=56;cv.height=36;const x=cv.getContext('2d');x.fillStyle='#111';x.fillRect(0,0,56,36);const cols=['#4aa3ff','#ff6aa2','#ffd24a','#6ee08a'];
+        if(k==='pip'){x.fillStyle=cols[0];x.fillRect(0,0,56,36);x.fillStyle=cols[1];x.strokeStyle='#fff';x.beginPath();x.roundRect(34,21,18,12,2);x.fill();x.stroke();}
+        else if(k==='reset'){x.fillStyle=cols[0];x.fillRect(0,0,56,36);}
+        else cells(k,LAY[k][1],56,36,6).forEach((q,i)=>{x.fillStyle=cols[i];x.fillRect(q.x,q.y,q.w,q.h);});
+        bt.append(cv,el('span','',LAY[k][0]));bt.onclick=()=>{localStorage.setItem('raby_pr_splitgap',gapI.value);try{apply(k,{gap:+gapI.value});pan.remove();}catch(err){toast(err.message);}};pan.append(bt);});
+      const row=el('label');row.style.cssText='grid-column:1/5;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut,#aaa)';row.append('格子空隙',gapI);pan.append(row);
+      const tip=el('div','','影片 1（最下面）＝第 1 格，往上依序。要先把影片放在不同影片軌、同一個時間。');tip.style.cssText='grid-column:1/5;font-size:11px;color:var(--mut,#999);max-width:300px;white-space:normal';pan.append(tip);
+      document.body.append(pan);setTimeout(()=>document.addEventListener('pointerdown',function f(ev){if(!pan.contains(ev.target)&&ev.target!==b){pan.remove();document.removeEventListener('pointerdown',f,true);}},true),0);};}
 })();
