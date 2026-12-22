@@ -1324,7 +1324,7 @@ reg('audio.normalize','音量統一：把聲音片段調到差不多一樣大聲
 (function(){
   const nm=c=>c.kind==='text'?(c.text||'字幕'):c.kind==='nest'?(c.name||'巢狀'):((mediaOf(c)||{}).name||'片段');
   const KEYS=[[c=>c.text,'改字'],[c=>[c.start,c.track],'移動'],[c=>[c.in,c.dur,c.speed,c.trimL,c.trimR],'剪輯長度'],[c=>JSON.stringify(c.kf||null),'關鍵影格'],[c=>[c.x,c.y,c.scale,c.rot,c.fit,c.cropL,c.cropR,c.cropT,c.cropB],'位置大小'],
-    [c=>[c.vol,c.mute,JSON.stringify(c.vk||null),JSON.stringify(c.duck||null),c.dlg,c.fadeIn,c.fadeOut],'聲音'],[c=>[c.br,c.ct,c.sa,c.tp,c.tn,c.hi,c.sh,JSON.stringify(c.lut||null),JSON.stringify(c.f||null)],'調色'],[c=>[c.inT,c.outT,c.tr,c.trD],'轉場'],[c=>JSON.stringify(c),'修改']];
+    [c=>[c.vol,c.mute,JSON.stringify(c.vk||null),JSON.stringify(c.duck||null),c.dlg,c.fadeIn,c.fadeOut],'聲音'],[c=>[c.br,c.ct,c.sa,c.tp,c.tn,c.hi,c.sh,JSON.stringify(c.lut||null),JSON.stringify(c.f||null),JSON.stringify(c.hsl||null)],'調色'],[c=>[c.inT,c.outT,c.tr,c.trD],'轉場'],[c=>JSON.stringify(c),'修改']];
   function label(a,b){if(!a)return'開始';let t=window.rabyHist?rabyHist.diff(a.clips,b.clips,c=>c.id,nm,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h)return'改畫面比例';if(JSON.stringify(a.tracks)!==JSON.stringify(b.tracks))return'改軌道';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
@@ -2436,4 +2436,41 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     row.append(el('span','hint','標籤'));LABS.forEach(([v,n])=>{const b=el('button');b.title=n;b.style.cssText=`width:18px;height:18px;min-width:0;padding:0;border-radius:50%;background:${v||'transparent'};border:${(c.lab||'')===v?'2px solid var(--tx)':'1px solid var(--line)'}`;if(!v)b.textContent='×';b.onclick=()=>{try{CMDS['clip.label'].run({color:v});}catch(e){toast(e.message);}};row.append(b);});
     const first=box.querySelector('.psec')||box.firstElementChild;if(first&&first.parentNode)first.parentNode.insertBefore(row,first);else box.append(row);};
   window.prGuides={G,draw,setG};
+})();
+/* v228 HSL 只調某個顏色（像調色面板的 HSL 次要調整、剪映的 HSL）：c.hsl={red:[色相,飽和,明亮],...}（-100～100），做成 33 格 3D LUT 用 rabyLut.apply（WebGL） */
+(function(){
+  const COLS=[['red','紅',0,'#e5484d'],['orange','橙',30,'#f28c28'],['yellow','黃',60,'#f5d90a'],['green','綠',120,'#30a46c'],['aqua','青',180,'#12a5b8'],['blue','藍',230,'#3e63dd'],['purple','紫',275,'#8e4ec6'],['magenta','洋紅',320,'#d6409f']];
+  const PRE={sky:['天空更藍',{aqua:[8,25,-10],blue:[-5,30,-15]}],skin:['膚色自然（不黃不紅）',{red:[6,-12,4],orange:[-4,-15,6],yellow:[-8,-20,0]}],teal:['電影青橙',{green:[30,-35,-15],aqua:[5,10,-10],blue:[-8,10,-10],orange:[-3,15,0]}],autumn:['秋天暖色',{green:[-25,-10,0],yellow:[-12,20,0],orange:[0,20,0]}],food:['食物更可口',{red:[0,15,0],orange:[0,20,4],yellow:[-5,15,5],green:[5,10,0]}],mute:['低飽和質感',{red:[0,-30,0],orange:[0,-15,0],yellow:[0,-40,0],green:[0,-45,0],aqua:[0,-40,0],blue:[0,-35,0],purple:[0,-50,0],magenta:[0,-50,0]}]};
+  const N=33,CACHE=new Map();
+  function rgb2hsl(r,g,b){const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2;let h=0,s=0;if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;}return[h,s,l];}
+  function hsl2rgb(h,s,l){h=((h%360)+360)%360/360;if(s<=0)return[l,l,l];const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q,f=t=>{t<0&&(t+=1);t>1&&(t-=1);return t<1/6?p+(q-p)*6*t:t<.5?q:t<2/3?p+(q-p)*(2/3-t)*6:p;};return[f(h+1/3),f(h),f(h-1/3)];}
+  function weights(h){const w=new Array(8).fill(0);for(let i=0;i<8;i++){const a=COLS[i][2],b=COLS[(i+1)%8][2]+(i===7?360:0);let x=h;if(i===7&&x<a)x+=360;if(x>=a&&x<=b){const t=(x-a)/(b-a),u=t*t*(3-2*t);w[i]+=1-u;w[(i+1)%8]+=u;break;}}return w;}
+  function active(v){return v&&COLS.some(c=>{const a=v[c[0]];return a&&(a[0]||a[1]||a[2]);});}
+  function build(v){const key='hsl'+JSON.stringify(v);if(CACHE.has(key))return CACHE.get(key);const rgb=new Uint8Array(N*N*N*3);
+    const A=COLS.map(c=>v[c[0]]||[0,0,0]);
+    for(let b=0;b<N;b++)for(let g=0;g<N;g++)for(let r=0;r<N;r++){const R=r/(N-1),G=g/(N-1),B=b/(N-1);let[h,s,l]=rgb2hsl(R,G,B);const w=weights(h),k=Math.min(1,s*2.2)*(1-Math.pow(Math.abs(2*l-1),3));let dh=0,ds=0,dl=0;
+      for(let i=0;i<8;i++){if(!w[i])continue;dh+=w[i]*A[i][0];ds+=w[i]*A[i][1];dl+=w[i]*A[i][2];}
+      let o=[R,G,B];if(k>0&&(dh||ds||dl)){const h2=h+dh*.3*k,s2=Math.max(0,Math.min(1,s*(1+ds/100*k))),L=dl/100*k*.5,l2=L>0?l+(1-l)*L:l*(1+L);o=hsl2rgb(h2,s2,Math.max(0,Math.min(1,l2)));}
+      const i=(r+g*N+b*N*N)*3;rgb[i]=Math.round(o[0]*255);rgb[i+1]=Math.round(o[1]*255);rgb[i+2]=Math.round(o[2]*255);}
+    const L={n:N,rgb,key};if(CACHE.size>40)CACHE.clear();CACHE.set(key,L);return L;}
+  let tmp=null;
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&active(c.hsl)&&window.rabyLut&&src){let s=src;if(c.lut){if(!tmp)tmp=document.createElement('canvas');tmp.width=Math.round(sw);tmp.height=Math.round(sh);tmp.getContext('2d').drawImage(src,0,0,tmp.width,tmp.height);s=tmp;}
+      const o=rabyLut.apply(s,sw,sh,build(c.hsl),1);if(o){if(c.lut){/* 原本的 LUT 在外層：先套好 HSL 存起來再交給它 */const k=document.createElement('canvas');k.width=o.width;k.height=o.height;k.getContext('2d').drawImage(o,0,0);src=k;}else src=o;}}
+    return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  function norm(n){n=String(n||'');const f=COLS.find(c=>c[0]===n||c[1]===n);if(!f)throw new Error('顏色要是 '+COLS.map(c=>c[0]).join('、'));return f[0];}
+  function setOne(c,col,h,s,l){const v={...(c.hsl||{})},o=v[col]||[0,0,0];const nv=[h==null?o[0]:clamp(+h,-100,100),s==null?o[1]:clamp(+s,-100,100),l==null?o[2]:clamp(+l,-100,100)];if(nv.every(x=>!x))delete v[col];else v[col]=nv;c.hsl=Object.keys(v).length?v:undefined;if(!c.hsl)delete c.hsl;}
+  let cur='red';
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||kindOf(c)!=='v'||c.kind==='text')return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const box=el('div','hslBox');box.style.cssText='margin-top:8px;padding-top:6px;border-top:1px solid var(--line,#333)';const h=el('div');h.style.cssText='font-weight:700;margin-bottom:4px';h.textContent='只調某個顏色（HSL）';box.append(h);
+    const tip=el('div');tip.style.cssText='font-size:11px;opacity:.65;margin-bottom:6px';tip.textContent='選一個顏色，只改它：色相（往旁邊的顏色偏）、飽和度、明亮度。灰色和黑白不會被改到。';box.append(tip);
+    const ps=el('select');ps.append(new Option('現成…',''));Object.entries(PRE).forEach(([k,v])=>ps.append(new Option(v[0],k)));ps.onchange=()=>{if(!ps.value)return;c.hsl=JSON.parse(JSON.stringify(PRE[ps.value][1]));commit();toast('已套用「'+PRE[ps.value][0]+'」，可以再細調');};box.append(uiRow('',ps));
+    const dots=el('div');dots.style.cssText='display:flex;gap:6px;margin:6px 0';COLS.forEach(([k,n,,col])=>{const d=el('button','hslDot');d.dataset.col=k;d.title=n+((c.hsl&&c.hsl[k])?'（有調過）':'');d.style.cssText='width:22px;height:22px;border-radius:50%;padding:0;border:2px solid '+(cur===k?'#fff':'transparent')+';background:'+col+';position:relative';if(c.hsl&&c.hsl[k]){const m=el('span');m.style.cssText='position:absolute;right:-3px;top:-3px;width:7px;height:7px;border-radius:50%;background:#fff';d.append(m);}d.onclick=()=>{cur=k;buildProps();};dots.append(d);});box.append(dots);
+    const nm=COLS.find(x=>x[0]===cur)[1];[['色相',0],['飽和度',1],['明亮度',2]].forEach(([lb,j])=>box.append(uiRow(nm+'：'+lb,uiRange(()=>((c.hsl&&c.hsl[cur])||[0,0,0])[j],v=>{const a=[null,null,null];a[j]=v;setOne(c,cur,...a);},-100,100,1))));
+    box.append(uiRow('',uiBtn('這個顏色歸零',()=>{setOne(c,cur,0,0,0);commit();})),uiRow('',uiBtn('HSL 全部歸零',()=>{delete c.hsl;commit();})),uiRow('',uiBtn('HSL 套到全部影片',()=>{let n=0;P.clips.forEach(k=>{if(kindOf(k)==='v'&&k.kind!=='text'&&k!==c){k.hsl=c.hsl?JSON.parse(JSON.stringify(c.hsl)):undefined;if(!k.hsl)delete k.hsl;n++;}});commit();toast('已套到另外 '+n+' 段');})));
+    sec.append(box);};
+  reg('clip.hsl','只調某個顏色（HSL）：色相、飽和度、明亮度','clip, color（red／orange／yellow／green／aqua／blue／purple／magenta）, hue, sat, light（-100～100）, preset（sky／skin／teal／autumn／food／mute）, reset, toAll',a=>{const c=cmdClip(a);if(!c||kindOf(c)!=='v'||c.kind==='text')throw new Error('請選影片或圖片片段');
+    if(a.reset)delete c.hsl;if(a.preset){const p=PRE[a.preset];if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));c.hsl=JSON.parse(JSON.stringify(p[1]));}
+    if(a.color)setOne(c,norm(a.color),a.hue,a.sat,a.light);
+    if(a.toAll)P.clips.forEach(k=>{if(kindOf(k)==='v'&&k.kind!=='text'&&k!==c){k.hsl=c.hsl?JSON.parse(JSON.stringify(c.hsl)):undefined;if(!k.hsl)delete k.hsl;}});return c.hsl||null;});
+  window.prHSL={build,COLS,PRE};
 })();

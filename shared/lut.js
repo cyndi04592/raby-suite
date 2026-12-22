@@ -1,6 +1,6 @@
 /* 芮比 LUT 色彩檔（.cube 3D LUT）：讀檔、存在這台電腦（localStorage raby-lr-luts，LR 和 PR 共用）、用 WebGL 套到圖片／影片畫面上
    rabyLut.parse(text) → {n,rgb,odd}；rabyLut.add(name,text) → {id,name,n}；rabyLut.list()；rabyLut.get(id)；rabyLut.remove(id)；
-   rabyLut.apply(src,w,h,id,amt) → 處理好的 canvas（套不上就回傳 null） */
+   rabyLut.apply(src,w,h,id,amt) → 處理好的 canvas（套不上就回傳 null）；id 也可以是 {n,rgb,key} 直接給資料 */
 (function(){
   const KEY='raby-lr-luts',M=new Map();
   const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s);};
@@ -32,7 +32,7 @@
     mkT(1);mkT(0);const U=k=>gl.getUniformLocation(pr,k);gl.uniform1i(U('t'),0);gl.uniform1i(U('l3'),1);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
     return G={c,gl,U,key:''};}
   function px(v){const n=v.n,o=new Uint8Array(n*n*n*4);for(let b=0;b<n;b++)for(let g=0;g<n;g++)for(let r=0;r<n;r++){const i=(r+g*n+b*n*n)*3,k=(g*n*n+b*n+r)*4;o[k]=v.rgb[i];o[k+1]=v.rgb[i+1];o[k+2]=v.rgb[i+2];o[k+3]=255;}return o;}
-  function apply(src,w,h,id,amt){const v=M.get(id);if(!v||!w||!h)return null;const g=gl0();if(g.fail)return null;const gl=g.gl;w=Math.round(w);h=Math.round(h);
+  function apply(src,w,h,id,amt){const v=typeof id==='object'?id:M.get(id);if(v&&typeof id==='object')id=v.key||'obj';if(!v||!w||!h)return null;const g=gl0();if(g.fail)return null;const gl=g.gl;w=Math.round(w);h=Math.round(h);
     if(g.c.width!==w||g.c.height!==h){g.c.width=w;g.c.height=h;gl.viewport(0,0,w,h);}
     if(g.key!==id){g.key=id;gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,v.n*v.n,v.n,0,gl.RGBA,gl.UNSIGNED_BYTE,v.v4||(v.v4=px(v)));}
     gl.activeTexture(gl.TEXTURE0);try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);}catch(e){return null;}
