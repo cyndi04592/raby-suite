@@ -2759,3 +2759,50 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
           if(ok){const g=document.createElement('input');g.type='file';g.multiple=true;g.accept='video/*,audio/*,image/*';g.onchange=async()=>{await importMedia([...g.files]);buildTL();sync&&sync();const left=P.media.filter(m=>m.missing).length;toast(left?'還缺 '+left+' 個素材':'素材都接上了');};g.click();}}}catch(e){toast(e.message);}};f.click();}
   const ref=$('#bSrtOut');if(ref){const b=document.createElement('button');b.id='bXml';b.textContent='Premiere XML';b.title='跟 Premiere／DaVinci 交換專案：讀入或存成 Final Cut Pro XML';b.onclick=ui;ref.after(b);}
 })();
+/* v270 顏色比對（像調色面板的「色彩比對」）：選一段當參考，讓目前這段的明暗和色調跟它一樣（同一場戲不同機器、不同時間拍的接起來不跳色）。
+   取樣：每段在中間 5 個時間點取畫面（縮到寬 160）。參考段用「調色後」的樣子（renderClip 畫出來，含亮度對比、色溫、LUT、HSL…），目前這段用原始畫面。
+   在 Lab 空間把平均和標準差對齊（Reinhard 做法，標準差比例限 0.5-2），做成 33 格 3D LUT（c.cm={p:{ms,ss,mr,sr},amt,lum,ref}），renderClip 包一層最先套在原始畫面上，之後才走這段自己的調色，所以預覽和匯出一樣。 */
+(function(){
+  const N=33,CACHE=new Map();
+  const lin=v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4),gam=v=>v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055;
+  const fl=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,fi=t=>{const c=t*t*t;return c>.008856?c:(t-16/116)/7.787;};
+  function lab(r,g,b){r=lin(r);g=lin(g);b=lin(b);const X=(r*.4124+g*.3576+b*.1805)/.95047,Y=r*.2126+g*.7152+b*.0722,Z=(r*.0193+g*.1192+b*.9505)/1.08883;const fx=fl(X),fy=fl(Y),fz=fl(Z);return[116*fy-16,500*(fx-fy),200*(fy-fz)];}
+  function rgb(L,a,b){const fy=(L+16)/116,fx=fy+a/500,fz=fy-b/200,X=fi(fx)*.95047,Y=fi(fy),Z=fi(fz)*1.08883;const r=3.2406*X-1.5372*Y-.4986*Z,g=-.9689*X+1.8758*Y+.0415*Z,bb=.0557*X-.204*Y+1.057*Z;return[r,g,bb].map(v=>Math.max(0,Math.min(1,gam(Math.max(0,v)))));}
+  function stats(datas){let n=0;const s=[0,0,0],q=[0,0,0];for(const d of datas)for(let i=0;i<d.length;i+=8){if(d[i+3]<128)continue;const l=lab(d[i]/255,d[i+1]/255,d[i+2]/255);for(let k=0;k<3;k++){s[k]+=l[k];q[k]+=l[k]*l[k];}n++;}
+    if(n<20)throw new Error('畫面太小或是全透明，沒辦法比對');const m=s.map(v=>v/n);return{m,sd:q.map((v,k)=>Math.max(1e-3,Math.sqrt(Math.max(0,v/n-m[k]*m[k]))))};}
+  async function srcFrames(c,ts,graded){const m=mediaOf(c);if(!m||m.missing)throw new Error('找不到這段的素材');let el,W=160,H=90;
+    if(m.kind==='image'){el=new Image();el.src=m.url;await el.decode();}else{el=document.createElement('video');el.muted=true;el.playsInline=true;el.preload='auto';el.src=m.url;await new Promise((ok,no)=>{el.onloadeddata=ok;el.onerror=()=>no(new Error('讀不到這支影片'));setTimeout(()=>no(new Error('讀取影片太久')),20000);});}
+    const sw=el.videoWidth||el.naturalWidth,sh=el.videoHeight||el.naturalHeight;H=Math.max(16,Math.round(W*sh/sw));const out=[];
+    for(const t of ts){if(m.kind!=='image'){const st=c.in+(t-c.start)*c.speed;await new Promise(res=>{const t0=setTimeout(res,3000);el.onseeked=()=>{clearTimeout(t0);res();};el.currentTime=Math.max(0,Math.min((m.dur||1)-.01,st));});}
+      const k=document.createElement('canvas');const x=k.getContext('2d',{willReadFrequently:true});
+      if(graded){k.width=192;k.height=Math.max(16,Math.round(192*P.h/P.w));const cm=c.cm;delete c.cm;try{renderClip(x,k.width,k.height,{...c,cm,fadeIn:0,fadeOut:0,inT:'none',outT:'none',kf:undefined},el,sw,sh,t,1);}catch(e){x.drawImage(el,0,0,k.width,k.height);}finally{if(cm)c.cm=cm;}}
+      else{k.width=W;k.height=H;x.drawImage(el,0,0,W,H);}
+      out.push(x.getImageData(0,0,k.width,k.height).data);}
+    if(m.kind!=='image'){el.removeAttribute('src');el.load();}return out;}
+  const times=c=>{const a=c.start+Math.min(.3,c.dur*.1),b=c.start+c.dur-Math.min(.3,c.dur*.1);return[0,1,2,3,4].map(i=>a+(b-a)*(i+.5)/5);};
+  function build(cm){const key='cm'+JSON.stringify(cm);if(CACHE.has(key))return CACHE.get(key);const{ms,ss,mr,sr}=cm.p,k=(cm.amt==null?100:cm.amt)/100,rgbA=new Uint8Array(N*N*N*3);
+    const ratio=[0,1,2].map(i=>Math.max(.5,Math.min(2,sr[i]/ss[i])));
+    for(let b=0;b<N;b++)for(let g=0;g<N;g++)for(let r=0;r<N;r++){const R=r/(N-1),G=g/(N-1),B=b/(N-1),l=lab(R,G,B),o=[0,1,2].map(i=>(cm.lum&&i>0)?l[i]:(l[i]-ms[i])*ratio[i]+mr[i]);
+      const L2=[0,1,2].map(i=>l[i]+(o[i]-l[i])*k);const v=rgb(Math.max(0,Math.min(100,L2[0])),L2[1],L2[2]);const j=(r+g*N+b*N*N)*3;rgbA[j]=Math.round(v[0]*255);rgbA[j+1]=Math.round(v[1]*255);rgbA[j+2]=Math.round(v[2]*255);}
+    const L={n:N,rgb:rgbA,key};if(CACHE.size>30)CACHE.clear();CACHE.set(key,L);return L;}
+  const pool=new Map();
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.cm&&c.cm.p&&window.rabyLut&&src){try{const o=rabyLut.apply(src,sw,sh,build(c.cm),1);if(o){let k=pool.get(c.id);if(!k){k=document.createElement('canvas');pool.set(c.id,k);if(pool.size>24)pool.delete(pool.keys().next().value);}k.width=o.width;k.height=o.height;k.getContext('2d').drawImage(o,0,0);src=k;sw=k.width;sh=k.height;}}catch(e){}}
+    return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  const videoish=c=>c&&kindOf(c)==='v'&&c.kind!=='text'&&!c.nest&&mediaOf(c)&&!mediaOf(c).missing&&!(window.isAdjClip&&isAdjClip(c))&&!(window.isGfxClip&&isGfxClip(c));
+  async function match(c,ref,o){o=o||{};if(!videoish(c))throw new Error('先選一段影片或圖片');if(!videoish(ref)||ref===c)throw new Error('參考要是另一段影片或圖片');
+    const S=stats(await srcFrames(c,times(c),false)),R=stats(await srcFrames(ref,times(ref),true));
+    c.cm={p:{ms:S.m.map(v=>+v.toFixed(3)),ss:S.sd.map(v=>+v.toFixed(3)),mr:R.m.map(v=>+v.toFixed(3)),sr:R.sd.map(v=>+v.toFixed(3))},amt:o.amount==null?100:clamp(+o.amount,0,100),lum:!!o.lumOnly,ref:ref.id};
+    return{before:S.m.map(v=>+v.toFixed(1)),target:R.m.map(v=>+v.toFixed(1))};}
+  const label=k=>`${(TRACKS.find(t=>t.id===k.track)||{}).name||k.track}｜${tcStr(k.start)}｜${(mediaOf(k)||{}).name||''}`;
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!videoish(c))return;const sec=[...$('#props').querySelectorAll('.psec')].find(s=>/^調色/.test(s.dataset.sec||''));if(!sec)return;
+    const box=el('div','cmBox');box.style.cssText='margin-top:8px;padding-top:6px;border-top:1px solid var(--line,#333)';const h=el('div');h.style.cssText='font-weight:700;margin-bottom:4px';h.textContent='顏色比對（照另一段配色）';box.append(h);
+    const tip=el('div');tip.style.cssText='font-size:11px;opacity:.65;margin-bottom:6px';tip.textContent='選一段調好的當參考，這段的明暗和色調會跟它一樣。建議先比對，再用上面的滑桿微調。';box.append(tip);
+    const s=el('select');s.id='cmRef';const others=P.clips.filter(k=>k!==c&&videoish(k));s.append(new Option(others.length?'選參考的那一段…':'（時間軸上沒有別的影片）',''));others.forEach(k=>s.append(new Option(label(k),k.id)));if(c.cm&&c.cm.ref)s.value=String(c.cm.ref);box.append(uiRow('參考',s));
+    const lum=el('input');lum.type='checkbox';lum.checked=!!(c.cm&&c.cm.lum);const lb=el('label');lb.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0';lb.append(lum,document.createTextNode('只配明暗（顏色不動）'));box.append(lb);
+    const go=uiBtn('比對',async()=>{const ref=P.clips.find(k=>k.id===+s.value);if(!ref)return toast('先選參考的那一段');go.disabled=true;go.textContent='比對中…';try{await match(c,ref,{amount:c.cm?c.cm.amt:100,lumOnly:lum.checked});P._lbl='顏色比對';commit();toast('已照「'+((mediaOf(ref)||{}).name||'參考')+'」配色');}catch(e){toast(e.message);}finally{go.disabled=false;go.textContent='比對';}});go.id='bCMatch';box.append(uiRow('',go));
+    if(c.cm){box.append(uiRow('比對強度',uiRange(()=>c.cm?c.cm.amt:100,v=>{if(c.cm)c.cm={...c.cm,amt:v};},0,100,1)));box.append(uiRow('',uiBtn('取消比對',()=>{delete c.cm;commit();})));}
+    lum.onchange=()=>{lum.blur();if(c.cm){c.cm={...c.cm,lum:lum.checked};commit();}};sec.append(box);};
+  window.prColorMatch={match,build};
+  reg('clip.colorMatch','顏色比對：讓這段的明暗和色調跟參考那段一樣','clip（不給＝選取的）, ref（參考片段 id）, amount（0-100，預設 100）, lumOnly（只配明暗）, off（取消）',async a=>{const c=a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();if(!c)throw new Error('先選一段影片');
+    if(a.off){delete c.cm;return{off:true};}if(a.ref==null&&c.cm&&a.amount!=null){c.cm={...c.cm,amt:clamp(+a.amount,0,100)};return{amount:c.cm.amt};}const ref=P.clips.find(k=>k.id===+a.ref);if(!ref)throw new Error('找不到參考片段');P._lbl='顏色比對';return await match(c,ref,{amount:a.amount,lumOnly:a.lumOnly});});
+})();
