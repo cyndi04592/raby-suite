@@ -913,6 +913,51 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   reg('layer.gradient','漸層填色（文字、形狀）：金屬字、夕陽漸層、霓虹','layer, preset（gold／silver／sunset／neon／ocean／fire／glow／mint／none）, color1, color2, color3（中間色，空字串＝拿掉）, angle（度，90＝上到下、0＝左到右）, type（linear／radial）, mid（中間色位置 %）, opacity, off',a=>{const l=cmdLayer(a);if(!l||!(l.type==='text'||l.type==='shape')||l.nul)throw new Error('漸層填色只能用在文字或形狀圖層');return setGF(l,a);});
   window.aeGrad={PRE,setGF};
 })();
+/* v389 顏色效果（像動畫軟體的「色調、三色調、填色、色階、反轉、黑白」效果，做法自己寫）：
+   `l.cfx={lv:{ib,iw,g,ob,ow}（色階 0-255、g 中間調 0.1-9.99）,bw,tint:{c1,c2}（暗→c1、亮→c2）,tri:{c1,c2,c3}（暗、中、亮）,fill:'#色碼',inv,amt（0-100 強度）,p 預設名}`（換新物件）。
+   做成一個 SVG 濾鏡（色階→黑白→色調／三色調→填色→反轉，最後照強度跟原本混合），canvas 的 ctx.filter=url(#id) 套在這層上；
+   放在 v175 效果前面，所以投影、光暈不會被染色。預覽和匯出一樣。 */
+(function(){
+  const NS='http://www.w3.org/2000/svg';let host=null;const made=new Map();
+  const hx=v=>{const h=String(v||'#000').replace('#',''),f=h.length===3?h.split('').map(x=>x+x).join(''):h.padEnd(6,'0');return[0,2,4].map(i=>parseInt(f.slice(i,i+2),16)/255);};
+  const tab=a=>a.map(v=>Math.max(0,Math.min(1,v)).toFixed(4)).join(' ');
+  function lvTab(lv){const o=[];for(let i=0;i<=32;i++){let x=i/32;x=(x*255-(lv.ib??0))/Math.max(1,(lv.iw??255)-(lv.ib??0));x=Math.max(0,Math.min(1,x));x=Math.pow(x,1/(lv.g||1));o.push(((lv.ob??0)+x*((lv.ow??255)-(lv.ob??0)))/255);}return o;}
+  function ramp(cs){/* 依亮度 0-1 對到 2 或 3 個顏色，33 點 */const P=cs.map(hx),o=[[],[],[]];for(let i=0;i<=32;i++){const x=i/32,s=x*(P.length-1),k=Math.min(P.length-2,Math.floor(s)),f=s-k;for(let c=0;c<3;c++)o[c].push(P[k][c]+(P[k+1][c]-P[k][c])*f);}return o;}
+  function key(f){return JSON.stringify([f.lv,f.bw,f.tint,f.tri,f.fill,f.inv,f.amt??100]);}
+  const on=f=>f&&(f.lv||f.bw||f.tint||f.tri||f.fill||f.inv)&&(f.amt??100)>0;
+  function url(f){const k=key(f);if(made.has(k))return made.get(k);
+    if(!host){host=document.createElementNS(NS,'svg');host.setAttribute('width','0');host.setAttribute('height','0');host.style.cssText='position:absolute;width:0;height:0;overflow:hidden';document.body.append(host);}
+    const id='aeCfx'+made.size,F=document.createElementNS(NS,'filter');F.id=id;F.setAttribute('color-interpolation-filters','sRGB');F.setAttribute('x','0');F.setAttribute('y','0');F.setAttribute('width','1');F.setAttribute('height','1');F.setAttribute('filterUnits','objectBoundingBox');
+    let s='',last='SourceGraphic',n=0;const nx=()=>'r'+(n++);
+    const ct=(rgb,inp)=>{const r=nx();s+=`<feComponentTransfer in="${inp}" result="${r}">`+['R','G','B'].map((c,i)=>`<feFunc${c} type="table" tableValues="${tab(rgb[i])}"/>`).join('')+`</feComponentTransfer>`;return r;};
+    if(f.lv){const t=lvTab(f.lv);last=ct([t,t,t],last);}
+    if(f.bw||f.tint||f.tri){const r=nx();s+=`<feColorMatrix in="${last}" type="matrix" values=".2126 .7152 .0722 0 0  .2126 .7152 .0722 0 0  .2126 .7152 .0722 0 0  0 0 0 1 0" result="${r}"/>`;last=r;}
+    if(f.tri)last=ct(ramp([f.tri.c1||'#000000',f.tri.c2||'#808080',f.tri.c3||'#ffffff']),last);else if(f.tint)last=ct(ramp([f.tint.c1||'#000000',f.tint.c2||'#ffffff']),last);
+    if(f.fill){const c=hx(f.fill),a=nx(),b=nx();s+=`<feFlood flood-color="rgb(${c.map(v=>Math.round(v*255)).join(',')})" result="${a}"/><feComposite in="${a}" in2="${last}" operator="in" result="${b}"/>`;last=b;}
+    if(f.inv)last=ct([[1,0],[1,0],[1,0]],last);
+    const A=Math.max(0,Math.min(1,(f.amt??100)/100));if(A<1){const r=nx();s+=`<feComposite in="${last}" in2="SourceGraphic" operator="arithmetic" k1="0" k2="${A}" k3="${(1-A).toFixed(4)}" k4="0" result="${r}"/>`;last=r;}
+    F.innerHTML=s;host.append(F);const u='url(#'+id+')';made.set(k,u);return u;}
+  const keep=document.createElement('canvas'),Ac=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
+  const ok=l=>l&&on(l.cfx)&&l.type!=='camera'&&l.type!=='audio'&&!l.nul&&!l.adj;
+  const _dl=drawLayer;drawLayer=function(l,t0){if(!ok(l)||t0<l.in||t0>=l.out)return _dl.apply(this,arguments);
+    fit(keep);const kx=keep.getContext('2d');kx.setTransform(1,0,0,1,0,0);kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);ctx.restore();
+    const r=_dl.apply(this,arguments),bb=l._bb;fit(Ac);const ax=Ac.getContext('2d');ax.setTransform(1,0,0,1,0,0);ax.globalCompositeOperation='copy';ax.drawImage(cv,0,0);ax.globalCompositeOperation='source-over';
+    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';ctx.globalCompositeOperation='copy';ctx.drawImage(keep,0,0);ctx.globalCompositeOperation='source-over';ctx.filter=url(l.cfx);ctx.drawImage(Ac,0,0);ctx.restore();l._bb=bb;return r;};
+  const PRE={none:['不要',null],bw:['黑白',{bw:1}],sepia:['老照片（棕褐）',{tint:{c1:'#2a1a0e',c2:'#f4e2c4'}}],duoBlue:['雙色調 藍',{tint:{c1:'#0b1d51',c2:'#7fe3ff'}}],duoPink:['雙色調 粉紫',{tint:{c1:'#2b0b3f',c2:'#ff8fc7'}}],tealOrange:['三色調 青橙',{tri:{c1:'#06232b',c2:'#2f7f86',c3:'#ffc27a'}}],gold:['三色調 金',{tri:{c1:'#1d1205',c2:'#a6742a',c3:'#fff2c4'}}],neon:['霓虹（反轉＋色調）',{inv:1,tint:{c1:'#12002b',c2:'#00f0ff'}}],white:['全部變白（Logo 反白）',{fill:'#ffffff'}],black:['全部變黑（剪影）',{fill:'#000000'}],punch:['加對比（色階）',{lv:{ib:20,iw:235,g:1}}],fade:['褪色（色階）',{lv:{ob:30,ow:235,g:1.05}}],invert:['反轉',{inv:1}]};
+  const hex=v=>/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(v||''))?v:null;
+  function setCfx(l,a){if(a.off||a.preset==='none'){delete l.cfx;return null;}let f=JSON.parse(JSON.stringify(l.cfx||{}));
+    if(a.preset){const p=PRE[a.preset]||Object.values(PRE).find(v=>v[0]===a.preset);if(!p)throw new Error('preset 要是 '+Object.keys(PRE).join('、'));f={...JSON.parse(JSON.stringify(p[1])),p:a.preset};}
+    const bad=n=>{throw new Error(n+' 要是色碼，例如 #ff4d8d');},C=(v,n)=>hex(v)||bad(n);
+    if(a.tint!==undefined){if(!a.tint)delete f.tint;else{f.tint={c1:C(a.tint[0]??a.tint.c1,'tint 暗部'),c2:C(a.tint[1]??a.tint.c2,'tint 亮部')};delete f.tri;}delete f.p;}
+    if(a.tritone!==undefined){if(!a.tritone)delete f.tri;else{const t=a.tritone;f.tri={c1:C(t[0]??t.c1,'tritone 暗部'),c2:C(t[1]??t.c2,'tritone 中間'),c3:C(t[2]??t.c3,'tritone 亮部')};delete f.tint;}delete f.p;}
+    if(a.fill!==undefined){if(!a.fill)delete f.fill;else f.fill=C(a.fill,'fill');delete f.p;}
+    if(a.levels!==undefined){if(!a.levels)delete f.lv;else{const v=a.levels,lv={ib:clamp(+(v.inBlack??v.ib??0),0,254),iw:clamp(+(v.inWhite??v.iw??255),1,255),g:clamp(+(v.gamma??v.g??1),.1,9.99),ob:clamp(+(v.outBlack??v.ob??0),0,255),ow:clamp(+(v.outWhite??v.ow??255),0,255)};if(lv.iw<=lv.ib)throw new Error('色階的白色輸入要比黑色輸入大');f.lv=lv;}delete f.p;}
+    if(a.bw!=null){a.bw?f.bw=1:delete f.bw;delete f.p;}if(a.invert!=null){a.invert?f.inv=1:delete f.inv;delete f.p;}if(a.amount!=null)f.amt=clamp(+a.amount,0,100);
+    if(!(f.lv||f.bw||f.tint||f.tri||f.fill||f.inv)){delete l.cfx;return null;}l.cfx=f;return f;}
+  reg('layer.colorFx','顏色效果：色調、三色調、填色、色階、反轉、黑白（雙色調海報、Logo 反白、剪影）','layer, preset（'+Object.keys(PRE).join('／')+'）, tint [暗,亮], tritone [暗,中,亮], fill 色碼（""＝拿掉）, levels {inBlack,inWhite,gamma,outBlack,outWhite}（null＝拿掉）, bw, invert, amount（強度 0-100）, off',a=>{a=a||{};const l=cmdLayer(a);if(!l||l.type==='camera'||l.type==='audio'||l.nul||l.adj)throw new Error('顏色效果要用在文字、形狀、圖片或影片圖層');C._lbl='顏色效果';return setCfx(l,a);});
+  window.aeColorFx={PRE,setCfx,url};
+})();
 /* v175 圖層效果和混合模式（像動畫軟體的「投影、外光暈、色彩校正、混合模式」，做法自己寫）：
    `l.fx={sh:{c,dist,ang,blur,op},gl:{c,r,amt},cc:{br,ct,sa,hue}}`、`l.bm`（混合模式，canvas globalCompositeOperation 名稱）。
    drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（所以遮罩、3D、動態模糊、父子都照用）→ 把這層當成一張圖，用 canvas filter（亮度對比飽和色相、drop-shadow 光暈和投影）和混合模式疊回去。
@@ -2848,4 +2893,27 @@ var aePcReset;
       R('濃淡','op',0,1,.05);R('左右留白','px',0,120,1);R('上下留白','py',0,80,1);R('圓角','r',0,120,1);R('動畫秒數','ad',.1,2,.05);R('每行錯開秒','st',0,.6,.02);
       box.append(el('div','hint','框跟著字走，打字機打到哪框就到哪。圖層有旋轉時「每行」會變整塊。'));upd.forEach(f=>f());}
     const at=P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
+})();
+/* v389 顏色效果的介面：屬性面板「顏色效果（色調、填色、色階）」段落（插在「漸層填色」或「殘影、光澤掃過」前面） */
+(function(){
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel();const P=$('#props');if(!P||!l||l.type==='camera'||l.type==='audio'||l.nul||l.adj||!window.aeColorFx)return;
+    const box=el('div','cfxBox'),h=el('h4','','顏色效果（色調、填色、色階）');box.append(h);const f=l.cfx;
+    const run=a=>{try{CMDS['layer.colorFx'].run(Object.assign({layer:l.id},a));C._lbl='顏色效果';commit();buildProps();}catch(e){toast(e.message);}};
+    const s=el('select');s.id='aeCfx';Object.entries(aeColorFx.PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));s.append(new Option('自己調','custom'));
+    s.value=!f?'none':(f.p&&aeColorFx.PRE[f.p]?f.p:'custom');s.onchange=()=>{if(s.value==='custom')run({tint:['#000000','#ffffff'],amount:100});else run({preset:s.value});};box.append(row('效果',s));
+    if(f){const touch=()=>{delete f.p;};
+      const md=el('select');md.id='aeCfxMode';[['','不上色'],['bw','黑白'],['tint','色調（兩色）'],['tri','三色調'],['fill','整層填一個顏色']].forEach(([v,t])=>md.append(new Option(t,v)));
+      md.value=f.fill?'fill':f.tri?'tri':f.tint?'tint':f.bw?'bw':'';md.onchange=()=>{const v=md.value,a={tint:null,tritone:null,fill:'',bw:false};if(v==='bw')a.bw=true;if(v==='tint')a.tint=['#000000','#ffffff'];if(v==='tri')a.tritone=['#000000','#808080','#ffffff'];if(v==='fill')a.fill='#ffffff';
+        if(!v&&!f.lv&&!f.inv)a.off=true;run(a);};box.append(row('上色',md));
+      if(f.tint)box.append(row('暗→亮',uiColor(()=>f.tint.c1,v=>{f.tint.c1=v;touch();}),el('span','hint','到'),uiColor(()=>f.tint.c2,v=>{f.tint.c2=v;touch();})));
+      if(f.tri)box.append(row('暗、中、亮',uiColor(()=>f.tri.c1,v=>{f.tri.c1=v;touch();}),uiColor(()=>f.tri.c2,v=>{f.tri.c2=v;touch();}),uiColor(()=>f.tri.c3,v=>{f.tri.c3=v;touch();})));
+      if(f.fill)box.append(row('填色',uiColor(()=>f.fill,v=>{f.fill=v;touch();})));
+      const lvk=el('label','hint');lvk.innerHTML='<input type=checkbox id=aeCfxLv> 色階';const ck=lvk.querySelector('input');ck.checked=!!f.lv;ck.onchange=()=>run({levels:ck.checked?{ib:0,iw:255,g:1}:null});
+      const ivk=el('label','hint');ivk.innerHTML='<input type=checkbox id=aeCfxInv> 反轉';const ci=ivk.querySelector('input');ci.checked=!!f.inv;ci.onchange=()=>run({invert:ci.checked});box.append(row('',lvk,ivk));
+      if(f.lv){const L=f.lv,g=k=>()=>L[k]??(k==='iw'||k==='ow'?255:k==='g'?1:0),st=k=>v=>{L[k]=v;if(L.iw<=L.ib)L.iw=Math.min(255,L.ib+1);touch();};
+        box.append(row('輸入黑',uiRange(g('ib'),st('ib'),0,254,1)));box.append(row('輸入白',uiRange(g('iw'),st('iw'),1,255,1)));box.append(row('中間調',uiRange(g('g'),st('g'),.1,4,.01)));
+        box.append(row('輸出黑',uiRange(g('ob'),st('ob'),0,255,1)));box.append(row('輸出白',uiRange(g('ow'),st('ow'),0,255,1)));}
+      box.append(row('強度',uiRange(()=>f.amt??100,v=>{f.amt=v;touch();},0,100,1)));
+      const tip=el('div','hint');tip.textContent='投影、光暈不會被上色；整層填一個顏色＝Logo 反白、剪影。數值不能做關鍵影格。';box.append(tip);}
+    const at=P.querySelector('.gfBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(fn=>{try{fn();}catch(e){}});};
 })();
