@@ -5182,3 +5182,70 @@ function pdfPermP(o){let P=(0xFFFFF0C0|0)|0x200;/* 7、8、13-32 位一定是 1�
   const start=()=>{const L=lay();if(L)mo.observe(L,{childList:true});else setTimeout(start,500);};start();
   window.pdfImgTransform={transform};
 })();
+
+/* v404 檢查空間使用（像 PDF 軟體「最佳化」裡的「檢查空間使用量」）：原本的檔案裡，照片、字型、頁面內容、表單物件、註解、附件、中繼資料、
+   書籤標籤等各佔多少；哪幾頁最大、哪幾張圖最大（像素、放在頁面上的實際解析度），最後給建議（壓縮選哪個、要不要拿掉附件）。只看不改檔。
+   算的是檔案裡壓縮後的大小（stream 的原始位元組）；同一張圖用在很多頁只算一次（算在第一次出現的那頁）。 */
+(function(){
+  const CAT={img:'照片、圖片',font:'字型',content:'頁面內容（文字、線條）',form:'表單物件（群組）',annot:'註解、表單外觀',att:'附件',meta:'中繼資料、縮圖',color:'色彩描述檔',other:'結構與其他（頁面設定、書籤、交叉表…）'};
+  const sz=st=>st&&st.data?st.data.length:0,mb=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(n<10240?1:0)+' KB':(n/1048576).toFixed(n<10485760?2:1)+' MB';
+  function audit(o={}){const docs=new Map(),seen=new Set(),pages=[],imgs=[],tot={};let bytesAll=0,extraImgPages=0;Object.keys(CAT).forEach(k=>tot[k]=0);
+    const add=(k,st,pi)=>{if(!st||seen.has(st))return 0;seen.add(st);const n=sz(st);tot[k]+=n;if(pi!=null&&pages[pi])pages[pi].b+=n;return n;};
+    A.items.forEach((it,i)=>{pages.push({p:i+1,b:0,img:0});
+      if(!it||!it.src)return;if(it.src.type==='img'){if(it.src.jpeg&&!seen.has(it.src)){seen.add(it.src);const n=it.src.jpeg.length||it.src.jpeg.byteLength||0;tot.img+=n;pages[i].b+=n;pages[i].img+=n;extraImgPages++;imgs.push({page:i+1,bytes:n,w:it.src.w||0,h:it.src.h||0,filter:'JPG（圖片頁）'});}return;}
+      if(it.src.type!=='pdf')return;const pg=it.src.page,doc=pg.doc;if(!docs.has(doc))docs.set(doc,[]);docs.get(doc).push(i);const R=x=>doc.res(x);
+      const fontWalk=f=>{f=R(f);if(!(f instanceof Map))return;const fd=R(f.get('FontDescriptor'));if(fd instanceof Map)for(const k of['FontFile','FontFile2','FontFile3']){const s=R(fd.get(k));if(s instanceof Stream)add('font',s,i);}
+        const df=R(f.get('DescendantFonts'));if(Array.isArray(df))df.forEach(fontWalk);const cp=R(f.get('CharProcs'));if(cp instanceof Map)for(const[,v]of cp){const s=R(v);if(s instanceof Stream)add('font',s,i);}
+        const tu=R(f.get('ToUnicode'));if(tu instanceof Stream)add('font',tu,i);const res=R(f.get('Resources'));if(res)walk(res,0,i);};
+      const walk=(res,depth,pi)=>{res=R(res);if(!(res instanceof Map)||depth>8)return;
+        const xo=R(res.get('XObject'));if(xo instanceof Map)for(const[,ref]of xo){const st=R(ref);if(!(st instanceof Stream)||seen.has(st))continue;const sub=R(st.dict.get('Subtype'));
+          if(nameIs(sub,'Image')){const n=add('img',st,pi);pages[pi].img+=n;let fl=R(st.dict.get('Filter'));fl=(Array.isArray(fl)?fl.map(R):[fl]).filter(Boolean).map(x=>x.s).join('+')||'沒壓縮';
+            imgs.push({page:pi+1,bytes:n,w:nnum(R(st.dict.get('Width')),0),h:nnum(R(st.dict.get('Height')),0),filter:fl});const sm=R(st.dict.get('SMask'));if(sm instanceof Stream){const m=add('img',sm,pi);pages[pi].img+=m;}}
+          else if(nameIs(sub,'Form')){add('form',st,pi);walk(st.dict.get('Resources'),depth+1,pi);}}
+        const fo=R(res.get('Font'));if(fo instanceof Map)for(const[,f]of fo)fontWalk(f);
+        const cs=R(res.get('ColorSpace'));if(cs instanceof Map)for(const[,c]of cs){const a=R(c);if(Array.isArray(a)&&nameIs(R(a[0]),'ICCBased')){const s=R(a[1]);if(s instanceof Stream)add('color',s,pi);}}
+        for(const key of['Pattern','Shading']){const m=R(res.get(key));if(m instanceof Map)for(const[,v]of m){const s=R(v);if(s instanceof Stream){add('form',s,pi);walk(s.dict.get('Resources'),depth+1,pi);}}}};
+      let ct=R(pg.dict.get('Contents'));(Array.isArray(ct)?ct.map(R):[ct]).forEach(s=>{if(s instanceof Stream)add('content',s,i);});
+      walk(pg.inh.Resources,0,i);const th=R(pg.dict.get('Thumb'));if(th instanceof Stream)add('meta',th,i);const md=R(pg.dict.get('Metadata'));if(md instanceof Stream)add('meta',md,i);
+      const an=R(pg.dict.get('Annots'));if(Array.isArray(an))for(const a of an){const d=R(a);if(!(d instanceof Map))continue;const ap=R(d.get('AP'));if(!(ap instanceof Map))continue;
+        for(const[,v]of ap){const x=R(v);const list=x instanceof Stream?[x]:x instanceof Map?[...x.values()].map(R):[];list.forEach(s=>{if(s instanceof Stream){add('annot',s,i);walk(s.dict.get('Resources'),1,i);}});}
+        const fs=R(d.get('FS'));if(fs instanceof Map){const ef=R(fs.get('EF'));if(ef instanceof Map)for(const[,v]of ef){const s=R(v);if(s instanceof Stream)add('att',s,i);}}}});
+    let files=0;for(const[doc]of docs){files++;bytesAll+=doc.b.length;const root=doc.res(doc.trailer.get('Root'));if(!(root instanceof Map))continue;const R=x=>doc.res(x);
+      const md=R(root.get('Metadata'));if(md instanceof Stream)add('meta',md,null);
+      const nm=R(root.get('Names'));const ef=nm instanceof Map&&R(nm.get('EmbeddedFiles'));
+      const tree=(n,d)=>{n=R(n);if(!(n instanceof Map)||d>20)return;const ns=R(n.get('Names'));if(Array.isArray(ns))for(let k=1;k<ns.length;k+=2){const f=R(ns[k]);const e=f instanceof Map&&R(f.get('EF'));if(e instanceof Map)for(const[,v]of e){const s=R(v);if(s instanceof Stream)add('att',s,null);}}
+        const kids=R(n.get('Kids'));if(Array.isArray(kids))kids.forEach(k=>tree(k,d+1));};tree(ef,0);
+      const oi=R(root.get('OutputIntents'));if(Array.isArray(oi))oi.forEach(x=>{const d=R(x);const s=d instanceof Map&&R(d.get('DestOutputProfile'));if(s instanceof Stream)add('color',s,null);});}
+    bytesAll+=A.items.reduce((s,it)=>s+(it&&it.src&&it.src.type==='img'&&it.src.jpeg?(it.src.jpeg.length||it.src.jpeg.byteLength||0):0),0);
+    if(!A.items.length)throw new Error('先加入 PDF 或圖片');
+    const counted=Object.keys(CAT).filter(k=>k!=='other').reduce((s,k)=>s+tot[k],0);tot.other=Math.max(0,bytesAll-counted);
+    /* 圖片放在頁面上的實際解析度：用頁面寬度估（只看最大的 8 張）*/
+    imgs.sort((a,b)=>b.bytes-a.bytes);const top=imgs.slice(0,8);
+    for(const im of top){const it=A.items[im.page-1];if(!it||it.src.type!=='pdf')continue;try{const s=itemSize(it),wIn=Math.max(s[0],s[1])/72;im.ppiMax=Math.round(Math.max(im.w,im.h)/wIn);}catch(_){}}
+    const cats=Object.keys(CAT).map(k=>({key:k,name:CAT[k],bytes:tot[k],pct:bytesAll?Math.round(tot[k]/bytesAll*1000)/10:0})).sort((a,b)=>b.bytes-a.bytes);
+    const tips=[];const pc=k=>bytesAll?tot[k]/bytesAll:0;
+    if(pc('img')>.5&&tot.img>200000){const hi=top.filter(x=>x.ppiMax>300).length;tips.push('照片佔了 '+Math.round(pc('img')*100)+'%：匯出時「壓縮」選「一般」通常可以小很多'+(hi?'（有 '+hi+' 張照片解析度比列印需要的還高）':'')+'；要用 Email 寄選「最小」');}
+    if(pc('font')>.3&&tot.font>300000)tips.push('字型佔了 '+Math.round(pc('font')*100)+'%：可能是整套中文字型都放進去了；匯出時我們只會帶用到的字（改過的字才補字），原本的字型照抄');
+    if(tot.att>0)tips.push('附件有 '+mb(tot.att)+'：不需要的話在「附件…」拿掉，或勾「移除隱藏資訊」');
+    if(pc('meta')>.05)tips.push('中繼資料、縮圖佔 '+Math.round(pc('meta')*100)+'%：勾「移除隱藏資訊」會拿掉');
+    if(pc('content')>.4)tips.push('頁面內容佔 '+Math.round(pc('content')*100)+'%：可能是很複雜的向量圖（地圖、圖表）或沒壓縮的內容；選「壓縮：一般」會把沒壓縮的部分壓起來');
+    if(!tips.length)tips.push('看起來沒有特別佔空間的東西');
+    const pgs=pages.slice().sort((a,b)=>b.b-a.b).slice(0,8).filter(x=>x.b>0).map(x=>({page:x.p,bytes:x.b,images:x.img}));
+    return{total:bytesAll,files,pages:A.items.length,categories:cats,topPages:pgs,topImages:top,tips};}
+  function show(r){let d=document.querySelector('dialog.saDlg');if(!d){d=document.createElement('dialog');d.className='saDlg';d.style.cssText='width:min(620px,94vw);max-height:86vh;overflow:auto';document.body.append(d);}
+    const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const max=Math.max(1,...r.categories.map(c=>c.bytes));
+    const COL={img:'#4dabf7',font:'#f59f00',content:'#51cf66',form:'#94d82d',annot:'#cc5de8',att:'#ff6b6b',meta:'#adb5bd',color:'#20c997',other:'#868e96'};
+    d.innerHTML='<h3 style="margin:0 0 4px">檔案空間使用</h3><div style="font-size:12px;color:var(--mut,#999);margin-bottom:10px">原本的檔案共 '+mb(r.total)+'（'+r.files+' 個 PDF、'+r.pages+' 頁）。這是「放進來的原檔」裡各部分佔多少，只看不改。</div>'+
+      r.categories.filter(c=>c.bytes>0).map(c=>'<div class="saRow" data-k="'+c.key+'" style="display:grid;grid-template-columns:150px 1fr 110px;gap:8px;align-items:center;margin:4px 0;font-size:13px"><span>'+esc(c.name)+'</span><span style="background:var(--field,#222);border-radius:4px;height:12px;overflow:hidden"><i style="display:block;height:100%;width:'+(c.bytes/max*100).toFixed(1)+'%;background:'+COL[c.key]+'"></i></span><span style="text-align:right">'+mb(c.bytes)+'　'+c.pct+'%</span></div>').join('')+
+      (r.topPages.length?'<h4 style="margin:14px 0 4px">最大的幾頁</h4><div style="font-size:12px">'+r.topPages.map(p=>'<button class="saPg" data-p="'+p.page+'" style="margin:2px">第 '+p.page+' 頁　'+mb(p.bytes)+(p.images?'（圖 '+mb(p.images)+'）':'')+'</button>').join('')+'</div>':'')+
+      (r.topImages.length?'<h4 style="margin:14px 0 4px">最大的圖片</h4><table style="font-size:12px;width:100%;border-collapse:collapse">'+r.topImages.map(m=>'<tr><td>第 '+m.page+' 頁</td><td>'+m.w+'×'+m.h+'</td><td>'+esc(m.filter)+'</td><td>'+(m.ppiMax>300?'至少 '+m.ppiMax+' ppi <b style="color:#f59f00">比列印需要的高</b>':'')+'</td><td style="text-align:right">'+mb(m.bytes)+'</td></tr>').join('')+'</table>':'')+
+      '<h4 style="margin:14px 0 4px">建議</h4><ul style="margin:0;padding-left:18px;font-size:13px">'+r.tips.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ul><div style="font-size:11px;color:var(--mut,#999);margin-top:8px">解析度是假設圖片放滿整頁算的最低值，只有確定比 300 ppi 高時才標出來。同一張圖用在很多頁只算一次。</div>'+
+      '<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px"><button class="saCmp">匯出時壓縮選「一般」</button><button class="saX pri">關閉</button></div>';
+    d.querySelector('.saX').onclick=()=>d.close();d.querySelector('.saCmp').onclick=()=>{const s=$('#cmp');if(s){s.value='normal';s.dispatchEvent(new Event('change'));}d.close();toast('匯出時會用「一般」壓縮');};
+    d.querySelectorAll('.saPg').forEach(b=>b.onclick=()=>{d.close();const i=+b.dataset.p-1,t=document.querySelectorAll('#pages .tile, .tile')[i];if(t)t.scrollIntoView({block:'center'});});
+    if(!d.open)d.showModal();}
+  window.pdfSpaceAudit={audit,show};
+  reg('doc.spaceAudit','檢查檔案空間使用：照片、字型、頁面內容、附件…各佔多少，最大的頁和圖片，給壓縮建議（只看不改）','show（true＝打開視窗）',a=>{const r=audit(a||{});if(a&&a.show)show(r);return{nocommit:true,result:r};});
+  const s=document.getElementById('cmp');if(s){const b=document.createElement('button');b.id='bSpace';b.textContent='看哪裡佔空間';b.title='照片、字型、附件…各佔多少，哪幾頁最大，壓縮要選哪個';b.style.marginLeft='6px';
+    b.onclick=()=>{try{show(audit());}catch(e){toast(e.message);}};s.after(b);}
+})();
