@@ -9,7 +9,7 @@
 #rabyHist .hh{display:flex;align-items:center;gap:6px;padding:8px 10px;cursor:move;background:var(--panel2,#2b2c33);font-weight:600;user-select:none}
 #rabyHist .hh span{flex:1}#rabyHist .hh button{background:none;border:0;color:var(--mut,#9a9ca6);font-size:15px;cursor:pointer;padding:0 4px}
 #rabyHist .hl{overflow:auto;padding:4px 0}#rabyHist .hr{padding:5px 12px;cursor:pointer;display:flex;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#rabyHist .hr:hover{background:#ffffff10}#rabyHist .hr.cur{background:var(--acc,#4da3ff);color:#fff;border-radius:8px;margin:0 6px;padding:5px 6px}
+#rabyHist .hr:hover{background:#ffffff10}#rabyHist .hr.cur{background:var(--acc,#4da3ff);color:var(--onacc,#fff);border-radius:8px;margin:0 6px;padding:5px 6px}
 #rabyHist .hr.fut{opacity:.4}#rabyHist .hr b{color:var(--mut,#9a9ca6);font-weight:400;min-width:20px;text-align:right}#rabyHist .hr.cur b{color:#fff}
 #rabyHist .hf{padding:6px 10px;color:var(--mut,#9a9ca6);font-size:11px;border-top:1px solid var(--line,#3a3b44)}`;
   function ensure(){if(box)return box;const st=document.createElement('style');st.textContent=css;document.head.append(st);

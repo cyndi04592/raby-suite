@@ -11,7 +11,7 @@ function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyTe
 
 /* ---------- 狀態 ---------- */
 const S={doc:{w:1080,h:1080,bg:'#ffffff',bgOn:true},objs:[],sel:[],tool:'select',zoom:1,panX:0,panY:0,
-  style:{fill:'#ff9a3d',stroke:'#1b1c20',sw:2},sides:5,star:false,grid:false,snap:false,gs:20,edit:null,node:null,pen:null};
+  style:{fill:'#2fc98b',stroke:'#1b1c20',sw:2},sides:5,star:false,grid:false,snap:false,gs:20,edit:null,node:null,pen:null};
 let uid=1,hist=[],hi=-1,clip=[],spaceDown=false,mouse={x:0,y:0},drag=null,marq=null,guides=[];
 const SH0=()=>({on:false,dx:0,dy:6,blur:8,c:'#000000',a:.4});
 const svg=$('#svg'),world=$('#world'),content=$('#content'),overlay=$('#overlay'),defs=$('#defs');
@@ -508,7 +508,7 @@ async function exportPNG(bd,k){if(!bd||!bd.w)bd=curBoard();if(k==null)k=await as
   im.onload=()=>{const c=document.createElement('canvas');c.width=Math.round(bd.w*k);c.height=Math.round(bd.h*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?download(b,`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.png`):toast('匯出失敗，尺寸可能太大'),'image/png');};
   im.onerror=()=>{URL.revokeObjectURL(u);toast('匯出 PNG 失敗');};im.src=u;}
 const serialize=()=>JSON.stringify({app:'raby-ai',v:1,doc:S.doc,objs:S.objs});
-function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-ai')throw new Error('不是芮比 AI 的專案檔');S.doc=d.doc;S.objs=d.objs;S.sel=[];S.curL=null;S.curB=0;S.edit=S.node=S.pen=null;uid=Math.max(0,...S.objs.map(o=>o.id))+1;hist=[];hi=-1;commit();fit();}
+function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-ai')throw new Error('不是 RiDEA AI 的專案檔');S.doc=d.doc;S.objs=d.objs;S.sel=[];S.curL=null;S.curB=0;S.edit=S.node=S.pen=null;uid=Math.max(0,...S.objs.map(o=>o.id))+1;hist=[];hi=-1;commit();fit();}
 let saveT=0;
 /* v57：自動存檔改存 IndexedDB（raby-auto 的 kv，key 'ai'）。以前存 localStorage，上限約 5MB，放一張大照片就默默存不進去 */
 const aiIdb=(mode,fn)=>new Promise((res,rej)=>{const r=indexedDB.open('raby-auto',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>rej(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction('kv',mode),st=t.objectStore('kv');let out;fn(st,v=>{out=v;});t.oncomplete=()=>{d.close();res(out);};t.onerror=t.onabort=()=>{d.close();rej(t.error);};};});
@@ -2624,7 +2624,7 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   let cat=0;
   function draw(c){if(!pan)return;if(c!=null)cat=c;pan.textContent='';const h=document.createElement('div');h.style.cssText='display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px';h.append('字符（特殊符號）');const x=document.createElement('button');x.textContent='✕';x.onclick=ui;h.append(x);pan.append(h);
     const tip=document.createElement('div');tip.style.cssText='font-size:11px;opacity:.65;margin-bottom:6px';tip.textContent='正在打字時點一下＝插在游標的地方；選了文字＝加在最後；沒選＝新增一個文字。';pan.append(tip);
-    const tabs=document.createElement('div');tabs.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px';const R=recent();const cats=R.length?[['最近用過',R.join(' ')],...CAT]:CAT;cats.forEach(([n],i)=>{const b=document.createElement('button');b.textContent=n;b.className='glTab';if(i===cat)b.style.cssText='background:var(--acc,#ff7a00);color:#fff';b.onclick=()=>draw(i);tabs.append(b);});pan.append(tabs);
+    const tabs=document.createElement('div');tabs.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px';const R=recent();const cats=R.length?[['最近用過',R.join(' ')],...CAT]:CAT;cats.forEach(([n],i)=>{const b=document.createElement('button');b.textContent=n;b.className='glTab';if(i===cat)b.style.cssText='background:var(--acc,#ff7a00);color:var(--onacc,#fff)';b.onclick=()=>draw(i);tabs.append(b);});pan.append(tabs);
     const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(8,1fr);gap:3px';const list=(cats[cat]||cats[0])[1].split(' ').filter(Boolean);
     list.forEach(ch=>{const b=document.createElement('button');b.className='glyph';b.textContent=ch;b.title='U+'+ch.codePointAt(0).toString(16).toUpperCase().padStart(4,'0');b.style.cssText='font-size:18px;height:34px;padding:0';
       b.onclick=()=>{try{const r=insert(ch);commit();if(!r.new){const o=S.objs.find(x=>x.id===r.id);if(o&&r.atCaret&&window.__ai&&__ai.inlineEdit){__ai.inlineEdit(o,false);const ta=document.getElementById('inlText');if(ta){ta.setSelectionRange(r.caret,r.caret);}}}if(cat===0&&recent().length)draw(0);}catch(er){toast(er.message);}};g.append(b);});pan.append(g);
@@ -2751,7 +2751,7 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
       <textarea id="chD" rows="8" style="width:100%;box-sizing:border-box;font-family:monospace;margin:6px 0"></textarea>
       <label style="display:block">標題 <input id="chT" style="width:70%"></label>
       <div style="margin:6px 0"><label><input type="checkbox" id="chV"> 顯示數值</label> <label><input type="checkbox" id="chG"> 格線</label></div>
-      <div style="text-align:right;margin-top:8px"><button id="chC">取消</button> <button id="chOk" style="background:var(--acc,#2f6bff);color:#fff">${edit?'重新產生':'做出來'}</button></div>`;
+      <div style="text-align:right;margin-top:8px"><button id="chC">取消</button> <button id="chOk" style="background:var(--acc,#2f6bff);color:var(--onacc,#fff)">${edit?'重新產生':'做出來'}</button></div>`;
     document.body.append(d);const $d=s=>d.querySelector(s);$d('#chK').value=sp.kind;$d('#chD').value=sp.data;$d('#chT').value=sp.title||'';$d('#chV').checked=sp.values!==false;$d('#chG').checked=sp.grid!==false;$d('#chSt').checked=!!sp.stack;
     $d('#chC').onclick=()=>d.remove();d.addEventListener('close',()=>d.remove());
     $d('#chOk').onclick=()=>{const nsp={...sp,kind:$d('#chK').value,data:$d('#chD').value,title:$d('#chT').value.trim(),values:$d('#chV').checked,grid:$d('#chG').checked,stack:$d('#chSt').checked};
@@ -2955,7 +2955,7 @@ function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+
     const box=document.createElement('div');box.style.cssText='position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:auto;cursor:move;outline:1.5px solid #fff;box-shadow:0 0 0 1px #000,0 0 0 100000px rgba(0,0,0,.45);background-image:linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.35)),linear-gradient(90deg,rgba(255,255,255,.35),rgba(255,255,255,.35));background-size:100% 1px,100% 1px,1px 100%,1px 100%;background-position:0 33.33%,0 66.66%,33.33% 0,66.66% 0;background-repeat:no-repeat';
     lay.append(box);const H=['nw','n','ne','e','se','s','sw','w'],hs=H.map(p=>{const h=document.createElement('div');h.dataset.p=p;h.style.cssText='position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;background:#fff;border:1.5px solid #222;box-sizing:border-box;pointer-events:auto;cursor:'+p+'-resize';box.append(h);return h;});
     const pan=document.createElement('div');pan.className='ciPan';pan.style.cssText='position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:41;background:var(--panel,#222);color:var(--tx,#eee);border:1px solid var(--line,#444);border-radius:12px;padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.4)';
-    pan.innerHTML='<b>裁切影像</b><span class="ciInfo" style="color:var(--mut,#999)"></span><label>解析度 <select class="ciPpi"><option value="0">保留原本</option><option value="300">印刷 300ppi</option><option value="150">150ppi</option><option value="72">螢幕 72ppi</option></select></label><button class="ciN">取消</button><button class="ciO" style="background:var(--acc,#4da3ff);color:#fff">套用（Enter）</button>';document.body.append(lay,pan);
+    pan.innerHTML='<b>裁切影像</b><span class="ciInfo" style="color:var(--mut,#999)"></span><label>解析度 <select class="ciPpi"><option value="0">保留原本</option><option value="300">印刷 300ppi</option><option value="150">150ppi</option><option value="72">螢幕 72ppi</option></select></label><button class="ciN">取消</button><button class="ciO" style="background:var(--acc,#4da3ff);color:var(--onacc,#fff)">套用（Enter）</button>';document.body.append(lay,pan);
     const im=new Image();im.src=o.href;
     const place=()=>{const r=svg.getBoundingClientRect(),z=S.zoom,R0=U.r,a=o.rot||0,ocx=o.x+o.w/2,ocy=o.y+o.h/2;const[px,py]=a?rotP(R0.x,R0.y,ocx,ocy,rad(a)):[R0.x,R0.y];
       box.style.left=(r.left+S.panX+px*z)+'px';box.style.top=(r.top+S.panY+py*z)+'px';box.style.width=R0.w*z+'px';box.style.height=R0.h*z+'px';box.style.transform=a?`rotate(${a}deg)`:'';

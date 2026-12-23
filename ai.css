@@ -1,4 +1,4 @@
-:root{--bg:#1b1c20;--panel:#26272d;--panel2:#2f3038;--line:#3b3d47;--tx:#e6e7ea;--mut:#9a9ca6;--acc:#ff9a3d;--acc2:#4da3ff}
+:root{--bg:#1b1c20;--panel:#26272d;--panel2:#2f3038;--line:#3b3d47;--tx:#e6e7ea;--mut:#9a9ca6;--acc:#ff9a3d;--onacc:#1b1c20;--acc2:#4da3ff}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.4 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif;overflow:hidden;user-select:none}
 #app{display:grid;grid-template-columns:52px 1fr 300px;grid-template-rows:44px 38px 1fr 24px;height:100%}

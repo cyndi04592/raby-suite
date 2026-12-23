@@ -1,4 +1,4 @@
-:root{--bg:#1b1c20;--panel:#26272d;--panel2:#2f3038;--line:#3b3d47;--tx:#e6e7ea;--mut:#9a9ca6;--acc:#d291ff;--acc2:#4da3ff}
+:root{--bg:#1b1c20;--panel:#26272d;--panel2:#2f3038;--line:#3b3d47;--tx:#e6e7ea;--mut:#9a9ca6;--acc:#d291ff;--onacc:#10131a;--acc2:#4da3ff}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font:13px/1.4 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif;overflow:hidden;user-select:none}
 #top{display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap}
@@ -88,7 +88,7 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 body.showTxt #aeTools button{width:auto;min-width:46px;height:42px;padding:0 5px}body.showTxt #aeTools button.cmpOff{display:none}body.showTxt #aeTools button>span:not(.kb){display:block;font-size:10px}
 .aeAdd{display:inline-flex;align-items:center;gap:4px;background:none;border-color:transparent;box-shadow:none;height:30px;color:var(--tx)}.aeAdd:hover{background:#ffffff14}
 #toolTip{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.aeAl{display:inline-flex}.aeAl .icB{width:29px}
-.aeDraw{position:fixed;z-index:50;pointer-events:none;border:1.5px solid var(--acc);background:#d291ff22;transform-origin:0 0}.aeDraw.ellipse{border-radius:50%}.aeDraw.line{height:0;border-width:0 0 2px}.aeDraw.text{border-style:dashed;background:none}
+.aeDraw{position:fixed;z-index:50;pointer-events:none;border:1.5px solid var(--acc);background:color-mix(in srgb,var(--acc) 13%,transparent);transform-origin:0 0}.aeDraw.ellipse{border-radius:50%}.aeDraw.line{height:0;border-width:0 0 2px}.aeDraw.text{border-style:dashed;background:none}
 .cmpUI #tlBar{display:grid;grid-template-columns:1fr auto 1fr;padding:3px 10px;background:var(--panel)}#tlBar>div{display:flex;align-items:center;gap:1px}#tlBar .xR{justify-content:flex-end}#tlBar .on.icB{color:var(--acc)}#tlBar .dim{opacity:.35}.cmpUI #tc{color:var(--acc);font-weight:500}
 .cmpUI #tlWrap{position:relative}.tlGrip{position:absolute;left:0;right:0;top:-3px;height:7px;cursor:ns-resize;z-index:12}.tlGrip:hover{background:color-mix(in srgb,var(--acc) 45%,transparent)}
 .cmpUI .trow{height:28px}.cmpUI .trow .lbl{display:flex;align-items:center;gap:5px;line-height:28px;padding:0 26px 0 4px!important}.cmpUI .trow .lbl .sw{position:static;order:-1;flex:none}.cmpUI .trow .sw [data-sw=shy]{position:absolute;right:3px;top:4px}.cmpUI .trow.sub .lbl{padding-right:10px!important}.trow .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}.trow .ex{width:11px;flex:none;font-style:normal;color:var(--mut);font-size:11px;text-align:center}.trow .ti{flex:none;display:grid;color:var(--mut)}.trow.on .ti{color:var(--acc)}

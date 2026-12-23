@@ -1,4 +1,4 @@
-/* 芮比創作套件：iPhone 照片（HEIC／HEIF）自動轉成 JPG
+/* RiDEA 芮點：iPhone 照片（HEIC／HEIF）自動轉成 JPG
    做法：先試瀏覽器自己會不會開（Safari 會）；不會就自己拆 HEIF 檔（ISOBMFF 盒子：pitm、iinf、iloc、iref、iprp），
    把每一塊 HEVC 畫面交給瀏覽器內建的 VideoDecoder（Windows／Mac 的 Chrome、Edge 有硬體解碼時可以），
    照格子（grid）拼回去，照 clap／irot／imir 裁切、轉正、翻面，再存成 JPG（有透明存 PNG）。

@@ -30,19 +30,19 @@
   const mb=n=>n>1e9?(n/1073741824).toFixed(1)+' GB':(n/1048576).toFixed(n<1048576?2:1)+' MB';
   const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}`;};
   async function save(opt){const b=await build(opt);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='raby-備份-'+stamp()+'.rabybackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return b.size;}
-  async function restore(file){const head=new Uint8Array(await file.slice(0,12).arrayBuffer());if(new TextDecoder().decode(head.subarray(0,8))!=='RABYBK01')throw new Error('這不是芮比的備份檔');
+  async function restore(file){const head=new Uint8Array(await file.slice(0,12).arrayBuffer());if(new TextDecoder().decode(head.subarray(0,8))!=='RABYBK01')throw new Error('這不是RiDEA 的備份檔');
     const n=new DataView(head.buffer).getUint32(8,true),h=JSON.parse(new TextDecoder().decode(await file.slice(12,12+n).arrayBuffer()));const offs=[];let p=12+n;for(const s of h.blobs){offs.push(p);p+=s;}
     const get=(i,type)=>file.slice(offs[i],offs[i]+h.blobs[i],type||'');
     for(const[k,v]of Object.entries(h.ls||{}))if(!SECRET.has(k))try{localStorage.setItem(k,v);}catch(e){}
     let rows=0;for(const[name,o]of Object.entries(h.idb||{})){if(!DBS.some(d=>d[0]===name))continue;const vals=[];for(const[k,v]of o.rows)vals.push([k,await dec(v,get)]);
-      const d=await openDB(name,o.store,true);if(!d)throw new Error('瀏覽器的資料庫打不開，請關掉其他芮比分頁再試');
+      const d=await openDB(name,o.store,true);if(!d)throw new Error('瀏覽器的資料庫打不開，請關掉其他 RiDEA 分頁再試');
       await new Promise((res,rej)=>{const t=d.transaction(o.store,'readwrite'),st=t.objectStore(o.store);for(const[k,v]of vals){if(v!=null){st.put(v,k);rows++;}}t.oncomplete=()=>{d.close();res();};t.onerror=t.onabort=()=>{d.close();rej(t.error||new Error('寫入失敗（電腦空間可能不夠）'));};});}
     return{from:h.from,date:h.date,rows,keys:Object.keys(h.ls||{}).length};}
   /* 畫面：一個小對話框 */
   async function openUI(){const d=document.createElement('dialog');d.id='rabyBackupDlg';d.style.cssText='background:#26272d;color:#e6e7ea;border:1px solid #3b3d47;border-radius:12px;padding:18px;max-width:440px;font:13px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif';
     d.innerHTML=`<h3 style="margin:0 0 8px">搬家／備份資料</h3><p style="color:#9a9ca6;margin:0 0 10px">自動存檔、品牌色票、簽名印章、各工具設定，都只存在<b>這個網址、這台電腦</b>的瀏覽器裡。換網址或換電腦前，先在這裡存一個備份檔，到新的地方按「從備份還原」。<br>AI 金鑰不會放進備份，搬過去要重新輸入。</p>
       <label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="bkMedia" checked> 連影片、音樂原檔一起備份 <span id="bkSize" style="color:#9a9ca6"></span></label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button id="bkSave" style="background:#9b6bff;color:#fff;border:0;border-radius:6px;padding:7px 12px;cursor:pointer">存成備份檔</button><button id="bkLoad" style="background:#2f3038;color:#e6e7ea;border:1px solid #3b3d47;border-radius:6px;padding:7px 12px;cursor:pointer">從備份還原</button><span style="flex:1"></span><button id="bkClose" style="background:#2f3038;color:#e6e7ea;border:1px solid #3b3d47;border-radius:6px;padding:7px 12px;cursor:pointer">關閉</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button id="bkSave" style="background:#3d7bff;color:#fff;border:0;border-radius:6px;padding:7px 12px;cursor:pointer">存成備份檔</button><button id="bkLoad" style="background:#2f3038;color:#e6e7ea;border:1px solid #3b3d47;border-radius:6px;padding:7px 12px;cursor:pointer">從備份還原</button><span style="flex:1"></span><button id="bkClose" style="background:#2f3038;color:#e6e7ea;border:1px solid #3b3d47;border-radius:6px;padding:7px 12px;cursor:pointer">關閉</button></div>
       <p id="bkMsg" style="color:#9a9ca6;margin:10px 0 0;min-height:1em"></p>`;
     document.body.append(d);d.showModal();const $=s=>d.querySelector(s),msg=t=>{$('#bkMsg').textContent=t;};d.addEventListener('close',()=>d.remove());$('#bkClose').onclick=()=>d.close();
     sizeInfo().then(s=>{$('#bkSize').textContent=s.med?`（約 ${mb(s.all)}；不含的話約 ${mb(s.all-s.med)}，搬過去要重新拖影片進來）`:`（約 ${mb(s.all)}）`;});

@@ -1229,10 +1229,10 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   sz.oninput=()=>{localStorage.setItem('raby_lr_gsz',sz.value);if(mode==='grid')buildGrid();};sz.onchange=()=>sz.blur();
   function badge(t,p){const r=rt(p);if(r.f){const f=el('span');f.textContent=r.f===1?'⚑':'✕';f.style.cssText=`position:absolute;left:6px;top:4px;font-size:15px;color:${r.f===1?'#fff':'#ff5a5a'};text-shadow:0 0 3px #000`;t.append(f);}
     if(r.st){const s=el('span');s.textContent='★'.repeat(r.st);s.style.cssText='position:absolute;right:6px;bottom:22px;font-size:12px;color:#ffd84a;text-shadow:0 0 3px #000';t.append(s);}
-    if(p.edited){const e=el('span');e.textContent='●';e.title='有調過';e.style.cssText='position:absolute;right:6px;top:4px;font-size:10px;color:#31a8ff';t.append(e);}if(r.f===-1)t.style.opacity='.45';}
+    if(p.edited){const e=el('span');e.textContent='●';e.title='有調過';e.style.cssText='position:absolute;right:6px;top:4px;font-size:10px;color:var(--acc)';t.append(e);}if(r.f===-1)t.style.opacity='.45';}
   function buildGrid(){const vis=lrVisible(),S2=+sz.value;ttl.textContent='格狀檢視';tip.textContent=vis.length+' 張'+(L.sel.size>1?'，選了 '+L.sel.size+' 張':'')+'　點兩下或 E 回單張，N 並排比較選取的照片，P／X／數字鍵挑片';
     body.textContent='';body.style.display='grid';body.style.gridTemplateColumns=`repeat(auto-fill,minmax(${S2}px,1fr))`;body.style.gap='10px';body.style.alignContent='start';
-    vis.forEach((p,i)=>{const t=el('div');t.dataset.id=p.id;const on=p.id===L.cur,ms=L.sel.size>1&&L.sel.has(p.id);t.style.cssText=`position:relative;background:#1b1d21;border-radius:var(--r2,8px);padding:6px 6px 20px;cursor:pointer;outline:${on?'2px solid #31a8ff':ms?'2px solid #7fb8ff88':'1px solid transparent'};outline-offset:1px`;
+    vis.forEach((p,i)=>{const t=el('div');t.dataset.id=p.id;const on=p.id===L.cur,ms=L.sel.size>1&&L.sel.has(p.id);t.style.cssText=`position:relative;background:#1b1d21;border-radius:var(--r2,8px);padding:6px 6px 20px;cursor:pointer;outline:${on?'2px solid var(--acc)':ms?'2px solid #ffffff66':'1px solid transparent'};outline-offset:1px`;
       const im=el('img');im.src=p.ethumb||p.thumb;im.draggable=false;im.loading='lazy';im.style.cssText=`width:100%;height:${S2*.72}px;object-fit:contain;display:block`;const nm=el('div');nm.textContent=p.name;nm.style.cssText='position:absolute;left:6px;right:6px;bottom:3px;font-size:11px;color:var(--mut,#999);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
       t.append(im,nm);badge(t,p);
       t.onclick=e=>{if(e.ctrlKey||e.metaKey){if(!L.sel.size)L.sel.add(L.cur);L.sel.has(p.id)&&p.id!==L.cur?L.sel.delete(p.id):L.sel.add(p.id);}else if(e.shiftKey&&L.cur!=null){const a=vis.findIndex(q=>q.id===L.cur);const[lo,h]=a<i?[a,i]:[i,a];L.sel=new Set(vis.slice(lo,h+1).map(q=>q.id));}else{L.sel=new Set();L.cur=p.id;}buildStrip();syncUI();};
@@ -1241,10 +1241,10 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   let sv=0;async function buildSurvey(){const ids=[...L.sel].filter(id=>L.photos.some(p=>p.id===id&&lrVisible().includes(p))),ps=ids.map(id=>L.photos.find(p=>p.id===id));if(ps.length<2){close();return;}
     const my=++sv;ttl.textContent='並排比較';tip.textContent=ps.length+' 張　點一張＝選它（藍框），X 標不要會拿掉，P 留用、數字鍵打星，E 回單張';body.textContent='';body.style.display='grid';
     const n=ps.length,cols=n<=2?2:n<=4?2:3,rows=Math.ceil(n/cols);body.style.gridTemplateColumns=`repeat(${cols},1fr)`;body.style.gridTemplateRows=`repeat(${rows},1fr)`;body.style.gap='8px';body.style.alignContent='stretch';
-    const cells=ps.map(p=>{const t=el('div');t.dataset.id=p.id;t.style.cssText=`position:relative;min-height:0;background:#0d0e10;border-radius:var(--r2,8px);outline:${p.id===L.cur?'2px solid #31a8ff':'1px solid #2a2c31'};display:flex;align-items:center;justify-content:center;overflow:hidden;padding-bottom:18px`;
+    const cells=ps.map(p=>{const t=el('div');t.dataset.id=p.id;t.style.cssText=`position:relative;min-height:0;background:#0d0e10;border-radius:var(--r2,8px);outline:${p.id===L.cur?'2px solid var(--acc)':'1px solid #2a2c31'};display:flex;align-items:center;justify-content:center;overflow:hidden;padding-bottom:18px`;
       const c=el('canvas');c.style.cssText='max-width:100%;max-height:100%;object-fit:contain';const im=el('img');im.src=p.ethumb||p.thumb;im.style.cssText='max-width:100%;max-height:100%;object-fit:contain;position:absolute;filter:blur(1px)';
       const nm=el('div');nm.textContent=p.name;nm.style.cssText='position:absolute;left:8px;bottom:2px;font-size:11px;color:var(--mut,#999)';t.append(im,c,nm);badge(t,p);
-      t.onclick=()=>{L.cur=p.id;syncUI();cells.forEach(x=>x.t.style.outline=x.p.id===L.cur?'2px solid #31a8ff':'1px solid #2a2c31');buildStrip();};body.append(t);return{t,c,im,p};});
+      t.onclick=()=>{L.cur=p.id;syncUI();cells.forEach(x=>x.t.style.outline=x.p.id===L.cur?'2px solid var(--acc)':'1px solid #2a2c31');buildStrip();};body.append(t);return{t,c,im,p};});
     await new Promise(r=>requestAnimationFrame(r));
     for(const x of cells){if(my!==sv)return;const r=x.t.getBoundingClientRect(),side=Math.min(1600,Math.round(Math.max(r.width,r.height-18)*(devicePixelRatio||1)));
       try{if(window.brushPreload)await brushPreload(x.p.s);await lrBm.ensure(x.p,side);if(!GX)GX=makeGL(document.createElement('canvas'));if(!GX)break;const src=geom(x.p,x.p.s,side);GX.upload(src);GX.draw(x.p.s,false);x.c.width=src.width;x.c.height=src.height;x.c.getContext('2d').drawImage(GX.canvas,0,0,src.width,src.height);x.im.remove();}catch(e){}
@@ -1923,7 +1923,7 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
       <span>外觀</span>${sel('theme',[['dark','深色'],['light','淺色']])}
       <span>每張下面</span><span>${sel('cap',[['name','檔名'],['none','不顯示']])} <label><input type="checkbox" data-k="stars"${o.stars?' checked':''}> 星等</label></span>
       <span>挑片</span><label><input type="checkbox" data-k="pick"${o.pick?' checked':''}> 讓客戶按愛心挑照片、複製檔名給你</label>
-      <span>浮水印</span><input data-k="wm" value="${H(o.wm)}" placeholder="空白＝不加，例如：© 芮比攝影"></div>
+      <span>浮水印</span><input data-k="wm" value="${H(o.wm)}" placeholder="空白＝不加，例如：© RiDEA"></div>
       <p class="wgInfo" style="opacity:.75;font-size:12px;margin:10px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">做成 ZIP</button></div>`;
     document.body.append(dl);const rd=()=>{const r=Object.assign({},o);dl.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;r[k]=e.type==='checkbox'?e.checked:/^(long|q)$/.test(k)?+e.value:e.value;});return r;};
     const info=()=>{const r=rd(),n=listOf(r.which).length;dl.querySelector('.wgInfo').textContent=`${n} 張照片。解壓縮後點 index.html 就能看（不用網路），也可以整個資料夾放到自己的網站。挑片結果只存在客戶自己的瀏覽器，要請客戶按「複製我挑的檔名」傳給你。`;};
@@ -2110,8 +2110,8 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
     d.innerHTML=`<b style="font-size:15px">${name?'改智慧型相簿':'新智慧型相簿'}</b><div style="margin:8px 0;display:flex;gap:6px;align-items:center">名字 <input class="smN" style="flex:1" value=""></div>
       <div style="margin:4px 0;color:var(--mut,#999);font-size:12px">常用：<span class="smT"></span></div>
       <div style="margin:6px 0">照片 <select class="smAny"><option value="0">全部條件都符合</option><option value="1">符合任一個條件</option></select> 就收進來</div><div class="smR"></div>
-      <button class="smAdd" style="margin:6px 0">＋ 加條件</button><div class="smC" style="color:var(--acc,#31a8ff);margin:6px 0"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="smX">取消</button><button class="smOk" style="background:var(--acc,#31a8ff);color:#fff">儲存</button></div>`;
+      <button class="smAdd" style="margin:6px 0">＋ 加條件</button><div class="smC" style="color:var(--acc,#ffb52e);margin:6px 0"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="smX">取消</button><button class="smOk" style="background:var(--acc);color:var(--onacc)">儲存</button></div>`;
     document.body.append(d);const q=s=>d.querySelector(s);q('.smN').value=name||'';q('.smAny').value=any?'1':'0';
     TPL.forEach(([t,r])=>{const b=document.createElement('button');b.textContent=t;b.style.cssText='font-size:11px;margin:2px';b.onclick=()=>{rules=r.map(x=>({...x}));if(!q('.smN').value)q('.smN').value=t;draw();};q('.smT').append(b);});
     function draw(){const box=q('.smR');box.textContent='';rules.forEach((r,i)=>{const row=document.createElement('div');row.style.cssText='display:flex;gap:4px;margin:3px 0;align-items:center';

@@ -23,17 +23,19 @@
 (function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','touch.js']){const c=document.createElement('script');c.src=new URL(f,s.src).href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
 (function(){
-  const APPS=[['ps.html','PS','修圖與廣告圖','#ff4d8d'],['lr.html','LR','照片調色','#31a8ff'],['ai.html','AI','向量圖示與 Logo','#ff9a3d'],['pr.html','PR','影片剪輯','#9b6bff'],['ae.html','AE','動態圖像','#d291ff'],['pdf.html','PDF','PDF 整理','#2fbf8f']];
+  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','','PDF 編輯']];
   window.RABY_APPS=APPS;
   const b=document.querySelector('.brand');if(!b)return;
   let here=location.pathname.split('/').pop()||'index.html';if(!here.includes('.'))here+='.html';
   const wrap=document.createElement('span');wrap.style.cssText='position:relative;display:inline-flex;align-items:center;margin-right:10px;flex:none';
   b.parentNode.insertBefore(wrap,b);wrap.append(b);b.style.marginRight='0';
   const btn=document.createElement('button');btn.id='navBtn';btn.textContent='全部工具 ▾';btn.title='切換到其他工具';btn.style.cssText='margin-left:8px;padding:3px 8px;white-space:nowrap';wrap.append(btn);
-  const menu=document.createElement('div');menu.id='navMenu';menu.style.cssText='position:fixed;left:0;top:0;background:#232327;border:1px solid #ffffff22;border-radius:14px;padding:6px;display:none;z-index:10000;min-width:230px;box-shadow:0 10px 30px rgba(0,0,0,.6)';
-  const row=(href,tag,name,c)=>{const a=document.createElement('a');a.href=href;const on=href===here;a.style.cssText='display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:7px;text-decoration:none;color:#e6e7ea;white-space:nowrap'+(on?';background:#ffffff12':'');
-    const t=document.createElement('b');t.textContent=tag;t.style.cssText='width:36px;color:'+c;const n=document.createElement('span');n.textContent=name+(on?'（目前）':'');a.append(t,n);a.onmouseenter=()=>a.style.background='#ffffff12';a.onmouseleave=()=>a.style.background=on?'#ffffff12':'';return a;};
-  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#ffffff14;margin:6px 4px';const bk=row('#backup','搬家','備份／還原這台電腦存的資料','#9a9ca6');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};menu.append(hr,row('index.html','首頁','回到套件首頁','#9a9ca6'),bk);document.body.append(menu);/* 放在 body 最外層、固定位置：不會被工具列、面板蓋住 */
+  const menu=document.createElement('div');menu.id='navMenu';menu.style.cssText='position:fixed;left:0;top:0;background:#232327;border:1px solid #ffffff22;border-radius:14px;padding:6px;display:none;z-index:10000;min-width:190px;box-shadow:0 10px 30px rgba(0,0,0,.6)';
+  /* 圖示檔在 shared/icons/，跟首頁、分頁小圖示同一個 */
+  const row=(href,tag,name)=>{const a=document.createElement('a');a.href=href;const on=href===here;a.style.cssText='display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:7px;text-decoration:none;color:#e6e7ea;white-space:nowrap'+(on?';background:#ffffff14':'');
+    const i=document.createElement(href[0]==='#'?'span':'img');if(i.src!=null){i.src='shared/icons/'+(href==='index.html'?'suite':href.replace('.html',''))+'.svg?v=428';i.alt='';}i.style.cssText='width:22px;height:22px;flex:none';
+    const n=document.createElement('span');n.textContent=name;a.append(i,n);if(tag&&tag!==name){const t=document.createElement('small');t.textContent=tag;t.style.cssText='margin-left:auto;padding-left:18px;color:#7d7d88';a.append(t);}a.onmouseenter=()=>a.style.background='#ffffff14';a.onmouseleave=()=>a.style.background=on?'#ffffff14':'';return a;};
+  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#ffffff14;margin:6px 4px';const bk=row('#backup','','備份與搬家');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};menu.append(hr,row('index.html','','首頁'),bk);document.body.append(menu);/* 放在 body 最外層、固定位置：不會被工具列、面板蓋住 */
   btn.onclick=e=>{e.stopPropagation();if(window.__sendMenu)window.__sendMenu.style.display='none';if(menu.style.display!=='none'){menu.style.display='none';return;}const r=btn.getBoundingClientRect();menu.style.left=Math.max(6,r.left-40)+'px';menu.style.top=(r.bottom+6)+'px';menu.style.display='block';};
   document.addEventListener('click',()=>{menu.style.display='none';});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.style.display='none';if(window.__sendMenu)window.__sendMenu.style.display='none';}});
@@ -49,7 +51,7 @@
     if(typeof window.RABY_EXPORT==='function'){
       const sb=document.createElement('button');sb.id='sendBtn';sb.textContent='送到 ▾';sb.title='把目前的成品直接送到另一個工具繼續做';sb.style.cssText='margin-left:6px;padding:3px 8px;white-space:nowrap';wrap.append(sb);
       const sm=document.createElement('div');sm.id='sendMenu';sm.style.cssText=menu.style.cssText+';left:auto;right:0';window.__sendMenu=sm;
-      APPS.filter(a=>a[0]!==here).forEach(([href,tag,name,c])=>{const a=row(href,tag,'送到「'+name+'」',c);a.onclick=async e=>{e.preventDefault();sm.style.display='none';const w=window.open('about:blank','_blank');
+      APPS.filter(a=>a[0]!==here).forEach(([href,tag,name])=>{const a=row(href,tag,name);a.onclick=async e=>{e.preventDefault();sm.style.display='none';const w=window.open('about:blank','_blank');
           try{const r=await window.RABY_EXPORT(href);if(!r||!r.blob){if(w)w.close();return;}const kind=r.blob.type==='application/pdf'?'pdf':r.blob.type.split('/')[0];
             if(!ACCEPT[href].includes(kind)){if(w)w.close();return say('「'+name+'」收不了這種檔案');}
             await put({target:href,blob:r.blob,name:r.name,meta:r.meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;}

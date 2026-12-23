@@ -3,17 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>芮比 PDF｜網頁版 PDF 整理</title>
+<title>PDF 編輯（類 Acrobat）｜RiDEA 芮點</title>
+<meta name="description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單。打開瀏覽器就能用，不用安裝。">
+<meta property="og:title" content="PDF 編輯（類 Acrobat）｜RiDEA 芮點">
+<meta property="og:description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icon-192.png">
+<link rel="icon" href="shared/icons/suite.png?v=428" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=428" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=428">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=427">
-<link rel="stylesheet" href="shared/theme.css?v=427">
+<link rel="stylesheet" href="pdf.css?v=428">
+<link rel="stylesheet" href="shared/theme.css?v=428">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁">芮比 <b>PDF</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pdf.svg?v=428" alt=""><b>PDF 編輯</b></a>
     <button id="bAdd" class="pri">加入 PDF／圖片／Office</button>
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
@@ -142,7 +147,7 @@
   <h3>蓋章</h3>
   <div class="tabs"><button data-t="make" class="on">自己做一個</button><button data-t="photo">用印章照片</button><button data-t="saved">之前存的</button></div>
   <div class="tp" data-t="make"><div class="row"><label>樣式</label><select id="stShape"><option value="round">圓形（公司章）</option><option value="square">方形（名字章）</option><option value="oval">橢圓（日期章）</option></select><label style="width:auto">顏色</label><input type="color" id="stColor" value="#d01c1c"></div>
-    <div class="row"><label>字</label><input id="stText" value="芮比創作有限公司" style="flex:1"></div><div class="row"><label>小字</label><input id="stSub" placeholder="可不填，例如：統一編號、收文、已付款" style="flex:1"></div><canvas id="stMk"></canvas>
+    <div class="row"><label>字</label><input id="stText" value="你的公司名稱" style="flex:1"></div><div class="row"><label>小字</label><input id="stSub" placeholder="可不填，例如：統一編號、收文、已付款" style="flex:1"></div><canvas id="stMk"></canvas>
     <div class="hint">這是幫你畫的樣子，不是正式登記的印鑑。正式文件請用真的印章拍照。</div></div>
   <div class="tp" data-t="photo" hidden><div class="row"><button id="stPick" class="pri">選一張印章的照片</button><span class="hint">在白紙上蓋一下拍照，紙會自動變透明</span></div><canvas id="stPrev"></canvas>
     <div class="row"><label style="width:auto">去背強度</label><input type="range" id="stStr" min="0" max="1" step="0.05" value="0.5"><label class="chk"><input type="checkbox" id="stRed" checked> 只留紅色印泥</label></div></div>
@@ -167,11 +172,11 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/canvasfilter.js?v=427"></script>
-<script src="shared/ai-connect.js?v=427"></script>
-<script src="shared/nav.js?v=427"></script>
-<script src="shared/autosave.js?v=427"></script>
-<script src="shared/compact.js?v=427"></script>
-<script src="pdf.js?v=427"></script>
+<script src="shared/canvasfilter.js?v=428"></script>
+<script src="shared/ai-connect.js?v=428"></script>
+<script src="shared/nav.js?v=428"></script>
+<script src="shared/autosave.js?v=428"></script>
+<script src="shared/compact.js?v=428"></script>
+<script src="pdf.js?v=428"></script>
 </body>
 </html>
