@@ -723,3 +723,11 @@
   - 疊很多層的片段畫面和聲音分成兩個元件（`pvc.split`），畫面那個才停得下來。
   - 測試 /mnt/project-files/handoff/tests-v450：pc.mjs 層數（播放格數）、pd.mjs cmp|flick（跟即時畫的比、背景做的時候畫面有沒有閃）。
 - v451 PS 沒有顯示卡可用時大圖調色不停住：`psAdjBg`（ps.js，v419 前面）把 `adjCore`（原本的 adjustCanvas 原始碼）丟到背景程式，分幾條一起算，結果逐點一樣。直接調整（Ctrl+L／M／U…）調完停一下就先算好，按確定只換上去；沒算好又做別的事就當場算。改 adjustCanvas 如果用到新的外面函式，要加進 `pool()` 的清單，不然背景會失敗退回當場算。有顯示卡的電腦照舊走 `rabyGpuAdj`。測試 handoff/tests-v451：bg.mjs eq（逐點比）、go（真的按鍵量停頓）。
+- v452 手機、平板「常用」大按鈕（RA：手機至少要能輕度臨時出稿）：`shared/phonequick.js`（接在 phone.js 後面，只在 body.ph 時出現）。
+  - 每個工具的按鈕在 `Q`：[名稱, 圖示, 做什麼]，一律呼叫原本的指令或按鈕。PS／AI 是分頁「常用｜工具｜屬性｜圖層」（data-ph：q、tool、props、lay），換到別的工具時前面出現「完成」（`body.phTool`）；PR／AE／PDF 是時間軸／頁面上方那排，「全部工具」（`body.phFull`）才打開原本的圖示列；LR 沿用下面那排圖示，加上名字。新功能如果手機常用就加進 `Q`，一排不要超過 12 個。
+  - 手機打字一律用 `askText()`（rabyAsk 多行）：畫面上的 #inlText 在 iPhone 叫不出鍵盤，出現時會自動換成打字視窗。
+  - 匯出：blob 的 a[download].click() 在手機改成先跳 `#phDone`（預覽＋存到相簿或分享＝navigator.share，下載檔案），不支援分享的照舊下載。新的匯出照舊用 createObjectURL＋a.click() 就會自動有。
+  - PR 手機選進來的素材自動接到時間軸；素材庫點一下＝問要放哪。說明文字裡的「拖進來」「快捷鍵」在 `words` 換成手機講法。
+  - 用手機版面的條件（phone.js 的 mq）：寬 820 以下、手機橫拿、觸控而且直拿寬 1100 以下（iPad 直拿）；iPad 橫拿用電腦版面。
+  - 手機建議回電腦做的：印刷大圖、很多圖層、多軌精剪、細的鋼筆和遮罩、長影片輸出、Word／Excel 大量編輯。
+  - 測試 /mnt/project-files/handoff/tests-v452：fl.mjs 尺寸 工具（p 手機、s 小手機、t／v 平板、l 橫拿；開檔到分享整個流程）、x2.mjs（其他按鈕）。看畫面用 go.sh。
