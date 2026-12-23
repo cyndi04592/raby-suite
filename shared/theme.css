@@ -1,6 +1,6 @@
 /* RiDEA 芮點：共用設計規範（v34）
    每個工具自己的 css 先載入，這支最後載入，統一顏色、圓角、間距、陰影、按鈕和輸入框。
-   各工具只保留自己的主色 --acc（修圖紅、調色黃、向量綠、剪輯藍、動態青、PDF 紫，跟 shared/icons/ 的圖示同色；主色上的字用 --onacc）。
+   各工具只保留自己的主色 --acc（PS 粉、LR 藍、AI 橘、PR 紫、AE 淡紫、PDF 綠，跟 shared/icons/ 的圖示同色；主色上的字用 --onacc）。
    圓角：瀏覽器支援 corner-shape（新版 Chrome）時用「連續曲率」的超圓角，不支援就是一般圓角。 */
 :root{
   color-scheme:dark;
