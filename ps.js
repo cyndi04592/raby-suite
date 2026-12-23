@@ -1555,6 +1555,30 @@ function meanOf(src,n,place){/* 把 n 張變化過的圖平均起來（逐張用
 function pix(src,fn){const W=src.width,H=src.height,c=src.getContext('2d'),a=c.getImageData(0,0,W,H),o=mk(W,H),oc=o.getContext('2d'),b=oc.createImageData(W,H);fn(a.data,b.data,W,H);oc.putImageData(b,0,0);return o;}
 function warpPix(src,map){/* 反向取樣：map(x,y)→原圖座標（雙線性） */return pix(src,(A,B,W,H)=>{const q={x:0,y:0};for(let y=0;y<H;y++)for(let x=0;x<W;x++){map(x+.5,y+.5,q);let fx=q.x-.5,fy=q.y-.5;fx=Math.max(0,Math.min(W-1.001,fx));fy=Math.max(0,Math.min(H-1.001,fy));
   const ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i0=(iy*W+ix)*4,i1=i0+4,i2=i0+W*4,i3=i2+4,o=(y*W+x)*4;for(let k=0;k<4;k++)B[o+k]=(A[i0+k]*(1-ax)+A[i1+k]*ax)*(1-ay)+(A[i2+k]*(1-ax)+A[i3+k]*ax)*ay;}});}
+/* 中間值：每個顏色取 (2r+1)² 個鄰點的中位數（邊緣只算圖裡面的點）。範圍小：滑動直方圖，記住目前的中位數，下一點只往旁邊挪一點；範圍大：每欄一個直方圖，時間跟範圍無關。顯示卡版在 shared/gpuadj.js 的 median，結果要完全一樣 */
+function medianOf(A,B,W,H,r){const N=W*H,S=new Uint8Array(N),D=new Uint8Array(N);
+  for(let c=0;c<3;c++){for(let i=0,j=c;i<N;i++,j+=4)S[i]=A[j];(r<4?medSlide:medCols)(S,D,W,H,r);for(let i=0,j=c;i<N;i++,j+=4)B[j]=D[i];}
+  for(let j=3;j<N*4;j+=4)B[j]=A[j];}
+function medSlide(S,D,W,H,r){const h=new Int32Array(257);
+  for(let y=0;y<H;y++){const y0=Math.max(0,y-r)*W,y1=Math.min(H-1,y+r)*W,rows=(y1-y0)/W+1;h.fill(0);let n=0,m=0,lt=0;/* lt＝比 m 小的有幾個 */
+    for(let o=y0;o<=y1;o+=W)for(let x=0,e=Math.min(W-1,r);x<=e;x++){h[S[o+x]]++;n++;}
+    for(let x=0,d=y*W;x<W;x++){if(x){const xo=x-r-1,xi=x+r;
+        if(xo>=0){for(let i=y0+xo,e=y1+xo;i<=e;i+=W){const v=S[i];h[v]--;if(v<m)lt--;}n-=rows;}
+        if(xi<W){for(let i=y0+xi,e=y1+xi;i<=e;i+=W){const v=S[i];h[v]++;if(v<m)lt++;}n+=rows;}}
+      const half=n>>1;while(lt>half)lt-=h[--m];while(lt+h[m]<=half)lt+=h[m++];D[d+x]=m;}}}
+function medCols(S,D,W,H,r){const F=new Uint16Array(W*256),C=new Uint16Array(W*16),f=new Int32Array(256),k=new Int32Array(16),at=new Int32Array(16);/* F、C＝每欄的細、粗直方圖；f、k＝目前視窗的；at＝每一段細的更新到哪一欄 */
+  const add=(y,s)=>{for(let x=0,o=y*W;x<W;x++){const v=S[o+x];F[x*256+v]+=s;C[x*16+(v>>4)]+=s;}};
+  for(let y=0;y<Math.min(H,r);y++)add(y,1);
+  for(let y=0;y<H;y++){if(y+r<H)add(y+r,1);if(y-r-1>=0)add(y-r-1,-1);
+    const rows=Math.min(H-1,y+r)-Math.max(0,y-r)+1;k.fill(0);at.fill(-1e6);let n=0;
+    for(let x=0,e=Math.min(W,r);x<e;x++){for(let i=0;i<16;i++)k[i]+=C[x*16+i];n+=rows;}
+    for(let x=0,d=y*W;x<W;x++){const xi=x+r,xo=x-r-1;
+      if(xi<W){for(let i=0,j=xi*16;i<16;i++,j++)k[i]+=C[j];n+=rows;}if(xo>=0){for(let i=0,j=xo*16;i<16;i++,j++)k[i]-=C[j];n-=rows;}
+      let t=n>>1,b=0;while(t>=k[b])t-=k[b++];
+      const g=b*16,a=at[b];
+      if(x-a>r){for(let i=0;i<16;i++)f[g+i]=0;for(let q=Math.max(0,x-r),e=Math.min(W-1,xi);q<=e;q++)for(let i=0,j=q*256+g;i<16;i++,j++)f[g+i]+=F[j];}
+      else for(let u=a+1;u<=x;u++){if(u+r<W)for(let i=0,j=(u+r)*256+g;i<16;i++,j++)f[g+i]+=F[j];if(u-r-1>=0)for(let i=0,j=(u-r-1)*256+g;i<16;i++,j++)f[g+i]-=F[j];}
+      at[b]=x;let v=g;while(t>=f[v])t-=f[v++];D[d+x]=v;}}}
 function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像素」參數照畫布大小算 */const W=src.width,H=src.height,R=v=>v*res;
   const gp=(m,u,tex)=>window.rabyGpuAdj?rabyGpuAdj.run(src,{m,u,tex}):null;/* v429：先試顯示卡（shared/gpuadj.js 的 FILT，公式要跟下面一樣），不行再用一般算法 */
   switch(k){
@@ -1608,11 +1632,7 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
       /* 色差（顏色減亮度）只放大一部分：全照比例放大會變得太鮮豔偏橘，只加亮度又會變灰；濃度補償再微調 */
       const k=L>.004?Math.min(4,L2/L):1,cs=Math.max(0,(1+(k-1)*.3)*(1+C*Math.min(1,Math.abs(L2-L)*3))),g=L2*255,l0=L*255;
       for(let c=0;c<3;c++)B[i+c]=g+(A[i+c]-l0)*cs;B[i+3]=A[i+3];}});}
-  case'median':{const r=Math.max(1,Math.min(30,Math.round(R(p.r))));return pix(src,(A,B,W2,H2)=>{const h=new Int32Array(256),half=((2*r+1)*(2*r+1));
-    for(let c=0;c<4;c++){if(c===3){for(let i=3;i<A.length;i+=4)B[i]=A[i];break;}for(let y=0;y<H2;y++){h.fill(0);let n=0;const y0=Math.max(0,y-r),y1=Math.min(H2-1,y+r);
-        for(let yy=y0;yy<=y1;yy++)for(let xx=0;xx<=Math.min(W2-1,r);xx++){h[A[(yy*W2+xx)*4+c]]++;n++;}
-        for(let x=0;x<W2;x++){if(x>0){const xo=x-r-1,xi=x+r;for(let yy=y0;yy<=y1;yy++){if(xo>=0){h[A[(yy*W2+xo)*4+c]]--;n--;}if(xi<W2){h[A[(yy*W2+xi)*4+c]]++;n++;}}}
-          let t=n>>1,v=0;for(;v<255;v++){t-=h[v];if(t<0)break;}B[(y*W2+x)*4+c]=v;}}}});}
+  case'median':{const r=Math.max(1,Math.min(30,Math.round(R(p.r))));return gp('median',{r})||pix(src,(A,B,W2,H2)=>medianOf(A,B,W2,H2,r));}
   case'lens':{if(R(p.r)>10){/* 光圈大時先縮小算再放大（結果本來就很糊，看不出差別，快很多） */const k=10/R(p.r),sm=mk(Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k)));const sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sm.width,sm.height);const r2=runFilter(sm,'lens',{...p,r:10},1),o=mk(W,H),oc=o.getContext('2d');oc.imageSmoothingQuality='high';oc.drawImage(r2,0,0,W,H);return o;}}
   {/* 圓形光圈：每一橫列用累加表取圓盤內的平均（浮點數，邊緣是硬的不是高斯）；亮點先放大再平均＝光斑 */const r=Math.max(.5,R(p.r)),ri=Math.ceil(r),gain=p.bright/100*8,th=p.th;
     return pix(src,(A,B,W2,H2)=>{const N=W2*H2,span=[];for(let dy=-ri;dy<=ri;dy++){const w=Math.floor(Math.sqrt(Math.max(0,r*r-dy*dy)));span.push([dy,w]);}
