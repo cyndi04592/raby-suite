@@ -357,6 +357,7 @@ function adjustCanvas(snap,adj){if(window.rabyGpuAdj&&adj.k!=='inv'){const g=rab
   else if(adj.k==='gm'){const A=hexRGB(p.lo),B=hexRGB(p.mid),C=hexRGB(p.hi),T=new Uint8ClampedArray(256*3);for(let i=0;i<256;i++){const u=i/255,f=u<.5?u*2:(u-.5)*2,P=u<.5?A:B,Q=u<.5?B:C;for(let c=0;c<3;c++)T[i*3+c]=P[c]+(Q[c]-P[c])*f;}
     for(let i=0;i<N;i+=4){const v=Math.round(d[i]*.299+d[i+1]*.587+d[i+2]*.114);d[i]=T[v*3];d[i+1]=T[v*3+1];d[i+2]=T[v*3+2];}}
   x.putImageData(im,0,0);return o;}
+const adjCore=adjustCanvas;/* 原本那支（後面會再包 LUT、漸層對應、取代顏色），背景程式用它的原始碼 */
 /* 畫布的位置：comp 只畫一部分時 __ox/__oy＝它左上角在整張（倍率 k）裡的像素位置；REG＝這次只重畫的範圍 */
 const cvO=cv=>[cv.__ox||0,cv.__oy||0];
 function regOf(cv){const[ox,oy]=cvO(cv);if(!REG)return{x:0,y:0,w:cv.width,h:cv.height};const x=Math.max(ox,REG.x),y=Math.max(oy,REG.y),x1=Math.min(ox+cv.width,REG.x+REG.w),y1=Math.min(oy+cv.height,REG.y+REG.h);return{x:x-ox,y:y-oy,w:Math.max(1,x1-x),h:Math.max(1,y1-y)};}
@@ -5590,20 +5591,35 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   window.psOpenLayers=openLayers;
 })();
 
+/* v451 沒有顯示卡可用時，直接調整的大圖在背景分好幾條一起算（跟 adjustCanvas 結果一樣）：調的時候只要停一下就先算好，按「確定」馬上換上去，畫面不會停住。
+   want(畫布,adj)＝開始算（回傳 Promise）、take(畫布,adj)＝算好了就拿走，沒算好回 null（呼叫的人自己當場算）。有顯示卡、圖小、LUT／取代顏色這類不走這裡。 */
+var psAdjBg=(function(){let ws=null,bad=false,no=0,J=null;const KIND=new Set(['bc','vib','cb','pf','sc','cm','hs','bw','lv','cv','ex','tm','th','po','gm']);
+  function pool(){if(ws||bad)return ws;try{const src=['var mk=(w,h)=>new OffscreenCanvas(Math.max(1,Math.round(w)),Math.max(1,Math.round(h))),window=self,DEF='+JSON.stringify({bw:adjDefaults('bw')})+',adjDefaults=k=>DEF[k],SATG='+JSON.stringify(SATG)+',SC_COLS='+JSON.stringify(SC_COLS)+';','const clamp='+clamp+',lutOf='+lutOf+',lightOf='+lightOf+';',...[bcLut,lvLut,natSpline,monoCurve,hsFast,rgb2hsl,hsl2rgb,bandW,satMix,hexRgb,hexRGB].map(String),'const run='+adjCore+';','onmessage=e=>{const m=e.data;try{const c=mk(m.b.width,m.b.height);c.getContext("2d",{willReadFrequently:true}).drawImage(m.b,0,0);m.b.close();const o=run(c,m.adj).transferToImageBitmap();postMessage({no:m.no,i:m.i,o},[o]);}catch(x){postMessage({no:m.no,i:m.i,err:String(x)});}};'].join('\n');
+      const u=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));ws=Array.from({length:Math.max(2,Math.min(6,(navigator.hardwareConcurrency||4)-1))},()=>{const w=new Worker(u);w.onmessage=got;w.onerror=()=>fail();return w;});}catch(e){bad=true;ws=null;}return ws;}
+  function fail(){bad=true;if(ws)ws.forEach(w=>w.terminate());ws=null;const j=J;J=null;if(j)j.ok(false);}
+  function got(e){const m=e.data,j=J;if(!j||m.no!==j.no){if(m.o)m.o.close();return;}if(m.err)return fail();j.x.drawImage(m.o,0,j.ys[m.i]);m.o.close();if(--j.left===0){j.done=true;j.ok(true);}}
+  const slow=(bmp,adj)=>!bad&&!!window.OffscreenCanvas&&bmp.width*bmp.height>3e6&&KIND.has(adj.k)&&!(adj.k==='gm'&&(adj.p.st||adj.p.rev||adj.p.sm))&&!(window.rabyGpuAdj&&!window.RABY_NO_GPU&&rabyGpuAdj.ok()&&gpuSpec(adj)),same=(j,bmp,key)=>j&&j.bmp===bmp&&j.key===key;
+  function want(bmp,adj){const key=JSON.stringify(adj);if(same(J,bmp,key))return J.p;const w=pool();if(!w)return Promise.resolve(false);if(J)J.ok(false);const n=w.length,H=bmp.height,out=mk(bmp.width,H),j={no:++no,bmp,key,out,x:out.getContext('2d'),left:n,ys:[],done:false};j.p=new Promise(r=>j.ok=r);J=j;const h=Math.ceil(H/n);
+    for(let i=0;i<n;i++){const y=i*h,c=Math.min(h,H-y);j.ys.push(y);if(c<1){j.left--;continue;}createImageBitmap(bmp,0,y,bmp.width,c).then(b=>{if(J===j&&ws)ws[i].postMessage({no:j.no,i,b,adj:JSON.parse(key)},[b]);else b.close();}).catch(fail);}return j.p;}
+  function take(bmp,adj){const j=J;if(!same(j,bmp,JSON.stringify(adj))||!j.done)return null;J=null;return j.out;}
+  return{slow,want,take,drop(){if(J){J.ok(false);J=null;}}};})();
 /* v419 直接調整（像影像 > 調整）：Ctrl+L 色階、Ctrl+M 曲線、Ctrl+U 色相飽和度、Ctrl+B 色溫、Ctrl+I 反相、Ctrl+Shift+U 去色，直接改目前這張圖片，不會多一個圖層（以前每按一次就多一個調整圖層）。
    調的時候借用一個暫時的調整圖層（tmpAdj，圖層面板不顯示、不存檔），所以原本的色階／曲線編輯器都能用；按「確定」算進圖片並拿掉它，只記一步復原；「取消」回到原樣。要另外一層的請按圖層面板「＋調整」。 */
 (function(){
   let AD=null;const bar=document.createElement('div');bar.id='adjBar';
   bar.style.cssText='position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--panel2,#2a2a2a);color:var(--tx,#eee);border:1px solid var(--line,#444);box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:13px';
-  const txt=document.createElement('span'),no=document.createElement('button'),ok=document.createElement('button');no.textContent='取消';no.title='Esc';ok.textContent='確定';ok.title='Enter';ok.className='pri';no.onclick=()=>finish(false);ok.onclick=()=>finish(true);bar.append(txt,no,ok);document.body.append(bar);
+  const txt=document.createElement('span'),no=document.createElement('button'),ok=document.createElement('button');no.textContent='取消';no.title='Esc';ok.textContent='確定';ok.title='Enter';ok.className='pri';no.onclick=()=>finish(false);ok.onclick=()=>apply();bar.append(txt,no,ok);document.body.append(bar);
   const by=id=>S.layers.find(x=>x.id===id),show=()=>{bar.style.display=AD?'flex':'none';if(AD)txt.textContent=ADJ[AD.k].n+'：直接調整「'+((by(AD.t)||{}).name||'')+'」'+(AD.sel?'的選取範圍':'');};
   /* 把調整算進圖片的像素（amask＝畫布大小的選取範圍，op＝強度） */
-  function bake(t,adj,amask,op){const out=adjustCanvas(t.bmp,adj);if(!amask&&op>=1){t.bmp=out;return;}
+  function bake(t,adj,amask,op){const out=psAdjBg.take(t.bmp,adj)||adjustCanvas(t.bmp,adj);if(!amask&&op>=1){t.bmp=out;return;}
     if(amask){const m=mk(t.bmp.width,t.bmp.height),mc=m.getContext('2d');docT(mc,t);mc.drawImage(amask,0,0,S.doc.w,S.doc.h);const oc=out.getContext('2d');oc.globalCompositeOperation='destination-in';oc.setTransform(1,0,0,1,0,0);oc.drawImage(m,0,0);}
     const cv=cloneCv(t.bmp),c=cv.getContext('2d');c.globalCompositeOperation='source-atop';c.globalAlpha=op;c.drawImage(out,0,0);t.bmp=cv;}
   function direct(t,k,params,op){if(!ADJ[k])throw new Error('沒有這種調整：'+k);if(t.lockPx)throw new Error('這一層的影像像素鎖住了');bake(t,{k,p:Object.assign(adjDefaults(k),params||{})},S.selA?selToCv():null,op==null?1:op);S._lbl=ADJ[k].n;}
+  /* 按「確定」：大圖沒有顯示卡時等背景算好再換（這段時間畫面已經是調好的樣子）；中途做別的事就當場算完 */
+  function apply(){const a=AD,l=a&&by(a.id),t=a&&by(a.t);if(l&&t&&psAdjBg.slow(t.bmp,l.adj)){if(a.wait)return;a.wait=true;txt.textContent='正在套用…';psAdjBg.want(t.bmp,l.adj).then(()=>{if(AD===a)finish(true);});return;}finish(true);}
+  let lastA='';setInterval(()=>{const a=AD;if(!a||sliderDown||a.wait)return;const l=by(a.id),t=by(a.t);if(!l||!t)return;const k=JSON.stringify(l.adj);if(k===lastA){if(psAdjBg.slow(t.bmp,l.adj))psAdjBg.want(t.bmp,l.adj);}lastA=k;},350);
   function finish(apply){const a=AD;if(!a)return;AD=null;show();const l=by(a.id),t=by(a.t);S.layers=S.layers.filter(x=>x!==l);hist=a.H;hi=a.i;
-    if(!apply||!l||!t){restore(a.i);return;}
+    if(!apply||!l||!t){psAdjBg.drop();restore(a.i);return;}
     bake(t,l.adj,l.amask,l.visible===false?0:l.opacity);S.sel=t.id;S.multi=[];S._lbl=ADJ[l.adj.k].n;commit();buildProps();toast('已調整「'+t.name+'」（Ctrl+Z 可以復原）');}
   async function askAdj(l,k){const t=l.type==='text'?'文字':l.type==='shape'?'形狀':l.type==='group'?'群組':'調整圖層',it=[['adj','新增一個調整圖層','下面的圖層會一起變，隨時可以改或刪']];if(l.type==='text'||l.type==='shape')it.push(['ras','把這一層變成圖片再調',l.type==='text'?'之後就不能再改字了':'之後就不能再改形狀了']);
     const v=await rabyChoose('這一層是'+t+'，不能直接調「'+ADJ[k].n+'」，要怎麼做？',it,{hint:'也可以先取消，在圖層面板點你要調的那張圖片。'});if(!S.layers.includes(l))return;
@@ -5619,7 +5635,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   const _rs=restore;restore=function(){const r=_rs.apply(this,arguments);gone();return r;};
   const _ss=scheduleSave;scheduleSave=function(){if(AD)return;return _ss.apply(this,arguments);};
   const _as=adjSection;adjSection=function(P,l){const n=P.children.length,r=_as.apply(this,arguments);if(l.tmpAdj){const h=P.children[n],p=P.children[n+1];if(h&&h.tagName==='H4')h.textContent=ADJ[l.adj.k].n;if(p&&p.tagName==='P')p.textContent='直接調整這張圖片，不會多一個圖層。調好按上面的「確定」。';}return r;};
-  addEventListener('keydown',e=>{if(!AD||document.querySelector('dialog[open]')||e.isComposing)return;const inp=/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&e.target.type!=='range';if(e.key==='Escape'||(e.key==='Enter'&&!inp)){e.preventDefault();e.stopImmediatePropagation();finish(e.key==='Enter');}},true);
+  addEventListener('keydown',e=>{if(!AD||document.querySelector('dialog[open]')||e.isComposing)return;const inp=/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)&&e.target.type!=='range';if(e.key==='Escape'||(e.key==='Enter'&&!inp)){e.preventDefault();e.stopImmediatePropagation();if(e.key==='Enter')apply();else finish(false);}},true);
   window.psDirectAdjust={apply:(l,k,p)=>direct(l,k,p,1),start:k=>quickAdjust(k),finish,active:()=>!!AD};
   reg('image.adjust','直接調整目前圖片的顏色（不會多一個圖層，有選取範圍只改裡面）','layer, kind（lv 色階、cv 曲線、hs 色相飽和度、tm 色溫、inv 反相、bw 黑白…跟 adjustLayer.add 一樣）, params（物件）, strength（0到1）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層（文字、形狀先點陣化）');if(l.locked)throw new Error('這層鎖住了');direct(l,a.kind,a.params,a.strength==null?1:clamp(+a.strength,0,1));});
 })();

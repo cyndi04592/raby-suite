@@ -83,19 +83,24 @@
   async function convert(file,o){o=o||{};const{c,buf}=await toCanvas(file);const a=hasAlpha(c),type=a?'image/png':'image/jpeg';
     const blob=await new Promise(r=>c.toBlob(r,type,o.quality||.93));let bytes=new Uint8Array(await blob.arrayBuffer());if(!a&&buf&&o.exif!==false)bytes=withExif(bytes,exifOf(buf));
     const name=(file.name||'photo').replace(/\.(heic|heif|hif)$/i,'')+(a?'.png':'.jpg');return new File([bytes],name,{type,lastModified:file.lastModified||Date.now()});}
-  async function fix(files){const out=[],bad=[];for(const f of files){if(!isHeic(f)){out.push(f);continue;}try{out.push(await convert(f));}catch(e){bad.push((f.name||'')+'：'+e.message);}}return{files:out,bad};}
+  /* 相機原檔（v449）：調色工具自己沖；其他工具用到才載入 raw.js，先沖成一張原尺寸 JPG */
+  const HERE=document.currentScript&&document.currentScript.src,isRaw=f=>!!f&&/\.(arw|sr2|dng|cr2|cr3|nef|nrw|raf|orf|rw2|pef|srw)$/i.test(f.name||'')&&(!window.rabyRaw||window.__rawLazy),need=f=>isHeic(f)||isRaw(f);let rawP=null;
+  const sayWhat=l=>{const n=l.filter(need).length;return l.some(isRaw)?`正在沖 ${n} 張相機原檔…`:`正在轉換 ${n} 張 iPhone 照片（HEIC）…`;};
+  const loadRaw=()=>rawP||(rawP=new Promise((ok,no)=>{const c=document.createElement('script');c.src=new URL('raw.js?v=451',HERE).href;window.__rawLazy=true;c.onload=()=>ok(window.rabyRaw);c.onerror=()=>{rawP=null;no(new Error('沒有載入成功，請檢查網路'));};document.head.append(c);}));
+  async function convRaw(f){const r=await(await loadRaw()).toJpg(f);return r;}
+  async function fix(files){const out=[],bad=[];for(const f of files){if(isRaw(f)){try{out.push(await convRaw(f));}catch(e){bad.push((f.name||'')+'：'+e.message);}continue;}if(!isHeic(f)){out.push(f);continue;}try{out.push(await convert(f));}catch(e){bad.push((f.name||'')+'：'+e.message);}}return{files:out,bad};}
   const say=m=>{try{if(typeof toast==='function')return toast(m);}catch(_){}const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 14px;border-radius:10px;z-index:9999;max-width:70vw;font-size:13px';document.body.append(d);setTimeout(()=>d.remove(),6000);};
   /* 選檔：input[type=file] 的 change */
-  const onPick=async e=>{const inp=e.target;if(!inp||inp.type!=='file'||inp.__heicPass||!inp.files||![...inp.files].some(isHeic))return;
-    e.stopImmediatePropagation();const n=[...inp.files].filter(isHeic).length;say('正在轉換 '+n+' 張 iPhone 照片（HEIC）…');const r=await fix([...inp.files]);if(r.bad.length)say(r.bad.join('；'));
+  const onPick=async e=>{const inp=e.target;if(!inp||inp.type!=='file'||inp.__heicPass||!inp.files||![...inp.files].some(need))return;
+    e.stopImmediatePropagation();say(sayWhat([...inp.files]));const r=await fix([...inp.files]);if(r.bad.length)say(r.bad.join('；'));
     if(!r.files.length)return;const dt=new DataTransfer();r.files.forEach(f=>dt.items.add(f));inp.files=dt.files;inp.__heicPass=true;try{inp.dispatchEvent(new Event('change',{bubbles:true}));}finally{inp.__heicPass=false;}};document.addEventListener('change',onPick,true);
   /* 拖檔進來：drop */
-  window.addEventListener('drop',async e=>{if(e.__heicPass||!e.dataTransfer||!e.dataTransfer.files||![...e.dataTransfer.files].some(isHeic))return;
+  window.addEventListener('drop',async e=>{if(e.__heicPass||!e.dataTransfer||!e.dataTransfer.files||![...e.dataTransfer.files].some(need))return;
     e.preventDefault();e.stopImmediatePropagation();const tgt=e.target,cx=e.clientX,cy=e.clientY,fl={bubbles:true,cancelable:true,clientX:cx,clientY:cy,shiftKey:e.shiftKey,altKey:e.altKey,ctrlKey:e.ctrlKey};
-    say('正在轉換 iPhone 照片（HEIC）…');const r=await fix([...e.dataTransfer.files]);if(r.bad.length)say(r.bad.join('；'));if(!r.files.length)return;
+    say(sayWhat([...e.dataTransfer.files]));const r=await fix([...e.dataTransfer.files]);if(r.bad.length)say(r.bad.join('；'));if(!r.files.length)return;
     const dt=new DataTransfer();r.files.forEach(f=>dt.items.add(f));const ev=new DragEvent('drop',{...fl,dataTransfer:dt});ev.__heicPass=true;(tgt&&tgt.isConnected?tgt:document.body).dispatchEvent(ev);},true);
   /* 讓選檔視窗看得到 .heic */
-  const fixA=i=>{const a=i.getAttribute('accept');if(a&&/image|\.(jpe?g|png)/i.test(a)&&!/heic/i.test(a))i.setAttribute('accept',a+',.heic,.heif,.hif,image/heic,image/heif');};
+  const fixA=i=>{const a=i.getAttribute('accept');if(a&&/image|\.(jpe?g|png)/i.test(a)&&!/heic/i.test(a))i.setAttribute('accept',a+',.heic,.heif,.hif,image/heic,image/heif'+(/\.arw/i.test(a)?'':',.arw,.sr2,.dng,.cr2,.cr3,.nef,.nrw,.raf,.orf,.rw2,.pef,.srw'));};
   const addAccept=()=>document.querySelectorAll('input[type=file][accept]').forEach(fixA);
   /* 臨時做出來、沒放進頁面的選檔（換圖片那種）：按下去之前補上 */
   const _ck=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){if(this.type==='file'){fixA(this);if(!this.isConnected&&!this.__heicOn){this.__heicOn=1;this.addEventListener('change',onPick,true);}}return _ck.call(this);};

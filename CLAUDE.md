@@ -711,3 +711,15 @@
   - 拖面板上面的小點（PS／AI 圖層是標題列）＝拉出來，拖回原本那側的螢幕邊、點兩下或按右上角＝收回；邊線拖＝拉寬拉高，點兩下還原。拖曳時蓋一層 `.dkShield`，瀏覽器不會送 dblclick，要用 `drag()` 的最後一個參數。
   - 擺法自動記在 localStorage `raby-dock-工具`（PR 依工作區分開），自己存的工作區在 `raby-ws-工具`；選單「視窗 → 工作區／拉出來浮動」（PDF 在「檢視」）。手機和 Tab 藏面板時不作用。指令 `panel.float/dock`、`workspace.save/load/delete/list/reset`。
   - 測試 /mnt/project-files/handoff/tests-v448：dk.mjs 工具名（滑鼠全流程）、dk2.mjs（PR 各工作區、快捷鍵、浮動時操作）。
+- v449 調色直接開相機原檔（RAW）：`shared/raw.js`（`rabyRaw`；同一檔＝解檔核心＋背景程式＋顯示卡沖洗，全部自己寫）。
+  - 自己沖的：Sony ARW（一般壓縮、無壓縮、無失真壓縮）、DNG（無壓縮、無失真 JPEG）。其他廠牌（CR2／CR3／NEF／RAF…）、手機的有損 DNG 只用檔案裡相機存的 JPG，匯入時會提示，不可以說成支援。
+  - LR：`p._src.raw`＝一半大小的原始資料（放在 lrBm，跟大圖一起放掉）。曝光、色溫、色調、亮部、陰影在 `geom()` 就用原始資料沖好，畫布標 `_raw`＝已用掉的數值，`makeGL.draw()` 會扣掉，其他滑桿照舊走原本的著色器。所以新功能讀照片一律走 geom／G.draw；要整張原尺寸用 `lrBmp(p)`，不要自己 `createImageBitmap(p.file)`（原檔會失敗）。有去除雜物的照片，拖滑桿時先用一般算法，放開才補準。
+  - 亮部、陰影用「附近亮度」`guide()`（導向濾波）決定，不可以改回一點一點算，會整片壓平。打開的亮度照相機 JPG 對齊（`level()`）；鏡頭變形用檔案裡的 Sony 數值自動修，暗角不修。剛打開預設銳利 25、顏色雜訊 20（`RAW_DEF`，還原和套風格會留著）。
+  - 其他五個工具選檔或拖進原檔：`shared/heic.js` 先載入 raw.js 沖成原尺寸 JPG（`rabyRaw.toJpg`）。匯出 JPG 的拍攝資訊由 `rabyRaw.exifSeg` 寫。
+  - 測試 /mnt/project-files/handoff/tests-v449：chk.py（跟 LibRaw 逐點比）、u2～u5.mjs（操作、匯出、還原、五個工具）；素材產生器 gen.py。真的檔只試過 FX30，A7III／A7S3 還沒試。
+- v450 PR 疊很多層自動先合成（pr.js 最後的 `window.pvc`）：沒在操作時，把同時 3 支以上影片（或去背、穩定、特效較重、播放跟不上）的地方每 2 秒合成一塊輕的（長邊 1280、每秒 30 張），播放到那裡只播這一支。介面沒有開關，也不要加。
+  - 停著、截圖、輸出都不會用到；內容一改（`key(i)` 不同）就作廢重做。新增會影響畫面、但不在片段資料裡的全域設定，要加進 `key()`，不然會播到舊的（看片版字樣是播放時才壓上去，所以不用）。
+  - 做的時候走匯出同一條路：`exporting={fast,bg:倍率}`，在 `swap()` 裡同一段做完就還原，所以寫 `if(exporting)` 的新程式要想到 bg 這種情況（不能有副作用、不能放聲音）。
+  - 疊很多層的片段畫面和聲音分成兩個元件（`pvc.split`），畫面那個才停得下來。
+  - 測試 /mnt/project-files/handoff/tests-v450：pc.mjs 層數（播放格數）、pd.mjs cmp|flick（跟即時畫的比、背景做的時候畫面有沒有閃）。
+- v451 PS 沒有顯示卡可用時大圖調色不停住：`psAdjBg`（ps.js，v419 前面）把 `adjCore`（原本的 adjustCanvas 原始碼）丟到背景程式，分幾條一起算，結果逐點一樣。直接調整（Ctrl+L／M／U…）調完停一下就先算好，按確定只換上去；沒算好又做別的事就當場算。改 adjustCanvas 如果用到新的外面函式，要加進 `pool()` 的清單，不然背景會失敗退回當場算。有顯示卡的電腦照舊走 `rabyGpuAdj`。測試 handoff/tests-v451：bg.mjs eq（逐點比）、go（真的按鍵量停頓）。
