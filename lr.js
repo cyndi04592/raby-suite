@@ -109,6 +109,7 @@ function makeGL(canvas){const gl=canvas.getContext('webgl',{preserveDrawingBuffe
       {const lu=window.lrEffLut?lrEffLut(s):(s.lut&&window.LUTS&&LUTS.get(s.lut.id));f('lutOn',lu&&!bypass?1:0);if(lu){f('lutN',lu.n);f('lutAmt',lu.a!=null?lu.a:(s.lut.amt==null?100:s.lut.amt)/100);if(l3Key!==(lu.key||lu.id)){l3Key=lu.key||lu.id;gl.activeTexture(gl.TEXTURE3);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,lu.n*lu.n,lu.n,0,gl.RGBA,gl.UNSIGNED_BYTE,lu.px);gl.activeTexture(gl.TEXTURE0);}}}
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4);},
     pixel(x,y){const b=new Uint8Array(4);gl.readPixels(x,canvas.height-1-y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;},
+    whole:()=>gl.drawingBufferWidth===canvas.width&&gl.drawingBufferHeight===canvas.height,
     pixels(){const w=canvas.width,h=canvas.height,b=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,b);return b;}};}
 const ASPECTS={free:0,orig:0,'1:1':1,'4:5':.8,'5:4':1.25,'9:16':9/16,'16:9':16/9,'3:2':1.5,'2:3':2/3};
 function geomM(ph,s,maxSide){const q=((s.rot%360)+360)%360,sw=q%180!==0,W0=sw?ph.h:ph.w,H0=sw?ph.w:ph.h,ar=(s.asp==='free'&&s.far)?s.far:(ASPECTS[s.asp]||W0/H0);
@@ -173,15 +174,19 @@ async function addFiles(files){let n=0;const ok=[...files].filter(f=>f.type.star
   if(n){L.noWelcome=true;commit();buildStrip();syncUI();render();toast(`已加入 ${n} 張照片`);}}
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000);}
 /* v57：匯出用原檔的完整解析度（畫面預覽用的是長邊 4096 的版本；以前匯出也被限制在 4096，A7III 的 6000×4000 會變小） */
-async function fullPh(p,side){const big=Math.max(p.ow||p.w,p.oh||p.h);if(!p.file||big<=Math.max(p.w,p.h)||Math.min(side,GX.max)<=Math.max(p.w,p.h))return null;
+/* v429 一次匯出很多張：這張在上色、壓縮檔案時，先把下一張原檔讀進來（最多只多留一張）。lrQueue(清單)＝開始，lrQueue(null)＝結束 */
+let FPN=null,FPQ=null;function lrQueue(list){if(FPQ){FPQ.pr.then(r=>{if(r)r.bm.close();},()=>0);FPQ=null;}FPN=list&&list.length>1?new Map(list.map((p,i)=>[p,list[i+1]])):null;}
+function fullNext(p,side){const n=FPN&&FPN.get(p);if(!n||FPQ)return;const pr=fullPh0(n,side);pr.catch(()=>0);FPQ={p:n,side,pr};}
+async function fullPh(p,side){const q=FPQ;if(q){FPQ=null;if(q.p===p&&q.side===side)return q.pr;q.pr.then(r=>{if(r)r.bm.close();},()=>0);}return fullPh0(p,side);}
+async function fullPh0(p,side){const big=Math.max(p.ow||p.w,p.oh||p.h);if(!p.file||big<=Math.max(p.w,p.h)||Math.min(side,GX.max)<=Math.max(p.w,p.h))return null;
   let bm;try{bm=await createImageBitmap(p.file,{imageOrientation:'from-image'});}catch(e){try{bm=await createImageBitmap(p.file);}catch(e2){return null;}}
   const cap=Math.min(GX.max,side);if(Math.max(bm.width,bm.height)>cap){const k=cap/Math.max(bm.width,bm.height),b2=await createImageBitmap(bm,{resizeWidth:Math.round(bm.width*k),resizeHeight:Math.round(bm.height*k),resizeQuality:'high'});bm.close();bm=b2;}
   return{id:'full'+p.id,bm,w:bm.width,h:bm.height};}
-async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,fp=await fullPh(p,side);if(!fp)await lrBm.ensure(p);let src;try{src=geom(fp||p,p.s,Math.min(side,GX.max));}finally{if(fp){fp.bm.close();window.healDrop&&healDrop(fp.id);}}GX.upload(src);GX.draw(p.s,false);
-  const out=document.createElement('canvas');out.width=src.width;out.height=src.height;const b=GX.pixels(),x=out.getContext('2d'),id=x.createImageData(src.width,src.height),rw=src.width*4;for(let y=0;y<src.height;y++)id.data.set(b.subarray((src.height-1-y)*rw,(src.height-y)*rw),y*rw);x.putImageData(id,0,0);
+async function renderBlob(p){if(!GX)GX=makeGL(document.createElement('canvas'));if(window.brushPreload)await brushPreload(p.s);const side=+$('#expSide').value||99999,fp=await fullPh(p,side);if(!fp)await lrBm.ensure(p);let src;try{src=geom(fp||p,p.s,Math.min(side,GX.max));}finally{if(fp){fp.bm.close();window.healDrop&&healDrop(fp.id);}}fullNext(p,side);GX.upload(src);GX.draw(p.s,false);
+  const out=document.createElement('canvas');out.width=src.width;out.height=src.height;const x=out.getContext('2d');/* v429：直接從顯示卡畫過來，不用把整張像素讀回來再放回去 */if(GX.whole())x.drawImage(GX.canvas,0,0);else{const b=GX.pixels(),id=x.createImageData(src.width,src.height),rw=src.width*4;for(let y=0;y<src.height;y++)id.data.set(b.subarray((src.height-1-y)*rw,(src.height-y)*rw),y*rw);x.putImageData(id,0,0);}
   if(window.lrPost)await lrPost(out,p);const fmt=$('#expFmt').value,blob=await new Promise(r=>out.toBlob(r,fmt,window.lrQ?lrQ():.93)),ext=fmt==='image/png'?'png':'jpg';return{blob,name:window.lrName?lrName(p,ext):p.name+'-調色.'+ext};}
 async function exportOne(p){const r=await renderBlob(p);download(r.blob,r.name);}
-async function exportAll(all){const list=all?L.photos:[cur()].filter(Boolean);if(!list.length)return toast('還沒有加入照片');try{for(const p of list){await exportOne(p);if(list.length>1)await new Promise(r=>setTimeout(r,350));}toast(list.length>1?`已匯出 ${list.length} 張（瀏覽器若詢問，請允許下載多個檔案）`:'已匯出');}catch(e){toast('匯出失敗：'+e.message);}}
+async function exportAll(all){const list=all?L.photos:[cur()].filter(Boolean);if(!list.length)return toast('還沒有加入照片');try{lrQueue(list);for(const p of list){await exportOne(p);if(list.length>1)await new Promise(r=>setTimeout(r,350));}lrQueue(null);toast(list.length>1?`已匯出 ${list.length} 張（瀏覽器若詢問，請允許下載多個檔案）`:'已匯出');}catch(e){lrQueue(null);toast('匯出失敗：'+e.message);}}
 
 /* ---------- 預設集與指令 ---------- */
 const PRE_BASIC=[['原圖',{}],['鮮豔',{vib:45,sat:10,con:15,clar:15}],['淡雅清新',{exp:35,con:-20,hi:-25,sh:35,temp:-8,tint:4,sat:-12,fade:35}],['電影青橘',{con:22,hi:-20,sh:15,temp:10,vib:20,vig:22,hs:[0,35,0,-25,30,25,0,0],hl:[0,10,0,-10,-10,-15,0,0]}],['復古底片',{con:-10,fade:55,temp:18,sat:-18,grain:45,vig:20}],['黑白高對比',{bw:true,con:45,clar:30,bl:-20,wh:15,grain:18}],['暖陽',{temp:32,exp:12,vib:20,hi:-12,sh:12}],['冷調',{temp:-30,con:12,sat:-8,clar:12}],['美食',{exp:12,con:18,vib:40,temp:8,clar:22,sharp:25,hs:[15,25,15,0,0,0,0,0]}],['人像柔和',{exp:15,con:-8,hi:-18,sh:18,clar:-25,vib:12,temp:5,hl:[5,12,0,0,0,0,0,0]}],['夜景',{exp:25,hi:-45,sh:45,clar:20,vib:25,temp:-6,sharp:20}],['霧面',{fade:60,con:-18,sat:-22,sh:20}]];
@@ -687,7 +692,7 @@ window.__lr.auto=auto;
     const cs=cen.reduce((a,b)=>a+b.byteLength,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
     return new Blob([...parts,...cen,e.buffer],{type:'application/zip'});}
   window.lrZip=zip;
-  async function batch(list,pack){let n=0;const files=[];for(const p of list){n++;toast(`匯出中 ${n}／${list.length}：${p.name}`);const r=await renderBlob(p);if(pack)files.push(r);else{download(r.blob,r.name);await new Promise(r=>setTimeout(r,350));}}
+  async function batch(list,pack){let n=0;const files=[];lrQueue(list);try{for(const p of list){n++;toast(`匯出中 ${n}／${list.length}：${p.name}`);const r=await renderBlob(p);if(pack)files.push(r);else{download(r.blob,r.name);await new Promise(r=>setTimeout(r,350));}}}finally{lrQueue(null);}
     if(pack){toast('打包中…');const z=await zip(files);const d=new Date(),st=`${d.getMonth()+1}${String(d.getDate()).padStart(2,'0')}-${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;download(z,`raby-lr-${list.length}張-${st}.zip`);toast(`已匯出 ${list.length} 張，打包成一個 ZIP`);return z;}
     toast(list.length>1?`已匯出 ${list.length} 張（瀏覽器若詢問，請允許下載多個檔案）`:'已匯出');}
   $('#bExportAll').onclick=async()=>{if(!L.photos.length)return toast('還沒有加入照片');const sl=selList();let list=L.photos;
@@ -695,7 +700,7 @@ window.__lr.auto=auto;
     const pk=$('#expPack');try{await batch(list,list.length>1&&(!pk||pk.value==='zip'));}catch(e){toast('匯出失敗：'+e.message);}};
   {const er=$('#expSide')&&$('#expSide').parentNode;if(er&&!$('#expPack')){const s=document.createElement('select');s.id='expPack';s.title='匯出多張時';s.innerHTML='<option value="zip">多張打包成 ZIP</option><option value="each">多張分開下載</option>';s.value=localStorage.getItem('raby_lr_pack')||'zip';s.onchange=()=>localStorage.setItem('raby_lr_pack',s.value);er.append(s);}}
   reg('export.batch','批次匯出照片','ids（不給＝有多選就選取的，否則全部）, zip（true/false，預設 true）, noDownload',async a=>{const list=Array.isArray(a.ids)?L.photos.filter(p=>a.ids.includes(p.id)):selList().length>1?selList():L.photos;if(!list.length)throw new Error('沒有照片');
-    if(a.noDownload){const fs=[];for(const p of list)fs.push(await renderBlob(p));return a.zip===false?fs:zip(fs);}return batch(list,a.zip!==false&&list.length>1);});
+    if(a.noDownload){const fs=[];lrQueue(list);try{for(const p of list)fs.push(await renderBlob(p));}finally{lrQueue(null);}return a.zip===false?fs:zip(fs);}return batch(list,a.zip!==false&&list.length>1);});
   window.RABY_KEYS&&window.RABY_KEYS.push(['Ctrl／Shift 點底片條','多選照片（同步、匯出用）']);
   buildStrip();
 })();
@@ -2243,8 +2248,8 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   async function exportWith(names,o){o=o||{};const ps=(names||[]).map(n=>{const p=find(n);if(!p)throw new Error('找不到匯出預設「'+n+'」');return p;});if(!ps.length)throw new Error('至少選一組匯出預設');
     const list=Array.isArray(o.ids)?L.photos.filter(p=>o.ids.includes(p.id)):(sl().length>1?sl():L.photos);if(!list.length)throw new Error('沒有照片');
     const keep=capture(),keepName=curName,files=[];let i=0;
-    try{for(const pr of ps){put(pr.v);const used=new Set();for(const p of list){i++;if(o.onProgress)o.onProgress(i,ps.length*list.length);const r=await renderBlob(p);let nm=r.name,k=2;while(used.has(nm)){nm=r.name.replace(/(\.[a-z]+)$/i,'-'+(k++)+'$1');}used.add(nm);files.push({name:(ps.length>1?safe(pr.name)+'/':'')+nm,blob:r.blob});}}}
-    finally{put(keep);curName=keepName;refresh();}
+    try{for(const pr of ps){put(pr.v);const used=new Set();lrQueue(list);for(const p of list){i++;if(o.onProgress)o.onProgress(i,ps.length*list.length);const r=await renderBlob(p);let nm=r.name,k=2;while(used.has(nm)){nm=r.name.replace(/(\.[a-z]+)$/i,'-'+(k++)+'$1');}used.add(nm);files.push({name:(ps.length>1?safe(pr.name)+'/':'')+nm,blob:r.blob});}}}
+    finally{lrQueue(null);put(keep);curName=keepName;refresh();}
     const res={files:files.length,presets:ps.map(p=>p.name),photos:list.length,names:files.map(f=>f.name),sizes:files.map(f=>f.blob.size)};
     if(o.noDownload){res.blobs=files;return res;}
     if(files.length===1)download(files[0].blob,files[0].name.split('/').pop());else download(await rabyZip(files),(ps.length===1?safe(ps[0].name):'匯出')+'.zip');return res;}

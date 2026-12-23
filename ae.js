@@ -49,6 +49,10 @@ function drawParticles(l,lt,bw,bh,W,a0){const n=clamp(Math.round(l.count)||60,1,
     x=(r1-.5)*bw+Math.sin(ph*7+r2*6)*bw*(k==='snow'?.04:.03);y=-bh/2+ph*bh*1.05;a=Math.min(1,(1-ph)*6);ctx.globalAlpha=a0*a*(k==='snow'?.9:1);
     if(k==='snow'){ctx.fillStyle=l.color;ctx.beginPath();ctx.arc(x,y,sz*(.25+.5*r3),0,7);ctx.fill();}else{ctx.save();ctx.translate(x,y);ctx.rotate(ph*(6+r3*10)+r2*6);ctx.scale(1,Math.cos(ph*14+r0*6));ctx.fillStyle=i%6===0?l.color:PCOL[i%5];ctx.fillRect(-sz*.5,-sz*.3,sz,sz*.6);ctx.restore();}}
   ctx.globalAlpha=a0;}
+/* v429 預覽時大照片（200 萬像素以上）用先縮好的小圖畫，不用每一格都把整張原圖縮一次；匯出、截圖一律用原圖。w＝畫在畫布上的寬 */
+const PVI=new WeakMap();
+function pvImg(im,w){if(exporting||(window.aePreview&&aePreview.full)||!(im instanceof HTMLImageElement)||!im.complete)return im;const W=im.naturalWidth,H=im.naturalHeight;if(W*H<2e6||!(w>0)||W<w*2)return im;
+  let L=PVI.get(im);if(!L)PVI.set(im,L=[]);let i=0,cur=im,cw=W,ch=H;while(cw/2>=w*1.2&&cw>128){cw=Math.max(1,cw>>1);ch=Math.max(1,ch>>1);if(!L[i]){const c=document.createElement('canvas');c.width=cw;c.height=ch;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,cw,ch);L[i]=c;}cur=L[i++];}return cur;}
 function drawLayer(l,t0,ri){ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.out||t<l.in)return;const s=state(l,t);if(ri){s.x+=ri*l.rdx;s.y+=ri*l.rdy;s.rot+=ri*l.rrot;s.sc*=Math.pow(l.rsc/100,ri);}if(s.op<=0||s.sc<=0)return;const W=C.w,H=C.h;ctx.save();ctx.globalAlpha=s.op;if(s.blur>.2)ctx.filter=`blur(${s.blur}px)`;ctx.translate(s.x/100*W,s.y/100*H);ctx.rotate(s.rot*Math.PI/180);ctx.scale(s.sc,s.sc);let bw=0,bh=0;
   if(l.type==='text'&&l.tp&&l.tp.k&&window.aeTpDraw){const r=aeTpDraw(l,s,t,W);bw=r.w;bh=r.h;}
   else if(l.type==='text'){const px=l.size/100*W,lines=String(l.text).split('\n'),total=lines.join('').length;let left=Math.ceil(total*s.chars-1e-6);ctx.font=`${l.italic?'italic ':''}${l.weight} ${px}px ${l.font||FONT}`;if('letterSpacing' in ctx){ctx.letterSpacing=(s.ls?s.ls/100*px:0)+'px';if(s.ls)ctx.translate(s.ls/100*px/2,0);/* 最後一個字後面也有字距，置中時往右補一半 */}ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';const lh=px*(l.lh||125)/100,al=l.al||'c',lw=lines.map(q=>ctx.measureText(q).width),mw=Math.max(l.bw>0?l.bw/100*W:0,...lw,0),ox=i=>al==='l'?(lw[i]-mw)/2:al==='r'?(mw-lw[i])/2:0;if(l.bw>0)bw=l.bw/100*W;
@@ -56,7 +60,7 @@ function drawLayer(l,t0,ri){ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.
       if(l.strokeW>0){ctx.lineWidth=l.strokeW/100*W*2;ctx.strokeStyle=l.stroke;ctx.strokeText(show,x,y);}ctx.fillStyle=l.color;ctx.fillText(show,x,y);});bh=lines.length*lh;if('letterSpacing' in ctx)ctx.letterSpacing='0px';}
   else if(l.type==='shape'){bw=l.w/100*W;bh=l.kind==='line'?Math.max((l.sw||0)/1000*W,W/150)*3:l.h/100*H;shapeDraw(l,bw,bh,t,W);}
   else if(l.type==='particles'){bw=l.w/100*W;bh=l.h/100*H;drawParticles(l,t-l.in,bw,bh,W,s.op);}
-  else if(l.img){bw=l.w/100*W;bh=bw*l.img.naturalHeight/l.img.naturalWidth;ctx.drawImage(l.mono?monoImg(l.img,l.mono):l.img,-bw/2,-bh/2,bw,bh);}
+  else if(l.img){bw=l.w/100*W;bh=bw*l.img.naturalHeight/l.img.naturalWidth;ctx.drawImage(pvImg(l.mono?monoImg(l.img,l.mono):l.img,bw*s.sc),-bw/2,-bh/2,bw,bh);}
   ctx.restore();if(!ri)l._bb=(l.type==='particles'&&C.sel!==l.id)?null:{x:s.x/100*W,y:s.y/100*H,w:bw*s.sc,h:bh*s.sc,rot:s.rot};}
 function draw(){const W=C.w,H=C.h;if(C.bg2){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,C.bg);g.addColorStop(1,C.bg2);ctx.fillStyle=g;}else ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
   C.layers.forEach(l=>{l._bb=null;const n=clamp(Math.round(l.rn)||1,1,40);for(let i=n-1;i>=0;i--)drawLayer(l,C.t,i);});
