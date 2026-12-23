@@ -674,13 +674,13 @@ async function aiCaptions(){const topic=$('#capTopic').value.trim(),n=+$('#capN'
 async function aiTranscribe(){const cfg=aiCfg();let c=sel();if(!c||!hasSrc(c))c=P.clips.filter(k=>hasSrc(k)).sort((a,b)=>a.start-b.start)[0];if(!c)throw new Error('時間軸上沒有影片或聲音片段');
   const m=mediaOf(c);if(!m||!m.file)throw new Error('這個片段的原始檔不在，請重新匯入素材');if(m.file.size>25e6)throw new Error('檔案超過 25MB，語音辨識服務通常不收，請先剪短或壓縮');
   const key=cfg.sttKey||(cfg.provider==='openai'?cfg.key:''),base=(cfg.sttBase||(cfg.provider==='openai'&&cfg.base)||'https://api.openai.com/v1').replace(/\/+$/,'');
-  if(!key&&!cfg.sttBase){openAI();throw new Error('請先在 AI 設定填「自動聽打字幕」的金鑰或服務網址');}
-  const fd=new FormData();fd.append('file',m.file,m.name);fd.append('model',cfg.sttModel||'whisper-1');fd.append('response_format','srt');fd.append('language','zh');
-  const res=await fetch(base+'/audio/transcriptions',{method:'POST',headers:key?{authorization:'Bearer '+key}:{},body:fd});const txt=await res.text();if(!res.ok)throw new Error('語音辨識失敗 '+res.status);
+  if(!key&&!cfg.sttBase)throw aiNeed('stt','自動聽打字幕要用 ChatGPT 的金鑰');
+  const fd=new FormData();fd.append('file',m.file,m.name);fd.append('model',cfg.sttModel||AI_MODEL.stt);fd.append('response_format','srt');fd.append('language','zh');
+  const{t:txt}=await aiFetch(base+'/audio/transcriptions',{method:'POST',headers:key?{authorization:'Bearer '+key}:{},body:fd});
   const before=P.clips.length;importSRT(txt,it=>{const a=c.start+(it.a-c.in)/c.speed,b=c.start+(it.b-c.in)/c.speed,s=Math.max(a,c.start),e=Math.min(b,c.start+c.dur);return e-s>.15?{a:s,b:e,text:it.text}:null;});
   if(P.clips.length>before)$('#dCap').close();}
 (function initAIUI(){
-  $('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;$('#bAuto').onclick=autoCut;$('#wAuto').onclick=autoCut;$('#bCap').onclick=()=>$('#dCap').showModal();
+  $('#bAI').onclick=()=>openAI();$('#bAuto').onclick=autoCut;$('#wAuto').onclick=autoCut;$('#bCap').onclick=()=>$('#dCap').showModal();
   $('#capGo').onclick=()=>aiRun($('#capGo'),aiCaptions);$('#capStt').onclick=()=>aiRun($('#capStt'),aiTranscribe);
   $('#wOpen').onclick=()=>$('#fMedia').click();$('#wBlank').onclick=()=>{P.noWelcome=true;showWelcome();};
 })();
@@ -4451,7 +4451,7 @@ function prMenus(C,before,A){
     圖形:()=>[id('字幕','bText','T'),id('AI 字幕…','bCap'),'-',id('現成動畫…','bMotion'),id('圖卡（名字、進度條、倒數）…','bGfx'),id('形狀…','bShape'),id('貼圖…','bSticker'),id('片尾名單、跑馬燈…','bCred'),'-',id('調整圖層','bAdjL','',NT())],
     檢視:()=>[id('參考線、安全範圍…','bGuides','',{ck:on('bGuides')}),id('示波器','bScopes','',{ck:on('bScopes')}),id('調色前後對照','bCompare','',{ck:on('bCompare')}),id('看片版字樣（時間碼、浮水印）…','bBurn','',{ck:on('bBurn')}),'-',{n:'素材用大縮圖',ck:binView==='grid',f:()=>$('#bBinView').click()},{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());buildProps();if(window.rabyTopFit)rabyTopFit();}},'-',id('快捷鍵','bHelp')],
     視窗:()=>[{n:'工作區',sub:WS.map(([w,n])=>({n,ck:curWs===w,f:()=>setWs(w)}))},'-',sec('畫面','畫面',NV()),sec('時間','時間',N1()),sec('聲音','聲音',audio()),sec('調色','調色',NV()),sec('特效','特效',NV()),'-',id('標記清單','bMarkers','Alt+Shift+M'),id('錄旁白…','bVO'),id('步驟記錄','bHist','F9',{ck:on('bHist')}),'-',{n:'藏起左右面板',k:'Tab',ck:document.body.classList.contains('noPanels'),f:()=>A.panels()}],
-    AI:()=>[{n:'打字叫 AI 剪',k:'/',ck:$('#top').classList.contains('aiOn'),f:A.ai},id('AI 字幕…','bCap'),id('AI 設定…','bAI')]};
+    AI:()=>[{n:'打字叫 AI 剪',k:'/',ck:$('#top').classList.contains('aiOn'),f:A.ai},id('AI 字幕…','bCap'),id('連接 AI…','bAI')]};
   return C.bar(['檔案','編輯','剪輯','序列','標記','圖形','檢視','視窗','AI'].map(n=>[n,defs[n]]),{before});
 }
 (function(){const C=window.rabyCompact;if(!C)return;

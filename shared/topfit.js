@@ -2,7 +2,7 @@
    手機寬度（820 以下）照原本換行。按鈕本身原封不動搬過去，原本的點擊功能都還在。
    想固定留在列上的按鈕加 data-keep。 */
 (function(){
-  const LOW=[/快捷鍵/,/^AI 設定/,/去背 API/,/SRT/,/^步驟/,/^100%/,/符合視窗/,/節拍/,/自動靠攏/,/^開啟專案/,/^儲存專案/,/截圖/,/^匯入/],LAST=/^(復原|重做|匯出)/;
+  const LOW=[/快捷鍵/,/^連接 AI/,/去背 API/,/SRT/,/^步驟/,/^100%/,/符合視窗/,/節拍/,/自動靠攏/,/^開啟專案/,/^儲存專案/,/截圖/,/^匯入/],LAST=/^(復原|重做|匯出)/;
   const top=()=>document.getElementById('top');let more,menu,moved=[],busy=false;
   const css=document.createElement('style');css.textContent=`#topMore{position:relative}#topMoreMenu{position:fixed;z-index:80;display:none;flex-direction:column;gap:4px;padding:6px;min-width:160px;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 10px 30px #0008)}#topMoreMenu.on{display:flex}#topMoreMenu>*{width:100%;justify-content:flex-start;text-align:left}#topMoreMenu .sep{display:none}`;
   document.head.append(css);

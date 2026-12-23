@@ -8,17 +8,17 @@
 <meta property="og:title" content="修圖 PS（類 Photoshop）｜RiDEA 芮點">
 <meta property="og:description" content="RiDEA 芮點的修圖工具（PS），功能類似 Photoshop：修照片、去背、做貼文和海報，也能開 PSD。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=441" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=441" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=441">
+<link rel="icon" href="shared/icons/suite.png?v=442" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=442" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=442">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="ps.css?v=441">
-<link rel="stylesheet" href="shared/theme.css?v=441">
+<link rel="stylesheet" href="ps.css?v=442">
+<link rel="stylesheet" href="shared/theme.css?v=442">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/ps.svg?v=441" alt=""><b>修圖</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/ps.svg?v=442" alt=""><b>修圖</b></a>
     <button id="bTpl" class="pri">範本／AI 設計</button>
     <button id="bGen" title="用文字生成一張圖，放到畫布上">AI 生圖</button>
     <button id="bNew">新增</button>
@@ -34,7 +34,7 @@
     <button id="b100" title="Ctrl+1">100%</button>
     <input id="aiCmd" style="flex:1;min-width:120px;margin:0 8px;user-select:text;padding:6px 10px" placeholder="叫 AI 幫你改圖，例如：標題放大換成黃色、加陰影，照片去背">
     <button id="aiCmdGo" class="pri">叫 AI 改</button>
-    <button id="bAI">AI 設定</button>
+    <button id="bAI">連接 AI</button>
     <button id="bApi">去背 API</button>
     <button id="bHelp">快捷鍵</button>
   </div>
@@ -110,24 +110,11 @@
   <div class="row"><label>金鑰內容</label><input id="aHVal" type="password" style="flex:1;user-select:text"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aOk">儲存</button></div>
 </dialog>
-<dialog id="dAI">
-  <h3>AI 設定</h3>
-  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
-  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
-  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
-  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
-  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
-  <h4 style="margin:14px 0 6px;font-size:12px;color:var(--mut)">AI 生圖（要 OpenAI 相容的生圖服務，每張圖會另外計費）</h4>
-  <div class="row"><label>服務網址</label><input id="aiImgBase" style="flex:1;user-select:text" placeholder="留空用 https://api.openai.com/v1"></div>
-  <div class="row"><label>金鑰</label><input id="aiImgKey" type="password" style="flex:1;user-select:text" placeholder="留空就用上面的金鑰（限 OpenAI 相容）"></div>
-  <div class="row"><label>模型名稱</label><input id="aiImgModel" style="flex:1;user-select:text" placeholder="留空用 gpt-image-1"></div>
-  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
-</dialog>
 <dialog id="dGen">
   <h3>AI 生圖</h3>
   <textarea id="genPrompt" placeholder="描述你要的圖，例如：白色背景上的粉色蕾絲內衣商品照，柔和自然光，俯拍"></textarea>
   <div class="row"><label>比例</label><select id="genSize"><option value="1024x1024">正方</option><option value="1024x1536">直式</option><option value="1536x1024">橫式</option></select></div>
-  <p style="color:var(--mut);margin:8px 0 0;max-width:420px">會用「AI 設定」裡的生圖服務，每生一張都會向你的帳號計費。</p>
+  <p style="color:var(--mut);margin:8px 0 0;max-width:420px">用你自己的 ChatGPT 金鑰，每生一張會從你的帳號扣一點錢。</p>
   <div class="foot"><button data-close>關閉</button><button class="pri" id="genGo">生成</button></div>
 </dialog>
 <dialog id="dHelp">
@@ -138,16 +125,18 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/canvasfilter.js?v=441"></script>
-<script src="shared/psd.js?v=441"></script>
-<script src="shared/ai-connect.js?v=441"></script>
-<script src="shared/nav.js?v=441"></script>
-<script src="shared/gpuadj.js?v=441"></script>
-<script src="shared/inpaint.js?v=441"></script>
-<script src="shared/subject.js?v=441"></script>
-<script src="shared/gif.js?v=441"></script>
-<script src="shared/compact.js?v=441"></script>
-<script src="ps.js?v=441"></script>
-<script src="shared/phone.js?v=441"></script>
+<script src="shared/canvasfilter.js?v=442"></script>
+<script src="shared/psd.js?v=442"></script>
+<script src="shared/products.js?v=442"></script>
+<script src="shared/ai-connect.js?v=442"></script>
+<script src="shared/ai-setup.js?v=442"></script>
+<script src="shared/nav.js?v=442"></script>
+<script src="shared/gpuadj.js?v=442"></script>
+<script src="shared/inpaint.js?v=442"></script>
+<script src="shared/subject.js?v=442"></script>
+<script src="shared/gif.js?v=442"></script>
+<script src="shared/compact.js?v=442"></script>
+<script src="ps.js?v=442"></script>
+<script src="shared/phone.js?v=442"></script>
 </body>
 </html>

@@ -582,7 +582,7 @@ function showWelcome(force){const w=$('#welcome');if(!w)return;w.style.display=(
   const go=()=>{const p=$('#wPrompt').value.trim();if(!p)return toast('請先描述你要畫什麼');aiRun($('#wGo'),()=>aiDraw(p));};
   $('#wGo').onclick=go;$('#wPrompt').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   const hide=()=>{S.noWelcome=true;showWelcome();};$('#wOpen').onclick=()=>{hide();$('#fImp').click();};$('#wBlank').onclick=hide;$('#wClose').onclick=hide;
-  $('#bTpl').onclick=()=>showWelcome(true);$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
+  $('#bTpl').onclick=()=>showWelcome(true);$('#bAI').onclick=()=>openAI();
 })();
 
 /* ---------- 指令系統：畫面按鈕、AI、外部程式共用 ---------- */
@@ -4477,7 +4477,7 @@ function aiMenus(C,before,A){
     效果:()=>[mi('陰影','陰影',Object.assign({ck:selObjs().some(o=>o.sh&&o.sh.on)},N1())),mi('外光暈','外光暈',Object.assign({ck:selObjs().some(o=>o.fx&&o.fx.gl)},N1())),mi('模糊','模糊',Object.assign({ck:selObjs().some(o=>o.fx&&o.fx.blur)},N1())),mi('清除所有效果','清除所有效果',N1()),'-',{n:'立體',sub:[mi('立體','擠出…',N1()),mi('拿掉立體','拿掉立體',N1()),mi('展開立體','展開立體',N1())]},mi('彎曲','彎曲…',N1()),mi('扭曲與變形','扭曲與變形…',N1()),mi('沿路徑的筆刷','沿路徑的筆刷…',NP())],
     檢視:()=>[mi('外框檢視','外框檢視',{ck:$('#content').classList.contains('outline')}),'-',key('放大','=','c','Ctrl++'),key('縮小','-','c','Ctrl+-'),mi('符合視窗'),mi('實際大小','100%'),'-',mi('尺標','尺標'),mi('顯示／隱藏參考線','顯示／隱藏參考線'),mi('清除所有參考線','清除參考線'),'-',mi('格線','顯示格線',{ck:$('#oGrid').checked},"Ctrl+'"),mi('貼齊格線','靠齊格線',{ck:$('#oSnap').checked},"Ctrl+Shift+'"),{n:'格線大小…',f:async()=>{const v=await rabyAsk('一格幾像素？（2 到 500）',$('#oGs').value);if(v==null)return;const x=parseFloat(v);if(!(x>=2&&x<=500))return toast('請打 2 到 500');const i=$('#oGs');i.value=x;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));if(!$('#oGrid').checked)$('#oGrid').click();}},'-',{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());if(window.rabyTopFit)rabyTopFit();}},'-',id('快捷鍵','bHelp')],
     視窗:()=>[sec('文字','文字'),sec('填色','填色','F6'),sec('外框','外框','Ctrl+F10'),sec('透明度','透明度','Ctrl+Shift+F10'),sec('外觀','外觀','Shift+F6'),sec('樣式庫','樣式庫','Shift+F5'),sec('色票','文件色票'),sec('對齊','對齊','Shift+F7'),sec('形狀運算','形狀運算','Ctrl+Shift+F9'),'-',act('圖層',()=>A.panel('layers'),{ck:shown('#layersWrap')},'F7'),act('屬性',()=>A.panel('props'),{ck:shown('#props')}),id('步驟記錄','bHist','F9',{ck:!!$('#bHist')&&$('#bHist').classList.contains('on')}),'-',act('藏起左右面板',()=>A.panel('all'),{ck:document.body.classList.contains('noPanels')},'Tab')],
-    AI:()=>[{n:'打字叫 AI 畫',k:'/',ck:$('#top').classList.contains('aiOn'),f:A.ai},id('AI 設定…','bAI')]};
+    AI:()=>[{n:'打字叫 AI 畫',k:'/',ck:$('#top').classList.contains('aiOn'),f:A.ai},id('連接 AI…','bAI')]};
   /* 先跑過其他選單，才知道哪些還沒安排位置 */
   defs.其他=['檔案','編輯','文字','選取','效果','檢視'].map(k=>defs[k]);
   return C.bar(['檔案','編輯','物件','文字','選取','效果','檢視','視窗','AI'].map(k=>[k,defs[k]]),{before});

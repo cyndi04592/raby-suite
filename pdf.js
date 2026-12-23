@@ -1479,7 +1479,7 @@ async function ocrItem(it,o){const pg=await itemPage(it),k0=1800/Math.max(viewSi
   lines.forEach((bx,i)=>{const t=String(J[i+1]==null?'':J[i+1]).replace(/\s+/g,' ').trim();if(!t)return;const p0=P(bx.x0,bx.y1+1),px=P(bx.x1+1,bx.y1+1),py=P(bx.x0,bx.y0),vx=[px[0]-p0[0],px[1]-p0[1]],vy=[py[0]-p0[0],py[1]-p0[1]],w=Math.hypot(...vx),h=Math.hypot(...vy);if(w<1||h<1)return;
     const ux=[vx[0]/w,vx[1]/w],uy=[vy[0]/h,vy[1]/h];res.push({m:[ux[0],ux[1],uy[0],uy[1],p0[0]+vy[0]*.2,p0[1]+vy[1]*.2],w,h,text:t});});
   r.canvas.width=1;return{lines:res,text:res.map(l=>l.text).join('\n')};}
-async function ocrRun(a){a=a||{};if(!a.ask&&!aiReady()){openAI();throw new Error('文字辨識要用你自己的 AI 金鑰（要選看得到圖片的模型），先在「AI 設定」填好');}
+async function ocrRun(a){a=a||{};if(!a.ask&&!aiReady())throw aiNeed(0,'文字辨識要先連接 AI');
   let idx=pagesOf(a.pages||(A.sel.size?'selected':'all'));const prog=a.onProgress||(()=>{});
   if(!a.force){const keep=[];for(const i of idx){const it=A.items[i];if((it.marks||[]).some(m=>m.k==='ocr')){continue;}if(it.src.type==='pdf'){const r=await renderPage(it.src.page,.3,{});const n=textLines(r.runs).filter(l=>!l.inv).length;r.canvas.width=1;if(n>=3)continue;}keep.push(i);}idx=keep;}
   if(!idx.length)throw new Error('沒有需要辨識的頁面（這些頁本來就有字，或已經辨識過；要重做請勾選頁面再加 force）');
@@ -1632,7 +1632,7 @@ function syncForm(){$('#wmText').value=A.wm.text;$('#wmSize').value=A.wm.size;$(
 (function init(){
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   const pick=()=>$('#fIn').click();$('#bAdd').onclick=pick;$('#wOpen').onclick=pick;$('#fIn').onchange=e=>{addFiles([...e.target.files]);e.target.value='';};
-  $('#bExport').onclick=exportPDF;$('#bSplit').onclick=exportSplit;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;
+  $('#bExport').onclick=exportPDF;$('#bSplit').onclick=exportSplit;$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bAI').onclick=()=>openAI();
   $('#bEdit').onclick=()=>openEditor(A.sel.size?Math.max(0,A.items.findIndex(x=>A.sel.has(x.id))):0);$('#bImg').onclick=openImgDlg;$('#bWord').onclick=wordGo;$('#bOcr').onclick=ocrGo;$('#imgOk').onclick=imgGo;$('#imgRange').onchange=()=>{$('#imgPages').hidden=$('#imgRange').value!=='range';};
   $('#edBack').onclick=closeEditor;$('#edPrev').onclick=()=>{if(E.i>0){E.i--;E.sel=-1;closePop();drawEditor(true);}};$('#edNext').onclick=()=>{if(E.i<A.items.length-1){E.i++;E.sel=-1;closePop();drawEditor(true);}};
   $('#bCmp').onclick=openCompare;$('#cmpClose').onclick=closeCompare;$('#cmpGo').onclick=runCompare;$('#cmpPrev').onclick=()=>cmpGo(C.cur-1);$('#cmpNext').onclick=()=>cmpGo(C.cur+1);$('#cmpExp').onclick=()=>cmpExport().catch(e=>toast('匯出失敗：'+e.message));
@@ -5279,7 +5279,7 @@ function pdfMenus(C,before,X){
     保護:()=>[sec('打開密碼…','安全'),sec('限制列印、修改、複製…','安全'),'-',tool('塗黑','redact','R'),red('找字塗黑…','edRedQ'),red('找個資…','edRedPII'),red('塗黑設定、整頁塗黑…','edRedProps'),'-',chk('移除隱藏資訊','cleanOn'),Object.assign(chk('原本的留言也拿掉','cleanCm'),no(byI('cleanOn').checked,'先勾「移除隱藏資訊」'))],
     印刷:()=>[id('印前檢查…','bPreflight','',NP()),id('輸出預覽（分色）…','bInk','',NP()),'-',id('多頁合一、小冊子…','bImpose','',NP()),id('印刷標記、出血…','bMarks','',NP()),'-',chk('轉成 CMYK 四色','cmykOut'),chk('加粗太細的線','hairOut'),chk('長期保存格式（PDF/A）','pdfaOut'),'-',id('無障礙檢查、朗讀…','bA11y','',NP())],
     檢視:()=>[{n:'全部頁面',ck:!E.on,f:()=>{if(E.on)closeEditor();}},id('單頁編輯','bEdit','',Object.assign({ck:E.on,f:()=>{if(!E.on)byI('bEdit').click();}},NP())),id('上一頁','edPrev','PageUp',no(E.on&&E.i>0,E.on?'已經是第一頁':'先打開一頁')),id('下一頁','edNext','PageDown',no(E.on&&E.i<A.items.length-1,E.on?'已經是最後一頁':'先打開一頁')),'-',id('放大','edZi','Ctrl+滾輪',no(E.on,'先打開一頁')),id('縮小','edZo','',no(E.on,'先打開一頁')),id('符合寬度','edFit','',no(E.on,'先打開一頁')),'-',id('圖層…','bLayers','',NP()),id('留言清單…','bComments','',NP()),id('書籤…','bBmEdit','',NP()),'-',{n:'右邊的預覽和設定',k:'Tab',ck:!document.body.classList.contains('noPanels'),f:()=>X.panels()},{n:'成品預覽',ck:!document.body.classList.contains('noPrev'),f:()=>X.prev()},{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());if(window.rabyTopFit)rabyTopFit();if(E.on)drawEditor();}},'-',{n:'快捷鍵',k:'?',f:()=>rabyShowKeys()}],
-    AI:()=>[{n:'打字叫 AI 整理',k:'/',ck:$('#top').classList.contains('aiOn'),f:X.ai},id('文字辨識…','bOcr','',NP()),id('AI 設定…','bAI')]};
+    AI:()=>[{n:'打字叫 AI 整理',k:'/',ck:$('#top').classList.contains('aiOn'),f:X.ai},id('文字辨識…','bOcr','',NP()),id('連接 AI…','bAI')]};
   return C.bar(['檔案','編輯','頁面','留言','表單','簽署','保護','印刷','檢視','AI'].map(n=>[n,defs[n]]),{before});
 }
 (function(){const C=window.rabyCompact;if(!C)return;

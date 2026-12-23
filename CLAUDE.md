@@ -694,3 +694,10 @@
   - PS：新增畫布長邊超過 5000、照片超過 8192、「影像尺寸」放大到 5000 以上，畫布自動用縮小的尺寸（`lightDoc()`：S.doc.ppi＝工作、outPpi＝輸出、oz＝準確像素）。`outK()`＝匯出要放大幾倍，`dimOf()`＝使用者看到的原尺寸；介面上顯示、輸入的像素一律用 dimOf，不要直接寫 S.doc.w。新的匯出功能要用 `exportOut()`／`psPrint.tile(outK()×倍率)`，合併圖層用 `bakeK()`，不然會輸出成縮小的圖。單張超過 16000 或 1.6 億像素自動改存 PDF。照片 bmp 是原檔像素，直接匯出跟原檔一點不差。
   - 限制：大圖模式在空白圖層手繪的筆觸是照工作尺寸記的，匯出會放大（照片上仿製、修復是原檔像素，字和形狀重畫，不受影響）；屬性面板的位置、字級、筆刷大小是工作尺寸的數字；AE 的影片圖層還是播原檔。
   - 測試 /mnt/project-files/handoff/tests-v441：part.mjs、full.mjs exp|two|img（PR）、ps.mjs（PS）。
+- v442 連接 AI（RA：很多人不知道怎麼用，要一步一步教；不想自己動手的可以改買 Brand OS、KOL 數字人）：
+  - 畫面在 `shared/ai-setup.js`（`rabyAI.open(kind)`、`status()`、`guide(哪一家,第幾步)`，六個工具和首頁共用，`openAI()` 會打開它；各 html 舊的 `#dAI` 已拿掉）。教學步驟、網址、示意圖都在 `AI_GUIDE`，圖是自己畫的示意圖，不放對方網站截圖和商標；對方改版改這裡就好。連好後的例句在 `TRY`。
+  - 送出去和錯誤在 `shared/ai-connect.js`：`aiErr()` 把錯誤講成白話（e.ai＝key／money／busy／model／right／net），新的 AI 功能一律走 `callLLM`／`aiFetch`，沒連線時 `throw aiNeed('img'|'stt'|空白, 說明)`（會自己打開畫面，aiRun 不再跳錯誤）。
+  - 預設型號集中在 `AI_MODEL`，服務商停用時改這裡。whisper-1 在 2027-02-26 停用，替代的 gpt-transcribe 沒有時間軸（不能直接出字幕），那之前要另外想辦法。gpt-image-1、gpt-4o-mini 已換掉。
+  - 自己架的服務和 Gemini 的金鑰不可以送到 api.openai.com，要用 `aiOpenAIKey(c)` 判斷。Claude 的 max_tokens 含思考的份，`aiAsk1` 至少給 16000。
+  - 「不想自己動手？」讀 `shared/products.js` 的 brandos、kol，填上 url 就會變成可以點的連結。
+  - 指令 `ai.connect`、`ai.status`（不會回傳金鑰）。測試 /mnt/project-files/handoff/tests-v442（假的 API 回應，沒有用真金鑰測過）。

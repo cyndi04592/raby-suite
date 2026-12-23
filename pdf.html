@@ -8,18 +8,18 @@
 <meta property="og:title" content="PDF 編輯（類 Acrobat）｜RiDEA 芮點">
 <meta property="og:description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單，Word、Excel、Google 試算表也能在同一個地方改。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=441" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=441" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=441">
+<link rel="icon" href="shared/icons/suite.png?v=442" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=442" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=442">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=441">
-<link rel="stylesheet" href="shared/theme.css?v=441">
-<link rel="stylesheet" href="shared/office.css?v=441">
+<link rel="stylesheet" href="pdf.css?v=442">
+<link rel="stylesheet" href="shared/theme.css?v=442">
+<link rel="stylesheet" href="shared/office.css?v=442">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pdf.svg?v=441" alt=""><b>PDF 編輯</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pdf.svg?v=442" alt=""><b>PDF 編輯</b></a>
     <button id="bAdd" class="pri">加入 PDF／圖片／Office</button>
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
@@ -32,7 +32,7 @@
     <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
     <input id="aiCmd" placeholder="叫 AI 幫你整理，例如：刪掉第 2 頁，全部加上「機密」浮水印和頁碼">
     <button id="aiCmdGo" class="pri">叫 AI 整理</button>
-    <button id="bAI">AI 設定</button>
+    <button id="bAI">連接 AI</button>
   </div>
   <div id="main">
     <div id="bar2">
@@ -164,25 +164,18 @@
   <div class="foot"><button data-close>取消</button><button class="pri" id="imgOk">開始轉換</button></div>
 </dialog>
 <input type="file" id="fIn" accept=".pdf,application/pdf,image/*,.docx,.xlsx,.pptx,.csv,.tsv" multiple hidden>
-<dialog id="dAI">
-  <h3>AI 設定</h3>
-  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
-  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
-  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
-  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
-  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
-  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
-</dialog>
-<script src="shared/canvasfilter.js?v=441"></script>
-<script src="shared/ai-connect.js?v=441"></script>
-<script src="shared/nav.js?v=441"></script>
-<script src="shared/autosave.js?v=441"></script>
-<script src="shared/compact.js?v=441"></script>
-<script src="shared/xlsx.js?v=441"></script>
-<script src="shared/sheet.js?v=441"></script>
-<script src="shared/doc.js?v=441"></script>
-<script src="shared/office.js?v=441"></script>
-<script src="pdf.js?v=441"></script>
-<script src="shared/phone.js?v=441"></script>
+<script src="shared/canvasfilter.js?v=442"></script>
+<script src="shared/products.js?v=442"></script>
+<script src="shared/ai-connect.js?v=442"></script>
+<script src="shared/ai-setup.js?v=442"></script>
+<script src="shared/nav.js?v=442"></script>
+<script src="shared/autosave.js?v=442"></script>
+<script src="shared/compact.js?v=442"></script>
+<script src="shared/xlsx.js?v=442"></script>
+<script src="shared/sheet.js?v=442"></script>
+<script src="shared/doc.js?v=442"></script>
+<script src="shared/office.js?v=442"></script>
+<script src="pdf.js?v=442"></script>
+<script src="shared/phone.js?v=442"></script>
 </body>
 </html>
