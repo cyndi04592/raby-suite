@@ -2,8 +2,8 @@
 /* 首頁「品牌產品」清單：之後要串自家產品，在這裡加一行就好。
    url 留空＝還沒串接，首頁會顯示「即將串接」。kol、brandos 也會出現在「連接 AI」畫面最下面（不想自己動手的人）。color 是卡片顏色，mark 是圖示上的字（1-3 個字）。 */
 window.RABY_PRODUCTS=[
-  {id:'kol',mark:'KOL',name:'KOL 數字人',desc:'做出會說話的品牌代言人',color:'#ff6a88',url:''},
-  {id:'brandos',mark:'OS',name:'Brand OS',desc:'品牌資料、色票、素材集中管理',color:'#6a8cff',url:''},
+  {id:'kol',mark:'KOL',name:'KOL 數字人',desc:'做出會說話的品牌代言人',color:'#ff6a88',url:'https://ai.rabyai.com/kol'},
+  {id:'brandos',mark:'OS',name:'Brand OS',desc:'品牌資料、色票、素材集中管理',color:'#6a8cff',url:'https://ai.rabyai.com/'},
   {id:'voice',mark:'VO',lm:'Vo',name:'芮音',desc:'配音、旁白、聲音素材',color:'#2ec4b6',url:''},
   {id:'font',mark:'TY',lm:'Ty',name:'芮字',desc:'字體與標題字設計',color:'#f4b740',url:''},
   {id:'site',mark:'WB',lm:'Wb',name:'套版網站',desc:'選版型、換文字圖片就能上線',color:'#9b6bff',url:''}
