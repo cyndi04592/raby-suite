@@ -104,7 +104,7 @@ vec4 s=texelFetch(t,p,0);vec3 c=s.a<=0.?vec3(0.):floor(min(s.rgb/s.a,1.)*255.+.5
         if(spec.lut){const a=new Uint8Array(1024);for(let i=0;i<256;i++){a[i*4]=spec.lut[i*3];a[i*4+1]=spec.lut[i*3+1];a[i*4+2]=spec.lut[i*3+2];a[i*4+3]=255;}gl.activeTexture(gl.TEXTURE1);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,a);}
         if(spec.tab){gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,21,21,0,gl.RED,gl.FLOAT,Float32Array.from(spec.tab));}
         (spec.tex||[]).forEach((c,i)=>upTex(gl,3+i,c));
-        const U=P.U,one=(k,v)=>{if(U[k])gl.uniform1i(U[k].l,v);};one('t',0);one('T',1);one('SG',2);one('A',3);one('B',4);if(U.sz)gl.uniform2i(U.sz.l,W,H);for(const k in spec.u||{})if(U[k])setU(gl,U[k],spec.u[k]);
+        const U=P.U,one=(k,v)=>{if(U[k]&&(U[k].t===gl.SAMPLER_2D||U[k].t===gl.INT))gl.uniform1i(U[k].l,v);};one('t',0);one('T',1);one('SG',2);one('A',3);one('B',4);if(U.sz)gl.uniform2i(U.sz.l,W,H);for(const k in spec.u||{})if(U[k])setU(gl,U[k],spec.u[k]);
         size(g,tw,th);gl.viewport(0,0,tw,th);one('H',th);
         for(let y=0;y<H;y+=th)for(let q=0;q<W;q+=tw){if(U.off)gl.uniform2i(U.off.l,q,y);gl.drawArrays(gl.TRIANGLES,0,3);x.drawImage(g.c,q,y);}}
       if(gl.isContextLost()||gl.getError())throw new Error('gpuadj：顯示卡出錯');
