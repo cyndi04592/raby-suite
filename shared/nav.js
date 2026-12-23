@@ -23,7 +23,7 @@
 (function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','touch.js']){const c=document.createElement('script');c.src=new URL(f,s.src).href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
 (function(){
-  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','PDF','PDF']];
+  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','','PDF 編輯']];
   window.RABY_APPS=APPS;
   const b=document.querySelector('.brand');if(!b)return;
   let here=location.pathname.split('/').pop()||'index.html';if(!here.includes('.'))here+='.html';
