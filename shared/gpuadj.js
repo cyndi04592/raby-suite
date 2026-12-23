@@ -51,7 +51,12 @@ return toRgb(h+hu+bh,sat(sat(s,sa),bs),l)*255.+.5;}`,
     bw:`uniform float K[6];vec3 f(vec3 c){float a=mx3(c),n=mn3(c),p=a-n,v=n;if(p>0.){float h=a==c.r?mod((c.g-c.b)/p,6.):a==c.g?(c.b-c.r)/p+2.:(c.r-c.g)/p+4.;float k=floor(h),g=h-k;int i=int(k)%6;v=n+p*(K[i]*(1.-g)+K[(i+1)%6]*g);}return vec3(v);}`,
     add:`uniform vec3 d;vec3 f(vec3 c){return c+d;}`,
     th:`uniform float v;vec3 f(vec3 c){return vec3(floor(dot(c,vec3(.3,.59,.11))+.5)>=v?255.:0.);}`};
+  /* 中間值：兩輪，第一輪看中位數落在 16 段的哪一段，第二輪找出是那一段的哪個值（跟 ps.js 的 medianOf 完全一樣） */
+  const MED=window.__med||[4,4],med=()=>{let lo=8;return`uniform int r;vec4 g(ivec2 p){vec4 c=px(p);ivec2 a=max(p-r,ivec2(0)),b=min(p+r,sz-1);float h=floor(float((b.x-a.x+1)*(b.y-a.y+1))*.5);vec3 m=vec3(0.),v;
+${MED.map(k=>{lo-=k;const n=(1<<k)-1,w=1<<lo,L=[...Array(n).keys()];return`{vec3 ${L.map(i=>`c${i}=vec3(0.)`).join(',')};for(int y=a.y;y<=b.y;y++)for(int x=a.x;x<=b.x;x++){v=px(ivec2(x,y)).rgb-m;${L.map(i=>`c${i}+=step(v,vec3(${i*w+w-1}.5));`).join('')}}m+=${w}.*(${L.map(i=>`step(c${i},vec3(h))`).join('+')});}`;}).join('\n')}
+return vec4(m,c.a);}`;};
   const FILT={
+    median:med(),
     /* A＝模糊過的圖 */
     sharp:`uniform float amt,th,hp;vec4 g(ivec2 p){vec4 c=px(p);vec3 d=c.rgb-un(texelFetch(A,p,0)).rgb;if(hp>.5)return vec4(128.+d,c.a);return vec4(c.rgb+d*amt*vec3(greaterThanEqual(abs(d),vec3(th))),c.a);}`,
     edge:`uniform float amt;float L(ivec2 p){return dot(pc(p).rgb,LW);}vec4 g(ivec2 p){float a=L(p+ivec2(-1,-1)),b=L(p+ivec2(0,-1)),c=L(p+ivec2(1,-1)),d=L(p+ivec2(-1,0)),e=L(p+ivec2(1,0)),f=L(p+ivec2(-1,1)),h=L(p+ivec2(0,1)),i=L(p+ivec2(1,1));return vec4(vec3(255.-min(255.,length(vec2(c+2.*e+i-a-2.*d-f,f+2.*h+i-a-2.*b-c))*amt/2.)),px(p).a);}`,
@@ -97,7 +102,7 @@ vec4 s=texelFetch(t,p,0);vec3 c=s.a<=0.?vec3(0.):floor(min(s.rgb/s.a,1.)*255.+.5
   function setU(gl,u,v){const a=Array.isArray(v)?v.flat():[+v];if(u.t===gl.FLOAT)gl.uniform1fv(u.l,a);else if(u.t===gl.FLOAT_VEC3)gl.uniform3fv(u.l,a);else if(u.t===gl.FLOAT_VEC4)gl.uniform4fv(u.l,a);else gl.uniform1i(u.l,a[0]);}
   const upTex=(gl,n,im)=>{gl.activeTexture(gl.TEXTURE0+n);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,im);};
   function run(src,spec){const W=src.width,H=src.height;if(!spec||window.RABY_NO_GPU||bad||W*H<MIN||!(BODY[spec.m]||FILT[spec.m]||spec.m==='denoise'))return null;const g=boot();if(!g||g.gl.isContextLost()||Math.max(W,H)>g.tmax)return null;const gl=g.gl;
-    try{const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d'),tw=Math.min(TILE,W),th=Math.min(TILE,H);
+    try{const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d'),TL=spec.m==='median'?Math.max(256,Math.min(TILE,Math.floor(Math.sqrt(2e9/((2*spec.u.r+1)**2*MED.length))))):TILE,/* 範圍越大一次畫越小塊，慢的顯示卡才不會卡住 */tw=Math.min(TL,W),th=Math.min(TL,H);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.BLEND);upTex(gl,0,src);if(gl.getError())throw new Error('gpuadj：顯示卡記憶體不夠');
       if(spec.m==='denoise'){if(!g.flt)return null;dn(g,o,x,spec.u);}
       else{const P=prog(g,spec.m);gl.useProgram(P.p);
