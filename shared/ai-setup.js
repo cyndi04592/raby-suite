@@ -1,7 +1,8 @@
 'use strict';
 /* 連接 AI 的畫面（v442）：選一家 → 照圖一步一步申請金鑰 → 貼上 → 測試 → 告訴使用者可以說什麼。
    六個工具和首頁共用；openAI() 會打開這裡。圖解是自己畫的示意圖，不是對方網站的截圖。
-   各家網站改版時改 AI_GUIDE 就好。「不想自己動手」那一塊讀 shared/products.js 的 kol、brandos，url 空白＝即將開放。 */
+   各家網站改版時改 AI_GUIDE 就好。「不想自己動手」那一塊讀 shared/products.js 的 kol、brandos，url 空白＝即將開放。
+   「用我們的模型」（v444，不用金鑰）讀 shared/products.js 的 RABY_OURS，畫面在 ours()；live 還沒打開以前一律寫「即將開放」。 */
 (function(){
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
 const TOOL=(location.pathname.split('/').pop()||'').replace('.html','')||'index';
@@ -55,7 +56,13 @@ const CSS=`#dAiSet{width:min(680px,94vw);max-width:none;padding:0;border:1px sol
 #dAiSet .adv label{display:block;font-size:13px;color:#a9a9b3;margin:12px 0 4px}#dAiSet .adv .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}#dAiSet .adv select{width:100%;background:#0f0f12;color:#ececf0;border:1px solid #ffffff22;border-radius:12px;padding:10px 12px;font:inherit;height:auto}#dAiSet .adv input{font-size:14px;padding:9px 12px}
 #dAiSet .shop{border-top:1px solid #ffffff14;padding:14px 24px 18px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:center}#dAiSet .shop>div b{display:block}#dAiSet .shop>div span{font-size:13px;color:#a9a9b3}
 #dAiSet .shop .pd{display:flex;gap:11px;align-items:center;text-align:left;background:#ffffff0a;border-radius:14px;padding:10px 13px;color:#ececf0;text-decoration:none;min-width:0}#dAiSet .shop a.pd:hover{background:#ffffff1a}#dAiSet .shop .pd i{flex:none;width:32px;height:32px;border-radius:10px;border:1.5px solid var(--c);color:var(--c);background:#0f0f12;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:12px}#dAiSet .shop .pd div{min-width:0}#dAiSet .shop .pd b{display:block;font-size:14px}#dAiSet .shop .pd span{display:block;font-size:12px;color:#a9a9b3;line-height:1.4}
-@media (max-width:820px){#dAiSet .hd{padding:16px 16px 0}#dAiSet .bd{padding:6px 16px 16px}#dAiSet .pick{grid-template-columns:1fr}#dAiSet .pc{padding:13px 14px 13px 54px}#dAiSet .pc i{position:absolute;left:14px;top:17px}#dAiSet .pc small{margin-top:2px}#dAiSet .st{grid-template-columns:1fr;gap:14px}#dAiSet .shop{grid-template-columns:1fr 1fr;padding:14px 16px 16px}#dAiSet .shop>div:first-child{grid-column:1/-1}#dAiSet .dots button{font-size:12px;padding:9px 4px}#dAiSet button,#dAiSet a.b{min-height:42px}#dAiSet .adv .two{grid-template-columns:1fr}#dAiSet .xx{min-width:42px}#dAiSet .mk .w{height:160px}}`;
+#dAiSet .our{display:flex;align-items:center;gap:14px;width:100%;text-align:left;white-space:normal;margin-top:12px;padding:15px 16px;border-radius:16px;background:linear-gradient(100deg,#ff8a4c38,#a05cff3d 55%,#4c8dff38)}#dAiSet .our:hover{background:linear-gradient(100deg,#ff8a4c55,#a05cff5c 55%,#4c8dff55)}
+#dAiSet .our i{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#ff8a4c,#a05cff 55%,#4c8dff)}#dAiSet .our i svg{width:26px;height:26px}#dAiSet .our div{flex:1;min-width:0}#dAiSet .our b{display:block;font-size:17px}#dAiSet .our span{display:block;font-size:14px;color:#e2e2e8}#dAiSet .our small{font-size:13px;color:#b9b9c4}#dAiSet .our em{flex:none;font-style:normal;font-size:12px;padding:1px 9px;border-radius:9px;background:#ffffff24}
+#dAiSet .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}#dAiSet .tr>b{display:block;font-size:17px;margin-top:10px;text-align:center}#dAiSet .tp{position:relative;height:180px;border-radius:18px;background:#f3f3f5;padding:14px}
+#dAiSet .tp span{border-radius:12px;display:grid;place-items:center;background:#e2e2e8}#dAiSet .tp span.on{box-shadow:0 0 0 3px #a05cff}#dAiSet .t4{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:10px;height:100%}#dAiSet .t4 svg{width:44px;height:44px}#dAiSet .t4 .on{background:#ffd9a8}
+#dAiSet .t3{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;height:100%}#dAiSet .t3 span,#dAiSet .t1{background:linear-gradient(160deg,var(--g))}#dAiSet .t3 svg{width:36px;height:36px}#dAiSet .t1{height:100%;width:122px;margin:0 auto;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;position:relative;box-shadow:0 8px 20px #0003}#dAiSet .t1 strong{color:#17264d;font-size:19px}#dAiSet .t1>svg{width:70px;height:70px}#dAiSet .t1 u{position:absolute;right:-13px;bottom:-7px;width:36px;height:36px;border-radius:50%;background:#2fbf7a;color:#fff;display:grid;place-items:center}#dAiSet .t1 u svg{width:20px;height:20px}
+#dAiSet .tap{position:absolute;width:34px;height:34px;left:62px;top:56px;filter:drop-shadow(0 2px 3px #0005)}#dAiSet .tr:nth-child(2) .tap{left:calc(50% - 8px);top:112px}
+@media (max-width:820px){#dAiSet .hd{padding:16px 16px 0}#dAiSet .bd{padding:6px 16px 16px}#dAiSet .pick{grid-template-columns:1fr}#dAiSet .pc{padding:13px 14px 13px 54px}#dAiSet .pc i{position:absolute;left:14px;top:17px}#dAiSet .pc small{margin-top:2px}#dAiSet .st{grid-template-columns:1fr;gap:14px}#dAiSet .shop{grid-template-columns:1fr 1fr;padding:14px 16px 16px}#dAiSet .shop>div:first-child{grid-column:1/-1}#dAiSet .dots button{font-size:12px;padding:9px 4px}#dAiSet button,#dAiSet a.b{min-height:42px}#dAiSet .adv .two{grid-template-columns:1fr}#dAiSet .xx{min-width:42px}#dAiSet .our{padding:14px;position:relative}#dAiSet .our em{position:absolute;right:12px;top:14px}#dAiSet .trio{grid-template-columns:1fr;gap:12px}#dAiSet .tr{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center}#dAiSet .tr>b{text-align:left;margin:0}#dAiSet .tp{height:140px;padding:11px}#dAiSet .t1{width:98px}#dAiSet .t1 strong{font-size:16px}#dAiSet .t1>svg{width:54px;height:54px}#dAiSet .tap{left:46px;top:42px}#dAiSet .tr:nth-child(2) .tap{top:86px}#dAiSet .t3 svg{width:28px;height:28px}#dAiSet .mk .w{height:160px}}`;
 let D=null,V={},busy=0;/* V＝目前畫面 {v:'pick'|'guide'|'on'|'adv', p 哪一家, i 第幾步, kind 'img'|'stt'} */
 function build(){if(D)return D;const s=h('style');s.textContent=CSS;document.head.append(s);D=h('dialog');D.id='dAiSet';document.body.append(D);
   D.addEventListener('keydown',e=>e.stopPropagation());D.addEventListener('paste',e=>e.stopPropagation());/* 打字、貼上不要變成工具的快捷鍵 */
@@ -68,13 +75,27 @@ function shop(){const all=window.RABY_PRODUCTS||[],l=['brandos','kol'].map(i=>al
   for(const p of l){const live=/^https?:/.test(p.url||''),a=h(live?'a':'div','pd');a.dataset.id=p.id;if(live){a.href=p.url;a.target='_blank';a.rel='noopener';}a.style.setProperty('--c',p.color);const d=h('div');d.append(h('b','',p.name),h('span','',live?p.desc:p.desc+'・即將開放'));a.append(h('i','',p.lm||p.mark),d);s.append(a);}return s;}
 function mock(m){const k=h('div','mk'),u=h('div','u');u.append(h('i'),h('i'),h('i'),h('span','',m.url));const w=h('div','w');if(m.side){const s=h('div','s');m.side.forEach((t,i)=>s.append(h('span',i===m.on?'on':'',t)));w.append(s);}
   const c=h('div','c'+(m.mid?' mid':''));c.append(h('b','',m.head));for(const[a,b]of m.rows||[]){const f=h('div','f');f.append(h('span','',a),h('b','',b));c.append(f);}c.append(h('span','bt',m.btn),h('span','say',m.say));w.append(c);k.append(u,w);k.setAttribute('aria-hidden','true');return k;}
-function show(v){V=v;busy++;build();D.innerHTML='';({pick,guide,on,adv}[v.v])();const s=shop();if(s&&v.v!=='adv')D.append(s);D.scrollTop=0;}
+function show(v){V=v;busy++;build();D.innerHTML='';({pick,guide,on,adv,ours}[v.v])();const s=shop();if(s&&v.v!=='adv'&&v.v!=='ours')D.append(s);D.scrollTop=0;}
 const link=(t,f)=>{const b=h('button','lk',t);b.onclick=f;return b;};
 
 /* ---- 選一家 ---- */
 function pick(){const c=cfg(),bd=h('div','bd');D.append(head('連接你的 AI',aiReady()?()=>show({v:'on'}):null),bd);bd.append(h('p','','連好之後，打字就能叫它改圖、剪片、寫字幕。用你自己的帳號，用多少付多少。'));
   const g=h('div','pick');for(const id in AI_GUIDE){const a=AI_GUIDE[id],b=h('button','pc');b.dataset.p=id;b.style.setProperty('--c',a.c);b.append(h('i'),h('b','',a.name),h('span','',a.sub),h('small','',a.cost));if(a.tag)b.append(h('em','',a.tag));b.onclick=()=>show({v:'guide',p:id,i:0});g.append(b);}bd.append(g);
-  const r=h('div','row');r.append(h('p','','第一次大約 5 分鐘，每一步都有圖。'),h('span','sp'),link('進階設定',()=>show({v:'adv'})));bd.append(r);}
+  const r=h('div','row');r.append(h('p','','第一次大約 5 分鐘，每一步都有圖。'),h('span','sp'),link('進階設定',()=>show({v:'adv'})));bd.append(r);
+  const O=window.RABY_OURS;if(O){const o=h('button','our'),d=h('div');o.id='aiOurs';o.innerHTML='<i>'+SPARK+'</i>';d.append(h('b','','用我們的模型'),h('span','','不用申請、不用金鑰，動動手指就能生成'),h('small','','小學四年級到 80 歲都會用'));o.append(d,h('em','',O.live?'最簡單':'即將開放'));o.onclick=()=>show({v:'ours'});bd.append(o);}}
+
+/* ---- 用我們的模型：三張圖看懂，全程用點的 ---- */
+const SPARK='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 3c.9 5 3 7.1 8 8-5 .9-7.1 3-8 8-.9-5-3-7.1-8-8 5-.9 7.1-3 8-8zM19 2.5c.3 1.8 1 2.5 2.5 2.8-1.5.3-2.2 1-2.5 2.7-.3-1.7-1-2.4-2.5-2.7 1.5-.3 2.2-1 2.5-2.800z"/></svg>';
+const TAP='<svg class="tap" viewBox="0 0 24 24" fill="#fff" stroke="#26262a" stroke-width="1.5" stroke-linejoin="round"><path d="M9 11V4.600a1.6 1.6 0 0 1 3.2 0V10l5.3 1.100c1 .2 1.7 1.1 1.6 2.100l-.6 4.800c-.2 1.9-1.8 3.3-3.7 3.300h-2.500c-1.2 0-2.3-.6-3-1.500l-4.1-5.300c-.5-.7-.4-1.6.2-2.1.7-.6 1.7-.5 2.3.2z"/></svg>';
+/* 圖示都自己畫：杯子、衣服、保養品、便當 */
+const PIC={cup:'<path d="M12 17h20v11a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8z"/><path d="M32 20h3a5 5 0 0 1 0 10h-3M18 12c0-2 2-2 2-4M25 12c0-2 2-2 2-4" fill="none"/>',shirt:'<path d="M16 9l-9 6 4 7 4-2v17h18V20l4 2 4-7-9-6c-2 4-14 4-16 0z"/>',jar:'<path d="M14 18h20v16a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z"/><path d="M17 9h14v9H17z"/>',box:'<path d="M7 15h34v18a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4z"/><path d="M24 15v22M24 26h17" fill="none"/>'};
+const pic=k=>'<svg viewBox="0 0 48 48" fill="#ffffffd9" stroke="#26262a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">'+PIC[k]+'</svg>';
+function ours(){const O=window.RABY_OURS||{},live=O.live&&/^https?:/.test(O.url||''),bd=h('div','bd');D.append(head('用我們的模型',()=>show({v:'pick'})),bd);bd.append(h('p','','不用打字、不用設定，用點的就好。'));
+  const w=h('div','trio'),st=(n,t,html)=>{const c=h('div','tr'),b=h('div','tp');b.innerHTML=html;b.setAttribute('aria-hidden','true');c.append(b,h('b','',n+'. '+t));w.append(c);};
+  st(1,'點你要做的','<div class="t4">'+Object.keys(PIC).map((k,i)=>'<span class="'+(i?'':'on')+'">'+pic(k)+'</span>').join('')+'</div>'+TAP);
+  st(2,'點喜歡的樣子','<div class="t3"><span style="--g:#ffd9c7,#ff9d7a">'+pic('cup')+'</span><span class="on" style="--g:#cfe3ff,#6f9dff">'+pic('cup')+'</span><span style="--g:#e6d5ff,#a47bff">'+pic('cup')+'</span></div>'+TAP);
+  st(3,'好了，存起來','<div class="t1" style="--g:#cfe3ff,#6f9dff"><strong>新品上市</strong>'+pic('cup')+'<u>'+CK+'</u></div>');bd.append(w);
+  const r=h('div','row');r.style.marginTop='18px';if(!live)r.append(h('p','','還在準備，開放後這裡就能直接用。'),h('span','sp'));if(/^https?:/.test(O.url||'')){const l=h('a','b go',live?'開始生成 ↗':'先看看我們的網站 ↗');l.id='aiOurGo';l.href=O.url;l.target='_blank';l.rel='noopener';r.append(l);}bd.append(r);}
 
 /* ---- 一步一步 ---- */
 const EXTRA={img:'AI 生圖',stt:'自動聽打字幕'};
@@ -121,7 +142,7 @@ function adv(){const c=cfg(),bd=h('div','bd adv');D.append(head('進階設定',(
 
 function open(kind){build();const c=cfg();if(EXTRA[kind]&&!(kind==='img'?hasImg(c):hasStt(c)))show({v:'guide',p:'openai',i:0,kind});else show({v:aiReady()?'on':'pick'});if(!D.open){document.querySelectorAll('dialog[open]').forEach(d=>d!==D&&d.id!=='dGen'&&d.id!=='dCap'&&d.close());D.showModal();}}
 const status=()=>{const c=cfg();return{connected:aiReady(),service:aiReady()?who(c):'',image:hasImg(c),captions:hasStt(c)};};
-window.rabyAI={open,close:()=>D&&D.close(),status,guide:(p,i)=>{if(!AI_GUIDE[p])throw new Error('沒有這一家：'+p);open();show({v:'guide',p,i:Math.max(0,Math.min(AI_GUIDE[p].steps.length,(+i||1)-1))});}};
+window.rabyAI={open,ours:()=>{open();show({v:'ours'});},close:()=>D&&D.close(),status,guide:(p,i)=>{if(!AI_GUIDE[p])throw new Error('沒有這一家：'+p);open();show({v:'guide',p,i:Math.max(0,Math.min(AI_GUIDE[p].steps.length,(+i||1)-1))});}};
 document.addEventListener('DOMContentLoaded',()=>{if(typeof reg!=='function')return;
   reg('ai.connect','打開「連接 AI」的畫面和教學','service（anthropic／openai／gemini，空白＝選一家）, step（第幾步，從 1）',a=>{a=a||{};a.service?rabyAI.guide(a.service,a.step):open();return{nocommit:true,result:status()};});
   reg('ai.status','看 AI 連好了沒','',()=>({nocommit:true,result:status()}));});
