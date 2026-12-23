@@ -650,3 +650,9 @@
   - AI 匯出圖片：`aiExportImage(畫板,{format,ppi 或 scale,clear,quality})`＋對話框 `dialog.exImg`（JPG／PNG、1x／2x／4x、150／300ppi，檔案寫入 dpi，單邊 16000、2.2 億像素以內），指令 `export.image`。
   - `shared/svg2pdf.js`：沒特效沒剪裁的 JPG 照片直接放原檔（39MB→2.8MB，1.8→0.15 秒）；有 Exif 旋轉、四色的照舊畫成圖。AI 的 `raby.run` 會等非同步指令做完再 commit。
   - 測試 /mnt/project-files/handoff/tests-v435：fu2.mjs（整個流程）、fu3.mjs（旋轉、剪裁、透明、分層）、wk35.mjs（Safari 核心）。
+- v436 PR 動畫範本庫（RA：AE 太難，要像剪映那樣一點就套、又好看的現成動畫）：
+  - 畫法在 `shared/motion.js`（`rabyMotion.LIST`／`draw(ctx,寬,高,id,{t,c,sp,u},秒,長度)`），63 款分八組（標題、字卡、促銷、標註、社群、氣氛、轉場、片頭片尾），全部程式畫、自己設計，只看秒數所以預覽和匯出一樣。加新的一款：用 `A(分類,id,名稱,秒數,[[欄名,預設字]],[[欄名,預設色]],畫法,{full,blend,cut,hold})` 加一筆就會出現在面板。畫法裡用 `K(開始,長度)` 拿進場→停住→退場的 0～1，`IN()` 只有進場，尺寸一律乘 `u`，太長的字用 `fit()`。
+  - PR 接法在 pr.js「v436」區塊（要在 v423 精簡介面前面）：片段素材是「動畫.png」、`c.mg={id,t,c,sp}`（改的時候換新物件）；「動態」是 `c.mv={id,amt}`，包在 renderClip 外面，不寫關鍵影格。左邊「素材｜動畫」分頁 `#mgPane`；轉場那組會對準最近的接點；「存成我的」在 localStorage `raby-pr-mine`。指令 `motion.list/add/set`、`clip.move`，`window.prMotion`。
+  - 圖卡、形狀、動畫這些小圖不再列在素材庫；開專案檔時自己補回來，不用重新選檔。
+  - 限制：範本放進巢狀後不會動；轉場範本放好後，之後再移動影片不會自動跟著接點。字型用電腦裡的黑體／明體。
+  - 測試 /mnt/project-files/handoff/tests-v436：mg.mjs（真的操作＋匯出）、mo.mjs（全部款式截圖）、wk36.mjs（Safari 核心）、reel.mjs（展示影片）。
