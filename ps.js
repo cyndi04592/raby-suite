@@ -775,9 +775,9 @@ function maskInfo(a){if(a._i)return a._i;const w=a.m.width,h=a.m.height,q=new Ui
   for(let y=0,i=0;y<h;y++){let l=-1,r=-1;for(let x=0;x<w;x++,i++)if(q[i]>>>31){on[i]=1;if(l<0)l=x;r=x;}if(l>=0){if(l<x0)x0=l;if(r>x1)x1=r;if(y<y0)y0=y;y1=y;}}
   let path=null;return a._i={get path(){return path||(path=maskPath(on,w,h));},b:x1<0?{x:0,y:0,w:0,h:0}:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1},ed:[null,null],on,w,h};}
 /* 選取範圍變成路徑（裁切、描邊才用得到，用到才做）：一列一列找連續段，跟上一列左右一樣的就接成同一個長方形 */
-function maskPath(on,w,h){const p=new Path2D();let P=[],C=[];/* 每段三個數：左、右、從哪一列開始 */
+function maskPath(on,w,h){const p=new Path2D();let P=[],C=[],nx=on.indexOf(1);/* 每段三個數：左、右、從哪一列開始；nx＝下一個選到的點，空白的列直接跳過 */
   for(let y=0;y<=h;y++){C=[];let k=0;const close=x=>{while(k<P.length&&P[k]<x){p.rect(P[k],P[k+2],P[k+1]-P[k],y-P[k+2]);k+=3;}};
-    if(y<h)for(let o=y*w,x=0;;){x=on.indexOf(1,o+x)-o;if(x<0||x>=w)break;let e=on.indexOf(0,o+x)-o;if(e<0||e>w)e=w;close(x);if(k<P.length&&P[k]===x&&P[k+1]===e){C.push(x,e,P[k+2]);k+=3;}else C.push(x,e,y);x=e;if(x>=w)break;}
+    if(y<h)for(const o=y*w;nx>=0&&nx<o+w;){const x=nx-o;let e=on.indexOf(0,o+x)-o;if(e<0||e>w)e=w;close(x);if(k<P.length&&P[k]===x&&P[k+1]===e){C.push(x,e,P[k+2]);k+=3;}else C.push(x,e,y);nx=on.indexOf(1,o+e);}
     close(1e9);P=C;}
   return p;}
 function maskEdge(a,ph){const I=maskInfo(a);if(I.ed[ph])return I.ed[ph];const{w,h,on,b}=I,c=mk(w,h);if(!b.w)return I.ed[ph]=c;const x=c.getContext('2d'),W=b.w,o=x.createImageData(W,b.h),q=new Uint32Array(o.data.buffer);/* 只處理選到的範圍 */
