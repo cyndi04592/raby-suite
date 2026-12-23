@@ -656,3 +656,17 @@
   - 圖卡、形狀、動畫這些小圖不再列在素材庫；開專案檔時自己補回來，不用重新選檔。
   - 限制：範本放進巢狀後不會動；轉場範本放好後，之後再移動影片不會自動跟著接點。字型用電腦裡的黑體／明體。
   - 測試 /mnt/project-files/handoff/tests-v436：mg.mjs（真的操作＋匯出）、mo.mjs（全部款式截圖）、wk36.mjs（Safari 核心）、reel.mjs（展示影片）。
+- v437 PR／AE 影片讀取加速（`shared/vidread.js`，`rabyVid.el({w})`）：自己拆 MP4／MOV（H.264、HEVC、旋轉、剪輯表），用 VideoDecoder 從前往後解。回傳「假的 video」（其實是畫布，有 src、currentTime、seeking、readyState、videoWidth、onloadeddata、onseeked），一格一格讀的新功能直接拿它代替 `document.createElement('video')`；w＝分析用小圖寬。拆不開、不支援、解到一半出錯、或跟真的 video 比對不同 → 自動換回真的 video。不能播放、沒聲音；倒轉片段照舊用真的 video。
+  - 用在：PR 快速匯出（含 GIF、佇列；`ensureEl` 只有 `exporting.fast` 時）、穩定畫面、追蹤、自動切場景、自動置中、預覽小檔；AE 匯出（`fastOf()`，匯出完 `slowBack()` 換回）、AE 追蹤。實測（無顯示卡）：PR 5 秒匯出 21.8→3.0 秒、七層 3 秒 75→11.5 秒、AE 有影片 17→3.2 秒、穩定畫面 6.5→2 秒、追蹤 4.9→0.9 秒。
+  - 匯出時間剛好落在兩格交界時，以前約三分之一的格子會拿到前一格（看起來一頓一頓），現在每一格都對（88 格逐格比）。
+  - 防手震：`refine()` 用整張圖的明暗坡度把每格的平移、旋轉修準（以前每格偏一點，累積 4 秒差 200 多點，現在約 2 點）。
+  - 多層播放：`draw()` 有一層還沒跟上時只等 0.12 秒，那層先用跳之前留的 `e._snap`（以前整個預覽停住）；自動畫質跟不上會再降（`PK`，停下來回到完整）；同時疊 4 層以上的 1080p 影片也自動做預覽小檔（`prCrowd`）。
+  - 修好：時間軸有巢狀時匯出會被說缺素材；AE 匯出單張或 PNG 序列後，影片圖層的預覽不會再播。
+  - 測試 /mnt/project-files/handoff/tests-v437：vr.mjs（跟真的 video 逐格比）、ex.mjs／ex2.mjs（新舊匯出比）、st.mjs（防手震誤差）、an.mjs、pl.mjs（播放格數）、px.mjs（小檔）、aex.mjs（AE）、wk37.mjs（Safari 核心）。素材用 mk.sh 產生。
+- v438 PR 送到剪映專業版（單向；剪映 6 版以後自己存的專案有加密，讀不回來）：
+  - `shared/jianying.js`：`rabyJY.build(時間軸描述)` → draft_content／draft_meta_info 兩個 JSON（格式沒有官方文件，欄位和特效編號參考 pyJianYingDraft，剪映改版可能失效）；`rabyJY.mov(frames,w,h,fps)` 把 PNG 包成透明背景 MOV。素材路徑用 `HOLD` 佔位字串，剪映會換成草稿自己的資料夾。ZIP 的檔案直接放在最外層（「解壓縮全部」會自己建一層資料夾，多包一層剪映就找不到）。
+  - pr.js「v438」區塊（`window.prJianying`，在 v437 前面）：`measure()` 用假畫布跑真的 `renderClip`，記下每格圖片畫在哪，再精簡成剪映關鍵影格，所以新的位置類動態不用改這裡；會改變畫面的新調色／特效要加進 `looks()`，新的「程式畫的片段」（透明小圖那一招）要加進 `graphic()`。調色特效 `bakeV/bakeI`、聲音效果 `bakeA` 先算成檔案，圖卡動畫 `bakeG`。帶不過去的一定寫進 notes。
+  - 算的時候 P.clips 會暫時換掉，原本那條放在 `realClips`（serialize 看它，自動存檔才不會存到半套）；新功能要暫時換 P.clips 也要這樣做。
+  - `rabyZip` 改成不把檔案整份讀進記憶體，總共 4GB 以內。指令 `project.exportJianying`。按鈕 `#bJy`（檔案 → 匯出 → 剪映專業版草稿）。
+  - 限制照實講：沒有在真的剪映開過；字幕字級是估的（1080 短邊 10 像素＝1 級，對話框可調倍率）；字型變剪映預設；轉場換成最像的；巢狀攤平；調整圖層、自畫遮罩、逐字變色、標記不帶。
+  - 測試 /mnt/project-files/handoff/tests-v438：jy.mjs＋jyr.py（照剪映規則重畫草稿跟我們的畫面比）、jyui.mjs（真的操作）、jyn.mjs（少見組合）、wkjy.mjs（Safari 核心）。

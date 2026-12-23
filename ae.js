@@ -688,11 +688,14 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
       const sp=window.aeSpd?aeSpd(l):1;if(m.playbackRate!==sp&&sp>0)try{m.playbackRate=sp;}catch(e){}
       if(C.playing&&active&&sp>0){if(m.paused){try{m.currentTime=want;}catch(e){}m.play().catch(()=>{});}else if(Math.abs(m.currentTime-want)>.25)m.currentTime=want;}
       else{if(!m.paused)m.pause();if(l.vid&&active&&!m.seeking&&Math.abs(m.currentTime-want)>.5/(C.fps||30))m.currentTime=want;}}}
-  const _draw=draw;draw=function(){if(!window.__aeExpSeek)syncMedia();return _draw.apply(this,arguments);};
+  /* v437：匯出時影片圖層改用依序解碼（shared/vidread.js），不用每格跳一次；匯出完換回來。倒著播、時間重新對應的照舊 */
+  const RV=new Map(),fastOf=async l=>{if(!window.rabyVid||l.rev||l.tr||RV.has(l)||l.img!==l.vid||!l.vfile)return;const v0=l.vid,url=v0.currentSrc||v0.src,e=rabyVid.el();RV.set(l,{v0,e});await new Promise(ok=>{e.onloadeddata=()=>{if(e.fast&&exporting){natural(e);l.vid=l.img=e;}ok();};e.onerror=ok;e.src=url;setTimeout(ok,8000);});};
+  const slowBack=()=>{for(const[l,{v0,e}]of RV){if(l.vid===e){l.vid=v0;l.img=v0;}e.removeAttribute('src');}RV.clear();};
+  const _draw=draw;draw=function(){if(!exporting){if(RV.size)slowBack();window.__aeExpSeek=false;}if(!window.__aeExpSeek)syncMedia();return _draw.apply(this,arguments);};
   const _pause=pause;pause=function(){const r=_pause.apply(this,arguments);ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});return r;};
   // 匯出：每格先把影片跳好
   const seekTo=(v,t)=>new Promise(res=>{if(Math.abs(v.currentTime-t)<1e-3&&v.readyState>=2)return res();let done=false;const fin=()=>{if(done)return;done=true;v.removeEventListener('seeked',fin);res();};v.addEventListener('seeked',fin);v.currentTime=t;setTimeout(fin,3000);});
-  window.__aePrep=t=>prep(t);async function prep(t){window.__aeExpSeek=true;const fr=1/(C.fps||30);await Promise.all(C.layers.filter(l=>l.vid&&t>=l.in&&t<l.out).map(l=>seekTo(l.vid,Math.max(0,Math.min(l.mdur-.02,vt(l,t)+fr*.5)))));}
+  window.__aePrep=t=>prep(t);async function prep(t){window.__aeExpSeek=true;const fr=1/(C.fps||30);await Promise.all(C.layers.filter(l=>l.vid&&t>=l.in&&t<l.out).map(async l=>{if(exporting&&!RV.has(l))await fastOf(l);return seekTo(l.vid,Math.max(0,Math.min(l.mdur-.02,vt(l,t)+fr*.5)));}));}
   async function decodeOf(l){if(l._ab!==undefined)return l._ab;try{const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,48000,48000);l._ab=await ac.decodeAudioData(await l.vfile.arrayBuffer());}catch(e){l._ab=null;}return l._ab;}
   async function mix(T){const ls=ALL().filter(l=>!l.mute&&(l.vol==null||l.vol>0)&&l.vfile&&l.in<T);if(!ls.length)return null;const sr=48000,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*sr)),sr);let any=false;
     for(const l of ls){let ab=await decodeOf(l);if(!ab)continue;if(window.aeMixBuf){const mb=aeMixBuf(l,ab,ctx);if(mb===null)continue;if(mb){ab=mb.ab;}}const s=ctx.createBufferSource();s.buffer=ab;const rate=window.aeSpd&&aeSpd(l)>0?aeSpd(l):1;s.playbackRate.value=rate;const g=ctx.createGain();g.gain.value=l.vol==null?1:l.vol;s.connect(g).connect(ctx.destination);
@@ -703,7 +706,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});
     const rf=o.renderFrame;const t0=window.__aeWA0||0;o={...o,renderFrame:async(i,t)=>{await prep(t+t0);return rf(i,t);}};
     if(!o.audio){try{o.audio=await mix(o.duration);}catch(e){o.audio=null;}}
-    try{return await _enc.call(this,o);}finally{window.__aeExpSeek=false;}};
+    try{return await _enc.call(this,o);}finally{window.__aeExpSeek=false;slowBack();}};
   // 匯入：影片、聲音交給這裡，其他照舊
   const _add=addImages;addImages=async function(files){files=[...files];const av=files.filter(f=>/^(video|audio)\//.test(f.type)||/\.(mp4|mov|webm|m4v|mp3|wav|m4a|aac|ogg)$/i.test(f.name)),rest=files.filter(f=>!av.includes(f));
     if(rest.length)await _add.call(this,rest);if(!av.length)return;let n=0;
@@ -1858,7 +1861,7 @@ var aePcReset;
     if(best>=1e17)return null;const at=(x,y)=>tab.get(x+','+y)??best,par=(a,b,c)=>{const d=a-2*b+c;return d>0?clamp(.5*(a-c)/d,-.5,.5):0;};
     return[bx+(step===1?par(at(bx-1,by),best,at(bx+1,by)):0),by+(step===1?par(at(bx,by-1),best,at(bx,by+1)):0),best/(n*n)];}
   const seek=(v,t)=>new Promise(res=>{let d=false;const f=()=>{if(!d){d=true;res();}};v.onseeked=f;v.currentTime=t;setTimeout(f,2500);});
-  async function openVid(L){const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=L.vfile?URL.createObjectURL(L.vfile):L.vid.currentSrc||L.vid.src;
+  async function openVid(L){const v=window.rabyVid?rabyVid.el({w:960}):document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=L.vfile?URL.createObjectURL(L.vfile):L.vid.currentSrc||L.vid.src;
     await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});return v;}
   const mt=(L,t)=>window.aeVT?aeVT(L,t):(L.vin||0)+(t-L.in);
   /* 影片圖層 L 在時間 t：素材座標 (u,v)（0-1）↔ 畫面像素 */
