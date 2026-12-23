@@ -718,14 +718,19 @@ function hideSel(){const l=selObjs();if(!l.length)return;l.forEach(o=>o.visible=
 function showAll(){let n=0;S.objs.forEach(o=>{if(!o.visible){o.visible=true;n++;}});commit();toast(n?`已顯示 ${n} 個`:'沒有隱藏的物件');}
 
 /* --- 影像描圖：照片、手寫字、圖章 → 可以編輯的向量 --- */
-function traceMask(m,w,h,minA){const W1=w+1,at=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&m[y*w+x];const nxt=new Int32Array(W1*(h+1)*2).fill(-1);
-  const add=(ax,ay,bx,by)=>{const a=(ay*W1+ax)*2,b=by*W1+bx;if(nxt[a]<0)nxt[a]=b;else nxt[a+1]=b;};
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(!m[y*w+x])continue;if(!at(x,y-1))add(x+1,y,x,y);if(!at(x-1,y))add(x,y,x,y+1);if(!at(x,y+1))add(x,y+1,x+1,y+1);if(!at(x+1,y))add(x+1,y+1,x+1,y);}
-  const used=new Uint8Array(nxt.length),loops=[];
-  for(let s=0;s<nxt.length;s++){if(nxt[s]<0||used[s])continue;const pts=[];let slot=s,guard=0;
-    while(slot>=0&&!used[slot]&&guard++<4e6){used[slot]=1;const v=slot>>1;pts.push({x:v%W1,y:(v/W1)|0});const b=nxt[slot];slot=b*2;if(nxt[slot]<0||used[slot]){slot=b*2+1;if(nxt[slot]<0||used[slot])slot=-1;}}
+/* 沿著像素邊找每一圈輪廓。格子表 TMP 重複使用（每次重開幾十 MB 很慢），用完只把碰過的格子清回 -1 */
+let TMP=new Int32Array(0);
+function traceMask(m,w,h,minA){const W1=w+1,L=W1*(h+1)*2;if(TMP.length<L)TMP=new Int32Array(L).fill(-1);const nxt=TMP,at=[];
+  const add=(a,b)=>{a*=2;if(nxt[a]>=0)a++;nxt[a]=b;at.push(a);};
+  let i=m.indexOf(1);/* 空白的地方直接跳過 */
+  while(i>=0){const y=(i/w)|0,o=y*w,e=o+w,v0=y*W1,up=y>0,dn=y<h-1;for(;i<e&&m[i];i++){const x=i-o,v=v0+x;
+        if(!(up&&m[i-w]))add(v+1,v);if(!(x>0&&m[i-1]))add(v,v+W1);if(!(dn&&m[i+w]))add(v+W1,v+W1+1);if(!(x<w-1&&m[i+1]))add(v+W1+1,v+1);}
+    i=m.indexOf(1,i);}
+  const S=Int32Array.from(at).sort(),loops=[];
+  for(const s of S){if(nxt[s]<0)continue;const pts=[];let slot=s;
+    while(slot>=0){const v=slot>>1,b=nxt[slot];nxt[slot]=-1;pts.push({x:v%W1,y:(v/W1)|0});slot=b*2;if(nxt[slot]<0){slot++;if(nxt[slot]<0)slot=-1;}}
     if(pts.length>=4&&Math.abs(polyArea(pts))>=minA)loops.push(pts.map((p,i)=>{const q=pts[(i+1)%pts.length];return{x:(p.x+q.x)/2,y:(p.y+q.y)/2};}));}
-  return loops;}
+  if(TMP.length>4e7)TMP=new Int32Array(0);return loops;}
 function curveNodes(p){const n=p.length;return p.map((q,i)=>{const a=p[(i-1+n)%n],b=p[(i+1)%n],v1x=q.x-a.x,v1y=q.y-a.y,v2x=b.x-q.x,v2y=b.y-q.y,l1=Math.hypot(v1x,v1y)||1,l2=Math.hypot(v2x,v2y)||1,nd=N(q.x,q.y);
   if((v1x*v2x+v1y*v2y)/(l1*l2)>.45){const tx=b.x-a.x,ty=b.y-a.y,tl=Math.hypot(tx,ty)||1;nd.ix=q.x-tx/tl*l1/3;nd.iy=q.y-ty/tl*l1/3;nd.ox=q.x+tx/tl*l2/3;nd.oy=q.y+ty/tl*l2/3;nd.t='s';}return nd;});}
 async function traceImage(o,opt={}){if(!o||o.type!=='image')throw new Error('請先選一張圖片');const im=new Image();im.src=o.href;await im.decode();
@@ -1278,7 +1283,7 @@ function outlineStroke(o){if(!o||!['rect','ellipse','path'].includes(o.type))thr
   const c=document.createElement('canvas');c.width=Math.ceil(BW*k);c.height=Math.ceil(BH*k);const x=c.getContext('2d',{willReadFrequently:true});x.setTransform(k,0,0,k,-X0*k,-Y0*k);
   const b=boxOf(o);if(o.rot&&o.type!=='path'){x.translate(b.cx,b.cy);x.rotate(o.rot*Math.PI/180);x.translate(-b.cx,-b.cy);}
   x.lineWidth=w;x.lineJoin=o.stroke.join||'miter';x.lineCap=o.stroke.cap||'butt';if(o.stroke.dash)x.setLineDash(o.stroke.dash.split(',').map(v=>+v*w));x.strokeStyle='#000';x.stroke(new Path2D(d));
-  const im=x.getImageData(0,0,c.width,c.height).data,m=new Uint8Array(c.width*c.height);for(let i=0;i<m.length;i++)m[i]=im[i*4+3]>=128?1:0;
+  const im=new Uint32Array(x.getImageData(0,0,c.width,c.height).data.buffer),m=new Uint8Array(im.length);for(let i=0;i<m.length;i++)if(im[i]>>>31)m[i]=1;
   const loops=traceMask(m,c.width,c.height,4);if(!loops.length)throw new Error('線條太細，轉不出形狀');
   const n=newObj('path',{subs:loops.map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.3),Math.max(.6,.2*k),50)})).filter(s=>s.nodes.length>2)});
   mapSubs(n,n,(px,py)=>[X0+px/k,Y0+py/k]);n.fill={...n.fill,t:'solid',c:o.stroke.c};delete n.fill.st;n.stroke={...n.stroke,on:false};n.opacity=o.opacity;n.L=o.L;n.name='線條形狀 '+n.id;if(o.clipBy)n.clipBy=o.clipBy;
@@ -1485,9 +1490,12 @@ async function printCheckUI(){const bad=printColors();if(!bad.length)return toas
    做法：正面＝原本的形狀經過 3D 旋轉（正投影，所以還是貝茲曲線、可以編輯），側面＝每一小段邊拉出的四邊形，
    背對我們的不畫、由遠到近排好，顏色一樣的連續幾塊併成一個路徑（nonzero 填色）。原稿藏起來留著，之後可以再調。 */
 function x3Src(o){if(o.type==='text'){const t=clone(o);S.objs.push(t);const keep=S.sel;let n;try{n=outlineText(t);}finally{const i=S.objs.indexOf(n||t);if(i>=0)S.objs.splice(i,1);S.sel=keep;}return n;}return o.type==='path'?o:toPath(clone(o));}
-function x3Rings(p){const el=document.createElementNS('http://www.w3.org/2000/svg','path');svg.append(el);const rings=[];
-  try{for(const s of p.subs){if(s.nodes.length<2)continue;el.setAttribute('d',subD({...s,closed:true}));const L=el.getTotalLength();if(!(L>0))continue;const n=Math.min(700,Math.max(16,Math.ceil(L/1.5))),pts=[];
-    for(let i=0;i<n;i++){const q=el.getPointAtLength(L*i/n);pts.push({x:q.x,y:q.y});}const r=simplifyClosed(pts,.2);if(r.length>2)rings.push(r);}}finally{el.remove();}return rings;}
+function x3Rings(p){const rings=[];/* 每圈照長度平均取點：每段曲線先切 48 小段量長度，再照長度內插（瀏覽器的 getPointAtLength 一點一點問，字多時要好幾秒） */
+  for(const s of p.subs){const nd=s.nodes,m=nd.length;if(m<2)continue;const X=[nd[0].x],Y=[nd[0].y],D=[0];let L=0;
+    for(let k=0;k<m;k++){const a=nd[k],b=nd[(k+1)%m],st=a.ox===a.x&&a.oy===a.y&&b.ix===b.x&&b.iy===b.y,n=st?1:48;for(let i=1;i<=n;i++){const t=i/n,u=1-t,q0=u*u*u,q1=3*u*u*t,q2=3*u*t*t,q3=t*t*t,x=st?b.x:q0*a.x+q1*a.ox+q2*b.ix+q3*b.x,y=st?b.y:q0*a.y+q1*a.oy+q2*b.iy+q3*b.y;L+=Math.hypot(x-X[X.length-1],y-Y[Y.length-1]);X.push(x);Y.push(y);D.push(L);}}
+    if(!(L>0))continue;const n=Math.min(700,Math.max(16,Math.ceil(L/1.5))),pts=[];let j=0;for(let i=0;i<n;i++){const g=L*i/n;while(j<D.length-2&&D[j+1]<g)j++;const d=D[j+1]-D[j],f=d>0?(g-D[j])/d:0;pts.push({x:X[j]+(X[j+1]-X[j])*f,y:Y[j]+(Y[j+1]-Y[j])*f});}
+    const r=simplifyClosed(pts,.2);if(r.length>2)rings.push(r);}
+  return rings;}
 function x3Inside(rings,x,y){let c=false;for(const r of rings)for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)c=!c;}return c;}
 const LV=10,X3D={depth:60,rx:-20,ry:-30,light:315,side:'',bevel:0,persp:0};
 function x3Build(src,P){const base=x3Src(src),rings=x3Rings(base);if(!rings.length)throw new Error('這個形狀沒辦法做立體');
