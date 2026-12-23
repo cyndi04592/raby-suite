@@ -1219,7 +1219,7 @@ async function exportMulti(){const list=SIZES.slice(0,4),nm=$('#eName').value||'
   const go=async()=>{const p=$('#wPrompt').value.trim();if(!p)return toast('請先用一句話描述你要的圖');if(S.layers.length&&!await confirmReplace())return;let W=S.doc.w,H=S.doc.h;if(ws.value){[W,H]=ws.value.split('x').map(Number);}aiRun($('#wGo'),()=>aiDesign(p,W,H));};
   $('#wGo').onclick=go;$('#wPrompt').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   $('#wOpen').onclick=()=>{S.noWelcome=true;showWelcome();$('#fImg').click();};$('#wBlank').onclick=()=>{S.noWelcome=true;showWelcome();openNew(false);newBlank=true;};$('#wClose').onclick=()=>{S.noWelcome=true;showWelcome();};
-  $('#bTpl').onclick=()=>showWelcome(true);$('#bAI').onclick=openAI;$('#aiOk').onclick=saveAI;$('#eMulti').onclick=exportMulti;
+  $('#bTpl').onclick=()=>showWelcome(true);$('#bAI').onclick=()=>openAI();$('#eMulti').onclick=exportMulti;
 })();
 function confirmReplace(){return window.rabyConfirm?rabyConfirm('這會取代目前畫布上的內容（可以按復原救回來）。要繼續嗎？',{ok:'取代'}):Promise.resolve(true);}
 
@@ -1234,9 +1234,9 @@ function maskSection(P,l){P.append(el('h4','','遮罩（藏起來但不刪掉）
   const w=el('label');w.style.cssText='width:auto;color:var(--tx);display:flex;gap:4px;align-items:center;margin:4px 0';const i=el('input');i.type='checkbox';i.checked=!!S.maskEdit;i.onchange=()=>{S.maskEdit=i.checked;if(i.checked){setTool('eraser');toast('編輯遮罩中：橡皮擦＝藏起來，筆刷＝顯示回來');}};w.append(i,'編輯遮罩（橡皮擦藏起來、筆刷顯示回來）');P.append(w);
   b.append(uiBtn('反轉',maskInvert),uiBtn('套用到圖片',maskApply,'把遮罩合併進圖片，之後不能再改'),uiBtn('刪除遮罩',maskRemove,'圖片恢復完整'));P.append(b);}
 /* ---------- AI 生圖（接你自己的生圖服務） ---------- */
-async function aiGenerate(prompt,size){const c=aiCfg(),base=(c.imgBase||'https://api.openai.com/v1').replace(/\/+$/,''),key=c.imgKey||(c.provider==='openai'?c.key:'');if(!key&&!c.imgBase){openAI();throw new Error('請先在 AI 設定填「AI 生圖」的金鑰或服務網址');}
-  const h={'content-type':'application/json'};if(key)h.authorization='Bearer '+key;const res=await fetch(base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify({model:c.imgModel||'gpt-image-1',prompt,size,n:1})}),j=await res.json().catch(()=>({}));if(!res.ok)throw new Error((j.error&&(j.error.message||String(j.error)))||('連線失敗 '+res.status));
-  const d=j.data&&j.data[0];if(!d)throw new Error('服務沒有回傳圖片');let blob;if(d.b64_json)blob=await(await fetch('data:image/png;base64,'+d.b64_json)).blob();else if(d.url)blob=await(await fetch(d.url)).blob();else throw new Error('看不懂服務回傳的格式');
+async function aiGenerate(prompt,size){const c=aiCfg(),base=(c.imgBase||OPENAI_URL).replace(/\/+$/,''),key=c.imgKey||(c.imgBase?'':aiOpenAIKey(c));if(!key&&!c.imgBase)throw aiNeed('img','AI 生圖要用 ChatGPT 的金鑰');
+  const h={'content-type':'application/json'};if(key)h.authorization='Bearer '+key;const old=!c.imgBase&&/^(gpt-image-1|dall-e-[23])$/.test(c.imgModel||'')/* 已經停用的型號 */,{j}=await aiFetch(base+'/images/generations',{method:'POST',headers:h,body:JSON.stringify({model:old?AI_MODEL.img:c.imgModel||AI_MODEL.img,prompt,size,n:1})});
+  const d=j&&j.data&&j.data[0];if(!d)throw new Error('服務沒有回傳圖片');let blob;if(d.b64_json)blob=await(await fetch('data:image/png;base64,'+d.b64_json)).blob();else if(d.url)blob=await(await fetch(d.url)).blob();else throw new Error('看不懂服務回傳的格式');
   S.noWelcome=true;await importFiles([new File([blob],'AI 生圖.png',{type:blob.type||'image/png'})]);toast('圖生好了，已放到畫布上');}
 /* ---------- 快速修圖：一鍵變好看、配色、移除雜物 ---------- */
 function layerStats(cv){const k=Math.min(1,160/Math.max(cv.width,cv.height)),t=mk(cv.width*k,cv.height*k),c=t.getContext('2d',{willReadFrequently:true});c.drawImage(cv,0,0,t.width,t.height);const d=c.getImageData(0,0,t.width,t.height).data,h=new Uint32Array(256),m=[0,0,0],q=[0,0,0];let n=0;
@@ -5691,7 +5691,7 @@ function psMenus(C,before){
     ['濾鏡',()=>[key('再套一次上次的濾鏡','f','ca','Ctrl+Alt+F',S.lastFilter?{}:{on:false,why:'還沒用過濾鏡'}),'-',{n:'一次調好光線顏色…',k:'Ctrl+Shift+A',f:()=>flt('raw')},{n:'鏡頭校正…',f:()=>flt('lcor')},panel('液化…','液化','Ctrl+Shift+X'),'-',...filters()]],
     ['檢視',()=>[key('放大','=','c','Ctrl++'),key('縮小','-','c','Ctrl+-'),id('符合視窗','bFit','Ctrl+0'),id('100%','b100','Ctrl+1'),cmd('200%','view.zoom',{zoom:2}),'-',cmd('尺標','view.rulers',{},'Ctrl+R'),Object.assign(D('顯示格線'),{k:"Ctrl+'"}),D('格線設定…'),D('參考線版面…'),cmd('清掉參考線','guide.clear'),'-',{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());if(window.rabyTopFit)rabyTopFit();}},'-',id('快捷鍵','bHelp')]],
     ['視窗',()=>[{n:'屬性',k:'F5',ck:vis('#props'),f:()=>press('F5')},{n:'圖層',k:'F7',ck:vis('#layersWrap'),f:()=>press('F7')},id('色版…','lChan','',{ck:vis('.chPan')}),id('圖層構圖…','lComps','',{ck:vis('.lcPan')}),id('步驟記錄','bHist','F9',{ck:document.getElementById('bHist')&&$('#bHist').classList.contains('on')}),id('動作','bAct','Alt+F9'),id('資訊','bInfo','F8',{ck:vis('.infoPan')}),{n:'筆刷設定…',ck:vis('.bdPan'),f:()=>{setTool('brush');$('#bdMore').click();}},id('逐格動畫（時間軸）…','lAnim','',{ck:vis('.faPan')}),'-',key('藏起左右面板','Tab','','Tab',{ck:document.body.classList.contains('noPanels')})]],
-    ['AI',()=>[{n:'打字叫 AI 改圖',ck:$('#top').classList.contains('aiOn'),f:aiAsk},id('AI 生圖…','bGen'),{n:'改寫這段文字',sub:['更吸睛','更短','更口語'].map(t=>Object.assign(panel(t,t),sel()&&sel().type==='text'?{}:{on:false,why:'要先點一個文字圖層'}))},'-',id('AI 設定…','bAI'),id('去背 API…','bApi')]]
+    ['AI',()=>[{n:'打字叫 AI 改圖',ck:$('#top').classList.contains('aiOn'),f:aiAsk},id('AI 生圖…','bGen'),{n:'改寫這段文字',sub:['更吸睛','更短','更口語'].map(t=>Object.assign(panel(t,t),sel()&&sel().type==='text'?{}:{on:false,why:'要先點一個文字圖層'}))},'-',id('連接 AI…','bAI'),id('去背 API…','bApi')]]
   ],{before});}
 /* 圖層面板最上面：混合模式、不透明、鎖定（從屬性面板搬過來，是同一顆控制項） */
 function psHead(P){let h=$('#lhead');if(!h){h=el('div');h.id='lhead';$('#layers').before(h);}h.textContent='';const l=sel();h.classList.toggle('none',!l);

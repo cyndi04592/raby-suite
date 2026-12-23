@@ -1,6 +1,6 @@
 'use strict';
 /* 首頁「品牌產品」清單：之後要串自家產品，在這裡加一行就好。
-   url 留空＝還沒串接，首頁會顯示「即將串接」。color 是卡片顏色，mark 是圖示上的字（1-3 個字）。 */
+   url 留空＝還沒串接，首頁會顯示「即將串接」。kol、brandos 也會出現在「連接 AI」畫面最下面（不想自己動手的人）。color 是卡片顏色，mark 是圖示上的字（1-3 個字）。 */
 window.RABY_PRODUCTS=[
   {id:'kol',mark:'KOL',name:'KOL 數字人',desc:'做出會說話的品牌代言人',color:'#ff6a88',url:''},
   {id:'brandos',mark:'OS',name:'Brand OS',desc:'品牌資料、色票、素材集中管理',color:'#6a8cff',url:''},

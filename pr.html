@@ -8,17 +8,17 @@
 <meta property="og:title" content="剪輯 PR（類 Premiere）｜RiDEA 芮點">
 <meta property="og:description" content="RiDEA 芮點的剪輯工具（PR），功能類似 Premiere：剪影片、上字幕、配音樂，直接匯出 MP4。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=441" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=441" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=441">
+<link rel="icon" href="shared/icons/suite.png?v=442" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=442" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=442">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pr.css?v=441">
-<link rel="stylesheet" href="shared/theme.css?v=441">
+<link rel="stylesheet" href="pr.css?v=442">
+<link rel="stylesheet" href="shared/theme.css?v=442">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pr.svg?v=441" alt=""><b>剪輯</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pr.svg?v=442" alt=""><b>剪輯</b></a>
     <div id="wsTabs" title="換版面，不會改到專案"></div>
     <button id="bImport">匯入素材</button>
     <button id="bAuto" class="pri" title="把素材庫裡還沒用到的素材自動排上時間軸，加上轉場和動態">一鍵成片</button>
@@ -35,7 +35,7 @@
     <input id="aiCmd" style="flex:1 1 320px;min-width:240px;margin:0 8px;user-select:text;padding:6px 10px" placeholder="叫 AI 幫你剪，例如：把停頓剪掉，第一段加速 1.5 倍，字幕全部改黃色">
     <button id="aiCmdGo" class="pri">叫 AI 剪</button>
     <button id="bCap">AI 字幕</button>
-    <button id="bAI">AI 設定</button>
+    <button id="bAI">連接 AI</button>
     <button id="bSrtIn">匯入 SRT 字幕</button>
     <button id="bSrtOut">匯出 SRT</button>
     <button id="bHelp">快捷鍵</button>
@@ -101,19 +101,6 @@
   <p class="hint" id="eHint"></p>
   <div class="foot"><button data-close>取消</button><button class="pri" id="eOk">開始匯出</button></div>
 </dialog>
-<dialog id="dAI">
-  <h3>AI 設定</h3>
-  <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
-  <div class="row"><label>AI 服務</label><select id="aiProv" style="flex:1"><option value="anthropic">Claude（Anthropic）</option><option value="openai">OpenAI 相容（含地端 Ollama、LM Studio）</option></select></div>
-  <div class="row"><label>API 金鑰</label><input id="aiKey" type="password" style="flex:1;user-select:text"></div>
-  <div class="row"><label>模型名稱</label><input id="aiModel" style="flex:1;user-select:text" placeholder="留空就用預設"></div>
-  <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
-  <h4 style="margin:14px 0 6px;font-size:12px;color:var(--mut)">自動聽打字幕（語音辨識，要 OpenAI 相容的服務）</h4>
-  <div class="row"><label>服務網址</label><input id="aiSttBase" style="flex:1;user-select:text" placeholder="留空用 https://api.openai.com/v1"></div>
-  <div class="row"><label>金鑰</label><input id="aiSttKey" type="password" style="flex:1;user-select:text" placeholder="留空就用上面的金鑰"></div>
-  <div class="row"><label>模型名稱</label><input id="aiSttModel" style="flex:1;user-select:text" placeholder="留空用 whisper-1"></div>
-  <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
-</dialog>
 <dialog id="dCap">
   <h3>AI 字幕</h3>
   <div style="color:var(--mut);margin-bottom:6px">方法一：告訴 AI 影片主題，它會寫好字幕並平均排到時間軸上。</div>
@@ -131,19 +118,21 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/canvasfilter.js?v=441"></script>
-<script src="shared/fastexport.js?v=441"></script>
-<script src="shared/gif.js?v=441"></script>
-<script src="shared/ai-connect.js?v=441"></script>
-<script src="shared/nav.js?v=441"></script>
-<script src="shared/autosave.js?v=441"></script>
-<script src="shared/compact.js?v=441"></script>
-<script src="shared/vidfx.js?v=441"></script>
-<script src="shared/motion.js?v=441"></script>
-<script src="shared/bigaudio.js?v=441"></script>
-<script src="shared/vidread.js?v=441"></script>
-<script src="shared/jianying.js?v=441"></script>
-<script src="pr.js?v=441"></script>
-<script src="shared/phone.js?v=441"></script>
+<script src="shared/canvasfilter.js?v=442"></script>
+<script src="shared/fastexport.js?v=442"></script>
+<script src="shared/gif.js?v=442"></script>
+<script src="shared/products.js?v=442"></script>
+<script src="shared/ai-connect.js?v=442"></script>
+<script src="shared/ai-setup.js?v=442"></script>
+<script src="shared/nav.js?v=442"></script>
+<script src="shared/autosave.js?v=442"></script>
+<script src="shared/compact.js?v=442"></script>
+<script src="shared/vidfx.js?v=442"></script>
+<script src="shared/motion.js?v=442"></script>
+<script src="shared/bigaudio.js?v=442"></script>
+<script src="shared/vidread.js?v=442"></script>
+<script src="shared/jianying.js?v=442"></script>
+<script src="pr.js?v=442"></script>
+<script src="shared/phone.js?v=442"></script>
 </body>
 </html>
