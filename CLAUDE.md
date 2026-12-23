@@ -640,3 +640,7 @@
   - PDF：`a85Dec()` 用位元組陣列、四色換算用對照表 `CKT`、照片壓縮同時跑 3 張。
   - 修好：指令「自動找表單欄位」以前記兩步，要按兩次復原。
   - 測試 /mnt/project-files/handoff/tests-v433：hai／hpdf／hpr.mjs（每個指令計時）、eq33.mjs（跟舊版比）、ui33.mjs ai|pdf|pr|ae（真的操作）。LINES=1 PROF=1 可以看是哪一行慢。
+- v434 PS 污點修復大筆放開不再停住（2400 萬像素、沒有顯示卡的測試機：停頓 835→約 115 毫秒，做完的時間 0.9→0.5 秒）：
+  - `patchRepair()` 拆成 `patchPrep()`（讀遮罩、縮小）→ `pmInpaint()` → `q.fin(data)`（貼回去，只處理洞加柔邊那一塊）。結果跟 v433 最多差 3／255（柔邊的四捨五入）。
+  - `psSpotBg`：大筆（工作圖上 1500 點以上）的拼紋理在背景執行緒做（`shared/inpaint.js` 同一個檔當 Worker），算好前留著粉紅預覽，可以縮放平移。沒算好就按別的（滑鼠、快捷鍵、指令、commit、restore）→ `flush()` 當場算完再繼續，順序和結果跟以前一樣。新的「會改圖層」入口如果不經過這幾個，要先呼叫 `psSpotBg.flush()`。指令 `image.spotHeal`、「移除圈起來的東西」還是當場算。
+  - 測試 /mnt/project-files/handoff/tests-v434：spot.mjs（真的滑鼠：復原、馬上復原、連兩筆、縮放、指令、有濾鏡）、spotd.mjs（跟舊版逐點比）、wk34.mjs（Safari 核心）。

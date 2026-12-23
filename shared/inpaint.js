@@ -61,3 +61,5 @@ function pullPush(D,Wt,w,h){if(w<=1&&h<=1)return D.slice();const w2=Math.max(1,(
     const fx=Math.min(w2-1,Math.max(0,(x-.5)/2)),fy=Math.min(h2-1,Math.max(0,(y-.5)/2)),x0=fx|0,y0=fy|0,x1=Math.min(w2-1,x0+1),y1=Math.min(h2-1,y0+1),ax=fx-x0,ay=fy-y0;
     for(let k=0;k<4;k++){const v=(up[(y0*w2+x0)*4+k]*(1-ax)+up[(y0*w2+x1)*4+k]*ax)*(1-ay)+(up[(y1*w2+x0)*4+k]*(1-ax)+up[(y1*w2+x1)*4+k]*ax)*ay;out[i*4+k]=wt*D[i*4+k]+(1-wt)*v;}}
   return out;}
+/* v434：同一個檔也可以當背景執行緒（PS 污點修復大筆用），收到 {no,d,W,H,hole} 算完回 {no,out}（out＝null 代表沒有可用來源） */
+if(typeof window==='undefined'&&typeof postMessage==='function')onmessage=e=>{const a=e.data,r=pmInpaint(a.d,a.W,a.H,a.hole,{});postMessage({no:a.no,out:r||null},r?[r.buffer]:[]);};
