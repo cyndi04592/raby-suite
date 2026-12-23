@@ -51,8 +51,8 @@ return toRgb(h+hu+bh,sat(sat(s,sa),bs),l)*255.+.5;}`,
     bw:`uniform float K[6];vec3 f(vec3 c){float a=mx3(c),n=mn3(c),p=a-n,v=n;if(p>0.){float h=a==c.r?mod((c.g-c.b)/p,6.):a==c.g?(c.b-c.r)/p+2.:(c.r-c.g)/p+4.;float k=floor(h),g=h-k;int i=int(k)%6;v=n+p*(K[i]*(1.-g)+K[(i+1)%6]*g);}return vec3(v);}`,
     add:`uniform vec3 d;vec3 f(vec3 c){return c+d;}`,
     th:`uniform float v;vec3 f(vec3 c){return vec3(floor(dot(c,vec3(.3,.59,.11))+.5)>=v?255.:0.);}`};
-  /* 中間值：兩輪，第一輪看中位數落在 16 段的哪一段，第二輪找出是那一段的哪個值（跟 ps.js 的 medianOf 完全一樣） */
-  const MED=window.__med||[4,4],med=()=>{let lo=8;return`uniform int r;vec4 g(ivec2 p){vec4 c=px(p);ivec2 a=max(p-r,ivec2(0)),b=min(p+r,sz-1);float h=floor(float((b.x-a.x+1)*(b.y-a.y+1))*.5);vec3 m=vec3(0.),v;
+  /* 中間值：把 0-255 分三輪縮小範圍（8 段、再 8 段、再 4 個值），每輪數鄰點有幾個不超過分界；三輪比兩輪、四輪快（RTX 5060 Ti 量的）（跟 ps.js 的 medianOf 完全一樣） */
+  const MED=[3,3,2],med=()=>{let lo=8;return`uniform int r;vec4 g(ivec2 p){vec4 c=px(p);ivec2 a=max(p-r,ivec2(0)),b=min(p+r,sz-1);float h=floor(float((b.x-a.x+1)*(b.y-a.y+1))*.5);vec3 m=vec3(0.),v;
 ${MED.map(k=>{lo-=k;const n=(1<<k)-1,w=1<<lo,L=[...Array(n).keys()];return`{vec3 ${L.map(i=>`c${i}=vec3(0.)`).join(',')};for(int y=a.y;y<=b.y;y++)for(int x=a.x;x<=b.x;x++){v=px(ivec2(x,y)).rgb-m;${L.map(i=>`c${i}+=step(v,vec3(${i*w+w-1}.5));`).join('')}}m+=${w}.*(${L.map(i=>`step(c${i},vec3(h))`).join('+')});}`;}).join('\n')}
 return vec4(m,c.a);}`;};
   const FILT={
