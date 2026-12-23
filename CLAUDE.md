@@ -611,7 +611,7 @@
   - 測試在 /mnt/project-files/handoff/tests-v427：ps2、ai、pdf、lr、pr、ae、aep（量速度，`OLD=1` 量舊版、`PROF=名稱` 印最花時間的函式）、aecmp（AE 預覽跟完整大小比）、lrchk＋lrd（LR 跟舊版比）、mem2（記憶體）、cf／wk3（濾鏡）、wk2（Safari 核心操作六個工具）、mac（⌘ 快捷鍵）、pssave（自動存檔還原）。
 - v428 首頁、圖示、配色重做（RA：要像 Adobe 的感覺、不要叫芮比）：
   - 圖示在 `shared/icons/`（ps lr ai pr ae pdf suite 的 .svg，同名 .png 64px 給 Safari 分頁用），首頁、「全部工具」選單、工具左上角、分頁小圖示全部用同一個檔。改圖示用 /mnt/project-files/handoff/tests-v428/icons.mjs 重新產生（含 icon-192／512）。
-  - 圖示：RiDEA 是漸層圓角方塊＋白色 iR（logo2.mjs，畫法學 RA 給的圖：鮮明多色漸層＋粗圓線一筆寫的白色符號），所有分頁小圖示都用它；六個工具 RA 2026-12-23 說「先維持這樣」，維持原本的字母方塊（letters.mjs）。
+  - 圖示：RiDEA 是橘紫藍漸層圓角方塊＋白色 R，R 的腳是一顆閃光（RA 2026-12-23 選的 5 號，`logo3.mjs 5` 重新產生），所有分頁小圖示都用它；六個工具 RA 2026-12-23 說「先維持這樣」，維持原本的字母方塊（letters.mjs）。
   - 搜尋對照（RA：要讓人搜尋時知道是 PS 之類的工具）：`home.js` 的 `T[工具].like`（類 Photoshop…）和 `kw`（搜尋關鍵字），各 html 的 title、description、og 寫「類 Photoshop」。只能當功能對照，不可以寫得像 Adobe 的產品；首頁最下面有商標聲明。
   - 看得到的工具名稱（RA 定的）：修圖 PS、調色 LR、向量 AI、剪輯 PR、動態 AE、PDF 編輯。主色在各工具 css 的 `--acc`：PS #ff4d8d、LR #31a8ff、AI #ff9a3d、PR #9b6bff、AE #d291ff、PDF #2fbf8f；主色上面的字一律用 `var(--onacc)`，不要寫死白色。主色按鈕是平的，不加光澤和光暈。
   - 首頁：左邊 `#left`（首頁、全部工具、我的作品、品牌產品、六個工具、備份與搬家），中間大工具卡（點＝直接打開，「介紹」看新功能和教學）、最近的作品、常做的事、新功能（每個工具挑一個，標題寫在 `HOT`）。加新功能照舊寫進 `home.js` 的 `T[工具].news` 最前面。
