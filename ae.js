@@ -696,7 +696,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   // 匯出：每格先把影片跳好
   const seekTo=(v,t)=>new Promise(res=>{if(Math.abs(v.currentTime-t)<1e-3&&v.readyState>=2)return res();let done=false;const fin=()=>{if(done)return;done=true;v.removeEventListener('seeked',fin);res();};v.addEventListener('seeked',fin);v.currentTime=t;setTimeout(fin,3000);});
   window.__aePrep=t=>prep(t);async function prep(t){window.__aeExpSeek=true;const fr=1/(C.fps||30);await Promise.all(C.layers.filter(l=>l.vid&&t>=l.in&&t<l.out).map(async l=>{if(exporting&&!RV.has(l))await fastOf(l);return seekTo(l.vid,Math.max(0,Math.min(l.mdur-.02,vt(l,t)+fr*.5)));}));}
-  async function decodeOf(l){if(l._ab!==undefined)return l._ab;try{const ac=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,48000,48000);l._ab=await ac.decodeAudioData(await l.vfile.arrayBuffer());}catch(e){l._ab=null;}return l._ab;}
+  async function decodeOf(l){if(l._ab!==undefined)return l._ab;try{l._ab=await rabyAud.decode(l.vfile);}catch(e){l._ab=null;}return l._ab;}
   async function mix(T){const ls=ALL().filter(l=>!l.mute&&(l.vol==null||l.vol>0)&&l.vfile&&l.in<T);if(!ls.length)return null;const sr=48000,ctx=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*sr)),sr);let any=false;
     for(const l of ls){let ab=await decodeOf(l);if(!ab)continue;if(window.aeMixBuf){const mb=aeMixBuf(l,ab,ctx);if(mb===null)continue;if(mb){ab=mb.ab;}}const s=ctx.createBufferSource();s.buffer=ab;const rate=window.aeSpd&&aeSpd(l)>0?aeSpd(l):1;s.playbackRate.value=rate;const g=ctx.createGain();g.gain.value=l.vol==null?1:l.vol;s.connect(g).connect(ctx.destination);
       const dur=Math.min(l.out,T)-l.in,off=l.rev?Math.max(0,ab.duration-(l.vin||0)-(l.out-l.in)*rate):Math.max(0,l.vin||0);if(dur<=0||off>=ab.duration)continue;s.start(Math.max(0,l.in),off,dur*rate);any=true;}
@@ -1117,7 +1117,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   const ENV=new Map(),BUSY=new Set();const FR=60;
   const key=(s,band)=>s.id+'|'+band+'|'+(s.vfile?s.vfile.name+s.vfile.size:'');
   async function build(s,band){const k=key(s,band);if(ENV.has(k))return ENV.get(k);if(!s.vfile)throw new Error('來源圖層沒有聲音檔');
-    const buf=await s.vfile.arrayBuffer(),dc=new OfflineAudioContext(1,48000,48000);let ab;try{ab=await dc.decodeAudioData(buf);}catch(e){throw new Error('這個檔案讀不到聲音');}
+    let ab;try{ab=await rabyAud.decode(s.vfile);}catch(e){throw new Error('這個檔案讀不到聲音');}
     const sr=22050,n=Math.max(1,Math.ceil(ab.duration*sr)),oc=new OfflineAudioContext(1,n,sr),src=oc.createBufferSource();src.buffer=ab;let node=src;
     if(band==='bass'){const f=oc.createBiquadFilter();f.type='lowpass';f.frequency.value=150;f.Q.value=.7;node.connect(f);node=f;}else if(band==='high'){const f=oc.createBiquadFilter();f.type='highpass';f.frequency.value=3000;node.connect(f);node=f;}
     node.connect(oc.destination);src.start();const out=(await oc.startRendering()).getChannelData(0),hop=Math.round(sr/FR),m=Math.ceil(out.length/hop),e=new Float32Array(m);
@@ -1611,7 +1611,7 @@ var aePcReset;
   function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}}
     for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<len/2;j++){const u=i+j,v=u+len/2,tr=re[v]*cr-im[v]*ci,ti=re[v]*ci+im[v]*cr;re[v]=re[u]-tr;im[v]=im[u]-ti;re[u]+=tr;im[u]+=ti;const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr;}}}}
   async function build(s){const k=key(s);if(TAB.has(k))return TAB.get(k);if(!s.vfile)throw new Error('來源圖層沒有聲音檔');
-    const buf=await s.vfile.arrayBuffer();let ab;try{ab=await new OfflineAudioContext(1,SR,SR).decodeAudioData(buf);}catch(e){throw new Error('這個檔案讀不到聲音');}
+    let ab;try{ab=await rabyAud.decode(s.vfile);}catch(e){throw new Error('這個檔案讀不到聲音');}
     const n=Math.max(1,Math.ceil(ab.duration*SR)),oc=new OfflineAudioContext(1,n,SR),src=oc.createBufferSource();src.buffer=ab;src.connect(oc.destination);src.start();const x=(await oc.startRendering()).getChannelData(0);
     const hop=SR/FR,m=Math.ceil(x.length/hop),win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));
     const edges=[];for(let b=0;b<=NB;b++)edges.push(Math.max(1,Math.round(30*Math.pow(11000/30,b/NB)*N/SR)));for(let b=1;b<=NB;b++)if(edges[b]<=edges[b-1])edges[b]=edges[b-1]+1;

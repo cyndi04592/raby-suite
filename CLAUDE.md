@@ -20,7 +20,7 @@
 - AE 的粒子在 `drawParticles()`（用圖層開始後的秒數算位置，不用亂數，匯出才會每次一樣）；「重複排列」是圖層上的 rn／rdx／rdy／rrot／rsc／rdl，在 `draw()` 裡重畫多次。
 - PS「移除圈起來的東西」在 `repairSel()`：只是用周圍顏色往內補，不是 AI，花紋複雜的地方會糊，介面文字要照實寫。
 - 自動存檔在 `shared/autosave.js` 的 `rabyAuto(key,{save,load})`，存在使用者那台電腦的瀏覽器（IndexedDB `raby-auto`）。PR、LR、AE、PDF 用它；PS、AI 向量是早期各自寫的。新工具一律用它，並在 commit 後呼叫 `auto.touch()`。
-- 手機直拿的版面寫在各工具 css 最下面的 `@media (max-width:820px)`；目前只有 PR、LR、PDF 有做。上方工具列在手機上不可以用 overflow 捲動（會把下拉選單切掉），用換行。
+- 手機版面：v440 起統一在 `shared/phone.js`（六個工具都有，看最下面 v440）；各工具 css 裡舊的 `@media (max-width:820px)` 還在，會被它蓋過。上方工具列在手機上不可以用 overflow 捲動（會把下拉選單切掉），用換行。
 - `manifest.webmanifest` 讓套件可以裝成電腦上的程式；裝了以後 PDF 檔點兩下會開 `pdf.html`（`launchQueue`）。圖示在 `shared/icon-*.png`，自己畫的。
 - PS 開 PSD：讀取器在 `shared/psd.js`（`rabyPsd.parse`，只讀不寫），PS 端在 `ps.js` 的 `openPsd()`，指令 `file.openPsd`（參數 file 或 url）。讀得到：圖層、位置、透明度、混合模式、顯示隱藏、剪裁、遮罩、群組（攤平）、8／16 位元、RGB／灰階／CMYK。讀不到的（調整圖層、圖層樣式、可編輯文字、智慧型物件內容、Lab／索引色／32 位元）一定要用 `psdNotes()` 照實告訴使用者，不可假裝讀進來。測試檔產生器和驗證：用 ImageMagick 與 psd-tools 交叉比對。
 - PS 調整圖層／群組／圖層樣式（v14）：調整圖層是 `type:'adjust'`（`adj:{k,p}`，種類表在 `ps.js` 的 `ADJ`，運算在 `adjustCanvas()`，套用在 `applyAdjust()`，只作用在它下面已經畫好的東西，可用 `amask`（跟畫布同尺寸）限制範圍、可 `clip` 到正下方一層）。群組是 `type:'group'`，成員用 `parent` 指向群組 id，渲染在 `renderList()`（群組透明度／混合模式整組套用，不能巢狀）。圖層樣式在 `FXD`／`styled()`：色彩疊加、漸層疊加、外光暈、內光暈、內陰影、浮雕（陰影、描邊仍是 `sh`、`ol`）。指令：`adjustLayer.add/set/limitToSelection`、`group.make/ungroup`、`layer.blend`、`layer.style`。做不到的要照實講：調整圖層沒有 Adobe 的全部種類；外光暈沒有混合模式（它畫在圖層外面，碰不到下面的圖層）。
@@ -680,3 +680,12 @@
   - 限制照實講：Excel 不能新增圖表（原本的看得到、會留著）、沒有樞紐分析和巨集、不能讀 .xls；條件格式不能新增；Word 是一整張連著的紙（分頁線是大約的），註腳、文字方塊、追蹤修訂會留著但不能改，沒有自動目錄；Google 沒有在真的帳號測過。
   - 指令：`office.new/list/show/save/toPdf/savePdf/close`、`sheet.set/get/format/rows/sort/filter/freeze/tab/replace`、`doc.addText/text/replace/table`、`google.open/save/clientId`。
   - 測試 /mnt/project-files/handoff/tests-v439：core.mjs＋mkf.py（公式跟 LibreOffice 比）、chk.py、s2／s3.mjs（Excel 滑鼠鍵盤）、big.mjs（5 萬列）、d1.mjs（docx 來回）、w1.mjs（Word）、g1.mjs（假的 Google）、leaf.mjs x|w（每個選單和按鈕）、wk.mjs（Safari 核心）、m.mjs（手機）。
+- v440 大檔案、HEIC、手機（RA：大檔案會卡、HEIC 打不開、手機很難用）：
+  - 大影片聲音 `shared/bigaudio.js`（`rabyAud.open/decode/peaks`，PR、AE 載入）：自己拆 MP4／MOV／WAV，只讀聲音那幾塊。以前超過 2GB 整支讀進記憶體會失敗，匯出就沒聲音；超過 150MB 沒有波形。讀素材聲音一律用 `rabyAud.decode(file)` 或 `decodeAudioOf(m)`，不要再 `file.arrayBuffer()`；PR `mixAudio` 對 240 秒以上的素材只讀片段用到的那段（`bufs` 的 'r片段id'）。
+  - `rabyVid` 記住 blob 網址對到哪個檔（`URLS`）：**不要 fetch(blob:) 影片**，瀏覽器會整支複製一份到硬碟。
+  - 自動存檔 `rabyAuto(key,{handles:true})`（目前只有 PR）：100MB 以上的檔只記檔案代號（`rabyBig`，資料庫 `raby-big`），不複製；拿不到代號（Safari）才照舊複製。接回時要使用者按允許，搬走的檔會變「缺檔」。預覽小檔做過就存著（最多 3GB）。測試選檔視窗：`navigator.webdriver` 時不攔，設 `window.__pickTest` 才攔。
+  - 匯出：編好的畫面每 48MB 交給 Blob；超過 4GB 用 co64。
+  - PS 大圖 `psLite`（ps.js 最後）：復原記錄超過 700MB 時，舊步驟的 l.bmp／l.mask 變成 getter（只存跟隔壁那步不一樣的小塊，讀了才拼回）。要看歷史步驟的畫布又不想觸發，用 `psLite.raw(l,'bmp')`。筆刷類工具在空檔先備好一份（`spare`，`cloneCv` 會自己拿），所以**存檔後不可以直接改 l.bmp 的像素**。從大畫布縮一小塊時先原尺寸剪下來再縮，直接 drawImage 縮，瀏覽器會先替整張做縮圖（0.1 秒）。
+  - HEIC：`shared/hevc.js` 是自己寫的 HEVC 靜態畫面解碼器（4:0:0／4:2:0／4:2:2／4:4:4、8～12 位元），heic.js 開 Worker 一格一格解，Display P3 會換成 sRGB。跟 ffmpeg 逐點一樣（hv1.mjs；有一個檔是 ffmpeg 自己的檢查碼不對）。不支援：多張疊起來的 iovl、動態序列。沒放進頁面的臨時選檔（`fi.click()`）也會轉。
+  - 手機 `shared/phone.js`：寬 820 以下（或手機橫拿）body 加 `ph`，整頁不捲，最下面分頁換面板（`CFG`），`#phMenu` 列出所有選單。新功能的浮動面板會自動拉回畫面裡；新工具要在 CFG 加一筆。`fit()` 手機留白 28。
+  - 測試 /mnt/project-files/handoff/tests-v440：prb.mjs（3.5GB 影片）、hd.mjs（檔案代號、4GB 封裝）、au.mjs、psb.mjs（48MP 筆刷）、hv.mjs（復原逐點比；一開始那兩步沒記錄，顯示 ✗ 正常）、hq.mjs＋hq.py（HEIC 跟 pillow-heif 比，pip download pillow-heif 的測試圖）、hp.mjs（六個工具）、mo3.mjs [land]（手機手指操作）、wk40.mjs（Safari 核心）。

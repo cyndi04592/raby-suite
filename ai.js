@@ -192,7 +192,7 @@ function drawOverlay(){overlay.textContent='';const u=1/S.zoom,C='#4da3ff';
     if(S.pen&&!drag){const s=ep.subs[0],l=s.nodes[s.nodes.length-1];if(l)overlay.append(sv('path',{d:`M${l.x} ${l.y}C${l.ox} ${l.oy} ${mouse.x} ${mouse.y} ${mouse.x} ${mouse.y}`,fill:'none',stroke:C,'stroke-width':u,'stroke-dasharray':`${4*u} ${3*u}`,'pointer-events':'none'}));}}
   if(marq)overlay.append(sv('rect',{x:marq.x,y:marq.y,width:marq.w,height:marq.h,fill:'#4da3ff22',stroke:C,'stroke-width':u,'pointer-events':'none'}));
 }
-function fit(){const r=$('#stage').getBoundingClientRect(),b=curBoard();S.zoom=clamp(Math.min((r.width-80)/b.w,(r.height-80)/b.h),.02,64);S.panX=(r.width-b.w*S.zoom)/2-b.x*S.zoom;S.panY=(r.height-b.h*S.zoom)/2-b.y*S.zoom;render();}
+function fit(){const m=innerWidth<=820?28:80;const r=$('#stage').getBoundingClientRect(),b=curBoard();S.zoom=clamp(Math.min((r.width-m)/b.w,(r.height-m)/b.h),.02,64);S.panX=(r.width-b.w*S.zoom)/2-b.x*S.zoom;S.panY=(r.height-b.h*S.zoom)/2-b.y*S.zoom;render();}
 function toDoc(e){const r=svg.getBoundingClientRect();return{x:(e.clientX-r.left-S.panX)/S.zoom,y:(e.clientY-r.top-S.panY)/S.zoom};}
 const snapP=p=>S.snap?{x:Math.round(p.x/S.gs)*S.gs,y:Math.round(p.y/S.gs)*S.gs}:p;
 
