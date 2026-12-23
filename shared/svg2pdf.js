@@ -42,6 +42,11 @@
     if(t==='line')return[['M',g('x1'),g('y1')],['L',g('x2'),g('y2')]];
     if(t==='polyline'||t==='polygon'){const p=(e.getAttribute('points')||'').trim().split(/[\s,]+/).map(Number),o=[];for(let i=0;i+1<p.length;i+=2)o.push([i?'L':'M',p[i],p[i+1]]);if(t==='polygon')o.push(['Z']);return o;}
     return null;}
+  /* 讀 JPG 的大小、色版數、方向；只收一般的 3 色 JPG */
+  function jpgInfo(u){if(u[0]!==0xFF||u[1]!==0xD8)return null;let p=2,w=0,h=0;while(p+9<u.length){if(u[p]!==0xFF){p++;continue;}const k=u[p+1];if(k===0xFF){p++;continue;}if(k===0xD8||(k>=0xD0&&k<=0xD7)||k===1){p+=2;continue;}const n=u[p+2]<<8|u[p+3];
+      if(k===0xE1&&u[p+4]===0x45&&u[p+5]===0x78){const t=p+10,le=u[t]===0x49,r2=q=>le?u[q]|u[q+1]<<8:u[q]<<8|u[q+1],r4=q=>le?r2(q)|r2(q+2)<<16:r2(q)<<16|r2(q+2),d=t+r4(t+4),c=r2(d);for(let i=0;i<c&&d+2+i*12+10<p+n+2;i++)if(r2(d+2+i*12)===0x112&&r2(d+2+i*12+8)>1)return null;}
+      if(k===0xEE&&u[p+4]===0x41&&u[p+5]===0x64&&u[p+15]===0)return null;/* RGB 直接存的 JPG */
+      if((k>=0xC0&&k<=0xCF)&&k!==0xC4&&k!==0xC8&&k!==0xCC){if(u[p+4]!==8||u[p+9]!==3)return null;h=u[p+5]<<8|u[p+6];w=u[p+7]<<8|u[p+8];return w&&h?{w,h}:null;}if(k===0xDA)return null;p+=2+n;}return null;}
   const VEC=new Set(['path','rect','circle','ellipse','line','polyline','polygon']);
   function blobToBytes(b){return b.arrayBuffer().then(x=>new Uint8Array(x));}
   async function deflate(u8){const cs=new CompressionStream('deflate'),w=cs.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer());}
@@ -61,10 +66,17 @@
         if(opt.cmyk){for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b);if(!mx){rgb[j+3]=255;continue;}rgb[j]=Math.round((mx-r)*255/mx);rgb[j+1]=Math.round((mx-g)*255/mx);rgb[j+2]=Math.round((mx-b)*255/mx);rgb[j+3]=255-mx;}}
         else for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
         imgs.push({W,H,cmyk:!!opt.cmyk,rgb:await deflate(rgb),al:anyA?await deflate(al):null});ops.push(`q ${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
+      /* v435：沒有特效、沒被剪裁的 JPG 照片直接把原檔放進 PDF（畫質跟原檔一樣、檔案小很多）；手機直拍要轉正的、四色的照舊點陣化 */
+      async function jpegIn(el,o){const h=el.getAttribute('href')||el.getAttribute('xlink:href')||'';if(opt.cmyk||!/^data:image\/jpe?g;base64,/i.test(h)||(el.getAttribute('preserveAspectRatio')||'')!=='none')return false;const g=k=>parseFloat(el.getAttribute(k))||0,w=g('width'),hh=g('height');if(!(w>0&&hh>0))return false;
+        let u=new Uint8Array(await(await fetch(h)).arrayBuffer());const inf=jpgInfo(u);if(!inf)return false;
+        const m=mOf(el),sc=Math.max(Math.hypot(m[0],m[1])*w/inf.w,Math.hypot(m[2],m[3])*hh/inf.h),max=(opt.ppi||96)/dpi/1.5;/* 解析度比輸出高很多（超過 1.5 倍）才縮小重存 */
+        if(sc<max){const f=Math.max(sc*dpi/(opt.ppi||96),.05),im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=h;}),c=document.createElement('canvas');c.width=Math.max(1,Math.round(inf.w*f));c.height=Math.max(1,Math.round(inf.h*f));const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.93));if(b&&b.size<u.length){u=new Uint8Array(await b.arrayBuffer());inf.w=c.width;inf.h=c.height;}}
+        imgs.push({W:inf.w,H:inf.h,jpg:u});ops.push(`q ${m.map(num).join(' ')} cm ${gsOf(o,1)}${num(w)} 0 0 ${num(-hh)} ${num(g('x'))} ${num(g('y')+hh)} cm /I${imgs.length-1} Do Q`);return true;}
       async function walk(el,op){for(const ch of el.children){const t=ch.tagName.toLowerCase();if(t==='defs'||t==='title'||t==='desc'||t==='clippath'||t==='lineargradient'||t==='radialgradient'||t==='filter'||t==='mask'||t==='symbol')continue;
           const cs=getComputedStyle(ch);if(cs.display==='none'||cs.visibility==='hidden')continue;const o=op*(parseFloat(cs.opacity)||(cs.opacity==='0'?0:1));if(o<=0)continue;
           const hasClip=cs.clipPath&&cs.clipPath!=='none',hasFx=cs.filter&&cs.filter!=='none',hasMask=cs.mask&&cs.mask!=='none'&&cs.maskImage!=='none';
           if(t==='g'||t==='a'){if(hasClip||hasFx||hasMask)await raster(ch,o);else await walk(ch,o);continue;}
+          if(t==='image'&&!hasClip&&!hasFx&&!hasMask&&(!cs.mixBlendMode||cs.mixBlendMode==='normal')&&await jpegIn(ch,o))continue;
           if(!VEC.has(t)||hasClip||hasFx||hasMask){await raster(ch,o);continue;}
           const fc=color(cs.fill),sc=color(cs.stroke),sw=parseFloat(cs.strokeWidth)||0;if(fc==='url'||sc==='url'){await raster(ch,o);continue;}
           const segs=shapeD(ch);if(!segs||!segs.length)continue;const fo=(parseFloat(cs.fillOpacity)||(cs.fillOpacity==='0'?0:1))*o*(fc?fc.a:1),so=(parseFloat(cs.strokeOpacity)||(cs.strokeOpacity==='0'?0:1))*o*(sc?sc.a:1);
@@ -86,7 +98,7 @@
       let mk='';if(sl){const x0=sl+bl,y0=sl+bl,x1=sl+W-bl,y1=sl+H-bl,g=bl+3,L=14;mk='\nq '+(opt&&opt.cmyk?'1 1 1 1 K':'0 0 0 RG')+' 0.25 w ';for(const[x,y,sx,sy]of[[x0,y0,-1,-1],[x1,y0,1,-1],[x0,y1,-1,1],[x1,y1,1,1]]){mk+=`${num(x+sx*g)} ${num(y)} m ${num(x+sx*(g+L))} ${num(y)} l S ${num(x)} ${num(y+sy*g)} m ${num(x)} ${num(y+sy*(g+L))} l S `;}mk+='Q\n';}
       const cz=await deflate(enc.encode('q '+(sl?`1 0 0 1 ${num(sl)} ${num(sl)} cm `:'')+(bl||sl?`0 0 ${num(W)} ${num(H)} re W n `:'')+`${num(U)} 0 0 ${num(-U)} 0 ${num(H)} cm\n`+pg.ops.join('\n')+'\nQ'+mk));
       const gsRefs=pg.gs.map((g,i)=>[i,add(enc.encode(`<< /Type /ExtGState /ca ${num(g.ca)} /CA ${num(g.CA)} >>`))]),imRefs=[];
-      for(let i=0;i<pg.imgs.length;i++){const im=pg.imgs[i];let sm=null;if(im.al)sm=add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${im.al.length} >>\nstream\n`),im.al,enc.encode('\nendstream')]);
+      for(let i=0;i<pg.imgs.length;i++){const im=pg.imgs[i];let sm=null;if(im.jpg){imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpg.length} >>\nstream\n`),im.jpg,enc.encode('\nendstream')])]);continue;}if(im.al)sm=add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${im.al.length} >>\nstream\n`),im.al,enc.encode('\nendstream')]);
         imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /${im.cmyk?'DeviceCMYK':'DeviceRGB'} /BitsPerComponent 8 /Filter /FlateDecode${sm?` /SMask ${sm} 0 R`:''} /Length ${im.rgb.length} >>\nstream\n`),im.rgb,enc.encode('\nendstream')])]);}
       const cont=add([enc.encode(`<< /Length ${cz.length} /Filter /FlateDecode >>\nstream\n`),cz,enc.encode('\nendstream')]);
       const res=`<< /ExtGState << ${gsRefs.map(([i,r])=>`/G${i} ${r} 0 R`).join(' ')} >> /XObject << ${imRefs.map(([i,r])=>`/I${i} ${r} 0 R`).join(' ')} >> >>`;

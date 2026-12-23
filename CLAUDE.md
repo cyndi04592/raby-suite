@@ -644,3 +644,9 @@
   - `patchRepair()` 拆成 `patchPrep()`（讀遮罩、縮小）→ `pmInpaint()` → `q.fin(data)`（貼回去，只處理洞加柔邊那一塊）。結果跟 v433 最多差 3／255（柔邊的四捨五入）。
   - `psSpotBg`：大筆（工作圖上 1500 點以上）的拼紋理在背景執行緒做（`shared/inpaint.js` 同一個檔當 Worker），算好前留著粉紅預覽，可以縮放平移。沒算好就按別的（滑鼠、快捷鍵、指令、commit、restore）→ `flush()` 當場算完再繼續，順序和結果跟以前一樣。新的「會改圖層」入口如果不經過這幾個，要先呼叫 `psSpotBg.flush()`。指令 `image.spotHeal`、「移除圈起來的東西」還是當場算。
   - 測試 /mnt/project-files/handoff/tests-v434：spot.mjs（真的滑鼠：復原、馬上復原、連兩筆、縮放、指令、有濾鏡）、spotd.mjs（跟舊版逐點比）、wk34.mjs（Safari 核心）。
+- v435 AI 和 PS 融合（RA：做稿要用 AI 輸出，又想像 PS 一樣直接仿照片，不要在 300dpi 大畫布上操作到卡；6000×4000 照片實測）：
+  - AI 直接修照片：`aiPhoto`（ai.js，「v422 精簡介面」前面）。工具 `phClone` 仿製印章（選照片時按 S）、`phHeal` 修復筆刷（Shift+J）、`phSpot` 污點修復（J）。改的是照片原始像素，跟畫布大小、dpi 無關。修好的小塊先用 `<image>` 插在照片正上方（所以上面的字和形狀不會被蓋住），這段期間 Ctrl+Z 一筆一筆退；換工具、Esc、存檔、匯出、commit、restore 時 `flush()` 才算進照片，記一步「修照片（N 筆）」。新功能要讀照片內容（o.href）又不經過 commit／toSVG 的，要先呼叫 `aiPhoto.flush()`。小塊不透明時用 JPG（Safari 壓 PNG 會停 0.5 秒）。指令 `photo.clone/heal/spotHeal`。
+  - 「送到 PS」：`aiSplitForPS(畫板)` 把照片變成一張張圖片圖層、字和形狀是向量物件（meta.layers），PS 用 `psOpenLayers()` 收。工作畫布長邊最多 4000，`S.doc.outPpi` 記住原本解析度，用「印刷大尺寸輸出」出原尺寸。被剪裁、有陰影模糊、當遮色片的照片留在向量裡（要單獨修請在 AI 裡直接修）。
+  - AI 匯出圖片：`aiExportImage(畫板,{format,ppi 或 scale,clear,quality})`＋對話框 `dialog.exImg`（JPG／PNG、1x／2x／4x、150／300ppi，檔案寫入 dpi，單邊 16000、2.2 億像素以內），指令 `export.image`。
+  - `shared/svg2pdf.js`：沒特效沒剪裁的 JPG 照片直接放原檔（39MB→2.8MB，1.8→0.15 秒）；有 Exif 旋轉、四色的照舊畫成圖。AI 的 `raby.run` 會等非同步指令做完再 commit。
+  - 測試 /mnt/project-files/handoff/tests-v435：fu2.mjs（整個流程）、fu3.mjs（旋轉、剪裁、透明、分層）、wk35.mjs（Safari 核心）。
