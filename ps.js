@@ -260,6 +260,14 @@ function satMix(x,y){const fx=(clamp(x,-1,1)+1)*10,fy=(clamp(y,-1,1)+1)*10,i=Mat
 function bandW(h,q){const u=x=>((x%1)+1)%1,c=u(h-q[0]/360),ls=u((q[1]-q[0])/360),cs=u((q[2]-q[0])/360),rs=u((q[3]-q[0])/360);
   if(c>=ls&&c<=cs)return 1;if(c<ls)return ls>1e-9?c/ls:0;if(c<=rs)return rs-cs>1e-9?(rs-c)/(rs-cs):0;return 0;}
 const lightOf=(v,L)=>L>0?v*(1-L)+L:L<0?v*(1+L):v;
+/* 色相／飽和度最常見的情況（不只調某個顏色、不是上色）：獨立成小函式，瀏覽器編譯得比較好；直接在 6 段色相上算，不用算三次小數 */
+function hsFast(d,H0,Sa,L){const N=d.length,ks=Sa>0?1/(1-Sa+.01):1+Sa,h6=(H0-Math.floor(H0))*6,la=L>0?1-L:L<0?1+L:1,lb=L>0?L:0;
+  for(let i=0;i<N;i+=4){if(d[i+3]===0)continue;const r=d[i]/255*la+lb,g=d[i+1]/255*la+lb,b=d[i+2]/255*la+lb,mx=r>g?(r>b?r:b):(g>b?g:b),mn=r<g?(r<b?r:b):(g<b?g:b),l=(mx+mn)/2;
+    const dd=mx-mn;let s=0;if(dd!==0){s=(l>.5?dd/(2-mx-mn):dd/(mx+mn))*ks;if(s>1)s=1;}
+    if(s<=0){d[i]=d[i+1]=d[i+2]=l*255+.5;continue;}
+    let h=(mx===r?(g-b)/dd+(g<b?6:0):mx===g?(b-r)/dd+2:(r-g)/dd+4)+h6;if(h>=6)h-=6;
+    const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q,k=h|0,f=h-k,P=p*255+.5,Q=q*255+.5,U=P+(Q-P)*f,D=Q-(Q-P)*f;
+    if(k===0){d[i]=Q;d[i+1]=U;d[i+2]=P;}else if(k===1){d[i]=D;d[i+1]=Q;d[i+2]=P;}else if(k===2){d[i]=P;d[i+1]=Q;d[i+2]=U;}else if(k===3){d[i]=P;d[i+1]=D;d[i+2]=Q;}else if(k===4){d[i]=U;d[i+1]=P;d[i+2]=Q;}else{d[i]=Q;d[i+1]=P;d[i+2]=D;}}}
 /* v429：把調整換成顯示卡看得懂的設定（shared/gpuadj.js），算法要跟 adjustCanvas 對得起來；回傳 null＝這種只能用一般算法 */
 function gpuSpec(adj){const p=adj.p,T=(R,G,B)=>{const a=new Uint8Array(768);for(let i=0;i<256;i++){a[i*3]=R[i];a[i*3+1]=G[i];a[i*3+2]=B[i];}return{m:'lut',lut:a};},T1=t=>T(t,t,t),via=(C,R)=>R.map(v=>C[v]);
   switch(adj.k){
@@ -304,14 +312,7 @@ function adjustCanvas(snap,adj){if(window.rabyGpuAdj&&adj.k!=='inv'){const g=rab
   else if(adj.k==='hs'){const H0=p.hue/360,Sa=p.sa/100,L=p.li/100,BD=p.bands&&p.bands.length?p.bands:null;
     if(!BD&&!p.cz){/* v56：最常見的情況（不只調某個顏色）不配置陣列、直接算，快 4 倍以上 */
       if(!H0&&!Sa&&!L){x.putImageData(im,0,0);return o;}
-      const sat=(v,k)=>{v=k>0?v/(1-k+.01):v*(1+k);return v<0?0:v>1?1:v;},hk=(q,pp,t)=>{t-=Math.floor(t);return t<1/6?pp+(q-pp)*6*t:t<.5?q:t<2/3?pp+(q-pp)*(2/3-t)*6:pp;};
-      for(let i=0;i<N;i+=4){if(!d[i+3])continue;let r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255;
-        if(L){r=lightOf(r,L);g=lightOf(g,L);b=lightOf(b,L);}
-        const mx=r>g?(r>b?r:b):(g>b?g:b),mn=r<g?(r<b?r:b):(g<b?g:b),l=(mx+mn)/2;
-        if(mx===mn){d[i]=d[i+1]=d[i+2]=l*255+.5;continue;}
-        const dd=mx-mn;let s=l>.5?dd/(2-mx-mn):dd/(mx+mn),h=mx===r?(g-b)/dd+(g<b?6:0):mx===g?(b-r)/dd+2:(r-g)/dd+4;h=h/6+H0;s=sat(s,Sa);
-        if(s===0){d[i]=d[i+1]=d[i+2]=l*255+.5;continue;}
-        const q=l<.5?l*(1+s):l+s-l*s,pp=2*l-q;d[i]=hk(q,pp,h+1/3)*255+.5;d[i+1]=hk(q,pp,h)*255+.5;d[i+2]=hk(q,pp,h-1/3)*255+.5;}
+      hsFast(d,H0,Sa,L);
       x.putImageData(im,0,0);return o;}
     for(let i=0;i<N;i+=4){if(!d[i+3])continue;let r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255;
       if(p.cz){let[h,s,l]=rgb2hsl(r,g,b);[r,g,b]=hsl2rgb(((H0%1)+1)%1,clamp(Sa,0,1),clamp(lightOf(l,L),0,1));}
