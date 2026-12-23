@@ -4450,7 +4450,7 @@ function prMenus(C,before,A){
     標記:()=>[key('標記入點','i','','I'),key('標記出點','o','','O'),key('清除入點和出點','x','cs','Ctrl+Shift+X',NIO()),'-',id('加標記','bMarker','M'),key('下一個標記','m','s','Shift+M',no((P.markers||[]).length,'還沒有標記')),key('上一個標記','m','a','Alt+M',no((P.markers||[]).length,'還沒有標記')),id('標記清單…','bMarkers','Alt+Shift+M'),'-',id('變成 YouTube 章節','bChap','',no((P.markers||[]).length,'還沒有標記'))],
     圖形:()=>[id('字幕','bText','T'),id('AI 字幕…','bCap'),'-',id('現成動畫…','bMotion'),id('圖卡（名字、進度條、倒數）…','bGfx'),id('形狀…','bShape'),id('貼圖…','bSticker'),id('片尾名單、跑馬燈…','bCred'),'-',id('調整圖層','bAdjL','',NT())],
     檢視:()=>[id('參考線、安全範圍…','bGuides','',{ck:on('bGuides')}),id('示波器','bScopes','',{ck:on('bScopes')}),id('調色前後對照','bCompare','',{ck:on('bCompare')}),id('看片版字樣（時間碼、浮水印）…','bBurn','',{ck:on('bBurn')}),'-',{n:'素材用大縮圖',ck:binView==='grid',f:()=>$('#bBinView').click()},{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());buildProps();if(window.rabyTopFit)rabyTopFit();}},'-',id('快捷鍵','bHelp')],
-    視窗:()=>[{n:'工作區',sub:WS.map(([w,n])=>({n,ck:curWs===w,f:()=>setWs(w)}))},'-',sec('畫面','畫面',NV()),sec('時間','時間',N1()),sec('聲音','聲音',audio()),sec('調色','調色',NV()),sec('特效','特效',NV()),'-',id('標記清單','bMarkers','Alt+Shift+M'),id('錄旁白…','bVO'),id('步驟記錄','bHist','F9',{ck:on('bHist')}),'-',{n:'藏起左右面板',k:'Tab',ck:document.body.classList.contains('noPanels'),f:()=>A.panels()}],
+    視窗:()=>[{n:'工作區',sub:[...WS.map(([w,n])=>({n,ck:curWs===w,f:()=>setWs(w)})),'-',...rabyDock.wsItems()]},rabyDock.floatItem(),'-',sec('畫面','畫面',NV()),sec('時間','時間',N1()),sec('聲音','聲音',audio()),sec('調色','調色',NV()),sec('特效','特效',NV()),'-',id('標記清單','bMarkers','Alt+Shift+M'),id('錄旁白…','bVO'),id('步驟記錄','bHist','F9',{ck:on('bHist')}),'-',{n:'藏起左右面板',k:'Tab',ck:document.body.classList.contains('noPanels'),f:()=>A.panels()}],
     AI:()=>[{n:'打字叫 AI 剪',k:'/',ck:$('#top').classList.contains('aiOn'),f:A.ai},id('AI 字幕…','bCap'),id('連接 AI…','bAI')]};
   return C.bar(['檔案','編輯','剪輯','序列','標記','圖形','檢視','視窗','AI'].map(n=>[n,defs[n]]),{before});
 }
@@ -4544,3 +4544,6 @@ function prMenus(C,before,A){
   $('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();top.classList.remove('aiOn');$('#aiCmd').blur();}});
   buildBin();buildProps();window.__tlForce=true;buildTL();requestAnimationFrame(fitCv);if(window.rabyTopFit)rabyTopFit();window.prCompact=A;
 })();
+
+/* v448 面板浮動、拉大小、存工作區（shared/dock.js） */
+if(window.rabyDock)rabyDock.init({tool:'pr',flex:1,col:0,panels:[['bin','#bin','素材',{h:460}],['props','#props','屬性',{h:520}]],rowEl:'#tl',row:h=>document.body.dataset.ws==='vertical'?null:'auto minmax(0,1fr) auto auto '+Math.round(h||290)+'px',setCtx:w=>setWs(w,true),cls:[['body','noPanels']],toast,reg});

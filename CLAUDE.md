@@ -707,3 +707,7 @@
   - 新的「跟著文件走」的狀態：放在 S 上的加進 `KEYS`；模組自己的變數聽 window 的 `psdoc`（換好了）和 `psleave`（要離開了）事件重設，不然會把上一份的東西寫進這一份。
   - 自動存檔：`auto`＝目前這份（多了 tab、name、ts），`doc:編號`＝其他份，`tabs`＝順序；重開時其他份點到才解開。沒在看的分頁復原步驟合起來超過預算會丟最舊的。
   - 快捷鍵 Ctrl+Alt+→／←、Ctrl+Alt+W；指令 `document.list/switch/close/rename/copyLayers`。測試 handoff/tests-v447：tab.mjs（滑鼠）、mem.mjs（三份 2400 萬像素、專案、AI 送來）。
+- v448 面板拉出浮動＋自己存工作區（六工具共用 `shared/dock.js`）：每個工具最後 `rabyDock.init({tool,flex,panels:[[id,選擇器,名稱,{own}]],split,row…})`。面板元素不搬家，浮動只是 position:fixed（class `dkF`），欄寬寫在 #app 的 style；所以改版面 css 時，欄數或哪一欄會伸縮變了，init 的 flex 要跟著改。
+  - 拖面板上面的小點（PS／AI 圖層是標題列）＝拉出來，拖回原本那側的螢幕邊、點兩下或按右上角＝收回；邊線拖＝拉寬拉高，點兩下還原。拖曳時蓋一層 `.dkShield`，瀏覽器不會送 dblclick，要用 `drag()` 的最後一個參數。
+  - 擺法自動記在 localStorage `raby-dock-工具`（PR 依工作區分開），自己存的工作區在 `raby-ws-工具`；選單「視窗 → 工作區／拉出來浮動」（PDF 在「檢視」）。手機和 Tab 藏面板時不作用。指令 `panel.float/dock`、`workspace.save/load/delete/list/reset`。
+  - 測試 /mnt/project-files/handoff/tests-v448：dk.mjs 工具名（滑鼠全流程）、dk2.mjs（PR 各工作區、快捷鍵、浮動時操作）。
