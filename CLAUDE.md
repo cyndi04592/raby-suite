@@ -701,4 +701,4 @@
   - 自己架的服務和 Gemini 的金鑰不可以送到 api.openai.com，要用 `aiOpenAIKey(c)` 判斷。Claude 的 max_tokens 含思考的份，`aiAsk1` 至少給 16000。
   - 「不想自己動手？」讀 `shared/products.js` 的 brandos、kol，填上 url 就會變成可以點的連結。
   - 指令 `ai.connect`、`ai.status`（不會回傳金鑰）。測試 /mnt/project-files/handoff/tests-v442（假的 API 回應，沒有用真金鑰測過）。
-- v444 「用我們的模型」（RA：小學四年級到 80 歲都會用，動動手指就能生成）：連接 AI 選一家的畫面最下面 `#aiOurs`，畫面在 `shared/ai-setup.js` 的 `ours()`（三張圖：點你要做的 → 點喜歡的樣子 → 好了），設定在 `shared/products.js` 的 `RABY_OURS`。接的是 RA 自己的服務，工具本身不內建模型；live 是 false 時一律寫「即將開放」，不可以假裝能生成。v445 起顯示 `RABY_OURS.patent`：RA 給的是申請案號，所以只寫「專利申請中」加名稱，拿到證書號才能寫成已有專利。
+- v444 「用我們的模型」（RA：小學四年級到 80 歲都會用，動動手指就能生成）：連接 AI 選一家的畫面最下面 `#aiOurs`，畫面在 `shared/ai-setup.js` 的 `ours()`（三張圖：點你要做的 → 點喜歡的樣子 → 好了），設定在 `shared/products.js` 的 `RABY_OURS`。接的是 RA 自己的服務，工具本身不內建模型；live 是 false 時一律寫「即將開放」，不可以假裝能生成。v445 起顯示 `RABY_OURS.patent`：RA 給的是申請案號，所以只寫「專利申請中」加名稱，拿到證書號才能寫成已有專利。v446 起寫明「需訂閱 Brand OS，不是免費」（RA 2026-12-23），不可以寫成免費或「不用申請」，按鈕帶到 Brand OS（ai.rabyai.com）。
