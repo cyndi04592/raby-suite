@@ -3178,7 +3178,7 @@ function lrMenus(K,before,A){
     工具:()=>[show('裁切','crop',null,{k:'R'}),{n:'拉正',...NP(),sub:[cmd('自動拉正','crop.autoStraighten'),pb('沿一條線拉正','crop','#bStrLine'),'-',cmd('自動垂直（建築）','develop.upright'),pb('畫參考線拉正','crop','參考線','Shift+T')]},id('構圖線…','bGuideOv','',NP()),'-',show('去除雜物','heal',null,{k:'Q'}),pb('紅眼修正','heal','#bRedEye'),'-',
       sub('加遮罩',NP(),[pb('漸層','mask','＋ 漸層','M'),pb('放射','mask','＋ 放射','Shift+M'),pb('筆刷','mask','＋ 筆刷','K'),'-',pb('主體','mask','＋ 主體'),pb('天空','mask','＋ 天空'),pb('顏色範圍','mask','＋ 顏色範圍')]),key('顯示遮罩範圍','o','','O',Object.assign({ck:!!L.mkShow},no(L.mkSel!=null,'先選一個遮罩'))),cmd('刪除全部遮罩','mask.delete',{all:true},'',NM()),'-',pb('白平衡吸管','edit','#bWb'),pb('在照片上拖曳改顏色','edit','在照片上拖曳'),pb('從照片挑一個顏色改','edit','#bPcPick')],
     檢視:()=>[{n:'單張',k:'E',ck:V()==='loupe',...NP(),f:()=>lrView('loupe')},{n:'格狀',k:'G',ck:V()==='grid',...NP(),f:()=>lrView('grid')},{n:'並排比較',k:'N',ck:V()==='survey',...N2(),f:()=>lrView('survey')},'-',key('放大看細節','z','','Z',NP()),id('調整前後對照','bBA','Y',NP()),{n:'只看原圖',ck:L.before,...NP(),f:()=>{L.before=!L.before;render();if(L.before)toast('目前是原圖，再按一次選單回到調整後');}},id('參考照片','bRef','Shift+R',NP()),'-',cmd('過曝、死黑警告','view.clipping',{},'J',NP()),id('印刷預覽','bProof','Shift+S',NP()),'-',{n:'顯示文字說明',ck:K.text.get(),f:()=>{K.text.set(!K.text.get());if(window.rabyTopFit)rabyTopFit();}},{n:'快捷鍵',k:'?',f:()=>rabyShowKeys()}],
-    視窗:()=>[...A.MODES.map(m=>show(m[1],m[0],null,{k:''})),show('匯出','export',null,{k:''}),'-',...['曲線','顏色混合','自選顏色','分區上色','效果','細節','光學','鏡頭模糊'].map(s=>show(s,'edit',s)),'-',id('步驟記錄','bHist'),{n:'右邊的面板',k:'Tab',ck:!document.body.classList.contains('noPanels'),f:()=>A.panels()},{n:'下面的底片',ck:!document.body.classList.contains('noStrip'),f:()=>A.strip()}],
+    視窗:()=>[...rabyDock.items(),'-',...A.MODES.map(m=>show(m[1],m[0],null,{k:''})),show('匯出','export',null,{k:''}),'-',...['曲線','顏色混合','自選顏色','分區上色','效果','細節','光學','鏡頭模糊'].map(s=>show(s,'edit',s)),'-',id('步驟記錄','bHist'),{n:'右邊的面板',k:'Tab',ck:!document.body.classList.contains('noPanels'),f:()=>A.panels()},{n:'下面的底片',ck:!document.body.classList.contains('noStrip'),f:()=>A.strip()}],
     AI:()=>[{n:'打字叫 AI 調',k:'/',ck:$('#top').classList.contains('aiOn'),f:A.ai},id('連接 AI…','bAI')]};
   return K.bar(['檔案','編輯','照片','調整','工具','檢視','視窗','AI'].map(t=>[t,defs[t]]),{before});
 }
@@ -3278,3 +3278,6 @@ function lrMenus(K,before,A){
   {const q=window.RABY_KEYS||[],i=q.findIndex(k=>k[0]==='/');if(i>=0)q[i]=['/','打字叫 AI 調'];const j=q.findIndex(k=>/^Ctrl\+Shift\+R/.test(k[0]));if(j>=0)q[j]=['Ctrl+Shift+R','還原這張（如果瀏覽器跳出重新整理，改按右邊的「還原」）'];q.push(['Tab','藏起／打開右邊的面板']);}
   document.body.classList.add('cmpUI');paint();buildStrip();if(window.rabyTopFit)rabyTopFit();dispatchEvent(new Event('resize'));window.lrCompact=A;
 })();
+
+/* v448 面板浮動、拉大小、存工作區（shared/dock.js） */
+if(window.rabyDock)rabyDock.init({tool:'lr',flex:0,col:1,panels:[['props','#side','調整',{h:640}]],cls:[['body','noPanels'],['body','noStrip']],toast,reg});
