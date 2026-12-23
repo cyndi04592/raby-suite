@@ -4239,7 +4239,7 @@ var aiThread=(function(){
     importSVG(svg,false);commit();fit();bar.querySelector('.t').textContent='正在編輯 PS 的向量物件「'+(rt.name||'')+'」（這個分頁不會自動存檔）';bar.style.display='flex';return{objects:S.objs.length};}
   function sendBack(){const rt=window.__aiRT;if(!rt)throw new Error('這個分頁不是從 PS 打開的');if(!ch)throw new Error('瀏覽器不支援分頁之間傳送');const svg=toSVG(curBoard()),id=Date.now()+'_'+Math.random();
     return new Promise((res,rej)=>{const t=setTimeout(()=>{ch.removeEventListener('message',on);rej(new Error('PS 的分頁沒有回應（是不是關掉了？）'));},2500);
-      const on=e=>{if(e.data&&e.data.t==='ack'&&e.data.id===id){clearTimeout(t);ch.removeEventListener('message',on);res(true);}};ch.addEventListener('message',on);ch.postMessage({t:'svg',to:rt.from||'ps',layer:rt.layer,svg,id});});}
+      const on=e=>{if(e.data&&e.data.t==='ack'&&e.data.id===id){clearTimeout(t);ch.removeEventListener('message',on);res(true);}};ch.addEventListener('message',on);ch.postMessage({t:'svg',to:rt.from||'ps',layer:rt.layer,tab:rt.tab,svg,id});});}
   bar.querySelector('.ok').onclick=async()=>{try{await sendBack();toast('已送回 PS');window.__aiRT=null;bar.style.display='none';setTimeout(()=>{try{window.close();}catch(_){}},600);}catch(e){toast(e.message);}};
   bar.querySelector('.no').onclick=async()=>{if(!(await rabyConfirm('不送回 PS？這裡改的不會保留')))return;window.__aiRT=null;bar.style.display='none';try{window.close();}catch(_){}};
   const _im=window.RABY_IMPORT;window.RABY_IMPORT=function(f,meta){if(meta&&meta.rt)return f.text().then(t=>openRT(t,meta.rt));return _im.apply(this,arguments);};
