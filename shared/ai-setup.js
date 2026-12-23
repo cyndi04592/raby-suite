@@ -82,7 +82,7 @@ const link=(t,f)=>{const b=h('button','lk',t);b.onclick=f;return b;};
 function pick(){const c=cfg(),bd=h('div','bd');D.append(head('連接你的 AI',aiReady()?()=>show({v:'on'}):null),bd);bd.append(h('p','','連好之後，打字就能叫它改圖、剪片、寫字幕。用你自己的帳號，用多少付多少。'));
   const g=h('div','pick');for(const id in AI_GUIDE){const a=AI_GUIDE[id],b=h('button','pc');b.dataset.p=id;b.style.setProperty('--c',a.c);b.append(h('i'),h('b','',a.name),h('span','',a.sub),h('small','',a.cost));if(a.tag)b.append(h('em','',a.tag));b.onclick=()=>show({v:'guide',p:id,i:0});g.append(b);}bd.append(g);
   const r=h('div','row');r.append(h('p','','第一次大約 5 分鐘，每一步都有圖。'),h('span','sp'),link('進階設定',()=>show({v:'adv'})));bd.append(r);
-  const O=window.RABY_OURS;if(O){const o=h('button','our'),d=h('div');o.id='aiOurs';o.innerHTML='<i>'+SPARK+'</i>';d.append(h('b','','用我們的模型'),h('span','','不用申請、不用金鑰，動動手指就能生成'),h('small','','小學四年級到 80 歲都會用'));if(O.patent)d.append(h('small','pt',O.patent));o.append(d,h('em','',O.live?'最簡單':'即將開放'));o.onclick=()=>show({v:'ours'});bd.append(o);}}
+  const O=window.RABY_OURS;if(O){const o=h('button','our'),d=h('div');o.id='aiOurs';o.innerHTML='<i>'+SPARK+'</i>';d.append(h('b','','用我們的模型'),h('span','','訂閱 Brand OS 就能用，動動手指就能生成'),h('small','','不用金鑰，小學四年級到 80 歲都會用'));if(O.patent)d.append(h('small','pt',O.patent));o.append(d,h('em','',O.live?'需訂閱':'需訂閱・即將開放'));o.onclick=()=>show({v:'ours'});bd.append(o);}}
 
 /* ---- 用我們的模型：三張圖看懂，全程用點的 ---- */
 const SPARK='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 3c.9 5 3 7.1 8 8-5 .9-7.1 3-8 8-.9-5-3-7.1-8-8 5-.9 7.1-3 8-8zM19 2.5c.3 1.8 1 2.5 2.5 2.8-1.5.3-2.2 1-2.5 2.7-.3-1.7-1-2.4-2.5-2.7 1.5-.3 2.2-1 2.5-2.800z"/></svg>';
@@ -90,12 +90,12 @@ const TAP='<svg class="tap" viewBox="0 0 24 24" fill="#fff" stroke="#26262a" str
 /* 圖示都自己畫：杯子、衣服、保養品、便當 */
 const PIC={cup:'<path d="M12 17h20v11a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8z"/><path d="M32 20h3a5 5 0 0 1 0 10h-3M18 12c0-2 2-2 2-4M25 12c0-2 2-2 2-4" fill="none"/>',shirt:'<path d="M16 9l-9 6 4 7 4-2v17h18V20l4 2 4-7-9-6c-2 4-14 4-16 0z"/>',jar:'<path d="M14 18h20v16a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4z"/><path d="M17 9h14v9H17z"/>',box:'<path d="M7 15h34v18a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4z"/><path d="M24 15v22M24 26h17" fill="none"/>'};
 const pic=k=>'<svg viewBox="0 0 48 48" fill="#ffffffd9" stroke="#26262a" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">'+PIC[k]+'</svg>';
-function ours(){const O=window.RABY_OURS||{},live=O.live&&/^https?:/.test(O.url||''),bd=h('div','bd');D.append(head('用我們的模型',()=>show({v:'pick'})),bd);bd.append(h('p','','不用打字、不用設定，用點的就好。'));if(O.patent)bd.append(h('p','pt',O.patent));
+function ours(){const O=window.RABY_OURS||{},live=O.live&&/^https?:/.test(O.url||''),bd=h('div','bd');D.append(head('用我們的模型',()=>show({v:'pick'})),bd);bd.append(h('p','','訂閱 Brand OS 的會員專用。不用金鑰、不用設定，用點的就好。'));if(O.patent)bd.append(h('p','pt',O.patent));
   const w=h('div','trio'),st=(n,t,html)=>{const c=h('div','tr'),b=h('div','tp');b.innerHTML=html;b.setAttribute('aria-hidden','true');c.append(b,h('b','',n+'. '+t));w.append(c);};
   st(1,'點你要做的','<div class="t4">'+Object.keys(PIC).map((k,i)=>'<span class="'+(i?'':'on')+'">'+pic(k)+'</span>').join('')+'</div>'+TAP);
   st(2,'點喜歡的樣子','<div class="t3"><span style="--g:#ffd9c7,#ff9d7a">'+pic('cup')+'</span><span class="on" style="--g:#cfe3ff,#6f9dff">'+pic('cup')+'</span><span style="--g:#e6d5ff,#a47bff">'+pic('cup')+'</span></div>'+TAP);
   st(3,'好了，存起來','<div class="t1" style="--g:#cfe3ff,#6f9dff"><strong>新品上市</strong>'+pic('cup')+'<u>'+CK+'</u></div>');bd.append(w);
-  const r=h('div','row');r.style.marginTop='18px';if(!live)r.append(h('p','','還在準備，開放後這裡就能直接用。'),h('span','sp'));if(/^https?:/.test(O.url||'')){const l=h('a','b go',live?'開始生成 ↗':'先看看我們的網站 ↗');l.id='aiOurGo';l.href=O.url;l.target='_blank';l.rel='noopener';r.append(l);}bd.append(r);}
+  const r=h('div','row');r.style.marginTop='18px';if(!live)r.append(h('p','','需要訂閱 Brand OS，不是免費功能。目前還在準備，即將開放。'),h('span','sp'));if(/^https?:/.test(O.url||'')){const l=h('a','b go',live?'訂閱 Brand OS，開始生成 ↗':'看 Brand OS 訂閱 ↗');l.id='aiOurGo';l.href=O.url;l.target='_blank';l.rel='noopener';r.append(l);}bd.append(r);}
 
 /* ---- 一步一步 ---- */
 const EXTRA={img:'AI 生圖',stt:'自動聽打字幕'};

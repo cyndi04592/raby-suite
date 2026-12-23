@@ -8,6 +8,6 @@ window.RABY_PRODUCTS=[
   {id:'font',mark:'TY',lm:'Ty',name:'芮字',desc:'字體與標題字設計',color:'#f4b740',url:''},
   {id:'site',mark:'WB',lm:'Wb',name:'套版網站',desc:'選版型、換文字圖片就能上線',color:'#9b6bff',url:''}
 ];
-/* 「連接 AI」畫面的「用我們的模型」：不用金鑰的選項。服務接好後把 live 改成 true，url 換成生成頁的網址。整行拿掉＝不顯示。
+/* 「連接 AI」畫面的「用我們的模型」：不用金鑰，但要訂閱 Brand OS（不是免費）。服務接好後把 live 改成 true，url 換成生成頁的網址。整行拿掉＝不顯示。
    patent：目前是申請案（還沒拿到證書），只能寫「專利申請中」；拿到證書號才能改成「專利」。 */
 window.RABY_OURS={live:false,url:'https://ai.rabyai.com/',patent:'專利申請中：基於語意核之多代理人協同編排平台'};
