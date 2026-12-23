@@ -108,10 +108,7 @@ button,select{min-height:34px}
 .trc:hover{border-color:#9b6bff;background:#33354a}.trc.on{border-color:#ffd36b}
 @media (min-width:821px){#app{grid-template-rows:auto 1fr auto 270px}#bar{flex-wrap:wrap;padding:5px 10px;row-gap:4px;white-space:nowrap}#bar button{white-space:nowrap}#tc{white-space:nowrap}}
 
-.media:has(.px){flex-wrap:wrap}.media .px{flex-basis:100%;padding-left:64px;font-size:10px;color:var(--mut);white-space:nowrap}
-#bProxy{margin-left:auto;font-size:11px;padding:2px 6px}
-#bProxy.on{color:var(--acc,#8af)}
-#pqBox select{max-width:110px}
+.media:has(.px){flex-wrap:wrap}#binList.grid .media .px{flex:0 0 3px;margin:2px 0 0}.media .px{flex:0 0 100%;min-height:0;height:3px;padding:0;box-sizing:border-box;margin:4px 0 0;border-radius:2px;background:var(--line);overflow:hidden}.media .px i{display:block;height:100%;background:var(--acc)}
 
 #tlHead .tadd{position:sticky;top:0;z-index:2;background:var(--panel);gap:4px;padding:0 4px}
 #tlHead .tadd button{font-size:10px;padding:1px 4px;flex:1;white-space:nowrap}
@@ -136,13 +133,12 @@ body[data-ws=audio] #mixPane{display:flex;flex:none;max-height:62%;border-bottom
 body[data-ws=caption] #subPane{display:flex;flex:1}
 body[data-ws=caption] #binPane,body[data-ws=caption] #binHint{display:none}
 #bBinView{font-size:11px;padding:2px 6px;margin-left:auto}
-#bBinView+#bProxy{margin-left:4px}
 #binList.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;align-content:start}
 #binList.grid .media{flex-direction:column;align-items:stretch;gap:3px;padding:4px;position:relative;flex-wrap:nowrap}
 #binList.grid .media img,#binList.grid .media .ic{width:100%;height:auto;aspect-ratio:16/10;font-size:24px;border-radius:5px}
 #binList.grid .media .nm{font-size:11px}
 #binList.grid .media .du{position:absolute;right:8px;top:8px;background:#000b;color:#fff;padding:0 4px;border-radius:3px;font-size:10px}
-#binList.grid .media .px{padding-left:0;flex-basis:auto;white-space:normal;line-height:1.3}
+
 #props{display:flex;flex-direction:column}
 #props>*{flex:none}
 .psec>h4{cursor:pointer;position:relative;padding-right:16px}
@@ -203,7 +199,7 @@ body[data-ws=caption] #binPane,body[data-ws=caption] #binHint{display:none}
 #xport .xL,#xport .xR{flex:1 1 90px;display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}#xport .xR{justify-content:flex-end}
 #xport .xC{display:flex;align-items:center;gap:0;flex:none}
 #xport #tc{min-width:0;font-size:12.5px;font-weight:500;color:var(--mut)}#xport #tc b{color:var(--acc2);font-weight:600}
-#xport #bPlay{min-width:38px!important;color:var(--tx)}#xport select{height:26px;font-size:12px;border-color:transparent;background-color:transparent}#pqBox{font-size:0}
+#xport #bPlay{min-width:38px!important;color:var(--tx)}#xport select{height:26px;font-size:12px;border-color:transparent;background-color:transparent}
 #bar .icB{background:transparent}#bar .icB.on{color:var(--acc)!important;background:#ffffff14!important}
 #bar .sep{height:18px;margin:0 2px}
 #etools.cmp{background:none!important;padding:0!important;gap:1px!important}
