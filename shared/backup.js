@@ -30,12 +30,12 @@
   const mb=n=>n>1e9?(n/1073741824).toFixed(1)+' GB':(n/1048576).toFixed(n<1048576?2:1)+' MB';
   const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}`;};
   async function save(opt){const b=await build(opt);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='raby-備份-'+stamp()+'.rabybackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return b.size;}
-  async function restore(file){const head=new Uint8Array(await file.slice(0,12).arrayBuffer());if(new TextDecoder().decode(head.subarray(0,8))!=='RABYBK01')throw new Error('這不是芮比的備份檔');
+  async function restore(file){const head=new Uint8Array(await file.slice(0,12).arrayBuffer());if(new TextDecoder().decode(head.subarray(0,8))!=='RABYBK01')throw new Error('這不是RiDEA 的備份檔');
     const n=new DataView(head.buffer).getUint32(8,true),h=JSON.parse(new TextDecoder().decode(await file.slice(12,12+n).arrayBuffer()));const offs=[];let p=12+n;for(const s of h.blobs){offs.push(p);p+=s;}
     const get=(i,type)=>file.slice(offs[i],offs[i]+h.blobs[i],type||'');
     for(const[k,v]of Object.entries(h.ls||{}))if(!SECRET.has(k))try{localStorage.setItem(k,v);}catch(e){}
     let rows=0;for(const[name,o]of Object.entries(h.idb||{})){if(!DBS.some(d=>d[0]===name))continue;const vals=[];for(const[k,v]of o.rows)vals.push([k,await dec(v,get)]);
-      const d=await openDB(name,o.store,true);if(!d)throw new Error('瀏覽器的資料庫打不開，請關掉其他芮比分頁再試');
+      const d=await openDB(name,o.store,true);if(!d)throw new Error('瀏覽器的資料庫打不開，請關掉其他 RiDEA 分頁再試');
       await new Promise((res,rej)=>{const t=d.transaction(o.store,'readwrite'),st=t.objectStore(o.store);for(const[k,v]of vals){if(v!=null){st.put(v,k);rows++;}}t.oncomplete=()=>{d.close();res();};t.onerror=t.onabort=()=>{d.close();rej(t.error||new Error('寫入失敗（電腦空間可能不夠）'));};});}
     return{from:h.from,date:h.date,rows,keys:Object.keys(h.ls||{}).length};}
   /* 畫面：一個小對話框 */

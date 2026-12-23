@@ -508,7 +508,7 @@ async function exportPNG(bd,k){if(!bd||!bd.w)bd=curBoard();if(k==null)k=await as
   im.onload=()=>{const c=document.createElement('canvas');c.width=Math.round(bd.w*k);c.height=Math.round(bd.h*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?download(b,`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.png`):toast('匯出失敗，尺寸可能太大'),'image/png');};
   im.onerror=()=>{URL.revokeObjectURL(u);toast('匯出 PNG 失敗');};im.src=u;}
 const serialize=()=>JSON.stringify({app:'raby-ai',v:1,doc:S.doc,objs:S.objs});
-function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-ai')throw new Error('不是芮比 AI 的專案檔');S.doc=d.doc;S.objs=d.objs;S.sel=[];S.curL=null;S.curB=0;S.edit=S.node=S.pen=null;uid=Math.max(0,...S.objs.map(o=>o.id))+1;hist=[];hi=-1;commit();fit();}
+function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-ai')throw new Error('不是 RiDEA AI 的專案檔');S.doc=d.doc;S.objs=d.objs;S.sel=[];S.curL=null;S.curB=0;S.edit=S.node=S.pen=null;uid=Math.max(0,...S.objs.map(o=>o.id))+1;hist=[];hi=-1;commit();fit();}
 let saveT=0;
 /* v57：自動存檔改存 IndexedDB（raby-auto 的 kv，key 'ai'）。以前存 localStorage，上限約 5MB，放一張大照片就默默存不進去 */
 const aiIdb=(mode,fn)=>new Promise((res,rej)=>{const r=indexedDB.open('raby-auto',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onerror=()=>rej(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction('kv',mode),st=t.objectStore('kv');let out;fn(st,v=>{out=v;});t.oncomplete=()=>{d.close();res(out);};t.onerror=t.onabort=()=>{d.close();rej(t.error);};};});

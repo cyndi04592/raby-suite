@@ -601,7 +601,7 @@ function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;s
 
 /* ---------- 專案檔 ---------- */
 const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h,label:m.label||undefined,bin:m.bin||undefined})),bins:P.bins||[],subs:P.subs||[],clips:P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null,seqs:P.seqs||[],seqCur:P.seqCur||1,seqName:P.seqName||'序列 1'});
-function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-pr')throw new Error('不是芮比 PR 的專案檔');pause();P.media.forEach(m=>m.url&&URL.revokeObjectURL(m.url));
+function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-pr')throw new Error('不是 RiDEA PR 的專案檔');pause();P.media.forEach(m=>m.url&&URL.revokeObjectURL(m.url));
   P.media=d.media.map(m=>({...m,missing:true,url:null,thumb:''}));P.clips=d.clips;TRACKS=Array.isArray(d.tracks)&&d.tracks.length?cpTracks(d.tracks):DEF_TRACKS();P.markers=Array.isArray(d.markers)?d.markers.filter(m=>m&&isFinite(m.t)).map(m=>({t:+m.t,name:String(m.name||'標記').slice(0,40)})):[];P.io=d.io&&isFinite(d.io.a)&&isFinite(d.io.b)?{a:+d.io.a,b:+d.io.b}:null;P.sel=null;P.t=0;P.sizeTouched=true;uid=Math.max(0,...P.media.map(m=>m.id),...P.clips.map(c=>c.id))+1;setSize(d.w,d.h,true);hist=[];hi=-1;commit();buildBin();
   if(P.media.length)toast('專案已開啟。請把原本的素材檔再拖進來一次（檔名相同會自動對上）');}
 
@@ -3063,7 +3063,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
 (function(){
   const FAM='"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif';
   const DEF={mode:'roll',fs:44,col:'#ffffff',col2:'#ffffffaa',bg:0,so:true,eo:true,al:'split',ease:false,lh:1.5,
-    txt:'# 製作團隊\n導演｜王小明\n攝影｜李大華\n剪輯｜陳美玲\n調色｜林子豪\n\n# 演出\n主持人｜張雅婷\n來賓｜黃志明\n\n# 特別感謝\n芮比廣告行銷\n\n謝謝收看'};
+    txt:'# 製作團隊\n導演｜王小明\n攝影｜李大華\n剪輯｜陳美玲\n調色｜林子豪\n\n# 演出\n主持人｜張雅婷\n來賓｜黃志明\n\n# 特別感謝\nRiDEA 芮點\n\n謝謝收看'};
   let buf=null,LC=new Map();
   function parse(txt){return String(txt||'').split(/\r?\n/).map(s=>s.replace(/\s+$/,'')).map(s=>{if(!s.trim())return{k:'gap'};if(/^#\s*/.test(s))return{k:'h',t:s.replace(/^#\s*/,'')};const m=s.match(/^(.*?)\s*[｜|:：]\s*(.+)$/);if(m&&m[1].trim())return{k:'pair',a:m[1].trim(),b:m[2].trim()};return{k:'line',t:s.trim()};});}
   /* 直的：每行的 y（從 0 開始）和總高；橫的：一整串的寬 */

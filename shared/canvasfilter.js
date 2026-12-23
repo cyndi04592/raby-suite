@@ -1,4 +1,4 @@
-/* 芮比創作套件：Safari（Mac、iPhone、iPad）沒有 canvas 的 ctx.filter，這裡自己補上。
+/* RiDEA 芮點：Safari（Mac、iPhone、iPad）沒有 canvas 的 ctx.filter，這裡自己補上。
    有內建的瀏覽器（Chrome、Edge、Firefox）不會動到；測試時設 window.RABY_FORCE_CF=true 可以強制用這套。
    做法：設了 filter 之後的 drawImage／fillText／strokeText／fillRect／strokeRect／fill(路徑)／stroke(路徑)，
    先畫到暫存畫布（只取會畫到的範圍＋模糊需要的邊），自己算濾鏡，再照原本的透明度、混合模式貼回去。

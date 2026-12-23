@@ -1923,7 +1923,7 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
       <span>外觀</span>${sel('theme',[['dark','深色'],['light','淺色']])}
       <span>每張下面</span><span>${sel('cap',[['name','檔名'],['none','不顯示']])} <label><input type="checkbox" data-k="stars"${o.stars?' checked':''}> 星等</label></span>
       <span>挑片</span><label><input type="checkbox" data-k="pick"${o.pick?' checked':''}> 讓客戶按愛心挑照片、複製檔名給你</label>
-      <span>浮水印</span><input data-k="wm" value="${H(o.wm)}" placeholder="空白＝不加，例如：© 芮比攝影"></div>
+      <span>浮水印</span><input data-k="wm" value="${H(o.wm)}" placeholder="空白＝不加，例如：© RiDEA"></div>
       <p class="wgInfo" style="opacity:.75;font-size:12px;margin:10px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button data-ok class="pri">做成 ZIP</button></div>`;
     document.body.append(dl);const rd=()=>{const r=Object.assign({},o);dl.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k;r[k]=e.type==='checkbox'?e.checked:/^(long|q)$/.test(k)?+e.value:e.value;});return r;};
     const info=()=>{const r=rd(),n=listOf(r.which).length;dl.querySelector('.wgInfo').textContent=`${n} 張照片。解壓縮後點 index.html 就能看（不用網路），也可以整個資料夾放到自己的網站。挑片結果只存在客戶自己的瀏覽器，要請客戶按「複製我挑的檔名」傳給你。`;};

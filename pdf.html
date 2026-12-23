@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PDF｜芮比創作套件</title>
+<title>PDF｜RiDEA 芮點</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="shared/icons/pdf.png?v=428" sizes="64x64" type="image/png">
 <link rel="icon" href="shared/icons/pdf.svg?v=428" type="image/svg+xml">
@@ -144,7 +144,7 @@
   <h3>蓋章</h3>
   <div class="tabs"><button data-t="make" class="on">自己做一個</button><button data-t="photo">用印章照片</button><button data-t="saved">之前存的</button></div>
   <div class="tp" data-t="make"><div class="row"><label>樣式</label><select id="stShape"><option value="round">圓形（公司章）</option><option value="square">方形（名字章）</option><option value="oval">橢圓（日期章）</option></select><label style="width:auto">顏色</label><input type="color" id="stColor" value="#d01c1c"></div>
-    <div class="row"><label>字</label><input id="stText" value="芮比創作有限公司" style="flex:1"></div><div class="row"><label>小字</label><input id="stSub" placeholder="可不填，例如：統一編號、收文、已付款" style="flex:1"></div><canvas id="stMk"></canvas>
+    <div class="row"><label>字</label><input id="stText" value="你的公司名稱" style="flex:1"></div><div class="row"><label>小字</label><input id="stSub" placeholder="可不填，例如：統一編號、收文、已付款" style="flex:1"></div><canvas id="stMk"></canvas>
     <div class="hint">這是幫你畫的樣子，不是正式登記的印鑑。正式文件請用真的印章拍照。</div></div>
   <div class="tp" data-t="photo" hidden><div class="row"><button id="stPick" class="pri">選一張印章的照片</button><span class="hint">在白紙上蓋一下拍照，紙會自動變透明</span></div><canvas id="stPrev"></canvas>
     <div class="row"><label style="width:auto">去背強度</label><input type="range" id="stStr" min="0" max="1" step="0.05" value="0.5"><label class="chk"><input type="checkbox" id="stRed" checked> 只留紅色印泥</label></div></div>

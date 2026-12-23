@@ -941,7 +941,7 @@ function serialize(){return JSON.stringify({app:'raby-ps',v:1,doc:S.doc,sels:S.s
 /* 專案檔的圖：可能是網址字串（下載的專案檔）或 Blob（v56 起的自動存檔） */
 async function toCv(v){if(v instanceof Blob){let bm;try{bm=await createImageBitmap(v,{imageOrientation:'from-image'});}catch(e){bm=await createImageBitmap(v);}const c=mk(bm.width,bm.height);c.getContext('2d').drawImage(bm,0,0);bm.close&&bm.close();blobCache.set(c,v);return c;}
   const im=new Image();im.src=v;await im.decode();const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);urlCache.set(c,v);return c;}
-async function deserialize(txt){const d=typeof txt==='string'?JSON.parse(txt):txt;if(!d||d.app!=='raby-ps')throw new Error('不是芮比 PS 的專案檔');const layers=[];
+async function deserialize(txt){const d=typeof txt==='string'?JSON.parse(txt):txt;if(!d||d.app!=='raby-ps')throw new Error('不是 RiDEA PS 的專案檔');const layers=[];
   for(const o0 of d.layers){const o={...o0};if(o.msrc){o.mask=await toCv(o.msrc);delete o.msrc;}if(o.src){o.bmp=await toCv(o.src);delete o.src;}if(o.asrc){o.amask=await toCv(o.asrc);delete o.asrc;}if(o.sf){o.sf=o.sf.map(f=>({...f}));for(const f of o.sf)if(f.msrc){f.m=await toCv(f.msrc);delete f.msrc;}}o.f=Object.assign({sep:0,inv:0},o.f);layers.push(cp(o));}
   S.savedSels=[];for(const o of(d.sels||[])){try{S.savedSels.push({name:o.name,cv:await toCv(o.src)});}catch(e){}}
   S.doc=d.doc;S.layers=layers;S.sel=null;S.selA=null;uid=Math.max(0,...layers.map(l=>l.id))+1;cache.clear();hist=[];hi=-1;commit();buildProps();fit();}
@@ -5500,8 +5500,8 @@ function psAuto(l,kind){if(!l||l.type!=='image')throw new Error('要先點一張
   reg('edit.paste','貼上剛才拷貝的','',()=>{if(!clip)throw new Error('還沒有拷貝東西');pasteClip();return{nocommit:true};});
   reg('select.mode','框選、套索的方式','mode（new 新的、add 增加、sub 減去、int 只留重疊）',a=>{if(!['new','add','sub','int'].includes(a.mode))throw new Error('mode 要是 new、add、sub 或 int');S.selMode=a.mode;if(window.psOptSync)psOptSync();return{nocommit:true};});
   /* 在工具裡拷貝後，把系統剪貼簿裡舊的圖片蓋掉，不然 Ctrl+V 會貼到很久以前在別的地方複製的圖 */
-  addEventListener('copy',e=>{const t=document.activeElement;if(t&&/^(INPUT|TEXTAREA)$/.test(t.tagName)&&t.type!=='range'||!clip||String(getSelection()))return;e.clipboardData.setData('text/plain','芮比 PS 圖層');e.preventDefault();});
-  addEventListener('cut',e=>{const t=document.activeElement;if(t&&/^(INPUT|TEXTAREA)$/.test(t.tagName)&&t.type!=='range'||!clip)return;e.clipboardData.setData('text/plain','芮比 PS 圖層');e.preventDefault();});
+  addEventListener('copy',e=>{const t=document.activeElement;if(t&&/^(INPUT|TEXTAREA)$/.test(t.tagName)&&t.type!=='range'||!clip||String(getSelection()))return;e.clipboardData.setData('text/plain','RiDEA PS 圖層');e.preventDefault();});
+  addEventListener('cut',e=>{const t=document.activeElement;if(t&&/^(INPUT|TEXTAREA)$/.test(t.tagName)&&t.type!=='range'||!clip)return;e.clipboardData.setData('text/plain','RiDEA PS 圖層');e.preventDefault();});
   addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||document.querySelector('dialog[open]'))return;const t=document.activeElement;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)&&t.type!=='range'&&t.type!=='checkbox'))return;
     const k=e.key.toLowerCase(),c=(e.shiftKey?'s':'')+(e.altKey?'a':'')+':'+(/^Key/.test(e.code)?e.code.slice(3).toLowerCase():k),run=f=>{e.preventDefault();e.stopImmediatePropagation();try{f();}catch(x){toast(x.message);}},auto=kind=>()=>{raby.run('image.auto',{kind});};
     const M={'s:l':auto('tone'),'sa:l':auto('contrast'),'s:b':auto('color'),'sa:b':()=>quickAdjust('bw',true),
