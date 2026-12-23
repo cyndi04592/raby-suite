@@ -8,17 +8,17 @@
 <meta property="og:title" content="剪輯 PR（類 Premiere）｜RiDEA 芮點">
 <meta property="og:description" content="RiDEA 芮點的剪輯工具（PR），功能類似 Premiere：剪影片、上字幕、配音樂，直接匯出 MP4。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=440" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=440" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=440">
+<link rel="icon" href="shared/icons/suite.png?v=441" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=441" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=441">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pr.css?v=440">
-<link rel="stylesheet" href="shared/theme.css?v=440">
+<link rel="stylesheet" href="pr.css?v=441">
+<link rel="stylesheet" href="shared/theme.css?v=441">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pr.svg?v=440" alt=""><b>剪輯</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pr.svg?v=441" alt=""><b>剪輯</b></a>
     <div id="wsTabs" title="換版面，不會改到專案"></div>
     <button id="bImport">匯入素材</button>
     <button id="bAuto" class="pri" title="把素材庫裡還沒用到的素材自動排上時間軸，加上轉場和動態">一鍵成片</button>
@@ -46,7 +46,7 @@
       <div id="subTools"><button id="subAdd" title="在播放頭的位置加一句">＋加一句</button><button id="subAI">AI 字幕</button><button id="subIn">匯入 SRT</button><button id="subOut">匯出 SRT</button></div>
       <div id="subList"></div></div>
     <div id="binPane">
-    <div class="ptitle"><span>素材庫</span><span id="binCount"></span><button id="bBinView" class="mini" title="切換大縮圖／清單">清單</button><button id="bProxy" class="mini" title="4K、高位元率、120 格的影片，自動做一份小檔給預覽用，播放比較順。匯出仍用原檔">預覽小檔：開</button></div>
+    <div class="ptitle"><span>素材庫</span><span id="binCount"></span><button id="bBinView" class="mini" title="切換大縮圖／清單">清單</button></div>
     <div id="binList"></div>
     </div>
     <div id="binHint" class="hint" style="padding:8px 10px;border-top:1px solid var(--line)">把影片、圖片、音樂拖進來。<br>雙擊素材＝在來源監看打開（標入出點，插入或覆蓋），<br>也可以直接拖到軌道上。</div>
@@ -66,7 +66,6 @@
     <button id="bPlay" class="pri" title="空白鍵" style="min-width:72px">播放</button>
     <button id="bEnd" title="End">⏭</button>
     <span id="tc">00:00.00 / 00:00.00</span>
-    <label id="pqBox" title="預覽畫質越低，播放越順。匯出永遠是完整畫質，不受影響" style="color:var(--mut);white-space:nowrap">預覽 <select id="sPq"><option value="auto">自動（建議）</option><option value="1">完整</option><option value="0.5">一半</option><option value="0.25">四分之一</option></select></label>
     <span class="sep"></span>
     <button id="bSplit" title="Ctrl+K｜在播放頭切開">分割</button>
     <button id="bDel" title="Delete">刪除</button>
@@ -132,19 +131,19 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/canvasfilter.js?v=440"></script>
-<script src="shared/fastexport.js?v=440"></script>
-<script src="shared/gif.js?v=440"></script>
-<script src="shared/ai-connect.js?v=440"></script>
-<script src="shared/nav.js?v=440"></script>
-<script src="shared/autosave.js?v=440"></script>
-<script src="shared/compact.js?v=440"></script>
-<script src="shared/vidfx.js?v=440"></script>
-<script src="shared/motion.js?v=440"></script>
-<script src="shared/bigaudio.js?v=440"></script>
-<script src="shared/vidread.js?v=440"></script>
-<script src="shared/jianying.js?v=440"></script>
-<script src="pr.js?v=440"></script>
-<script src="shared/phone.js?v=440"></script>
+<script src="shared/canvasfilter.js?v=441"></script>
+<script src="shared/fastexport.js?v=441"></script>
+<script src="shared/gif.js?v=441"></script>
+<script src="shared/ai-connect.js?v=441"></script>
+<script src="shared/nav.js?v=441"></script>
+<script src="shared/autosave.js?v=441"></script>
+<script src="shared/compact.js?v=441"></script>
+<script src="shared/vidfx.js?v=441"></script>
+<script src="shared/motion.js?v=441"></script>
+<script src="shared/bigaudio.js?v=441"></script>
+<script src="shared/vidread.js?v=441"></script>
+<script src="shared/jianying.js?v=441"></script>
+<script src="pr.js?v=441"></script>
+<script src="shared/phone.js?v=441"></script>
 </body>
 </html>

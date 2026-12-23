@@ -689,3 +689,8 @@
   - HEIC：`shared/hevc.js` 是自己寫的 HEVC 靜態畫面解碼器（4:0:0／4:2:0／4:2:2／4:4:4、8～12 位元），heic.js 開 Worker 一格一格解，Display P3 會換成 sRGB。跟 ffmpeg 逐點一樣（hv1.mjs；有一個檔是 ffmpeg 自己的檢查碼不對）。不支援：多張疊起來的 iovl、動態序列。沒放進頁面的臨時選檔（`fi.click()`）也會轉。
   - 手機 `shared/phone.js`：寬 820 以下（或手機橫拿）body 加 `ph`，整頁不捲，最下面分頁換面板（`CFG`），`#phMenu` 列出所有選單。新功能的浮動面板會自動拉回畫面裡；新工具要在 CFG 加一筆。`fit()` 手機留白 28。
   - 測試 /mnt/project-files/handoff/tests-v440：prb.mjs（3.5GB 影片）、hd.mjs（檔案代號、4GB 封裝）、au.mjs、psb.mjs（48MP 筆刷）、hv.mjs（復原逐點比；一開始那兩步沒記錄，顯示 ✗ 正常）、hq.mjs＋hq.py（HEIC 跟 pillow-heif 比，pip download pillow-heif 的測試圖）、hp.mjs（六個工具）、mo3.mjs [land]（手機手指操作）、wk40.mjs（Safari 核心）。
+- v441 大檔全自動（RA：代理模式很麻煩、不會用，要一樣的效果但什麼都不用設定。所以介面不可以出現「代理檔、小檔、預覽畫質」這類詞或開關）：
+  - PR：輕的版本切成 4 秒一塊（`pxStep`／`CH`），先做時間軸上用到、離播放頭最近的（`pxNext`／`pxPick`，好幾支影片也會插隊），一段夠用就包成 `m.parts` 先用，不用等整支；全部做完才是 `m.proxy`。`srcOf(m,c)` 要傳片段。`m.parts` 的時間跟原檔一樣，不用換算。原檔不大但播不動的（`pxLag`）、同時疊 3 層以上的也會自動做。素材縮圖下只有一條細進度條。大照片預覽用 `pvImg(m,c)`（長邊 2560）。輸出一律原檔（`exporting`／`origOn`）。
+  - PS：新增畫布長邊超過 5000、照片超過 8192、「影像尺寸」放大到 5000 以上，畫布自動用縮小的尺寸（`lightDoc()`：S.doc.ppi＝工作、outPpi＝輸出、oz＝準確像素）。`outK()`＝匯出要放大幾倍，`dimOf()`＝使用者看到的原尺寸；介面上顯示、輸入的像素一律用 dimOf，不要直接寫 S.doc.w。新的匯出功能要用 `exportOut()`／`psPrint.tile(outK()×倍率)`，合併圖層用 `bakeK()`，不然會輸出成縮小的圖。單張超過 16000 或 1.6 億像素自動改存 PDF。照片 bmp 是原檔像素，直接匯出跟原檔一點不差。
+  - 限制：大圖模式在空白圖層手繪的筆觸是照工作尺寸記的，匯出會放大（照片上仿製、修復是原檔像素，字和形狀重畫，不受影響）；屬性面板的位置、字級、筆刷大小是工作尺寸的數字；AE 的影片圖層還是播原檔。
+  - 測試 /mnt/project-files/handoff/tests-v441：part.mjs、full.mjs exp|two|img（PR）、ps.mjs（PS）。

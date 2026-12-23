@@ -477,7 +477,7 @@ function frame(){
     else if(S.selA){const sp=selPath();c.save();c.translate(S.panX,S.panY);c.scale(S.zoom,S.zoom);c.lineWidth=1/S.zoom;c.strokeStyle='#fff';c.stroke(sp);c.strokeStyle='#000';c.setLineDash([5/S.zoom,5/S.zoom]);c.lineDashOffset=-((performance.now()/60)%10)/S.zoom;c.stroke(sp);c.restore();dirtyView=true;}
     if(drag&&drag.mode==='grad'){const a=toScr(drag.p0),b=toScr(drag.p1);c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();c.fillStyle=S.brush.color;c.beginPath();c.arc(a.x,a.y,5,0,7);c.fill();c.stroke();c.fillStyle=S.brush.color2;c.beginPath();c.arc(b.x,b.y,5,0,7);c.fill();c.stroke();}
     if(mouse&&(S.tool==='brush'||S.tool==='eraser'||S.tool==='qsel'||S.tool==='clone'||S.tool==='heal'||S.tool==='spot')){c.strokeStyle='#fff';c.lineWidth=1;c.beginPath();c.arc(mouse.x,mouse.y,Math.max(1,S.brush.size*S.zoom/2),0,7);c.stroke();c.strokeStyle='#0008';c.beginPath();c.arc(mouse.x,mouse.y,Math.max(1,S.brush.size*S.zoom/2)+1,0,7);c.stroke();}
-    $('#sZoom').textContent=Math.round(S.zoom*100)+'%';$('#sDoc').textContent=`${S.doc.w} × ${S.doc.h} px`;
+    $('#sZoom').textContent=Math.round(S.zoom*100)+'%';$('#sDoc').textContent=dimOf().join(' × ')+' px';$('#sDoc').title=lightMsg();
   }
   requestAnimationFrame(frame);
 }
@@ -513,11 +513,11 @@ function addLayer(l,i){if(!l.name)l.name=({image:'圖片',text:'文字',shape:'�
 /* 新圖層放在「選取的圖層」正上方、同一個群組裡（跟專業軟體一樣）；選的是群組就放在整個群組上面 */
 function addAbove(l){const b=sel();if(!b)return addLayer(l);if(b.type==='group'){l.parent=b.parent||null;return addLayer(l,Math.max(...blockOf(b).map(idxOf))+1);}l.parent=b.parent||null;return addLayer(l,idxOf(b)+1);}
 /* v56：放進來的照片保留原本解析度（以前一律縮到 4096，A7III 6000 像素的照片會變糊）；畫布小的時候最多留到 4096 或畫布兩倍，省記憶體 */
-function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const cap=(S.layers.length||S.doc.user)?Math.min(8192,Math.max(4096,2*Math.max(S.doc.w,S.doc.h))):8192,k=Math.min(1,cap/Math.max(w,h));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);if(srcFile&&cv.width===w&&cv.height===h&&/^image\/(jpeg|png)$/.test(srcFile.type))blobCache.set(cv,srcFile);/* 沒改過的照片存檔時直接存原檔 */
+function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const first=!S.layers.length&&!S.doc.user,cap=first?16000:Math.min(16000,Math.max(4096,2*Math.max(S.doc.w,S.doc.h),...(outK()>1?dimOf():[]))),k=Math.min(1,cap/Math.max(w,h),Math.sqrt(1.6e8/(w*h)));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);if(srcFile&&cv.width===w&&cv.height===h&&/^image\/(jpeg|png)$/.test(srcFile.type))blobCache.set(cv,srcFile);/* 沒改過的照片存檔時直接存原檔 */
   const ph=sel();if(ph&&ph.ph){const sc=Math.max(ph.w/cv.width,ph.h/cv.height),pl=newLayer('image',{bmp:cv,w:cv.width*sc,h:cv.height*sc,x:ph.x,y:ph.y,name:name||'',clip:true});addLayer(pl,idxOf(ph)+1);setTool('move');commit();buildProps();toast('照片已放進框裡，拖曳可以調整位置');return;}
   /* v59：空白文件放第一張照片＝畫布直接變成照片大小（像打開照片來修），不會縮小留白邊 */
-  if(!S.layers.length&&!S.doc.user){S.doc.w=Math.round(cv.width);S.doc.h=Math.round(cv.height);fit();setTimeout(()=>toast(`畫布已改成照片大小 ${S.doc.w}×${S.doc.h}`),50);}
-  const s=Math.min(1,S.doc.w/cv.width,S.doc.h/cv.height);addAbove(newLayer('image',{bmp:cv,w:cv.width*s,h:cv.height*s,name:name||''}));setTool('move');commit();buildProps();}
+  if(first){delete S.doc.ppi;delete S.doc.outPpi;delete S.doc.oz;/* 8192 以內照原尺寸；更大的自動用輕的畫布，照片本身還是原檔像素 */Object.assign(S.doc,Math.max(cv.width,cv.height)>8192?lightDoc(cv.width,cv.height):{w:cv.width,h:cv.height});fit();const t=lightMsg()||`畫布已改成照片大小 ${S.doc.w}×${S.doc.h}`;setTimeout(()=>toast(t),50);}
+  const s=Math.min(1,S.doc.w/cv.width,S.doc.h/cv.height);const nl=newLayer('image',{bmp:cv,w:cv.width*s,h:cv.height*s,name:name||''});if(first&&outK()>1){/* 對齊左上角，匯出才會跟原檔一個像素對一個像素 */const u=1/outK();nl.w=cv.width*u;nl.h=cv.height*u;nl.x=nl.w/2;nl.y=nl.h/2;}addAbove(nl);setTool('move');commit();buildProps();}
 async function decodeFile(f){
   try{return await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){}
   try{return await createImageBitmap(f);}catch(e){}
@@ -559,7 +559,9 @@ function dupLayer(){const l=sel();if(!l)return;const n=cp(l);n.id=uid++;n.name=l
 function delMany(){const ls=selLayers().filter(l=>!l.locked);if(!ls.length)return toast('選到的圖層都鎖住了');ls.forEach(l=>{if(l.type==='group')kidsOf(l).forEach(k=>{k.parent=l.parent||null;});S.layers.splice(idxOf(l),1);cache.delete(l.id);});S.sel=null;S.multi=[];commit();buildProps();if(ls.length>1)toast('已刪除 '+ls.length+' 個圖層（Ctrl+Z 可復原）');}
 function delLayer(){if(selIds().length>1)return delMany();const l=sel();if(!l)return;if(l.type==='group')kidsOf(l).forEach(k=>{k.parent=l.parent||null;});S.layers.splice(idxOf(l),1);cache.delete(l.id);S.sel=null;commit();buildProps();}
 function moveLayer(d){const l=sel();if(!l)return;const i=idxOf(l);let j=i+d;while(j>=0&&j<S.layers.length&&(S.layers[j].parent||null)!==(l.parent||null))j+=d;if(j<0||j>=S.layers.length)return;S.layers.splice(i,1);S.layers.splice(j,0,l);commit();}
-function flattenLayers(list){const cv=mk(S.doc.w,S.doc.h),c=cv.getContext('2d');renderList(c,cv,1,list.filter(l=>!list.some(x=>x.id===l.parent)));return newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h});}
+/* 合併用的倍率：大圖模式照原尺寸合併（最多 1 億像素），匯出才不會糊 */
+function bakeK(){return Math.max(1,Math.min(outK(),Math.sqrt(1e8/(S.doc.w*S.doc.h))));}
+function flattenLayers(list){const k=bakeK(),cv=mk(S.doc.w*k,S.doc.h*k),c=cv.getContext('2d'),oR=RS;if(k>1){RS=Math.min(4,k);c.setTransform(k,0,0,k,0,0);}try{renderList(c,cv,k,list.filter(l=>!list.some(x=>x.id===l.parent)));}finally{RS=oR;}return newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h});}
 function mergeDown(){const l=sel();if(!l)return toast('先選要往下合併的圖層');const i=idxOf(l);if(i<=0)return toast('下方沒有圖層可以合併');if(l.type==='adjust'||l.type==='group'||S.layers[i-1].type==='adjust'||S.layers[i-1].type==='group'||l.parent!==S.layers[i-1].parent)return toast('調整圖層和群組不能直接向下合併；要合成一張圖，請先把它們下面的圖層「點陣化」或用複製再合併');const a=S.layers[i-1],n=flattenLayers([a,l]);n.name=a.name;S.layers.splice(i-1,2,n);S.sel=n.id;commit();buildProps();}
 function rasterize(){const l=sel();if(!l||l.type==='image')return;if(l.type==='adjust'||l.type==='group')return toast('調整圖層和群組沒有像素可以點陣化');const n=flattenLayers([{...l,opacity:1,blend:'source-over'}]);n.name=l.name;n.opacity=l.opacity;n.blend=l.blend;S.layers.splice(idxOf(l),1,n);S.sel=n.id;commit();buildProps();}
 function layerRows(){const out=[],walk=(pid,lv)=>{for(let i=S.layers.length-1;i>=0;i--){const l=S.layers[i];if((l.parent||null)!==pid)continue;out.push([l,lv]);if(l.type==='group'&&l.open)walk(l.id,lv+1);}};walk(null,0);return out;}
@@ -644,7 +646,7 @@ function uiBtn(txt,fn,title){const b=el('button','',txt);b.onclick=fn;if(title)b
 function alignLayer(l,m){if(m==='l')l.x=l.w/2;if(m==='c')l.x=S.doc.w/2;if(m==='r')l.x=S.doc.w-l.w/2;if(m==='t')l.y=l.h/2;if(m==='m')l.y=S.doc.h/2;if(m==='b')l.y=S.doc.h-l.h/2;commit();}
 function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();selSection(P);
   if(!l){P.append(el('h4','','畫布'));
-    P.append(uiRow('尺寸',el('span','',`${S.doc.w} × ${S.doc.h} px`)));
+    P.append(uiRow('尺寸',el('span','',dimOf().join(' × ')+' px')));
     P.append(uiRow('背景',uiColor(null,()=>S.doc.bg,v=>S.doc.bg=v),uiCheck(null,()=>!S.doc.bgOn,v=>S.doc.bgOn=!v,'透明')));
     const b=el('div','btns');b.append(uiBtn('畫布尺寸',()=>openNew(true),'改畫布大小，圖層不縮放'),uiBtn('影像尺寸',()=>openNew('scale'),'整張圖連同圖層一起放大縮小'),uiBtn('改尺寸並重排',relayoutUI,'換成限動、橫幅等尺寸，東西自動重新排好'),uiBtn('旋轉 90°',rotateDoc,'整張順時針轉 90°'),uiBtn('逆轉 90°',()=>{canvasTurn(-90);S._lbl='畫布逆時針旋轉';commit();buildProps();fit();},'整張逆時針轉 90°'),uiBtn('轉 180°',()=>{canvasTurn(180);S._lbl='畫布旋轉 180°';commit();buildProps();},'整張上下顛倒'),uiBtn('左右翻轉',()=>{canvasTurn(0,'h');S._lbl='畫布左右翻轉';commit();buildProps();},'整張畫布鏡像（所有圖層一起）'),uiBtn('上下翻轉',()=>{canvasTurn(0,'v');S._lbl='畫布上下翻轉';commit();buildProps();},'整張畫布上下鏡像'),uiBtn('全選',selAll,'Ctrl+A'));P.append(b);
     const tip=el('p','','沒有選取圖層。點一下圖層，或把圖片拖進畫面。');tip.style.color='var(--mut)';P.append(tip);refreshProps();return;}
@@ -987,7 +989,25 @@ async function deserialize(txt){const d=typeof txt==='string'?JSON.parse(txt):tx
 function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
 function saveProject(){download(new Blob([serialize()],{type:'application/json'}),`raby-ps-${stamp()}.json`);toast('專案已下載');}
-function exportImage(){if($('#eFmt').value.startsWith('pdf')){const k=parseFloat($('#eScale').value);$('#dExp').close();return exportPdf({cmyk:$('#eFmt').value==='pdf-cmyk',scale:k,name:$('#eName').value}).catch(e=>toast(e.message));}const fmt=$('#eFmt').value,k=parseFloat($('#eScale').value),cv=mk(S.doc.w*k,S.doc.h*k);renderDoc(cv,k,fmt==='image/jpeg');
+/* v441 大圖全自動：太大的圖，畫布自動用縮小的尺寸（S.doc.ppi＝工作、S.doc.outPpi＝輸出），使用者看到、輸入、匯出的都是原尺寸。
+   outK()＝匯出要放大幾倍（一般文件是 1）；dimOf()＝原尺寸。照片的 bmp 一直是原檔像素，字和形狀匯出時照原尺寸重畫。 */
+function outK(){const d=S.doc,k=d.outPpi&&d.ppi?d.outPpi/d.ppi:1;return k>1.005?k:1;}
+/* S.doc.oz＝使用者要的準確像素（倍率除不盡時用），畫布尺寸一變就不算數 */
+function dimOf(){const k=outK(),z=S.doc.oz;if(k>1&&z&&z.sw===S.doc.w&&z.sh===S.doc.h)return[z.w,z.h];return[Math.round(S.doc.w*k),Math.round(S.doc.h*k)];}
+const BIGL=5000;
+/* 原尺寸 w×h 要用多大的畫布來做：長邊 5000 以下照原尺寸；以上縮到 4000（超大的取四分之一，最多 8000）*/
+function workOf(w,h){const L=Math.max(w,h);return L<=BIGL?1:Math.min(8000,Math.max(4000,L/4))/L;}
+function lightDoc(w,h,ppi){const k=workOf(w,h),o=Math.max(1,ppi||300);if(k===1)return{w,h};const sw=Math.ceil(w*k-1e-6),sh=Math.ceil(h*k-1e-6);return{w:sw,h:sh,ppi:o*k,outPpi:o,oz:{w,h,sw,sh}};}
+/* 放大 K 倍（以畫布為準）時的輸出像素 */
+function outWH(K){const[w,h]=dimOf(),k=K/outK();return[Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k))];}
+const lightMsg=()=>{const[w,h]=dimOf();return outK()>1?'大圖會自動用輕的畫面讓你操作，匯出時是原尺寸 '+w+'×'+h:'';};
+/* 照原尺寸 × k 畫一張。太大（單邊 16000、1.6 億像素）回傳 null，請改用 PDF */
+function outCanvas(k,white){const K=outK()*k,[W,H]=outWH(K);if(W>16000||H>16000||W*H>1.6e8)return null;return psPrint.tile(K,0,0,W,H,white);}
+async function exportOut(o){o=o||{};const type=o.type||'image/png',k=o.scale||1,cv=outCanvas(k,type==='image/jpeg');if(!cv)return null;let b=await new Promise(r=>cv.toBlob(r,type,o.quality||.92));const w=cv.width,h=cv.height;cv.width=cv.height=1;cache.clear();dirty();if(!b)return null;if(type==='image/jpeg'&&S.doc.outPpi)b=await psSetJpgDpi(b,Math.round(S.doc.outPpi*k));return{blob:b,w,h};}
+function exportImage(){if(outK()>1&&!$('#eFmt').value.startsWith('pdf')){const fmt=$('#eFmt').value,k=parseFloat($('#eScale').value),nm=$('#eName').value||'raby-ps',q=$('#eQ').value/100;$('#dExp').close();toast('正在用原尺寸輸出…');
+    return void setTimeout(async()=>{try{const r=await exportOut({type:fmt,scale:k,quality:q});if(r){download(r.blob,nm+'.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'})[fmt]);toast('已匯出 '+r.w+'×'+r.h);return;}
+      const p=await psPrint.exportPrint({ppi:S.doc.outPpi*k,format:'pdf',quality:q,name:nm});toast('這張太大，單張圖片裝不下，已改存成 PDF（'+p.w+'×'+p.h+'，一樣是原尺寸）');}catch(e){toast(e.message);}},60);}
+  if($('#eFmt').value.startsWith('pdf')){const k=parseFloat($('#eScale').value);$('#dExp').close();return exportPdf({cmyk:$('#eFmt').value==='pdf-cmyk',scale:k,name:$('#eName').value}).catch(e=>toast(e.message));}const fmt=$('#eFmt').value,k=parseFloat($('#eScale').value),cv=mk(S.doc.w*k,S.doc.h*k);renderDoc(cv,k,fmt==='image/jpeg');
   cv.toBlob(b=>{if(!b)return toast('匯出失敗，圖片可能太大');download(b,($('#eName').value||'raby-ps')+'.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'})[fmt]);},fmt,$('#eQ').value/100);$('#dExp').close();}
 /* 自動存檔（IndexedDB） */
 let db=null,saveT=0;
@@ -1138,7 +1158,7 @@ const DESIGN_SYS='你是平面設計師。依使用者需求設計一張廣告�
 async function aiDesign(prompt,W,H){const txt=await callLLM(DESIGN_SYS,`畫布 ${W}×${H} px。需求：${prompt}`),a=txt.indexOf('{'),b=txt.lastIndexOf('}');if(a<0||b<=a)throw new Error('AI 回傳的內容看不懂，請再試一次');
   let sp;try{sp=JSON.parse(txt.slice(a,b+1));}catch(e){throw new Error('AI 回傳的格式有誤，請再試一次');}applySpec({...sp,w:W,h:H},false);toast('做好了。點任何文字或形狀都可以修改');}
 function aiTextRow(P,l){const b=el('div','btns');[['更吸睛','更吸睛、更有記憶點的廣告標語'],['更短','更精簡，字數減少一半左右'],['更口語','更口語、像朋友推薦']].forEach(([n,st])=>{const bt=uiBtn(n,()=>aiRun(bt,async()=>{const out=(await callLLM('你是廣告文案寫手。把使用者給的文字改寫成指定風格，用繁體中文，只輸出改寫後的文字本身，不要引號和說明，行數和原文差不多。',`風格：${st}\n原文：\n${l.text}`,600)).trim();if(!out)throw new Error('沒有收到文字');const t=S.layers.find(x=>x.id===l.id);if(!t)return;t.text=out.slice(0,300);measureText(t);commit();buildProps();}));b.append(bt);});P.append(uiRow('AI 改寫',b));}
-function showWelcome(force){const w=$('#welcome');if(!w)return;const on=force||(!S.layers.length&&!S.noWelcome);if(on){const ws=$('#wSize');ws.options[0].textContent=`目前畫布 ${S.doc.w}×${S.doc.h}`;}w.style.display=on?'grid':'none';}
+function showWelcome(force){const w=$('#welcome');if(!w)return;const on=force||(!S.layers.length&&!S.noWelcome);if(on){const ws=$('#wSize');ws.options[0].textContent=`目前畫布 ${dimOf().join('×')}`;}w.style.display=on?'grid':'none';}
 /* 智慧改尺寸（v42）：每個東西依「在畫面上的相對位置」搬到新畫布，大小照短邊比例縮放；
    滿版的背景（蓋住 9 成以上）改成填滿新畫布；群組整組一起搬；搬完再推回畫面內。不改原本文件。 */
 function relayout(W2,H2,src){const L=src||S.layers,W=S.doc.w,H=S.doc.h,s=Math.min(W2/W,H2/H),cov=Math.max(W2/W,H2/H);
@@ -1184,7 +1204,7 @@ function relayout(W2,H2,src){const L=src||S.layers,W=S.doc.w,H=S.doc.h,s=Math.mi
   return{doc,layers};}
 function relayoutRender(W2,H2){const r=relayout(W2,H2),cv=mk(W2,H2),d0=S.doc,L0=S.layers;
   try{S.doc=r.doc;S.layers=r.layers;renderDoc(cv,1,true);}finally{S.doc=d0;S.layers=L0;}return cv;}
-function relayoutApply(W2,H2){const r=relayout(W2,H2);r.layers.forEach(l=>{if(l.amask){const m=mk(W2,H2);m.getContext('2d').drawImage(l.amask,0,0,W2,H2);l.amask=m;}});S.doc.w=W2;S.doc.h=H2;S.doc.guides=[];S.layers=r.layers;S.selA=null;S._lbl="改尺寸並重新排版";fit();commit();buildProps();dirty();}
+function relayoutApply(W2,H2){const r=relayout(W2,H2);r.layers.forEach(l=>{if(l.amask){const m=mk(W2,H2);m.getContext('2d').drawImage(l.amask,0,0,W2,H2);l.amask=m;}});S.doc.w=W2;S.doc.h=H2;if(outK()>1)S.doc.ppi=S.doc.outPpi;S.doc.guides=[];S.layers=r.layers;S.selA=null;S._lbl="改尺寸並重新排版";fit();commit();buildProps();dirty();}
 const SIZES=[[1080,1080,'正方','IG 貼文'],[1080,1350,'直式','IG 直式貼文'],[1080,1920,'限動','限時動態、短影音封面'],[1200,628,'橫幅','FB 連結、網頁橫幅'],[1920,1080,'寬螢幕','簡報、YouTube 封面'],[2480,3508,'A4','列印海報']];
 async function relayoutUI(){const r=await rabyChoose('改尺寸並重新排版',SIZES.map(([w,h,n,d])=>[w+'x'+h,n+' '+w+'×'+h,d]),{def:'1080x1920'});const v=r&&(r.value||r);if(!v||typeof v!=='string')return;
   const[w,h]=v.split('x').map(Number);relayoutApply(w,h);toast('已改成 '+w+'×'+h+'，東西照原本位置重新排過。不滿意按 Ctrl+Z');}
@@ -1307,7 +1327,7 @@ async function aiCommand(text){const cat=Object.values(CMDS).map(c=>`${c.id}：$
   const r=runBatch(list);if(!r.ok&&!r.fail.length)throw new Error('AI 判斷這件事目前做不到');toast(`AI 完成 ${r.ok} 個動作`+(r.fail.length?`，${r.fail.length} 個沒成功（${r.fail[0]}）`:'')+'。不滿意按復原');}
 (function(){const go=()=>{const t=$('#aiCmd').value.trim();if(!t)return toast('先打你想怎麼改');aiRun($('#aiCmdGo'),async()=>{await aiCommand(t);$('#aiCmd').value='';});};$('#aiCmdGo').onclick=go;$('#aiCmd').addEventListener('keydown',e=>{if(e.key==='Enter')go();});})();
 (function(){$('#bGen').onclick=()=>$('#dGen').showModal();$('#genGo').onclick=()=>{const p=$('#genPrompt').value.trim();if(!p)return toast('請先描述你要的圖');aiRun($('#genGo'),async()=>{await aiGenerate(p,$('#genSize').value);$('#dGen').close();});};})();
-window.RABY_EXPORT=async()=>{if(!S.layers.length){toast('畫布上還沒有東西');return null;}const cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1,false);const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return blob?{blob,name:'raby-ps.png'}:null;};
+window.RABY_EXPORT=async()=>{if(!S.layers.length){toast('畫布上還沒有東西');return null;}const xk=bakeK(),cv=mk(S.doc.w*xk,S.doc.h*xk);renderDoc(cv,xk,false);const blob=await new Promise(r=>cv.toBlob(r,'image/png'));return blob?{blob,name:'raby-ps.png'}:null;};
 window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
 window.raby={run:(id,args)=>{const r=runCmd(id,args);if(r&&typeof r.then==='function')return r;if(r&&typeof r==='object'&&r.nocommit)return r.result;commit();buildProps();return r;},batch:runBatch,commands:CMDS,summary:docSummary};
 
@@ -1315,14 +1335,13 @@ window.raby={run:(id,args)=>{const r=runCmd(id,args);if(r&&typeof r.then==='func
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 let newKeep=false;
 let newBlank=false;
-function openNew(keep){newKeep=keep||false;newBlank=false;$('#nW').value=S.doc.w;$('#nH').value=S.doc.h;$('#nBg').value=S.doc.bg;$('#nTrans').checked=!S.doc.bgOn;$('#dNew h3').textContent=keep==='scale'?'影像尺寸（只看寬度，高度等比例）':keep?'畫布尺寸（保留圖層）':'新增畫布';$('#nOk').textContent=keep?'套用':'建立';$('#dNew').showModal();}
+function openNew(keep){if(keep===true)return psCanvasOps.sizeUI();newKeep=keep||false;newBlank=false;{const[w,h]=dimOf();$('#nW').value=w;$('#nH').value=h;}$('#nBg').value=S.doc.bg;$('#nTrans').checked=!S.doc.bgOn;$('#dNew h3').textContent=keep==='scale'?'影像尺寸（只看寬度，高度等比例）':keep?'畫布尺寸（保留圖層）':'新增畫布';$('#nOk').textContent=keep?'套用':'建立';$('#dNew').showModal();}
 function openApi(){let c={};try{c=JSON.parse(localStorage.getItem('raby_ps_api')||'{}');}catch(e){}$('#aUrl').value=c.url||'';$('#aField').value=c.field||'image';$('#aHName').value=c.hName||'';$('#aHVal').value=c.hVal||'';$('#dApi').showModal();}
 (function initUI(){
   const ps=$('#nPreset');ps.append(new Option('自訂',''));PRESETS.forEach(([n,w,h])=>ps.append(new Option(n,w+'x'+h)));ps.onchange=()=>{if(ps.value){const[w,h]=ps.value.split('x');$('#nW').value=w;$('#nH').value=h;}};
-  $('#nOk').onclick=()=>{const w=clamp(parseInt($('#nW').value)||1080,1,8000),h=clamp(parseInt($('#nH').value)||1080,1,8000);
-    if(newKeep==='scale'){$('#dNew').close();scaleDoc(w/S.doc.w);commit();buildProps();fit();return;}
-    if(newKeep){const dx=(w-S.doc.w)/2,dy=(h-S.doc.h)/2;S.layers.forEach(l=>{l.x+=dx;l.y+=dy;});}else{S.layers=[];S.sel=null;cache.clear();S.noWelcome=newBlank;}
-    S.doc={w,h,bg:$('#nBg').value,bgOn:!$('#nTrans').checked,user:true};$('#dNew').close();commit();buildProps();fit();};
+  $('#nOk').onclick=()=>{const w=clamp(parseInt($('#nW').value)||1080,1,40000),h=clamp(parseInt($('#nH').value)||1080,1,40000);
+    S.layers=[];S.sel=null;cache.clear();S.noWelcome=newBlank;
+    S.doc={...lightDoc(w,h),bg:$('#nBg').value,bgOn:!$('#nTrans').checked,user:true};$('#dNew').close();commit();buildProps();fit();if(outK()>1)toast(lightMsg());};
   $('#aOk').onclick=()=>{localStorage.setItem('raby_ps_api',JSON.stringify({url:$('#aUrl').value.trim(),field:$('#aField').value.trim()||'image',hName:$('#aHName').value.trim(),hVal:$('#aHVal').value}));$('#dApi').close();toast('已儲存');};
   $('#eQ').oninput=()=>$('#eQV').textContent=$('#eQ').value;$('#eOk').onclick=exportImage;
   const tb=$('#tools');TOOLS.forEach(([t,g,tip])=>{const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+(ICON[t]||'')+'</svg><span>'+(LABEL[t]||'')+'</span>';b.setAttribute('aria-label',tip);b.dataset.t=t;b.title=tip;{const mk=/\(([^)]+)\)\s*$/.exec(tip);if(mk){const i=el('i','kb',mk[1]);b.append(i);}}b.onclick=()=>setTool(t);tb.append(b);});
@@ -1361,7 +1380,7 @@ addEventListener('keydown',e=>{
   if(mod&&e.altKey&&!e.shiftKey&&k==='g'){e.preventDefault();const l=sel();if(!l)return toast('請先選一個圖層');l.clip=!l.clip;commit();buildProps();toast(l.clip?'已剪裁到下方圖層':'已取消剪裁');return;}
   if(mod&&e.altKey&&!e.shiftKey&&k==='i'){e.preventDefault();openNew('scale');return;}
   if(mod&&e.altKey&&!e.shiftKey&&k==='c'){e.preventDefault();openNew(true);return;}
-  if(mod&&e.altKey&&e.shiftKey&&k==='e'){e.preventDefault();if(!S.layers.length)return;const cv=mk(S.doc.w,S.doc.h);renderDoc(cv,1,false);const n=newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h,name:'蓋印（合併的複本）'});addAbove(n);commit();buildLayers();buildProps();toast('已把看得到的內容合併成一個新圖層（原圖層保留）');return;}
+  if(mod&&e.altKey&&e.shiftKey&&k==='e'){e.preventDefault();if(!S.layers.length)return;const bk=bakeK(),cv=mk(S.doc.w*bk,S.doc.h*bk);renderDoc(cv,bk,false);const n=newLayer('image',{bmp:cv,w:S.doc.w,h:S.doc.h,name:'蓋印（合併的複本）'});addAbove(n);commit();buildLayers();buildProps();toast('已把看得到的內容合併成一個新圖層（原圖層保留）');return;}
   if(mod&&e.shiftKey&&!e.altKey&&(k===']'||k==='['||k==='}'||k==='{')){e.preventDefault();for(let i=0;i<200;i++){const b=JSON.stringify(S.layers.map(l=>l.id));moveLayer(k===']'||k==='}'?1:-1);if(JSON.stringify(S.layers.map(l=>l.id))===b)break;}commit();buildLayers();return;}
   if(!mod&&e.altKey&&(k===']'||k==='[')){e.preventDefault();const vis=S.layers.filter(l=>!l.parent||true);const i=vis.findIndex(l=>l.id===S.sel);const j=clamp((i<0?vis.length-1:i)+(k===']'?1:-1),0,vis.length-1);if(vis[j])select(vis[j].id);return;}
   if(!mod&&e.shiftKey&&(k===']'||k==='['||k==='{'||k==='}')){const up=k===']'||k==='}';S.brush.hard=clamp(Math.round((S.brush.hard+(up?.25:-.25))*4)/4,0,1);const h=$('#oHard');if(h){h.value=Math.round(S.brush.hard*100);$('#oHardV').textContent=h.value;}toast('筆刷硬度 '+Math.round(S.brush.hard*100)+'%');return;}
@@ -1952,7 +1971,7 @@ reg('select.subject','自動選取主體（照顏色和位置判斷，不是 AI 
 (function(){const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('選取主體',()=>{toast('正在找主體…');setTimeout(()=>{try{selectSubject();}catch(e){toast(e.message);}},30);},'自動選出畫面裡的主要東西（人、商品）。照顏色判斷，不是 AI：背景單純最準');x.classList.add('pri');b.prepend(x);};})();
 
 /* v51：PS 匯出 PDF（整張畫面一張圖，300ppi 決定印出來的大小；可轉印刷四色 CMYK，簡單換算不是 ICC） */
-async function exportPdf(o){o=o||{};if(!window.rabySvgPdf)throw new Error('PDF 元件還在載入，請再按一次');const k=clamp(+o.scale||1,0.25,4),ppi=clamp(+o.ppi||300,72,1200)*k,cv=mk(Math.round(S.doc.w*k),Math.round(S.doc.h*k));renderDoc(cv,k);
+async function exportPdf(o){o=o||{};if(!window.rabySvgPdf)throw new Error('PDF 元件還在載入，請再按一次');const K0=outK();if(K0>1&&!o.cmyk&&!o.noDownload){await psPrint.exportPrint({ppi:Math.round(S.doc.outPpi*(+o.scale||1)),format:'pdf',name:o.name});return;}const k=clamp(+o.scale||1,0.25,4)*K0,ppi=(K0>1?S.doc.ppi:clamp(+o.ppi||300,72,1200))*k;if(S.doc.w*k*S.doc.h*k>1.6e8)throw new Error('印刷四色單張最多 1.6 億像素，請選 0.5x，或改存一般 PDF');const cv=mk(Math.round(S.doc.w*k),Math.round(S.doc.h*k));renderDoc(cv,k);
   const blob=await rabySvgPdf.image(cv,{cmyk:!!o.cmyk,ppi});if(o.noDownload)return blob;download(blob,(o.name||'raby-ps')+'.pdf');
   toast(`PDF 已下載：印出來約 ${blob.mm[0]} × ${blob.mm[1]} mm（${Math.round(ppi/k)}ppi）${o.cmyk?'，印刷四色 CMYK（簡單換算，顏色以印刷廠打樣為準）':''}。整張是一張圖，字不能在 PDF 裡改`);return blob;}
 reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色）, ppi（每英寸像素，預設 300，決定印出來大小）, scale（倍率）, name',a=>exportPdf(a));
@@ -3513,7 +3532,7 @@ var drawCrop;
     const C={x:Math.round(cx-c.w/2),y:Math.round(cy-c.h/2),w:Math.max(1,Math.round(c.w)),h:Math.max(1,Math.round(c.h))};
     S.layers.forEach(l=>{if(l.amask){const m=mk(C.w,C.h);m.getContext('2d').drawImage(l.amask,-C.x,-C.y);l.amask=m;}l.x-=C.x;l.y-=C.y;});
     S.doc={...S.doc,w:C.w,h:C.h,guides:(S.doc.guides||[]).filter(()=>!c.a).map(g=>({...g,p:g.p-(g.o==='v'?C.x:C.y)}))};S.crop=null;
-    let lb=c.a?'裁切並拉正':'裁切';if(S.cropR==='custom'&&(C.w!==custom.w||C.h!==custom.h)){scaleDoc(custom.w/C.w);S.doc={...S.doc,w:custom.w,h:custom.h};lb='裁切成 '+custom.w+'×'+custom.h;}
+    let lb=c.a?'裁切並拉正':'裁切';if(S.cropR==='custom'&&(C.w!==custom.w||C.h!==custom.h)){scaleDoc(custom.w/C.w);S.doc={...S.doc,w:custom.w,h:custom.h};if(outK()>1)S.doc.ppi=S.doc.outPpi;lb='裁切成 '+custom.w+'×'+custom.h;}
     S._lbl=lb;setTool('move');commit();buildProps();fit();};
   reg('crop.apply','裁切（可旋轉拉正、可超出畫布）','x, y, w, h（像素，不給＝整張）, angle（度，正＝順時針轉框）, ratio（"1:1"、"4:5"…只給 ratio 時框照比例置中）',a=>{a=a||{};if(a.ratio){S.cropR=String(a.ratio);}
     if(a.w==null){S.crop=null;initCrop();}else{if(!a.ratio)S.cropR='free';syncBar();}if(a.w!=null)S.crop={x:+a.x||0,y:+a.y||0,w:+a.w,h:+a.h,a:0};if(a.angle!=null)S.crop.a=clamp(+a.angle,-45,45);applyCrop();return{w:S.doc.w,h:S.doc.h};});
@@ -4584,16 +4603,16 @@ var drawCrop;
   reg('canvas.size','改畫布尺寸（可選原本的東西放在哪個位置）','w, h（像素）, relative（true＝在原本上面加減）, anchor（tl t tr l c r bl b br，預設 c 中間）, color（新的地方的底色，不給＝照目前背景）',a=>canvasSize(a||{}));
   function trimUI(){rabyChoose('修整：裁掉四邊的…',[['transparent','透明的地方','去背後留下剛好包住東西的大小'],['topleft','跟左上角一樣的顏色','例如白底的產品圖，把多的白邊裁掉'],['bottomright','跟右下角一樣的顏色','']]).then(m=>{if(!m)return;try{const r=trim({mode:m});if(!r.changed){toast('四邊沒有可以裁的地方');return;}commit();buildProps();fit();toast('已修整成 '+r.w+'×'+r.h);}catch(e){toast(e.message);}});}
   function sizeUI(){const d=el('dialog','csDlg');d.style.cssText='padding:18px;border-radius:14px;min-width:300px';const st=JSON.parse(localStorage.getItem('raby_ps_csz')||'{}');let anc=st.anchor||'c';
-    d.innerHTML='<h3 style="margin:0 0 10px">畫布尺寸</h3><div style="color:var(--mut);font-size:12px;margin-bottom:8px">目前 '+S.doc.w+'×'+S.doc.h+'。圖層大小不變，只改畫布（加大＝四周多出空白，變小＝裁掉）</div>'+
+    d.innerHTML='<h3 style="margin:0 0 10px">畫布尺寸</h3><div style="color:var(--mut);font-size:12px;margin-bottom:8px">目前 '+dimOf().join('×')+'。圖層大小不變，只改畫布（加大＝四周多出空白，變小＝裁掉）</div>'+
       '<label style="display:flex;gap:8px;align-items:center;margin:6px 0">寬 <input id="csW" type="number" style="width:90px"> 高 <input id="csH" type="number" style="width:90px"></label>'+
       '<label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input id="csRel" type="checkbox">在原本的大小上加減（例如寬 200＝左右共多 200）</label><div style="margin:8px 0 4px">原本的東西放在</div><div id="csAnc" style="display:grid;grid-template-columns:repeat(3,34px);gap:4px"></div>'+
       '<div id="csInfo" style="color:var(--mut);font-size:12px;margin-top:8px"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="csNo">取消</button><button id="csOk" class="pri">確定</button></div>';
     document.body.append(d);const W=d.querySelector('#csW'),H=d.querySelector('#csH'),R=d.querySelector('#csRel'),G=d.querySelector('#csAnc'),I=d.querySelector('#csInfo');R.checked=!!st.rel;
-    const setV=()=>{W.value=R.checked?0:S.doc.w;H.value=R.checked?0:S.doc.h;};setV();
-    const info=()=>{const w=R.checked?S.doc.w+(+W.value||0):+W.value,h=R.checked?S.doc.h+(+H.value||0):+H.value;I.textContent='新的大小 '+w+'×'+h+(w<S.doc.w||h<S.doc.h?'（會裁掉一部分）':'');};
+    const[DW,DH]=dimOf(),DK=outK();const setV=()=>{W.value=R.checked?0:DW;H.value=R.checked?0:DH;};setV();
+    const info=()=>{const w=R.checked?DW+(+W.value||0):+W.value,h=R.checked?DH+(+H.value||0):+H.value;I.textContent='新的大小 '+w+'×'+h+(w<DW||h<DH?'（會裁掉一部分）':'');};
     const drawA=()=>{G.textContent='';Object.keys(ANC).forEach(k=>{const b=el('button','',k===anc?'●':'');b.dataset.a=k;b.style.cssText='width:34px;height:34px;padding:0';b.onclick=()=>{anc=k;drawA();};G.append(b);});};drawA();info();
     W.oninput=H.oninput=info;R.onchange=()=>{setV();info();};const close=()=>{d.close();d.remove();};d.querySelector('#csNo').onclick=close;d.addEventListener('cancel',close);
-    d.querySelector('#csOk').onclick=()=>{try{const r=canvasSize({w:W.value,h:H.value,relative:R.checked,anchor:anc});localStorage.setItem('raby_ps_csz',JSON.stringify({anchor:anc,rel:R.checked}));close();commit();buildProps();fit();toast('畫布 '+r.w+'×'+r.h);}catch(e){toast(e.message);}};d.showModal();}
+    d.querySelector('#csOk').onclick=()=>{try{const wk=v=>v===''||DK===1?v:v/DK,r=canvasSize({w:wk(W.value),h:wk(H.value),relative:R.checked,anchor:anc});if(DK>1)S.doc={...S.doc,oz:{w:Math.round(R.checked?DW+(+W.value||0):+W.value||DW),h:Math.round(R.checked?DH+(+H.value||0):+H.value||DH),sw:S.doc.w,sh:S.doc.h}};localStorage.setItem('raby_ps_csz',JSON.stringify({anchor:anc,rel:R.checked}));close();commit();buildProps();fit();toast('畫布 '+dimOf().join('×'));}catch(e){toast(e.message);}};d.showModal();}
   window.psCanvasOps.trimUI=trimUI;window.psCanvasOps.sizeUI=sizeUI;
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);if(sel())return;const P=$('#props'),h=[...P.querySelectorAll('h4')].find(x=>x.textContent==='畫布');if(!h)return;const b=el('div','btns');
     b.append(uiBtn('畫布尺寸…',sizeUI,'Ctrl+Alt+C：改畫布大小，可選原本的東西靠哪邊'),uiBtn('修整…',trimUI,'裁掉四邊透明或同色的地方'),uiBtn('全部顯示',()=>{try{const r=revealAll();if(!r.changed){toast('所有圖層都已經在畫布裡');return;}commit();buildProps();fit();toast('畫布變成 '+r.w+'×'+r.h);}catch(e){toast(e.message);}},'畫布放大到包住所有圖層'));
@@ -4665,23 +4684,23 @@ var drawCrop;
    圖片圖層本身的像素一直留著原本的（縮小再放大不會變糊，跟 Photoshop 不一樣，比較好）；放大超過原圖時只是拉大，不會長出細節（照實講）。 */
 (function(){
   const U={px:'像素',pct:'百分比',cm:'公分',mm:'公釐',in:'英吋'};
-  const ppiOf=()=>S.doc.ppi||72;
+  const ppiOf=()=>outK()>1?S.doc.outPpi:S.doc.ppi||72;
   function toPx(v,u,base,ppi){v=+v;if(!(v>0))return NaN;return u==='px'?v:u==='pct'?base*v/100:u==='in'?v*ppi:u==='cm'?v/2.54*ppi:v/25.4*ppi;}
   function fromPx(px,u,base,ppi){return u==='px'?Math.round(px):u==='pct'?+(px/base*100).toFixed(2):u==='in'?+(px/ppi).toFixed(3):u==='cm'?+(px/ppi*2.54).toFixed(2):+(px/ppi*25.4).toFixed(1);}
-  function apply(a){a=a||{};const W=S.doc.w,H=S.doc.h,ppi0=ppiOf();let ppi=a.ppi!=null?+a.ppi:ppi0;if(!(ppi>=1&&ppi<=2400))throw new Error('解析度要在 1-2400 之間');
+  function apply(a){a=a||{};const K0=outK(),[W,H]=dimOf(),ppi0=ppiOf();const setP=(o,wk)=>{if(wk<.995){S.doc.outPpi=o;S.doc.ppi=o*wk;}else{S.doc.ppi=o;delete S.doc.outPpi;}};let ppi=a.ppi!=null?+a.ppi:ppi0;if(!(ppi>=1&&ppi<=2400))throw new Error('解析度要在 1-2400 之間');
     const re=a.resample!==false;let k=1;
     if(a.long)k=+a.long/Math.max(W,H);else if(a.short)k=+a.short/Math.min(W,H);else if(a.percent)k=+a.percent/100;
     else if(a.width!=null){const u=a.unit||'px';k=toPx(a.width,u,W,ppi)/W;}else if(a.height!=null){const u=a.unit||'px';k=toPx(a.height,u,H,ppi)/H;}
     if(!(k>0)||!isFinite(k))throw new Error('寬高不對');
     if(!re){/* 不重新取樣：像素不變，給的是印出大小時反算解析度 */if(a.width!=null&&a.unit&&!/px|pct/.test(a.unit)){ppi=W/(toPx(a.width,a.unit,W,1));}else if(a.height!=null&&a.unit&&!/px|pct/.test(a.unit)){ppi=H/(toPx(a.height,a.unit,H,1));}
-      ppi=Math.round(ppi*100)/100;if(ppi===ppi0)return{w:W,h:H,ppi,changed:false};S.doc.ppi=ppi;S._lbl='解析度 '+ppi+' ppi';commit();buildProps();return{w:W,h:H,ppi,cm:[+(W/ppi*2.54).toFixed(2),+(H/ppi*2.54).toFixed(2)],changed:true};}
-    const nw=Math.max(1,Math.round(W*k)),nh=Math.max(1,Math.round(H*k));if(Math.max(nw,nh)>8192)throw new Error('最大 8192 像素（現在會變成 '+nw+'×'+nh+'）');
+      ppi=Math.round(ppi*100)/100;if(ppi===ppi0)return{w:W,h:H,ppi,changed:false};if(K0>1)setP(ppi,1/K0);else S.doc.ppi=ppi;S._lbl='解析度 '+ppi+' ppi';commit();buildProps();return{w:W,h:H,ppi,cm:[+(W/ppi*2.54).toFixed(2),+(H/ppi*2.54).toFixed(2)],changed:true};}
+    const nw=Math.max(1,Math.round(W*k)),nh=Math.max(1,Math.round(H*k));if(Math.max(nw,nh)>40000)throw new Error('最大 40000 像素（現在會變成 '+nw+'×'+nh+'）');
     if(nw===W&&nh===H&&ppi===ppi0)return{w:W,h:H,ppi,changed:false};
-    if(nw!==W||nh!==H)scaleDoc(nw/W);S.doc.ppi=ppi;S._lbl='影像尺寸 '+S.doc.w+'×'+S.doc.h;commit();buildProps();if(typeof fit==='function')fit();
+    const wk=workOf(nw,nh);if(nw!==W||nh!==H){const tw=Math.round(nw*wk);if(tw!==S.doc.w)scaleDoc(tw/S.doc.w);}if(nw!==W||nh!==H||K0===1)setP(ppi,Math.max(nw,nh)>BIGL?S.doc.w/nw:1);else setP(ppi,1/K0);if(outK()>1)S.doc.oz={w:nw,h:nh,sw:S.doc.w,sh:S.doc.h};else delete S.doc.oz;S._lbl='影像尺寸 '+nw+'×'+nh;commit();buildProps();if(typeof fit==='function')fit();
     const up=k>1.01&&S.layers.some(l=>l.type==='image'&&l.bmp&&l.bmp.width<l.w*1.01);
-    return{w:S.doc.w,h:S.doc.h,ppi,cm:[+(S.doc.w/ppi*2.54).toFixed(2),+(S.doc.h/ppi*2.54).toFixed(2)],changed:true,upscaled:up};}
+    return{w:nw,h:nh,ppi,cm:[+(nw/ppi*2.54).toFixed(2),+(nh/ppi*2.54).toFixed(2)],changed:true,upscaled:up};}
   function dlg(){let d=document.querySelector('dialog.isDlg');if(d)d.remove();d=el('dialog','isDlg');d.style.cssText='min-width:400px';
-    const W=S.doc.w,H=S.doc.h;let st={w:W,h:H,ppi:ppiOf(),u:'px',re:true};
+    const[W,H]=dimOf();let st={w:W,h:H,ppi:ppiOf(),u:'px',re:true};
     const h3=el('h3','','影像尺寸');const info=el('div','hint');info.id='isInfo';info.style.cssText='margin:4px 0 10px;line-height:1.6';
     const row=(lab,...k)=>{const r=el('div');r.style.cssText='display:flex;gap:8px;align-items:center;margin:6px 0';const l=el('span','',lab);l.style.cssText='width:70px';r.append(l,...k);return r;};
     const iw=el('input');iw.type='number';iw.id='isW';iw.step='any';const ih=el('input');ih.type='number';ih.id='isH';ih.step='any';[iw,ih].forEach(i=>i.style.width='110px');
@@ -4689,7 +4708,7 @@ var drawCrop;
     const rc=el('input');rc.type='checkbox';rc.id='isRe';rc.checked=true;const rl=el('label');rl.style.cssText='display:flex;gap:6px;align-items:center';rl.append(rc,document.createTextNode('重新取樣（像素數會變；不勾＝只改印出來的大小）'));
     const pre=el('select');pre.id='isPre';[['','現成尺寸…'],['l1080','長邊 1080（社群）'],['l2048','長邊 2048（網頁、作品集）'],['l3840','長邊 3840（4K）'],['p50','一半'],['p200','兩倍'],['a4','A4 印刷 300ppi'],['a3','A3 印刷 300ppi'],['r300','只改成 300ppi（像素不變）']].forEach(([v,t])=>pre.append(new Option(t,v)));
     const show=()=>{const u=st.u;iw.value=fromPx(st.w,u,W,st.ppi);ih.value=fromPx(st.h,u,H,st.ppi);ip.value=st.ppi;const mb=(st.w*st.h*4/1048576).toFixed(1);
-      info.innerHTML='';const t=`現在 ${W}×${H} 像素、${ppiOf()} ppi → 變成 <b>${st.w}×${st.h}</b> 像素、${st.ppi} ppi<br>印出來約 ${(st.w/st.ppi*2.54).toFixed(1)} × ${(st.h/st.ppi*2.54).toFixed(1)} 公分（每層約 ${mb} MB）`+(st.w>W*1.01?'<br><span style="color:#f5b041">放大：只是拉大，不會長出原本沒有的細節</span>':'')+(Math.max(st.w,st.h)>8192?'<br><span style="color:#f55">超過 8192 像素</span>':'');info.innerHTML=t;};
+      info.innerHTML='';const t=`現在 ${W}×${H} 像素、${ppiOf()} ppi → 變成 <b>${st.w}×${st.h}</b> 像素、${st.ppi} ppi<br>印出來約 ${(st.w/st.ppi*2.54).toFixed(1)} × ${(st.h/st.ppi*2.54).toFixed(1)} 公分（每層約 ${mb} MB）`+(st.w>W*1.01?'<br><span style="color:#f5b041">放大：只是拉大，不會長出原本沒有的細節</span>':'')+(Math.max(st.w,st.h)>40000?'<br><span style="color:#f55">超過 40000 像素</span>':'');info.innerHTML=t;};
     const setW=px=>{if(!(px>0))return;st.w=Math.round(px);st.h=Math.round(px*H/W);};const setH=px=>{if(!(px>0))return;st.h=Math.round(px);st.w=Math.round(px*W/H);};
     iw.oninput=()=>{const px=toPx(iw.value,st.u,W,st.ppi);if(st.re)setW(px);else if(!/px|pct/.test(st.u)){st.ppi=+(W/toPx(iw.value,st.u,W,1)).toFixed(2);}show();iw.focus();};
     ih.oninput=()=>{const px=toPx(ih.value,st.u,H,st.ppi);if(st.re)setH(px);else if(!/px|pct/.test(st.u)){st.ppi=+(H/toPx(ih.value,st.u,H,1)).toFixed(2);}show();ih.focus();};
@@ -5186,7 +5205,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   function setOf(l){const s=new Set([l.id]);if(l.type==='group')descOf(l).forEach(x=>s.add(x.id));
     const i=S.layers.indexOf(l);for(let j=i+1;j<S.layers.length&&S.layers[j].clip&&S.layers[j].parent===l.parent;j++)s.add(S.layers[j].id);
     let p=l.parent,n=0;while(p&&n++<20){s.add(p);const g=S.layers.find(x=>x.id===p);p=g&&g.parent;}return s;}
-  function render(l,k,fmt){const keep=S.layers.map(x=>[x,x.visible]),ob=S.doc.bgOn,set=setOf(l);
+  function render(l,k,fmt){k*=outK();const keep=S.layers.map(x=>[x,x.visible]),ob=S.doc.bgOn,set=setOf(l);
     const W=Math.max(1,Math.round(S.doc.w*k)),H=Math.max(1,Math.round(S.doc.h*k));if(W*H>8e7)throw new Error('太大了（'+W+'×'+H+'），請用小一點的倍數');
     const cv=mk(W,H);try{S.layers.forEach(x=>{if(!set.has(x.id))x.visible=false;else if(x.id===l.id||x.type==='group')x.visible=true;});S.doc.bgOn=false;renderDoc(cv,k);}
     finally{keep.forEach(([x,v])=>x.visible=v);S.doc.bgOn=ob;}return cv;}
@@ -5202,7 +5221,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     for(const l of ls){let base=pre+String(l.name||'圖層').replace(/[\\/:*?"<>|]/g,'_').slice(0,80);
       if(used[base]){used[base]++;base+='-'+used[base];}else used[base]=1;
       for(const k of scales){const cv=render(l,k,fmt);let r={x:0,y:0,w:cv.width,h:cv.height};
-        if(trim){const b=bbox(cv);if(!b){skipped.push(l.name);break;}const p=Math.round(pad*k);r={x:b.x-p,y:b.y-p,w:b.w+p*2,h:b.h+p*2};}
+        if(trim){const b=bbox(cv);if(!b){skipped.push(l.name);break;}const p=Math.round(pad*k*outK());r={x:b.x-p,y:b.y-p,w:b.w+p*2,h:b.h+p*2};}
         const out=mk(r.w,r.h),x=out.getContext('2d');if(fmt==='jpg'){x.fillStyle=o.bg||'#ffffff';x.fillRect(0,0,r.w,r.h);}x.drawImage(cv,-r.x,-r.y);
         const q=Math.max(.3,Math.min(1,(o.quality||92)/100)),blob=await new Promise(res=>out.toBlob(res,MIME[fmt],q));
         files.push({name:base+(scales.length>1||k!==1?'@'+(Math.round(k*100)/100)+'x':'')+'.'+fmt,blob,w:r.w,h:r.h,layer:l.id});}}
@@ -5403,7 +5422,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     return{w:W,h:H,workPpi:S.doc.ppi,outPpi:ppi,outW:Math.round(w/25.4*ppi),outH:Math.round(h/25.4*ppi)};}
   function setPrint(a){let ppi=docPpi();if(a.wmm||a.hmm){const wm=+a.wmm||(+a.hmm*S.doc.w/S.doc.h);if(!(wm>=10&&wm<=20000))throw new Error('寬高要在 1～2000 公分之間');ppi=S.doc.w/(wm/25.4);}
     const o=a.ppi!=null?Math.round(+a.ppi):outPpi();if(!(o>=50&&o<=600))throw new Error('輸出 ppi 要在 50～600 之間');S.doc={...S.doc,ppi:Math.round(ppi*1000)/1000,outPpi:o};S._lbl='設定印刷尺寸';commit();buildProps();return info(o);}
-  function info(o){o=o||outPpi();const k=o/docPpi(),W=Math.round(S.doc.w*k),H=Math.round(S.doc.h*k);return{wmm:Math.round(mmOf(S.doc.w)*10)/10,hmm:Math.round(mmOf(S.doc.h)*10)/10,workPpi:Math.round(docPpi()*10)/10,outPpi:o,outW:W,outH:H,scale:Math.round(k*1000)/1000,mp:Math.round(W*H/1e5)/10};}
+  function info(o){o=o||outPpi();const k=o/docPpi(),[W,H]=outWH(k);return{wmm:Math.round(mmOf(S.doc.w)*10)/10,hmm:Math.round(mmOf(S.doc.h)*10)/10,workPpi:Math.round(docPpi()*10)/10,outPpi:o,outW:W,outH:H,scale:Math.round(k*1000)/1000,mp:Math.round(W*H/1e5)/10};}
   /* 照片放在畫面上、印出來的解析度 */
   function photoCheck(o){o=o||outPpi();const out=[];const vis=l=>l.visible!==false&&!(typeof hiddenByGroup==='function'&&hiddenByGroup(l));
     for(const l of S.layers){if(l.type!=='image'||!l.bmp||!vis(l))continue;const inch=Math.max(1e-6,l.w/docPpi()),eff=l.bmp.width/inch;out.push({layer:l.id,name:l.name,ppi:Math.round(eff),ok:eff>=o*.75,low:eff<o*.5});}
@@ -5413,7 +5432,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     try{renderDoc0(cv,k,white);}finally{RS=old;}
     if(white){const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='destination-over';c.fillStyle='#ffffff';c.fillRect(0,0,tw,th);c.globalCompositeOperation='source-over';}return cv;}
   const blobOf=(cv,type,q)=>new Promise(r=>cv.toBlob(r,type,q));
-  async function pdfOf(o,prog){const k=o.ppi/docPpi(),W=Math.round(S.doc.w*k),H=Math.round(S.doc.h*k),T=4096,pw=W/o.ppi*72,ph=H/o.ppi*72;
+  async function pdfOf(o,prog){const k=o.ppi/docPpi(),[W,H]=outWH(k),T=4096,pw=W/o.ppi*72,ph=H/o.ppi*72;
     const enc=new TextEncoder(),parts=[],offs=[];let len=0;const push=b=>{const u=typeof b==='string'?enc.encode(b):b;parts.push(u);len+=u.length;};
     push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');const obj=(n,body,bin)=>{offs[n]=len;push(n+' 0 obj\n');push(body);if(bin){push(bin);push('\nendstream');}push('\nendobj\n');};
     const tiles=[];for(let ty=0;ty<H;ty+=T)for(let tx=0;tx<W;tx+=T)tiles.push([tx,ty,Math.min(T,W-tx),Math.min(T,H-ty)]);
@@ -5425,8 +5444,8 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
     const xr=len;let s='xref\n0 '+n+'\n0000000000 65535 f \n';for(let i=1;i<n;i++)s+=String(offs[i]).padStart(10,'0')+' 00000 n \n';push(s+`trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`);
     const out=new Uint8Array(len);let p=0;for(const u of parts){out.set(u,p);p+=u.length;}const blob=new Blob([out],{type:'application/pdf'});blob.tiles=tiles.length;blob.W=W;blob.H=H;return blob;}
-  async function exportPrint(a){a=a||{};const ppi=Math.round(+(a.ppi||outPpi()));if(!(ppi>=50&&ppi<=600))throw new Error('ppi 要在 50～600 之間');if(!S.layers.length&&!S.doc.bgOn)throw new Error('畫布上還沒有東西');
-    const fmt=a.format||'pdf',k=ppi/docPpi(),W=Math.round(S.doc.w*k),H=Math.round(S.doc.h*k),name=(a.name||($('#eName')&&$('#eName').value)||'raby-ps')+'-印刷'+ppi+'ppi';
+  async function exportPrint(a){a=a||{};const ppi=Math.round(+(a.ppi||outPpi()));if(!(ppi>=30&&ppi<=1200))throw new Error('ppi 要在 30～1200 之間');if(!S.layers.length&&!S.doc.bgOn)throw new Error('畫布上還沒有東西');
+    const fmt=a.format||'pdf',k=ppi/docPpi(),[W,H]=outWH(k),name=(a.name||($('#eName')&&$('#eName').value)||'raby-ps')+'-印刷'+ppi+'ppi';
     if(W*H>2.2e9)throw new Error('輸出 '+W+'×'+H+' 太大了（超過 22 億像素），請降低 ppi');let blob,ext;
     if(fmt==='pdf'){blob=await pdfOf({ppi,quality:a.quality},a.onProgress);ext='pdf';}
     else{if(W>16000||H>16000||W*H>1.6e8)throw new Error('輸出 '+W+'×'+H+' 超過單張圖片的上限（16000 像素），請改用 PDF');const type=fmt==='png'?'image/png':'image/jpeg';
@@ -5436,7 +5455,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     window.__psPrintLast=blob;if(!a.noDownload)download(blob,name+'.'+ext);return r;}
   /* JPG 寫上 dpi（JFIF 密度），印刷廠打開才是對的尺寸 */
   window.psSetJpgDpi=async(blob,ppi)=>{const b=new Uint8Array(await blob.arrayBuffer());if(b[0]===0xFF&&b[1]===0xD8&&b[2]===0xFF&&b[3]===0xE0&&b[6]===0x4A&&b[7]===0x46){b[13]=1;b[14]=ppi>>8;b[15]=ppi&255;b[16]=ppi>>8;b[17]=ppi&255;}return new Blob([b],{type:'image/jpeg'});};
-  window.psPrint={newPrintDoc,workLong,setPrint,info,photoCheck,exportPrint,SIZES};
+  window.psPrint={tile,newPrintDoc,workLong,setPrint,info,photoCheck,exportPrint,SIZES};
   reg('doc.newPrint','新增印刷尺寸的畫布（照成品公分設定，工作時用輕量解析度，輸出時才放大）','wmm、hmm（公釐）或 size（現成名稱開頭，例如 A1、展場背板）、ppi（輸出，預設 150）、work（工作長邊像素，不給＝自動）、bg、transparent',
     a=>{a=a||{};if(a.size){const s=SIZES.find(x=>x[0].startsWith(a.size));if(!s)throw new Error('找不到尺寸：'+a.size);a.wmm=a.landscape?Math.max(s[1],s[2]):s[1];a.hmm=a.landscape?Math.min(s[1],s[2]):s[2];}return{nocommit:true,result:newPrintDoc(a)};});
   reg('doc.printSize','設定這張畫布印出來多大、輸出幾 ppi（像素不變）','wmm 或 hmm（公釐）、ppi（輸出）',a=>({nocommit:true,result:setPrint(a||{})}));
@@ -5832,4 +5851,10 @@ function psOptBar(C,opt,USE){
   const _t=setTool;setTool=function(){const r=_t.apply(this,arguments);later();return r;};
   const _s=select;select=function(){const r=_s.apply(this,arguments);later();return r;};
   window.psLite={raw,total:()=>total(curSet()),pass,spare:()=>spare,stat:()=>{let k=0,n=0;for(const h of hist)for(const l of h.layers){const v=raw(l,'bmp');if(v&&!v.cv){k++;n+=v.link.n;}}return{steps:hist.length,real:total(curSet()),packed:k,bytes:n};},busy:()=>run};
+})();
+
+/* ===== v441 大圖全自動（規則在 exportImage 上面的 outK／lightDoc）：匯出視窗的倍率直接寫出像素；「印刷尺寸」不用先選，畫布多大都一樣操作 ===== */
+(function(){const d=$('#dExp'),sc=$('#eScale');if(!d||!sc)return;new MutationObserver(()=>{if(!d.open)return;const[w,h]=dimOf();for(const o of sc.options){const k=+o.value;o.textContent=(k===1?'原尺寸':k+' 倍')+'（'+Math.round(w*k)+' × '+Math.round(h*k)+'）';o.hidden=o.disabled=k>1&&Math.max(w,h)*k>16000;}if(sc.selectedOptions[0].disabled)sc.value='1';}).observe(d,{attributes:true,attributeFilter:['open']});
+  reg('export.image','匯出圖片（大圖自動用原尺寸）','format（png／jpg／webp）, scale（倍率，預設 1＝原尺寸）, quality（0-1）, name, noDownload',async a=>{a=a||{};const f=({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'})[a.format||'png'];if(!f)throw new Error('format 要 png、jpg 或 webp');const r=await exportOut({type:f,scale:+a.scale||1,quality:a.quality});if(!r)throw new Error('太大了，單張圖片裝不下，請用 export.print 存成 PDF');window.__psOutLast=r.blob;if(!a.noDownload)download(r.blob,(a.name||'raby-ps')+'.'+(a.format||'png'));return{nocommit:true,result:{w:r.w,h:r.h,bytes:r.blob.size}};});
+  reg('doc.new','新增畫布（像素；太大自動用輕的畫布做，匯出是原尺寸）','w, h, bg, transparent',a=>{const w=Math.round(+a.w),h=Math.round(+a.h);if(!(w>0&&h>0&&w<=40000&&h<=40000))throw new Error('寬高要 1～40000');S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();S.noWelcome=true;S.doc={...lightDoc(w,h),bg:a.bg||'#ffffff',bgOn:!a.transparent,user:true};S._lbl='新增畫布';fit();return{w,h,workW:S.doc.w,workH:S.doc.h};});
 })();
