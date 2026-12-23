@@ -663,3 +663,10 @@
   - 多層播放：`draw()` 有一層還沒跟上時只等 0.12 秒，那層先用跳之前留的 `e._snap`（以前整個預覽停住）；自動畫質跟不上會再降（`PK`，停下來回到完整）；同時疊 4 層以上的 1080p 影片也自動做預覽小檔（`prCrowd`）。
   - 修好：時間軸有巢狀時匯出會被說缺素材；AE 匯出單張或 PNG 序列後，影片圖層的預覽不會再播。
   - 測試 /mnt/project-files/handoff/tests-v437：vr.mjs（跟真的 video 逐格比）、ex.mjs／ex2.mjs（新舊匯出比）、st.mjs（防手震誤差）、an.mjs、pl.mjs（播放格數）、px.mjs（小檔）、aex.mjs（AE）、wk37.mjs（Safari 核心）。素材用 mk.sh 產生。
+- v438 PR 送到剪映專業版（單向；剪映 6 版以後自己存的專案有加密，讀不回來）：
+  - `shared/jianying.js`：`rabyJY.build(時間軸描述)` → draft_content／draft_meta_info 兩個 JSON（格式沒有官方文件，欄位和特效編號參考 pyJianYingDraft，剪映改版可能失效）；`rabyJY.mov(frames,w,h,fps)` 把 PNG 包成透明背景 MOV。素材路徑用 `HOLD` 佔位字串，剪映會換成草稿自己的資料夾。ZIP 的檔案直接放在最外層（「解壓縮全部」會自己建一層資料夾，多包一層剪映就找不到）。
+  - pr.js「v438」區塊（`window.prJianying`，在 v437 前面）：`measure()` 用假畫布跑真的 `renderClip`，記下每格圖片畫在哪，再精簡成剪映關鍵影格，所以新的位置類動態不用改這裡；會改變畫面的新調色／特效要加進 `looks()`，新的「程式畫的片段」（透明小圖那一招）要加進 `graphic()`。調色特效 `bakeV/bakeI`、聲音效果 `bakeA` 先算成檔案，圖卡動畫 `bakeG`。帶不過去的一定寫進 notes。
+  - 算的時候 P.clips 會暫時換掉，原本那條放在 `realClips`（serialize 看它，自動存檔才不會存到半套）；新功能要暫時換 P.clips 也要這樣做。
+  - `rabyZip` 改成不把檔案整份讀進記憶體，總共 4GB 以內。指令 `project.exportJianying`。按鈕 `#bJy`（檔案 → 匯出 → 剪映專業版草稿）。
+  - 限制照實講：沒有在真的剪映開過；字幕字級是估的（1080 短邊 10 像素＝1 級，對話框可調倍率）；字型變剪映預設；轉場換成最像的；巢狀攤平；調整圖層、自畫遮罩、逐字變色、標記不帶。
+  - 測試 /mnt/project-files/handoff/tests-v438：jy.mjs＋jyr.py（照剪映規則重畫草稿跟我們的畫面比）、jyui.mjs（真的操作）、jyn.mjs（少見組合）、wkjy.mjs（Safari 核心）。
