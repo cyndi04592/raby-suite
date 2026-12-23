@@ -177,9 +177,9 @@ function lzwDec(d,early){let o=new Uint8Array(Math.max(1024,d.length*4)),ol=0,po
     if(code===256){reset();continue;}if(code===257)break;let e;if(code<dict.length&&dict[code])e=dict[code];else if(prev){e=new Uint8Array(prev.length+1);e.set(prev);e[prev.length]=prev[0];}else break;
     put(e);if(prev){const n=new Uint8Array(prev.length+1);n.set(prev);n[prev.length]=e[0];dict.push(n);}prev=e;if(dict.length+early>=(1<<cw)&&cw<12)cw++;}
   return o.slice(0,ol);}
-function a85Dec(d){const out=[];let g=[];for(let i=0;i<d.length;i++){const c=d[i];if(c===126)break;if(c===122&&!g.length){out.push(0,0,0,0);continue;}if(c<33||c>117)continue;g.push(c-33);
-    if(g.length===5){let v=0;for(const x of g)v=v*85+x;out.push(v>>>24,(v>>>16)&255,(v>>>8)&255,v&255);g=[];}}
-  if(g.length>1){const n=g.length;while(g.length<5)g.push(84);let v=0;for(const x of g)v=v*85+x;[v>>>24,(v>>>16)&255,(v>>>8)&255,v&255].slice(0,n-1).forEach(x=>out.push(x));}return new Uint8Array(out);}
+function a85Dec(d){let out=new Uint8Array(Math.ceil(d.length*4/5)+16),p=0,v=0,n=0;for(let i=0;i<d.length;i++){const c=d[i];if(c===126)break;if(c===122&&!n){if(p+4>out.length){const o=new Uint8Array(out.length*2+16);o.set(out);out=o;}p+=4;continue;}if(c<33||c>117)continue;v=v*85+c-33;
+    if(++n===5){if(p+4>out.length){const o=new Uint8Array(out.length*2+16);o.set(out);out=o;}out[p]=v>>>24;out[p+1]=v>>>16;out[p+2]=v>>>8;out[p+3]=v;p+=4;v=n=0;}}
+  if(n>1){const k=n-1;for(;n<5;n++)v=v*85+84;const g=[v>>>24,v>>>16,v>>>8,v];if(p+4>out.length){const o=new Uint8Array(p+4);o.set(out.subarray(0,p));out=o;}for(let i=0;i<k;i++)out[p++]=g[i];}return out.slice(0,p);}
 function ahxDec(d){const h=[];for(const c of d){if(c===62)break;const v=c>=48&&c<=57?c-48:c>=65&&c<=70?c-55:c>=97&&c<=102?c-87:-1;if(v>=0)h.push(v);}if(h.length&1)h.push(0);const o=new Uint8Array(h.length>>1);for(let i=0;i<o.length;i++)o[i]=h[2*i]*16+h[2*i+1];return o;}
 function rlDec(d){const out=[];for(let i=0;i<d.length;){const n=d[i++];if(n===128)break;if(n<128){for(let k=0;k<=n&&i<d.length;k++)out.push(d[i++]);}else{const v=d[i++];for(let k=0;k<257-n;k++)out.push(v);}}return new Uint8Array(out);}
 async function decodeFull(o,dict){dict=dict||o.dict;let f=dict.get('Filter');if(f instanceof Ref)f=null;const fs=f?(Array.isArray(f)?f:[f]):[],pm0=dict.get('DecodeParms')||dict.get('DP'),ps=Array.isArray(pm0)?pm0:[pm0];let d=o.data;
@@ -1397,7 +1397,8 @@ async function pdfToWord(o){o=o||{};const idx=pagesOf(o.pages||'all'),nm=($('#ou
       gx.fillStyle=`rgb(${bgc})`;for(const l of TL){if(!l.inv)continue;const a=mapp(r.base,l.x,l.y),b=mapp(r.base,l.x+l.len*l.cos,l.y+l.len*l.sin),sz=l.size*SC;gx.fillRect(Math.min(a[0],b[0])-sz*.2,a[1]-sz*1.05,Math.abs(b[0]-a[0])+sz*.4,sz*1.45);}}
     const px=gc.getContext('2d').getImageData(0,0,gw,gh).data;
     const CS=6,cw_=Math.ceil(gw/CS),ch_=Math.ceil(gh/CS),cell=new Uint8Array(cw_*ch_);
-    for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){const i=(y*gw+x)*4;if(Math.abs(px[i]-bgc[0])>tol||Math.abs(px[i+1]-bgc[1])>tol||Math.abs(px[i+2]-bgc[2])>tol)cell[((y/CS)|0)*cw_+((x/CS)|0)]=1;}
+    const p32=new Uint32Array(px.buffer),wt=bgc[0]===255&&bgc[1]===255&&bgc[2]===255;/* 白紙：全白的點直接跳過 */
+    for(let y=0;y<gh;y++)for(let x=0,q=y*gw;x<gw;x++,q++){if(wt&&p32[q]===0xffffffff)continue;const i=q*4;if(Math.abs(px[i]-bgc[0])>tol||Math.abs(px[i+1]-bgc[1])>tol||Math.abs(px[i+2]-bgc[2])>tol)cell[((y/CS)|0)*cw_+((x/CS)|0)]=1;}
     const lab=new Int32Array(cw_*ch_).fill(-1),D=2,boxes=[];
     for(let s=0;s<cell.length;s++){if(!cell[s]||lab[s]>=0)continue;const bx={id:boxes.length,x0:1e9,y0:1e9,x1:-1,y1:-1,n:0},st=[s];lab[s]=boxes.length;
       while(st.length){const c=st.pop(),cx=c%cw_,cy=(c/cw_)|0;bx.n++;if(cx<bx.x0)bx.x0=cx;if(cx>bx.x1)bx.x1=cx;if(cy<bx.y0)bx.y0=cy;if(cy>bx.y1)bx.y1=cy;
@@ -2385,8 +2386,9 @@ reg('link.list','列出加的連結','',()=>{const out=[];A.items.forEach((it,i)
    - 圖片：RGB（含 ICC、Indexed 的 RGB 色表）解碼後轉 CMYK 用 Flate 存（JPG 照片會變大）；JPX／CCITT／JBIG2、行內小圖不動（寫進 notes）。
    - 漸層：ColorSpace RGB 的 Type 2／3 函數 C0/C1 轉成 4 色；取樣函數的漸層保留 RGB（notes）。頁面透明群組 /CS 改 DeviceCMYK。
    換算跟 rabyColor.cmyk 一樣是簡單公式（不是 ICC 色彩管理），正式印刷以印刷廠打樣為準。 */
+const CKT=new Uint8Array(65536);for(let m=1;m<256;m++)for(let d=0;d<=m;d++)CKT[m*256+d]=Math.round(d/m*255);
 const cmyk1=(r,g,b)=>{const k=1-Math.max(r,g,b);if(k>=.9999)return[0,0,0,1];return[(1-r-k)/(1-k),(1-g-k)/(1-k),(1-b-k)/(1-k),k];};
-async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(),'cmyk'),notes=new Set(),done=new Map(),st={ops:0,img:0,sh:0};
+async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(),'cmyk'),notes=new Set(),done=new Map(),jobs=new Set(),st={ops:0,img:0,sh:0};
   const R=x=>doc.res(x),isRGBcs=async(v,res)=>{try{v=R(v);if(v instanceof Name&&/^(DeviceRGB|RGB|CalRGB)$/.test(v.s))return true;if(v instanceof Name){const d=res instanceof Map?R(res.get('ColorSpace')):null;if(d instanceof Map&&d.has(v.s))return isRGBcs(d.get(v.s),null);return false;}
       if(Array.isArray(v)){const t=R(v[0]);if(t instanceof Name&&t.s==='CalRGB')return true;if(t instanceof Name&&t.s==='ICCBased'){const s=R(v[1]);return s instanceof Stream&&nnum(R(s.dict.get('N')),3)===3;}}}catch(e){}return false;};
   const f3=v=>String(+(+v).toFixed(4));
@@ -2425,10 +2427,11 @@ async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(
       if(!await isRGBcs(cs,null))continue;const w=nnum(R(d.get('Width')),0),h=nnum(R(d.get('Height')),0);if(!(w>0&&h>0)||w*h>4e7)continue;
       try{const nd0=new Map(d);nd0.delete('SMask');nd0.delete('Mask');const im=await decodeImage({doc,notes:new Set()},new Stream(nd0,v.data),new Map(),null);if(!im||im.mask)continue;
         const c=mkCanvas(w,h),x=c.getContext('2d');x.drawImage(im.img,0,0,w,h);const px=x.getImageData(0,0,w,h).data,out=new Uint8Array(w*h*4);
-        for(let i=0,j=0;i<px.length;i+=4,j+=4){const r=px[i]/255,g=px[i+1]/255,b=px[i+2]/255,k=1-Math.max(r,g,b);if(k>=.9999){out[j+3]=255;continue;}const ik=1/(1-k);out[j]=Math.round((1-r-k)*ik*255);out[j+1]=Math.round((1-g-k)*ik*255);out[j+2]=Math.round((1-b-k)*ik*255);out[j+3]=Math.round(k*255);}
-        const nd=new Map(d);for(const k of['Filter','DecodeParms','DP','Decode','Length','Intent'])nd.delete(k);nd.set('ColorSpace',new Name('DeviceCMYK'));nd.set('BitsPerComponent',8);nd.set('Filter',new Name('FlateDecode'));done.set(n,new Stream(nd,await deflate(out)));st.img++;}catch(er){notes.add('有些圖片轉不了，保留 RGB');}continue;}
+        for(let i=0;i<px.length;i+=4){const r=px[i],g=px[i+1],b=px[i+2],m=r>g?(r>b?r:b):(g>b?g:b),o=m*256+m;/* 青＝(最大−紅)÷最大…先算成對照表 */out[i]=CKT[o-r];out[i+1]=CKT[o-g];out[i+2]=CKT[o-b];out[i+3]=255-m;}
+        const nd=new Map(d);for(const k of['Filter','DecodeParms','DP','Decode','Length','Intent'])nd.delete(k);nd.set('ColorSpace',new Name('DeviceCMYK'));nd.set('BitsPerComponent',8);nd.set('Filter',new Name('FlateDecode'));/* 壓縮很花時間，在背景同時壓 3 張 */done.set(n,null);const job=deflate(out).then(z=>{done.set(n,new Stream(nd,z));st.img++;},()=>{done.delete(n);notes.add('有些圖片轉不了，保留 RGB');}).then(()=>jobs.delete(job));jobs.add(job);if(jobs.size>=3)await Promise.race(jobs);}catch(er){notes.add('有些圖片轉不了，保留 RGB');}continue;}
     if(!done.has(n)&&v instanceof Map){const y=await walkSh(v);if(y!==v)done.set(n,y);}
     else if(!done.has(n)&&v instanceof Stream&&v.dict.has('ShadingType')){const y=await convShading(v.dict);if(y)done.set(n,new Stream(y,v.data));}}
+  await Promise.all(jobs);
   /* 寫出 */const W=new Writer();let max=0;for(const[n]of doc.x)max=Math.max(max,n);while(W.objs.length<=max)W.alloc();
   for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v=done.has(n)&&done.get(n)?done.get(n):doc.get(n);if(v==null)continue;if(v instanceof Stream&&/^(XRef|ObjStm)$/.test((R(v.dict.get('Type'))||{}).s||''))continue;const out=[];ser(v,out,r=>r.n+' 0 R');W.set(n,out);}
   const root=doc.trailer.get('Root'),inf=doc.trailer.get('Info');const info=inf instanceof Ref?inf.n:W.add(['<< /Producer (Raby PDF) >>']);const b2=W.build(root.n,info);b2.cmykStats=st;b2.cmykNotes=[...notes];return b2;}
@@ -3520,11 +3523,12 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
    限制：表格裡的空格不做（要自己拖）；掃描檔（圖片）也能找線，但名字會是「文字1」這種（沒有字可以讀）；虛線底線、點點線（……）找不到。 */
 (function(){
   async function detect(it){const v=viewSize(it),k=2;const r=await renderItem(it,k,true);const cv=r.canvas,W=cv.width,H=cv.height,d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data;
-    const dk=new Uint8Array(W*H);for(let i=0,j=0;i<dk.length;i++,j+=4)dk[i]=(d[j+3]>100&&(d[j]*.3+d[j+1]*.59+d[j+2]*.11)<150)?1:0;
-    /* 相連區塊（union-find） */const lab=new Int32Array(W*H).fill(-1),par=[];const f=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};
-    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;if(!dk[i])continue;const n=[];if(x&&dk[i-1])n.push(lab[i-1]);if(y){if(dk[i-W])n.push(lab[i-W]);if(x&&dk[i-W-1])n.push(lab[i-W-1]);if(x<W-1&&dk[i-W+1])n.push(lab[i-W+1]);}
-      if(!n.length){lab[i]=par.length;par.push(par.length);}else{let m=f(n[0]);for(const q of n){const rq=f(q);if(rq!==m){par[Math.max(rq,m)]=Math.min(rq,m);m=Math.min(rq,m);}}lab[i]=m;}}
-    const B=new Map();for(let i=0;i<lab.length;i++){if(lab[i]<0)continue;const id=f(lab[i]),x=i%W,y=(i/W)|0;let b=B.get(id);if(!b){b={x0:x,y0:y,x1:x,y1:y,n:0};B.set(id,b);}if(x<b.x0)b.x0=x;if(x>b.x1)b.x1=x;if(y<b.y0)b.y0=y;if(y>b.y1)b.y1=y;b.n++;}
+    const dk=new Uint8Array(W*H),p32=new Uint32Array(d.buffer);for(let i=0;i<dk.length;i++){if(p32[i]===0xffffffff)continue;const j=i*4;dk[i]=(d[j+3]>100&&(d[j]*.3+d[j+1]*.59+d[j+2]*.11)<150)?1:0;}
+    /* 相連區塊：一列一列找連續的深色段，跟上一列碰得到（斜的也算）的併在一起 */const par=[],RS=[],f=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;};let p0=0,p1=0,nx=dk.indexOf(1);/* nx＝下一個深色點，空白的列直接跳過 */
+    for(let y=0;y<H&&nx>=0;y++){const o=y*W,s0=par.length;let q=p0;while(nx>=0&&nx<o+W){const x=nx-o;let e=dk.indexOf(0,o+x)-o;if(e<0||e>W)e=W;const id=par.length;par.push(id);RS.push([x,e-1,y]);
+        while(q<p1&&RS[q][1]<x-1)q++;for(let k=q;k<p1&&RS[k][0]<=e;k++){const a=f(id),b=f(k);if(a!==b)par[Math.max(a,b)]=Math.min(a,b);}nx=dk.indexOf(1,o+e);}
+      p0=s0;p1=par.length;}
+    const B=new Map();RS.forEach(([x0,x1,y],i)=>{const id=f(i);let b=B.get(id);if(!b){b={x0,y0:y,x1,y1:y,n:0};B.set(id,b);}if(x0<b.x0)b.x0=x0;if(x1>b.x1)b.x1=x1;if(y>b.y1)b.y1=y;b.n+=x1-x0+1;});
     const darkIn=(x0,y0,x1,y1)=>{x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(W-1,Math.round(x1));y1=Math.min(H-1,Math.round(y1));let c=0,t=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){t++;c+=dk[y*W+x];}return t?c/t:0;};
     const pt=k,out=[];let unders=[];
     for(const b of B.values()){const w=b.x1-b.x0+1,h=b.y1-b.y0+1;
@@ -3553,7 +3557,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
         used.add(nm);marks.push({k:'fld',ft:fd.ft,name:nm,cx,cy,w:fd.w,h:fd.h,a:0});made.push({page:i+1,type:fd.ft,name:nm});}
       if(!o.dry&&marks.length!==(it.marks||[]).length)it.marks=marks;if(o.onProgress)o.onProgress(i,list.length);}
     if(!o.dry&&made.length){commit();if(E.on&&typeof renderMarksDom==='function')renderMarksDom();}return{fields:made,skipped};}
-  reg('form.autoDetect','自動找表單欄位：底線、空的方框做成文字欄位，小方框做成勾選框，名稱用旁邊的字','pages（"1-2"、"all"，預設全部）, dry（true＝只列出不做）',a=>autoFields({pages:a.pages,dry:!!a.dry}));
+  reg('form.autoDetect','自動找表單欄位：底線、空的方框做成文字欄位，小方框做成勾選框，名稱用旁邊的字','pages（"1-2"、"all"，預設全部）, dry（true＝只列出不做）',async a=>({nocommit:true,result:await autoFields({pages:a.pages,dry:!!a.dry})}));/* autoFields 自己會記一步，不要再記第二步（以前要按兩次 Ctrl+Z） */
   const _sm=setMode;setMode=async function(m){if(m!=='fld')return _sm.apply(this,arguments);const orig=window.rabyChoose;let done=false;
     window.rabyChoose=async function(q,opts,o){if(q==='要做哪一種欄位？'&&!done){done=true;window.rabyChoose=orig;const list=[...opts,['auto','自動找欄位（整份文件）','找底線、空方框、勾選框，名字用旁邊的字']];const v=await orig.call(this,q,list,o);
         if(v==='auto'){toast('找欄位中…');try{const r=await autoFields({});toast(r.fields.length?`找到 ${r.fields.length} 個欄位（${[...new Set(r.fields.map(f=>f.name))].slice(0,4).join('、')}${r.fields.length>4?'…':''}），點兩下可改名`:'沒有找到底線、方框或勾選框'+(r.skipped?`（${r.skipped} 個已經有欄位）`:''));}catch(e){toast(e.message);}return 'text';}return v;}return orig.apply(this,arguments);};

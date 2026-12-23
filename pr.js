@@ -1798,7 +1798,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.key&&c.key.on!==false&&src&&sw>0&&sh>0&&c.kind!=='text'){
       const full=!!exporting||fullDraw.on,k=full?1:Math.min(1,1280/Math.max(sw,sh)),w=Math.max(2,Math.round(sw*k)),h=Math.max(2,Math.round(sh*k));
       const key=c.id+':'+w+'x'+h;let cv=pool.get(key);if(!cv){if(pool.size>12)pool.clear();cv=document.createElement('canvas');cv.width=w;cv.height=h;pool.set(key,cv);}
-      const g=cv.getContext('2d',{willReadFrequently:true});g.clearRect(0,0,w,h);g.drawImage(src,0,0,w,h);const id=g.getImageData(0,0,w,h);keyFrame(id.data,w*h,c.key);g.putImageData(id,0,0);
+      const o=window.rabyVidFx&&rabyVidFx.key(src,w,h,{...c.key,col:hexRgb(c.key.col),mask:c.key.view==='mask'}),g=cv.getContext('2d',{willReadFrequently:!o});g.clearRect(0,0,w,h);if(o)g.drawImage(o,0,0);else{g.drawImage(src,0,0,w,h);const id=g.getImageData(0,0,w,h);keyFrame(id.data,w*h,c.key);g.putImageData(id,0,0);}
       return _rc.call(this,x,W,H,c,cv,sw,sh,t,sp);}
     return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
   async function frameOf(c){const m=mediaOf(c);if(!m)throw new Error('找不到素材');if(m.kind==='image'){const im=new Image();im.src=m.url;await im.decode();return{src:im,w:im.naturalWidth,h:im.naturalHeight};}
@@ -3995,7 +3995,7 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){
     if(c&&src&&(+c.vib||+c.shp)&&kindOf(c)==='v'&&c.kind!=='text'){const w=Math.max(1,Math.round(sw)),h=Math.max(1,Math.round(sh));let s=src;
       try{if(+c.vib&&window.rabyLut){const o=rabyLut.apply(s,sw,sh,vibLut(Math.round(+c.vib)),1);if(o){const k=cvFor('v'+c.id,w,h);const g=k.getContext('2d');g.clearRect(0,0,w,h);g.drawImage(o,0,0,w,h);s=k;}}
-        if(+c.shp>0){const k=cvFor('s'+c.id,w,h),g=k.getContext('2d');g.clearRect(0,0,w,h);g.filter=shpUrl(+c.shp);g.drawImage(s,0,0,w,h);g.filter='none';s=k;}}catch(e){}
+        if(+c.shp>0){const k=cvFor('s'+c.id,w,h),g=k.getContext('2d'),o=window.rabyVidFx&&rabyVidFx.sharp(s,w,h,+c.shp);g.clearRect(0,0,w,h);if(o)g.drawImage(o,0,0);else{g.filter=shpUrl(+c.shp);g.drawImage(s,0,0,w,h);g.filter='none';}s=k;}}catch(e){}
       src=s;}
     return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
   const isV=c=>c&&kindOf(c)==='v'&&c.kind!=='text';

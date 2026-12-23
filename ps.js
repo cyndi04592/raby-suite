@@ -1815,9 +1815,11 @@ function lineShape(x,l,pad){const lw=Math.max(1,l.lw||6),cy=pad+l.h/2,hl=l.arrow
   const draw1=()=>cloneStep(st),draw1Old=()=>{if(st.kind==='spot'){const m=strokeMask(st),c=st.l.bmp.getContext('2d');c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='copy';c.drawImage(st.base,0,0);c.globalCompositeOperation='source-over';c.globalAlpha=.45;
       const t=mk(m.width,m.height),tc=t.getContext('2d');tc.fillStyle='#ff4d8d';tc.fillRect(0,0,t.width,t.height);tc.globalCompositeOperation='destination-in';tc.drawImage(m,0,0);c.drawImage(t,0,0);c.restore();st.mask=m;dirty();}else cloneStep(st);};
   view.addEventListener('pointermove',e=>{if(!st)return;e.stopImmediatePropagation();const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];for(const ev of (evs.length?evs:[e])){const q=docToBmp(st.l,toDoc(ev)),lp=st.pts[st.pts.length-1];if(Math.hypot(q.x-lp.x,q.y-lp.y)<1)continue;st.pts.push(q);cloneStep(st);}},true);
+  const spotBox=s0=>{const k=s0.base.width/s0.l.w,r=S.brush.size*k*(.5+(1-S.brush.hard)*.75)+4,xs=s0.pts.map(q=>q.x),ys=s0.pts.map(q=>q.y);return{x0:Math.min(...xs)-r,y0:Math.min(...ys)-r,x1:Math.max(...xs)+r,y1:Math.max(...ys)+r};};
   view.addEventListener('pointerup',e=>{if(!st)return;e.stopImmediatePropagation();const s0=st;st=null;
+    if(s0.kind==='spot'){try{if(psSpotBg.start(s0.l,s0.base,s0.mask,spotBox(s0)))return;}catch(er){if(er.message!=='nosrc'){s0.l.__live=false;s0.l.bmp=s0.base;dirty();toast(er.message);return;}}}
     s0.l.__live=false;fCache.delete(s0.l.bmp);/* 有濾鏡的圖層：刷的時候先不套濾鏡，放開後只重算刷過的那一塊 */
-    try{if(s0.kind==='heal')healFinish(s0);else if(s0.kind==='spot'){s0.l.bmp=s0.base;{const k=s0.l.bmp.width/s0.l.w,r=S.brush.size*k*(.5+(1-S.brush.hard)*.75)+4,xs=s0.pts.map(q=>q.x),ys=s0.pts.map(q=>q.y);repairSel(s0.l,s0.mask,{x0:Math.min(...xs)-r,y0:Math.min(...ys)-r,x1:Math.max(...xs)+r,y1:Math.max(...ys)+r});}}
+    try{if(s0.kind==='heal')healFinish(s0);else if(s0.kind==='spot'){s0.l.bmp=s0.base;repairSel(s0.l,s0.mask,spotBox(s0));}
       S._lbl=({clone:'仿製印章',heal:'修復筆刷',spot:'污點修復'})[s0.kind];commit();}catch(er){s0.l.bmp=s0.base;dirty();toast(er.message);}},true);
 })();
 reg('image.clone','仿製：把圖片某一塊複製到另一個地方（像仿製印章刷一筆）','layer, from:{x,y}, to:{x,y}（畫布像素）, size, heal（true＝自動配合周圍明暗）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');
@@ -2551,7 +2553,9 @@ var actUI=(function(){let box=null,cur=null;
    d：RGBA（會被改），W×H，hole：Uint8Array（1＝要補）。只在洞附近找相像的小方塊來拼。 */
 /* pmInpaint／pullPush 在 shared/inpaint.js（LR 也用） */
 const REPAIR_DIFFUSE=repairSel;
-function patchRepair(l,mc0,box){if(l.type==='adjust'||l.type==='group')throw new Error('請先點選一個圖片圖層');if(l.type!=='image')throw new Error('這層不是圖片，請先按「點陣化」');if(!S.selA&&!mc0)throw new Error('請先用框選或套索，把要移除的東西圈起來');
+/* v434：分成「準備（讀遮罩、縮小）→ 拼紋理 → 貼回去」三段；中間那段可以在背景執行緒做（見下面 psSpotBg） */
+function patchRepair(l,mc0,box){const q=patchPrep(l,mc0,box);if(!pmInpaint(q.data,q.sw,q.sh,q.hole,{}))throw new Error('nosrc');return q.fin(q.data);}
+function patchPrep(l,mc0,box){if(l.type==='adjust'||l.type==='group')throw new Error('請先點選一個圖片圖層');if(l.type!=='image')throw new Error('這層不是圖片，請先按「點陣化」');if(!S.selA&&!mc0)throw new Error('請先用框選或套索，把要移除的東西圈起來');
   const w=l.bmp.width,h=l.bmp.height;let mc=mc0;if(!mc){mc=mk(w,h);const mx=mc.getContext('2d');mx.save();clipSel(mx,l);mx.fillStyle='#fff';mx.fillRect(0,0,w,h);mx.restore();}
   /* v418：只讀筆畫／選取框附近的遮罩（以前每次都把整張遮罩讀出來，8000 像素的圖光這步就要快 1 秒） */
   if(!box&&!mc0&&S.selA&&!S.selA.inv&&S.selA.kind!=='mask'){const b=selBounds(),q=[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.h]].map(a=>docToBmp(l,{x:a[0],y:a[1]}));box={x0:Math.min(...q.map(a=>a.x)),y0:Math.min(...q.map(a=>a.y)),x1:Math.max(...q.map(a=>a.x)),y1:Math.max(...q.map(a=>a.y))};}
@@ -2563,12 +2567,33 @@ function patchRepair(l,mc0,box){if(l.type==='adjust'||l.type==='group')throw new
   const small=mk(sw,sh),sc=small.getContext('2d',{willReadFrequently:true});sc.imageSmoothingQuality='high';sc.drawImage(l.bmp,rx0,ry0,rw,rh,0,0,sw,sh);const id=sc.getImageData(0,0,sw,sh);
   const sm=mk(sw,sh),smc=sm.getContext('2d',{willReadFrequently:true});smc.drawImage(mc,rx0,ry0,rw,rh,0,0,sw,sh);const smd=smc.getImageData(0,0,sw,sh).data;const hole=new Uint8Array(sw*sh);
   for(let i=0;i<sw*sh;i++)if(smd[i*4+3]>8)hole[i]=1;{const hb=hole.slice();for(let y=0;y<sh;y++)for(let x=0;x<sw;x++)if(hb[y*sw+x])for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<sw&&Y<sh)hole[Y*sw+X]=1;}}
-  const r=pmInpaint(id.data,sw,sh,hole,{});if(!r)throw new Error('nosrc');sc.putImageData(id,0,0);
-  const big=mk(rw,rh),bc=big.getContext('2d',{willReadFrequently:true});bc.imageSmoothingQuality='high';bc.drawImage(small,0,0,rw,rh);const fd=bc.getImageData(0,0,rw,rh).data;
-  const fm=mk(rw,rh),fmc=fm.getContext('2d',{willReadFrequently:true});fmc.filter='blur('+(s<1?1.5/s:1.2)+'px)';fmc.drawImage(mc,rx0,ry0,rw,rh,0,0,rw,rh);fmc.filter='none';fmc.globalCompositeOperation='lighter';fmc.drawImage(mc,rx0,ry0,rw,rh,0,0,rw,rh);const fa=fmc.getImageData(0,0,rw,rh).data;
-  const cv=cloneCv(l.bmp),c=cv.getContext('2d',{willReadFrequently:true}),od=c.getImageData(rx0,ry0,rw,rh),d=od.data;
-  for(let i=0;i<rw*rh;i++){const a=Math.min(255,fa[i*4+3])/255;if(a<=0)continue;for(let k=0;k<4;k++)d[i*4+k]=d[i*4+k]*(1-a)+fd[i*4+k]*a;}c.putImageData(od,rx0,ry0);markBox(cv,l.bmp,rx0,ry0,rx1+1,ry1+1);l.bmp=cv;return cnt;}
+  return{data:id.data,sw,sh,hole,fin(out){if(out!==id.data)id.data.set(out);sc.putImageData(id,0,0);
+  /* 貼回去只處理洞加柔邊那一塊（以前處理整個取樣範圍，大圖這步就要停 0.3 秒） */
+  const br=s<1?1.5/s:1.2,pd=Math.ceil(br*3+2),fx0=Math.max(rx0,x0-pd),fy0=Math.max(ry0,y0-pd),fw=Math.min(rx1,x1+pd)-fx0+1,fh=Math.min(ry1,y1+pd)-fy0+1,ox=rx0-fx0,oy=ry0-fy0;
+  const big=mk(fw,fh),bc=big.getContext('2d',{willReadFrequently:true});bc.imageSmoothingQuality='high';bc.drawImage(small,ox,oy,rw,rh);const fd=bc.getImageData(0,0,fw,fh).data;
+  const fm=mk(fw,fh),fmc=fm.getContext('2d',{willReadFrequently:true});fmc.filter='blur('+br+'px)';fmc.drawImage(mc,fx0,fy0,fw,fh,0,0,fw,fh);fmc.filter='none';fmc.globalCompositeOperation='lighter';fmc.drawImage(mc,fx0,fy0,fw,fh,0,0,fw,fh);const fa=fmc.getImageData(0,0,fw,fh).data;
+  const cv=cloneCv(l.bmp),c=cv.getContext('2d',{willReadFrequently:true}),od=c.getImageData(fx0,fy0,fw,fh),d=od.data;
+  for(let i=0;i<fw*fh;i++){const a=Math.min(255,fa[i*4+3])/255;if(a<=0)continue;for(let k=0;k<4;k++)d[i*4+k]=d[i*4+k]*(1-a)+fd[i*4+k]*a;}c.putImageData(od,fx0,fy0);markBox(cv,l.bmp,fx0,fy0,fx0+fw,fy0+fh);l.bmp=cv;return cnt;}};}
 repairSel=function(l,mc0,box){try{return patchRepair(l,mc0,box);}catch(e){if(e.message!=='nosrc')throw e;return REPAIR_DIFFUSE(l,mc0);}};
+/* v434 污點修復大筆放開後不停住：拼紋理丟到背景執行緒（shared/inpaint.js 當 Worker），算好前先留著粉紅預覽，畫面照樣可以縮放、平移。
+   還沒算好就按了別的東西（滑鼠點、快捷鍵、指令、存一步）→ `flush()` 當場算完再繼續，所以順序和結果跟以前一模一樣（算法用固定亂數）。小筆直接算。 */
+var psSpotBg=(function(){let wk=null,bad=false,job=null,no=0;
+  const worker=()=>{if(wk||bad)return wk;try{const t=[...document.scripts].find(x=>/shared\/inpaint\.js/.test(x.src));wk=new Worker(t.src);wk.onmessage=e=>{const j=job;if(j&&e.data.no===j.no)done(j,e.data.out);};wk.onerror=()=>{bad=true;wk=null;flush();};}catch(e){bad=true;}return wk;};
+  function done(j,out){job=null;const l=j.l;if(j.busy)wk&&(wk.terminate(),wk=null);l.__live=false;fCache.delete(l.bmp);if(l.bmp!==j.live)return;/* 圖層已經被換掉 */
+    try{l.bmp=j.base;if(out)j.q.fin(out);else REPAIR_DIFFUSE(l,j.mask);S._lbl='污點修復';commit();}catch(er){l.bmp=j.base;dirty();toast(er.message);}}
+  function flush(){const j=job;if(!j)return;j.busy=true;done(j,pmInpaint(j.q.data,j.q.sw,j.q.sh,j.q.hole,{})||null);}
+  /* 可以在背景做就回傳 true；太小或不能用 Worker 回傳 false（呼叫的人照舊當場算） */
+  function start(l,base,mask,box){const live=l.bmp;let q;l.bmp=base;try{q=patchPrep(l,mask,box);}finally{l.bmp=live;}
+    let n=0;for(let i=0;i<q.hole.length;i++)n+=q.hole[i];if(n<1500||!worker())return false;
+    job={no:++no,l,base,live,mask,q};l.__live=true;const d=q.data.slice(),h=q.hole.slice();wk.postMessage({no,d,W:q.sw,H:q.sh,hole:h},[d.buffer,h.buffer]);return true;}
+  addEventListener('pointerdown',e=>{if(job&&e.button!==1&&!spaceDown&&!(e.target===view&&S.tool==='hand'))flush();},true);
+  addEventListener('keydown',e=>{if(job&&!['Control','Shift','Alt','Meta',' '].includes(e.key))flush();},true);
+  for(const k of ['paste','cut','copy','drop','pagehide'])addEventListener(k,()=>flush(),true);
+  const _c=commit;commit=function(){flush();return _c.apply(this,arguments);};
+  const _r=restore;restore=function(){flush();return _r.apply(this,arguments);};
+  const _run=runCmd;runCmd=function(){flush();return _run.apply(this,arguments);};
+  const _s=scheduleSave;scheduleSave=function(){if(job){setTimeout(()=>scheduleSave(),800);return;}return _s.apply(this,arguments);};
+  return{start,flush,get busy(){return!!job;}};})();
 /* v123 內容感知移動（像 Photoshop 的內容感知移動工具，不是 AI）：先圈起來，按「內容感知移動」，在畫面上把東西拖到新位置。
    放開時：原本的地方用 v108 的紋理拼貼補起來（repairSel），東西貼到新位置，邊緣羽化讓它融進新背景。只改目前這個圖片圖層。 */
 var drawCmv=null;

@@ -633,3 +633,14 @@
   - 顯示卡新增（`shared/gpuadj.js`）：`mean`（動態、放射、旋轉模糊）、`tilt`（移軸、光圈）、`emboss`、`sola`、`warp`（扭曲，輸出大小可以跟原圖不同＝spec.out）、`halftone`、`raw`（對照表用 spec.ftab＋wtab 放進浮點貼圖 FT）。跟一般算法差 2 以內；例外是 `mean`：一般算法用 8 位元一直疊會暗 2～3，顯示卡版跟精確值差不到 1.5。改公式兩邊都要改。
   - `rawFilter()` 三種大範圍平均（清晰度、紋理、霧）放在同一張圖的紅綠藍，不再另外開 288MB 的浮點陣列；網點的一般算法改成自己畫圓，邊緣反鋸齒跟以前用畫布畫的略有不同。
   - 測試 /mnt/project-files/handoff/tests-v432：hps.mjs（每個指令計時，S=0/3 分組、ONLY=、PROF=1）、eq32.mjs（跟 /home/user/o431 舊版逐點比）、filteq.mjs（顯示卡跟一般算法比）、mean.mjs（跟精確值比）、ui32.mjs（真的滑鼠操作）、wk32.mjs（Safari 核心）。
+- v433 AI、PDF、PR、AE 速度（沒有顯示卡的測試機，毫秒，舊→新）：AI 60 個圖形線條轉形狀 6500→3500、立體 3600→560、描圖 1030→680；PDF 200 頁自動找欄位 11300→7900、轉 Word 10400→6200、轉四色（20 張大照片）19000→14000；PR 自然飽和度＋銳利化每格 281→129。
+  - `traceMask()`（ai.js）只看有東西的點，格子表 `TMP` 重複用；遮罩的值一定要是 1（用 `indexOf(1)` 跳過空白）。掃很多空白列時記住「下一個有東西的點」，不要每一列都從頭 indexOf（會重複掃到底）。
+  - `x3Rings()` 自己照長度取點，不用瀏覽器的 getPointAtLength（一點一點問很慢，新功能也不要用在很多點的地方）。
+  - `shared/vidfx.js`（PR、AE 載入）：綠幕去背、銳利化用 WebGL，`rabyVidFx.key/.sharp` 回傳共用畫布，要馬上畫走；沒有真的顯示卡時去背回傳 null 走原本的 `keyFrame`／`keyData`。改公式要兩邊一起改。
+  - PDF：`a85Dec()` 用位元組陣列、四色換算用對照表 `CKT`、照片壓縮同時跑 3 張。
+  - 修好：指令「自動找表單欄位」以前記兩步，要按兩次復原。
+  - 測試 /mnt/project-files/handoff/tests-v433：hai／hpdf／hpr.mjs（每個指令計時）、eq33.mjs（跟舊版比）、ui33.mjs ai|pdf|pr|ae（真的操作）。LINES=1 PROF=1 可以看是哪一行慢。
+- v434 PS 污點修復大筆放開不再停住（2400 萬像素、沒有顯示卡的測試機：停頓 835→約 115 毫秒，做完的時間 0.9→0.5 秒）：
+  - `patchRepair()` 拆成 `patchPrep()`（讀遮罩、縮小）→ `pmInpaint()` → `q.fin(data)`（貼回去，只處理洞加柔邊那一塊）。結果跟 v433 最多差 3／255（柔邊的四捨五入）。
+  - `psSpotBg`：大筆（工作圖上 1500 點以上）的拼紋理在背景執行緒做（`shared/inpaint.js` 同一個檔當 Worker），算好前留著粉紅預覽，可以縮放平移。沒算好就按別的（滑鼠、快捷鍵、指令、commit、restore）→ `flush()` 當場算完再繼續，順序和結果跟以前一樣。新的「會改圖層」入口如果不經過這幾個，要先呼叫 `psSpotBg.flush()`。指令 `image.spotHeal`、「移除圈起來的東西」還是當場算。
+  - 測試 /mnt/project-files/handoff/tests-v434：spot.mjs（真的滑鼠：復原、馬上復原、連兩筆、縮放、指令、有濾鏡）、spotd.mjs（跟舊版逐點比）、wk34.mjs（Safari 核心）。
