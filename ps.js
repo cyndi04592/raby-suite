@@ -260,7 +260,35 @@ function satMix(x,y){const fx=(clamp(x,-1,1)+1)*10,fy=(clamp(y,-1,1)+1)*10,i=Mat
 function bandW(h,q){const u=x=>((x%1)+1)%1,c=u(h-q[0]/360),ls=u((q[1]-q[0])/360),cs=u((q[2]-q[0])/360),rs=u((q[3]-q[0])/360);
   if(c>=ls&&c<=cs)return 1;if(c<ls)return ls>1e-9?c/ls:0;if(c<=rs)return rs-cs>1e-9?(rs-c)/(rs-cs):0;return 0;}
 const lightOf=(v,L)=>L>0?v*(1-L)+L:L<0?v*(1+L):v;
-function adjustCanvas(snap,adj){const W=snap.width,H=snap.height,o=mk(W,H),x=o.getContext('2d'),p=adj.p;
+/* 色相／飽和度最常見的情況（不只調某個顏色、不是上色）：獨立成小函式，瀏覽器編譯得比較好；直接在 6 段色相上算，不用算三次小數 */
+function hsFast(d,H0,Sa,L){const N=d.length,ks=Sa>0?1/(1-Sa+.01):1+Sa,h6=(H0-Math.floor(H0))*6,la=L>0?1-L:L<0?1+L:1,lb=L>0?L:0;
+  for(let i=0;i<N;i+=4){if(d[i+3]===0)continue;const r=d[i]/255*la+lb,g=d[i+1]/255*la+lb,b=d[i+2]/255*la+lb,mx=r>g?(r>b?r:b):(g>b?g:b),mn=r<g?(r<b?r:b):(g<b?g:b),l=(mx+mn)/2;
+    const dd=mx-mn;let s=0;if(dd!==0){s=(l>.5?dd/(2-mx-mn):dd/(mx+mn))*ks;if(s>1)s=1;}
+    if(s<=0){d[i]=d[i+1]=d[i+2]=l*255+.5;continue;}
+    let h=(mx===r?(g-b)/dd+(g<b?6:0):mx===g?(b-r)/dd+2:(r-g)/dd+4)+h6;if(h>=6)h-=6;
+    const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q,k=h|0,f=h-k,P=p*255+.5,Q=q*255+.5,U=P+(Q-P)*f,D=Q-(Q-P)*f;
+    if(k===0){d[i]=Q;d[i+1]=U;d[i+2]=P;}else if(k===1){d[i]=D;d[i+1]=Q;d[i+2]=P;}else if(k===2){d[i]=P;d[i+1]=Q;d[i+2]=U;}else if(k===3){d[i]=P;d[i+1]=D;d[i+2]=Q;}else if(k===4){d[i]=U;d[i+1]=P;d[i+2]=Q;}else{d[i]=Q;d[i+1]=P;d[i+2]=D;}}}
+/* v429：把調整換成顯示卡看得懂的設定（shared/gpuadj.js），算法要跟 adjustCanvas 對得起來；回傳 null＝這種只能用一般算法 */
+function gpuSpec(adj){const p=adj.p,T=(R,G,B)=>{const a=new Uint8Array(768);for(let i=0;i<256;i++){a[i*3]=R[i];a[i*3+1]=G[i];a[i*3+2]=B[i];}return{m:'lut',lut:a};},T1=t=>T(t,t,t),via=(C,R)=>R.map(v=>C[v]);
+  switch(adj.k){
+    case'bc':return T1(bcLut(p.br,p.ct,!!p.legacy));
+    case'vib':return{m:'vib',u:{v:p.vib/100,sa:p.sat/100}};
+    case'cb':return{m:'cb',u:{S:[p.sr,p.sg,p.sb],M:[p.mr,p.mg,p.mb],I:[p.hr,p.hg,p.hb],pl:p.pl?1:0}};
+    case'pf':return{m:'pf',u:{col:hexRgb(p.col),k:p.den/100,pl:p.pl?1:0}};
+    case'sc':return{m:'sc',u:{V:SC_COLS.map(c=>((p.v||{})[c[0]]||[0,0,0,0]).map(x=>(+x||0)/100)),ab:p.abs?1:0}};
+    case'cm':return{m:'cm',u:{R:[p.rr,p.rg,p.rb],Q:[p.gr,p.gg,p.gb],B:[p.br,p.bg,p.bb],mono:p.mono?1:0}};
+    case'hs':{const u={hu:p.hue/360,sa:p.sa/100,li:p.li/100};if(p.cz)return{m:'hc',u};const b=p.bands||[];if(!b.length)return{m:'hs',u};if(b.length>16)return null;return{m:'hb',tab:SATG,u:{...u,nb:b.length,BA:b.map(q=>q.slice(0,4)),BB:b.map(q=>[q[4],q[5],q[6],0])}};}
+    case'bw':{if(p.re==null&&p.ye==null&&p.gr==null&&p.cy==null&&p.bl==null&&p.ma==null&&p.r!=null)return null;const D=adjDefaults('bw');return{m:'bw',u:{K:['re','ye','gr','cy','bl','ma'].map(k=>(p[k]??D[k])/100)}};}
+    case'lv':{const t=lvLut(p);if(!p.chs)return T1(t);const c=p.chs.map(lvLut);return T(...c.map(R=>via(t,R)));}
+    case'cv':{const pts=p.pts&&Object.keys(p.pts).length?p.pts:null;if(!pts)return T1(monoCurve([0,64,128,192,255],[p.y0,p.y1,p.y2,p.y3,p.y4]));const mkc=a=>{const s=[...a].sort((u,v)=>u[0]-v[0]),f=natSpline(s.map(q=>q[0]/255),s.map(q=>q[1]/255));return lutOf(f);},id=lutOf(t=>t),C=pts[0]?mkc(pts[0]):id;return T(...[1,2,3].map(i=>via(C,pts[i]?mkc(pts[i]):id)));}
+    case'ex':{const g=clamp(p.gm,.01,9.99),k=Math.pow(2,p.ev);return T1(lutOf(v=>Math.pow(clamp(Math.pow(v,2.2)*k+p.of,0,1),1/g/2.2)));}
+    case'tm':return{m:'add',u:{d:[p.t*.5+p.n*.2,-p.n*.4,-p.t*.5+p.n*.2]}};
+    case'th':return{m:'th',u:{v:p.v}};
+    case'po':{const n=clamp(Math.round(p.n),2,255);return T1(lutOf(v=>Math.floor(255/256*v*n)/(n-1)));}
+    case'gm':{const A=hexRGB(p.lo),B=hexRGB(p.mid),C=hexRGB(p.hi),t=new Uint8ClampedArray(768);for(let i=0;i<256;i++){const u=i/255,f=u<.5?u*2:(u-.5)*2,P=u<.5?A:B,Q=u<.5?B:C;for(let c=0;c<3;c++)t[i*3+c]=P[c]+(Q[c]-P[c])*f;}return{m:'map',lut:t,u:{w:[.299,.587,.114]}};}}
+  return null;}
+function adjustCanvas(snap,adj){if(window.rabyGpuAdj&&adj.k!=='inv'){const g=rabyGpuAdj.run(snap,gpuSpec(adj));if(g)return g;}
+  const W=snap.width,H=snap.height,o=mk(W,H),x=o.getContext('2d'),p=adj.p;
   if(adj.k==='inv'){x.filter='invert(100%)';x.drawImage(snap,0,0);x.filter='none';return o;}
   x.drawImage(snap,0,0);const im=x.getImageData(0,0,W,H),d=im.data,N=d.length;
   const lut3=(R,G,B)=>{for(let i=0;i<N;i+=4){if(!d[i+3])continue;d[i]=R[d[i]];d[i+1]=G[d[i+1]];d[i+2]=B[d[i+2]];}};
@@ -284,14 +312,7 @@ function adjustCanvas(snap,adj){const W=snap.width,H=snap.height,o=mk(W,H),x=o.g
   else if(adj.k==='hs'){const H0=p.hue/360,Sa=p.sa/100,L=p.li/100,BD=p.bands&&p.bands.length?p.bands:null;
     if(!BD&&!p.cz){/* v56：最常見的情況（不只調某個顏色）不配置陣列、直接算，快 4 倍以上 */
       if(!H0&&!Sa&&!L){x.putImageData(im,0,0);return o;}
-      const sat=(v,k)=>{v=k>0?v/(1-k+.01):v*(1+k);return v<0?0:v>1?1:v;},hk=(q,pp,t)=>{t-=Math.floor(t);return t<1/6?pp+(q-pp)*6*t:t<.5?q:t<2/3?pp+(q-pp)*(2/3-t)*6:pp;};
-      for(let i=0;i<N;i+=4){if(!d[i+3])continue;let r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255;
-        if(L){r=lightOf(r,L);g=lightOf(g,L);b=lightOf(b,L);}
-        const mx=r>g?(r>b?r:b):(g>b?g:b),mn=r<g?(r<b?r:b):(g<b?g:b),l=(mx+mn)/2;
-        if(mx===mn){d[i]=d[i+1]=d[i+2]=l*255+.5;continue;}
-        const dd=mx-mn;let s=l>.5?dd/(2-mx-mn):dd/(mx+mn),h=mx===r?(g-b)/dd+(g<b?6:0):mx===g?(b-r)/dd+2:(r-g)/dd+4;h=h/6+H0;s=sat(s,Sa);
-        if(s===0){d[i]=d[i+1]=d[i+2]=l*255+.5;continue;}
-        const q=l<.5?l*(1+s):l+s-l*s,pp=2*l-q;d[i]=hk(q,pp,h+1/3)*255+.5;d[i+1]=hk(q,pp,h)*255+.5;d[i+2]=hk(q,pp,h-1/3)*255+.5;}
+      hsFast(d,H0,Sa,L);
       x.putImageData(im,0,0);return o;}
     for(let i=0;i<N;i+=4){if(!d[i+3])continue;let r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255;
       if(p.cz){let[h,s,l]=rgb2hsl(r,g,b);[r,g,b]=hsl2rgb(((H0%1)+1)%1,clamp(Sa,0,1),clamp(lightOf(l,L),0,1));}
@@ -1535,25 +1556,26 @@ function pix(src,fn){const W=src.width,H=src.height,c=src.getContext('2d'),a=c.g
 function warpPix(src,map){/* 反向取樣：map(x,y)→原圖座標（雙線性） */return pix(src,(A,B,W,H)=>{const q={x:0,y:0};for(let y=0;y<H;y++)for(let x=0;x<W;x++){map(x+.5,y+.5,q);let fx=q.x-.5,fy=q.y-.5;fx=Math.max(0,Math.min(W-1.001,fx));fy=Math.max(0,Math.min(H-1.001,fy));
   const ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i0=(iy*W+ix)*4,i1=i0+4,i2=i0+W*4,i3=i2+4,o=(y*W+x)*4;for(let k=0;k<4;k++)B[o+k]=(A[i0+k]*(1-ax)+A[i1+k]*ax)*(1-ay)+(A[i2+k]*(1-ax)+A[i3+k]*ax)*ay;}});}
 function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像素」參數照畫布大小算 */const W=src.width,H=src.height,R=v=>v*res;
+  const gp=(m,u,tex)=>window.rabyGpuAdj?rabyGpuAdj.run(src,{m,u,tex}):null;/* v429：先試顯示卡（shared/gpuadj.js 的 FILT，公式要跟下面一樣），不行再用一般算法 */
   switch(k){
   case'gblur':return blurCvF(src,R(p.r));
   case'motion':{const d=R(p.d),a=p.a*Math.PI/180,n=Math.min(64,Math.max(4,Math.ceil(d/2)));return meanOf(src,n,(c,t,P,pd)=>{const s=(t-.5)*d;c.drawImage(P,-pd+Math.cos(a)*s,-pd+Math.sin(a)*s);});}
   case'zoom':{const cx=W*p.cx/100,cy=H*p.cy/100,z=p.amt/100*.35,n=Math.min(48,8+p.amt|0);return meanOf(src,n,(c,t,P,pd)=>{const k=1+z*t;c.translate(cx,cy);c.scale(k,k);c.translate(-cx,-cy);c.drawImage(P,-pd,-pd);});}
   case'spin':{const cx=W*p.cx/100,cy=H*p.cy/100,a=p.a*Math.PI/180,n=Math.min(64,8+p.a|0);return meanOf(src,n,(c,t,P,pd)=>{c.translate(cx,cy);c.rotate((t-.5)*a);c.translate(-cx,-cy);c.drawImage(P,-pd,-pd);});}
-  case'sharp':case'hpass':{const b=blurCvF(src,R(p.r)),bd=b.getContext('2d').getImageData(0,0,W,H).data,amt=(p.amt||0)/100,th=p.th||0;
+  case'sharp':case'hpass':{const b=blurCvF(src,R(p.r)),amt=(p.amt||0)/100,th=p.th||0,g=gp('sharp',{amt,th,hp:k==='hpass'?1:0},[b]);if(g)return g;const bd=b.getContext('2d').getImageData(0,0,W,H).data;
     return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){B[i+3]=A[i+3];for(let c=0;c<3;c++){const df=A[i+c]-bd[i+c];B[i+c]=k==='hpass'?128+df:(Math.abs(df)<th?A[i+c]:A[i+c]+df*amt);}}});}
   case'noise':{const amt=p.amt/100*255,mono=p.mono;let sd=12345;const rnd=()=>{sd=(sd*1103515245+12345)&0x7fffffff;return sd/0x7fffffff;},g=()=>(rnd()+rnd()+rnd()-1.5)*1.15;
     return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){B[i+3]=A[i+3];if(mono){const v=g()*amt;for(let c=0;c<3;c++)B[i+c]=A[i+c]+v;}else for(let c=0;c<3;c++)B[i+c]=A[i+c]+g()*amt;}});}
   case'pixel':{const c=Math.max(2,R(p.c)),w=Math.max(1,Math.round(W/c)),h=Math.max(1,Math.round(H/c)),t=mk(w,h),tc=t.getContext('2d');tc.imageSmoothingQuality='high';tc.drawImage(src,0,0,w,h);const o=mk(W,H),oc=o.getContext('2d');oc.imageSmoothingEnabled=false;oc.drawImage(t,0,0,W,H);return o;}
-  case'twirl':{const cx=W/2,cy=H/2,rr=Math.min(W,H)/2*p.r/100,a=p.a*Math.PI/180;return warpPix(src,(x,y,q)=>{const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);if(d>=rr){q.x=x;q.y=y;return;}const t=1-d/rr,th=a*t*t,c=Math.cos(th),s=Math.sin(th);q.x=cx+dx*c-dy*s;q.y=cy+dx*s+dy*c;});}
-  case'sphere':{const cx=W/2,cy=H/2,rr=Math.min(W,H)/2*p.r/100,k2=p.amt/100;return warpPix(src,(x,y,q)=>{const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);if(d>=rr||!d){q.x=x;q.y=y;return;}const t=d/rr,nt=k2>=0?Math.pow(t,1+k2*1.2):Math.pow(t,1/(1-k2*1.2));q.x=cx+dx/d*nt*rr;q.y=cy+dy/d*nt*rr;});}
-  case'wave':{const amp=R(p.amp),L=Math.max(1,R(p.len)),dir=p.dir;return warpPix(src,(x,y,q)=>{q.x=x+(dir!=='v'?Math.sin(y/L*Math.PI*2)*amp:0);q.y=y+(dir!=='h'?Math.sin(x/L*Math.PI*2)*amp:0);});}
+  case'twirl':{const cx=W/2,cy=H/2,rr=Math.min(W,H)/2*p.r/100,a=p.a*Math.PI/180;return gp('twirl',{rr,a})||warpPix(src,(x,y,q)=>{const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);if(d>=rr){q.x=x;q.y=y;return;}const t=1-d/rr,th=a*t*t,c=Math.cos(th),s=Math.sin(th);q.x=cx+dx*c-dy*s;q.y=cy+dx*s+dy*c;});}
+  case'sphere':{const cx=W/2,cy=H/2,rr=Math.min(W,H)/2*p.r/100,k2=p.amt/100;return gp('sphere',{rr,k:k2})||warpPix(src,(x,y,q)=>{const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);if(d>=rr||!d){q.x=x;q.y=y;return;}const t=d/rr,nt=k2>=0?Math.pow(t,1+k2*1.2):Math.pow(t,1/(1-k2*1.2));q.x=cx+dx/d*nt*rr;q.y=cy+dy/d*nt*rr;});}
+  case'wave':{const amp=R(p.amp),L=Math.max(1,R(p.len)),dir=p.dir;return gp('wave',{amp,len:L,hx:dir!=='v'?1:0,vy:dir!=='h'?1:0})||warpPix(src,(x,y,q)=>{q.x=x+(dir!=='v'?Math.sin(y/L*Math.PI*2)*amp:0);q.y=y+(dir!=='h'?Math.sin(x/L*Math.PI*2)*amp:0);});}
   case'vign':{const o=cloneCv(src),c=o.getContext('2d'),cx=W/2,cy=H/2,rad=Math.hypot(cx,cy),inner=rad*p.size/100,outer=Math.min(rad*1.2,inner+rad*p.soft/100+1),g=c.createRadialGradient(cx,cy,inner,cx,cy,outer),dark=p.amt>=0;
     g.addColorStop(0,dark?'rgba(0,0,0,0)':'rgba(255,255,255,0)');g.addColorStop(1,dark?`rgba(0,0,0,${p.amt/100})`:`rgba(255,255,255,${-p.amt/100})`);c.globalCompositeOperation='source-atop';c.fillStyle=g;c.fillRect(0,0,W,H);return o;}
-  case'edge':{const amt=p.amt/100;return pix(src,(A,B,W2,H2)=>{const L=new Float32Array(W2*H2);for(let i=0;i<W2*H2;i++)L[i]=A[i*4]*.299+A[i*4+1]*.587+A[i*4+2]*.114;
+  case'edge':{const amt=p.amt/100;return gp('edge',{amt})||pix(src,(A,B,W2,H2)=>{const L=new Float32Array(W2*H2);for(let i=0;i<W2*H2;i++)L[i]=A[i*4]*.299+A[i*4+1]*.587+A[i*4+2]*.114;
     for(let y=0;y<H2;y++)for(let x=0;x<W2;x++){const g=(xx,yy)=>L[Math.min(H2-1,Math.max(0,yy))*W2+Math.min(W2-1,Math.max(0,xx))],gx=g(x+1,y-1)+2*g(x+1,y)+g(x+1,y+1)-g(x-1,y-1)-2*g(x-1,y)-g(x-1,y+1),gy=g(x-1,y+1)+2*g(x,y+1)+g(x+1,y+1)-g(x-1,y-1)-2*g(x,y-1)-g(x+1,y-1),v=255-Math.min(255,Math.hypot(gx,gy)*amt/2),o=(y*W2+x)*4;B[o]=B[o+1]=B[o+2]=v;B[o+3]=A[o+3];}});}
   case'denoise':{/* 導向濾波（自己當導引）：平坦處平均掉雜訊、邊緣附近保留 */const r=Math.max(1,Math.round(R(p.r))),eps=Math.pow(p.amt/100*60,2),keep=p.keep/100;
-    return pix(src,(A,B,W2,H2)=>{const N=W2*H2,box=(X)=>{/* 積分圖算 (2r+1)² 平均 */const I=new Float64Array((W2+1)*(H2+1));for(let y=0;y<H2;y++){let row=0;for(let x=0;x<W2;x++){row+=X[y*W2+x];I[(y+1)*(W2+1)+x+1]=I[y*(W2+1)+x+1]+row;}}
+    return gp('denoise',{r,eps,keep})||pix(src,(A,B,W2,H2)=>{const N=W2*H2,box=(X)=>{/* 積分圖算 (2r+1)² 平均 */const I=new Float64Array((W2+1)*(H2+1));for(let y=0;y<H2;y++){let row=0;for(let x=0;x<W2;x++){row+=X[y*W2+x];I[(y+1)*(W2+1)+x+1]=I[y*(W2+1)+x+1]+row;}}
         const O=new Float32Array(N);for(let y=0;y<H2;y++){const y0=Math.max(0,y-r),y1=Math.min(H2,y+r+1);for(let x=0;x<W2;x++){const x0=Math.max(0,x-r),x1=Math.min(W2,x+r+1);O[y*W2+x]=(I[y1*(W2+1)+x1]-I[y0*(W2+1)+x1]-I[y1*(W2+1)+x0]+I[y0*(W2+1)+x0])/((x1-x0)*(y1-y0));}}return O;};
       for(let c=0;c<3;c++){const X=new Float32Array(N),X2=new Float32Array(N);for(let i=0;i<N;i++){const v=A[i*4+c];X[i]=v;X2[i]=v*v;}const m=box(X),m2=box(X2),a=new Float32Array(N),b=new Float32Array(N);
         for(let i=0;i<N;i++){const vr=m2[i]-m[i]*m[i],k=vr/(vr+eps);a[i]=k;b[i]=m[i]-k*m[i];}const ma=box(a),mb=box(b);for(let i=0;i<N;i++){const v=ma[i]*X[i]+mb[i];B[i*4+c]=v+(X[i]-v)*keep;}}
@@ -1563,8 +1585,9 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
       顏色不均修得比明暗多（明暗全拿掉臉會平）。tex＜100 才會再柔一點最細的紋理。大模糊在縮小圖上算＝大圖也快。 */
     const rp=Math.max(1,R(p.r)),k=p.amt/100,only=p.only!==false,t=p.tex/100;
     const lowAt=(sig)=>{const f=Math.max(1,Math.min(16,sig/3)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f)),sm=mk(sw,sh),sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sw,sh);
-      const b=blurCvF(sm,sig/f),up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(b,0,0,W,H);return uc.getImageData(0,0,W,H).data;};
-    const B1=lowAt(rp*.6),B2=lowAt(rp*2.4),F=t<1?blurCvF(src,Math.max(.6,R(1.1))).getContext('2d').getImageData(0,0,W,H).data:null;
+      const b=blurCvF(sm,sig/f),up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(b,0,0,W,H);return up;};
+    const C1=lowAt(rp*.6),C2=lowAt(rp*2.4);if(t>=1){const g=gp('skin',{k,only:only?1:0},[C1,C2]);if(g)return g;}
+    const B1=C1.getContext('2d').getImageData(0,0,W,H).data,B2=C2.getContext('2d').getImageData(0,0,W,H).data,F=t<1?blurCvF(src,Math.max(.6,R(1.1))).getContext('2d').getImageData(0,0,W,H).data:null;
     const ss=(x,a,b)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
     return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){let m=1;if(only){const r=B2[i],g=B2[i+1],b=B2[i+2],cb=128-.168736*r-.331264*g+.5*b,cr=128+.5*r-.418688*g-.081312*b;m=ss(cb,72,84)*(1-ss(cb,124,136))*ss(cr,128,138)*(1-ss(cr,172,184));}
       const w=k*m;if(w<=0){B[i]=A[i];B[i+1]=A[i+1];B[i+2]=A[i+2];B[i+3]=A[i+3];continue;}
@@ -1575,8 +1598,8 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
   case'shl':{/* v114 陰影／亮部：用「附近平均亮度」判斷哪裡是暗區、亮區（不是看單一像素），暗區用局部 gamma 拉亮、亮區往回壓，
       顏色照亮度比例放大縮小（色相不變），再補一點濃度（拉亮的地方本來會變淡）。附近平均在縮小圖上模糊＝大圖也快。 */
     const r=Math.max(1,R(p.r)),f=Math.max(1,Math.min(16,r/3)),sw=Math.max(8,Math.round(W/f)),sh=Math.max(8,Math.round(H/f)),sm=mk(sw,sh),sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sw,sh);
-    const bl=blurCvF(sm,r/f),up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(bl,0,0,W,H);const M=uc.getImageData(0,0,W,H).data;
-    const S=p.sh/100,Hh=p.hi/100,C=p.col/100,Md=p.mid/100,ss=(x,a,b)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
+    const bl=blurCvF(sm,r/f),up=mk(W,H),uc=up.getContext('2d');uc.imageSmoothingQuality='high';uc.drawImage(bl,0,0,W,H);
+    const S=p.sh/100,Hh=p.hi/100,C=p.col/100,Md=p.mid/100,g=gp('shl',{S,Hh,C,Md},[up]);if(g)return g;const M=uc.getImageData(0,0,W,H).data,ss=(x,a,b)=>{const u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u);};
     return pix(src,(A,B)=>{for(let i=0;i<A.length;i+=4){const r0=A[i],g0=A[i+1],b0=A[i+2],L=(r0*.299+g0*.587+b0*.114)/255,Lb=(M[i]*.299+M[i+1]*.587+M[i+2]*.114)/255;
       let L2=L;const ws=1-ss(Lb,.05,.6),wh=ss(Lb,.45,.95);
       if(S>0&&ws>0)L2=Math.pow(L2,1/(1+S*2.2*ws));
@@ -1934,13 +1957,22 @@ reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色�
 /* v64 縮圖金字塔：大圖縮得很小顯示時（例如 6000×4000 的照片在「符合視窗」），每一格都把整張大圖縮下來畫很慢。
    先做好 1/2、1/4…的小圖（第一次用到時才做），畫的時候挑「剛好比畫面需要大一點」的那張。正在畫的圖層不用（像素還在變）；
    commit 時把選取圖層的小圖丟掉（有些修圖動作會直接改原本的畫布）。 */
-const MIP=new Map();
+/* v429：以「畫布」記住小圖，復原／重做回到舊畫布時小圖還在，不用重縮；只改一塊的（畫布上有 __chg 記號）從上一張的小圖抄過來、只重縮那一塊。
+   小圖總量超過 MIP_MAX 就丟掉 3 秒以上沒用到的（從最久的開始）。 */
+let MIP=new WeakMap(),MIPL=[],MIPB=0;const MIP_MAX=(navigator.deviceMemory||8)<=4?150e6:400e6;
+function mipLevel(e,cv,i){const cur=i?e.lv[i]:cv,nw=Math.floor(cur.width/2),nh=Math.max(1,Math.floor(cur.height/2)),t=mk(nw,nh),x=t.getContext('2d');x.imageSmoothingQuality='high';
+  const ch=cv.__chg,be=ch&&ch.base!==cv&&MIP.get(ch.base),bl=be&&be.lv[i+1],f=1<<(i+1);
+  if(bl&&bl.width===nw&&bl.height===nh&&cv.width%f===0&&cv.height%f===0){const x0=Math.max(0,Math.floor(ch.box[0]/f)-3),y0=Math.max(0,Math.floor(ch.box[1]/f)-3),x1=Math.min(nw,Math.ceil(ch.box[2]/f)+3),y1=Math.min(nh,Math.ceil(ch.box[3]/f)+3);
+    if((x1-x0)*(y1-y0)<nw*nh*.6){x.drawImage(bl,0,0);if(x1>x0&&y1>y0){x.save();x.beginPath();x.rect(x0,y0,x1-x0,y1-y0);x.clip();x.clearRect(x0,y0,x1-x0,y1-y0);x.drawImage(cur,x0*2,y0*2,(x1-x0)*2,(y1-y0)*2,x0,y0,x1-x0,y1-y0);x.restore();}return t;}}
+  x.drawImage(cur,0,0,nw,nh);return t;}
+function mipTrim(now){MIPL.sort((a,b)=>a.t-b.t);while(MIPB>MIP_MAX&&MIPL.length&&now-MIPL[0].t>3000){const e=MIPL.shift();MIPB-=e.b;e.lv=[null];e.b=0;e.off=true;}}
 function mipPick(c,l,s){if(l.type!=='image'||!s||!s.cv||paintingL(l)||s.cv.width*s.cv.height<2e6)return s;const m=c.getTransform(),sc=Math.hypot(m.a,m.b);if(!sc)return s;
-  const need=Math.max(1,s.dw*sc);if(s.cv.width<need*2)return s;
-  let e=MIP.get(s.cv);if(!e||e.lid!==l.id){e={lid:l.id,lv:[s.cv]};MIP.set(s.cv,e);if(MIP.size>400){const k=MIP.keys().next().value;MIP.delete(k);}}
-  let i=0;while(true){const cur=e.lv[i];const nw=Math.floor(cur.width/2);if(nw<need*1.05||nw<64)break;if(!e.lv[i+1]){const h=Math.max(1,Math.floor(cur.height/2)),t=mk(nw,h),x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,nw,h);e.lv[i+1]=t;}i++;}
+  const need=Math.max(1,s.dw*sc);if(s.cv.width<need*2)return s;const now=performance.now();
+  let e=MIP.get(s.cv);if(!e||e.off){e={lv:[null],b:0,t:now};MIP.set(s.cv,e);MIPL.push(e);}e.t=now;
+  let i=0;while(true){const nw=Math.floor((i?e.lv[i].width:s.cv.width)/2);if(nw<need*1.05||nw<64)break;if(!e.lv[i+1]){const t=mipLevel(e,s.cv,i);e.lv[i+1]=t;const b=t.width*t.height*4;e.b+=b;MIPB+=b;if(MIPB>MIP_MAX)mipTrim(now);}i++;}
   return i?{cv:e.lv[i],dw:s.dw,dh:s.dh}:s;}
-function mipDropLayer(id){for(const[k,v]of MIP)if(v.lid===id)MIP.delete(k);}
+/* 有些修圖動作會直接改原本的畫布：存檔點時把「選取圖層現在那張」的小圖丟掉，其他的（舊步驟的畫布）留著 */
+function mipDropLayer(id){const l=S.layers.find(x=>x.id===id),cv=l&&l.bmp,e=cv&&MIP.get(cv);if(e){MIPB-=e.b;e.b=0;e.off=true;e.lv=[null];MIPL=MIPL.filter(x=>x!==e);MIP.delete(cv);}}
 {const _c=commit;commit=function(){try{(typeof selIds==='function'?selIds():[S.sel]).forEach(mipDropLayer);}catch(e){}return _c.apply(this,arguments);};}
 
 /* v65 漸層工具：直線／放射／對稱，前景→背景或前景→透明，不透明度，在遮罩上畫＝由顯示漸漸變成藏起來 */
@@ -2492,7 +2524,7 @@ function patchRepair(l,mc0,box){if(l.type==='adjust'||l.type==='group')throw new
   const big=mk(rw,rh),bc=big.getContext('2d',{willReadFrequently:true});bc.imageSmoothingQuality='high';bc.drawImage(small,0,0,rw,rh);const fd=bc.getImageData(0,0,rw,rh).data;
   const fm=mk(rw,rh),fmc=fm.getContext('2d',{willReadFrequently:true});fmc.filter='blur('+(s<1?1.5/s:1.2)+'px)';fmc.drawImage(mc,rx0,ry0,rw,rh,0,0,rw,rh);fmc.filter='none';fmc.globalCompositeOperation='lighter';fmc.drawImage(mc,rx0,ry0,rw,rh,0,0,rw,rh);const fa=fmc.getImageData(0,0,rw,rh).data;
   const cv=cloneCv(l.bmp),c=cv.getContext('2d',{willReadFrequently:true}),od=c.getImageData(rx0,ry0,rw,rh),d=od.data;
-  for(let i=0;i<rw*rh;i++){const a=Math.min(255,fa[i*4+3])/255;if(a<=0)continue;for(let k=0;k<4;k++)d[i*4+k]=d[i*4+k]*(1-a)+fd[i*4+k]*a;}c.putImageData(od,rx0,ry0);l.bmp=cv;return cnt;}
+  for(let i=0;i<rw*rh;i++){const a=Math.min(255,fa[i*4+3])/255;if(a<=0)continue;for(let k=0;k<4;k++)d[i*4+k]=d[i*4+k]*(1-a)+fd[i*4+k]*a;}c.putImageData(od,rx0,ry0);markBox(cv,l.bmp,rx0,ry0,rx1+1,ry1+1);l.bmp=cv;return cnt;}
 repairSel=function(l,mc0,box){try{return patchRepair(l,mc0,box);}catch(e){if(e.message!=='nosrc')throw e;return REPAIR_DIFFUSE(l,mc0);}};
 /* v123 內容感知移動（像 Photoshop 的內容感知移動工具，不是 AI）：先圈起來，按「內容感知移動」，在畫面上把東西拖到新位置。
    放開時：原本的地方用 v108 的紋理拼貼補起來（repairSel），東西貼到新位置，邊緣羽化讓它融進新背景。只改目前這個圖片圖層。 */
@@ -2969,14 +3001,15 @@ ADJ.lut={n:'顏色查詢（LUT 色彩檔）',p:[['amt','強度（%）',0,100,100
     const d=x.getImageData(0,0,w,h).data,o=[0,0,0],S1=[0,0,0],S2=[0,0,0];let n=0;for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;lab(d[i],d[i+1],d[i+2],o);for(let k=0;k<3;k++){S1[k]+=o[k];S2[k]+=o[k]*o[k];}n++;}
     const r=n?{m:S1.map(v=>v/n),s:S2.map((v,k)=>Math.sqrt(Math.max(1e-6,v/n-(S1[k]/n)**2)))}:null;SC.set(cv,r);return r;}
   function refCv(id){const l=id&&S.layers.find(x=>String(x.id)===String(id));return l&&l.bmp?l.bmp:null;}
-  function match(src,p){const W=src.width,H=src.height,c=mk(W,H),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0);const id=x.getImageData(0,0,W,H),A=id.data;
-    const s0=stats(src),rc=refCv(p.src),s1=rc?stats(rc):null;if(!s0)return c;
+  function match(src,p){const W=src.width,H=src.height;
+    const s0=stats(src),rc=refCv(p.src),s1=rc?stats(rc):null;if(!s0)return cloneCv(src);
     const lum=(p.lum!=null?p.lum:100)/100,ci=(p.ci!=null?p.ci:100)/100,fade=(p.fade||0)/100,neut=!!p.neut||!s1;
     const cl=v=>Math.max(.4,Math.min(2.5,v));
     // 目標：L 的平均和範圍照參考（乘 lum），a、b 的平均照參考（去偏色＝往 0 拉），範圍照參考；ci 乘上顏色濃度
     const mL=s1?s1.m[0]:s0.m[0],kL=s1?cl(s1.s[0]/s0.s[0]):1,ma=s1?s1.m[1]:s0.m[1],mb=s1?s1.m[2]:s0.m[2],ka=s1?cl(s1.s[1]/s0.s[1]):1,kb=s1?cl(s1.s[2]/s0.s[2]):1;
     const tmL=s0.m[0]+(mL-s0.m[0])*lum,tkL=1+(kL-1)*Math.min(1,lum),tma=neut&&!s1?0:ma*(neut?.25:1),tmb=neut&&!s1?0:mb*(neut?.25:1);
-    const o=[0,0,0],q=[0,0,0];
+    const g=window.rabyGpuAdj&&rabyGpuAdj.run(src,{m:'mcol',u:{m0:s0.m,mt:[tmL,tma,tmb],kk:[tkL,ka,kb],ci,fade}});if(g)return g;
+    const c=mk(W,H),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0);const id=x.getImageData(0,0,W,H),A=id.data,o=[0,0,0],q=[0,0,0];
     for(let i=0;i<A.length;i+=4){if(!A[i+3])continue;lab(A[i],A[i+1],A[i+2],o);
       const L=Math.max(0,Math.min(100,tmL+(o[0]-s0.m[0])*tkL)),a=(tma+(o[1]-s0.m[1])*ka)*ci,b=(tmb+(o[2]-s0.m[2])*kb)*ci;rgb(L,a,b,q);
       if(fade){A[i]=q[0]+(A[i]-q[0])*fade;A[i+1]=q[1]+(A[i+1]-q[1])*fade;A[i+2]=q[2]+(A[i+2]-q[2])*fade;}else{A[i]=q[0];A[i+1]=q[1];A[i+2]=q[2];}}
@@ -3694,7 +3727,8 @@ var drawCrop;
   function autoScale(p,W,H){const f=lensMap(p,W,H),q={x:0,y:0},pts=[];for(let i=0;i<=16;i++){const t=i/16;pts.push([t*W,0],[t*W,H],[0,t*H],[W,t*H]);}
     const ok=s=>pts.every(([x,y])=>[0,1,2].every(ch=>{f(x,y,s,ch,q);return q.x>=-.5&&q.x<=W+.5&&q.y>=-.5&&q.y<=H+.5;}));if(ok(1))return 1;let lo=1,hi=3;if(!ok(hi))return hi;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(ok(m))hi=m;else lo=m;}return hi;}
   function lcor(src,p){const W=src.width,H=src.height,f=lensMap(p,W,H);let s=(p.sc||100)/100;if(p.edge==='auto')s*=autoScale(p,W,H);
-    const cx=W/2,cy=H/2,Rn=Math.hypot(cx,cy),vg=(p.vig||0)/100,mid=Math.max(.02,(p.vmid==null?50:p.vmid)/100),clear=p.edge==='clear';
+    const cx=W/2,cy=H/2,Rn=Math.hypot(cx,cy),vg=(p.vig||0)/100,mid=Math.max(.02,(p.vmid==null?50:p.vmid)/100),clear=p.edge==='clear',an=-(p.ang||0)*Math.PI/180;
+    const g=window.rabyGpuAdj&&rabyGpuAdj.run(src,{m:'lcor',u:{k:(p.dist||0)/100*.35,a:(p.pv||0)/100*.6,b:(p.ph||0)/100*.6,ca:Math.cos(an),sa:Math.sin(an),s,vg,mid,clr:clear?1:0,cs:[1+(p.ca||0)/100*.006,1,1+(p.cb||0)/100*.006]}});if(g)return g;
     return pix(src,(A,B)=>{const q={x:0,y:0};for(let y=0;y<H;y++)for(let x=0;x<W;x++){const o=(y*W+x)*4;let alpha=0;
       for(let ch=0;ch<3;ch++){f(x+.5,y+.5,s,ch,q);let fx=q.x-.5,fy=q.y-.5;const out=fx<-.5||fy<-.5||fx>W-.5||fy>H-.5;if(clear&&out){if(ch===1)alpha=0;B[o+ch]=0;continue;}
         fx=Math.max(0,Math.min(W-1.001,fx));fy=Math.max(0,Math.min(H-1.001,fy));const ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i0=(iy*W+ix)*4,i1=i0+4,i2=i0+W*4,i3=i2+4;
@@ -3702,7 +3736,7 @@ var drawCrop;
       B[o+3]=alpha;if(vg){const r=Math.hypot(x+.5-cx,y+.5-cy)/Rn,t=Math.max(0,Math.min(1,(r-mid*.7)/(1.02-mid*.7))),w=t*t*(3-2*t),m=1+vg*w*(vg>0?.9:.75);for(let ch=0;ch<3;ch++)B[o+ch]=vg>0?B[o+ch]+(255-B[o+ch])*vg*w*.75:B[o+ch]*m;}}});}
   function offset(src,p){const W=src.width,H=src.height,c=mk(W,H),x=c.getContext('2d');let dx=Math.round((p.dx||0)/100*W)%W,dy=Math.round((p.dy||0)/100*H)%H;if(dx<0)dx+=W;if(dy<0)dy+=H;
     for(const ox of[dx-W,dx])for(const oy of[dy-H,dy])x.drawImage(src,ox,oy);return c;}
-  function polar(src,p){const W=src.width,H=src.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2;
+  function polar(src,p){const W=src.width,H=src.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2,g=window.rabyGpuAdj&&rabyGpuAdj.run(src,{m:'polar',u:{inv:p.mode==='p2r'?1:0}});if(g)return g;
     if(p.mode==='p2r')return warpPix(src,(x,y,q)=>{const th=x/W*2*Math.PI-Math.PI/2,r=(1-y/H)*R;q.x=cx+Math.cos(th)*r*W/Math.min(W,H);q.y=cy+Math.sin(th)*r*H/Math.min(W,H);});
     return warpPix(src,(x,y,q)=>{const dx=(x-cx)/(W/2),dy=(y-cy)/(H/2),r=Math.hypot(dx,dy);let th=Math.atan2(dy,dx)+Math.PI/2;if(th<0)th+=2*Math.PI;q.x=th/(2*Math.PI)*W;q.y=(1-Math.min(1,r))*H;});}
   const _rf=runFilter;runFilter=function(src,k,p,res){if(k==='lcor')return lcor(src,p);if(k==='offset')return offset(src,p);if(k==='polar')return polar(src,p);return _rf.apply(this,arguments);};
@@ -4514,7 +4548,7 @@ var drawCrop;
       const a=st[j][0],b=st[j+1][0];let f=b>a?(u-a)/(b-a):0;f=Math.max(0,Math.min(1,f));if(p.sm)f=f*f*(3-2*f);for(let c=0;c<3;c++)T[i*3+c]=C[j][c]+(C[j+1][c]-C[j][c])*f;}return T;}
   function colorAt(p,u){const T=lut({...p,rev:false});const i=Math.round(Math.max(0,Math.min(1,u))*255);return toHex([T[i*3],T[i*3+1],T[i*3+2]]);}
   const _ac=adjustCanvas;adjustCanvas=function(snap,adj){if(!adj||adj.k!=='gm'||!(adj.p.st||adj.p.rev||adj.p.sm))return _ac.apply(this,arguments);
-    const W=snap.width,H=snap.height,o=mk(W,H),x=o.getContext('2d');x.drawImage(snap,0,0);if(!W||!H)return o;const im=x.getImageData(0,0,W,H),d=im.data,N=d.length,T=lut(adj.p);
+    const W=snap.width,H=snap.height,T=lut(adj.p),g=window.rabyGpuAdj&&rabyGpuAdj.run(snap,{m:'map',lut:T,u:{w:[.299,.587,.114]}});if(g)return g;const o=mk(W,H),x=o.getContext('2d');x.drawImage(snap,0,0);if(!W||!H)return o;const im=x.getImageData(0,0,W,H),d=im.data,N=d.length;
     for(let i=0;i<N;i+=4){const v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114+.5)|0;d[i]=T[v*3];d[i+1]=T[v*3+1];d[i+2]=T[v*3+2];}x.putImageData(im,0,0);return o;};
   function setSt(l,st,o,live){const p={...l.adj.p,st:st.map(s=>[+(+s[0]).toFixed(4),s[1]]).sort((a,b)=>a[0]-b[0])};if(o)Object.assign(p,o);l.adj.p=p;dirty();if(!live){S._lbl='漸層對應';commit();}}
   function editor(l){const box=el('div','gmEd');box.style.cssText='margin:4px 0 8px';const p=l.adj.p;
