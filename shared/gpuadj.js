@@ -50,6 +50,7 @@ if(bl!=0.){float V=l+s*min(l,1.-l),SV=V>0.?2.*(1.-l/V):0.;if(bl>=0.)SV*=1.-bl;el
 return toRgb(h+hu+bh,sat(sat(s,sa),bs),l)*255.+.5;}`,
     bw:`uniform float K[6];vec3 f(vec3 c){float a=mx3(c),n=mn3(c),p=a-n,v=n;if(p>0.){float h=a==c.r?mod((c.g-c.b)/p,6.):a==c.g?(c.b-c.r)/p+2.:(c.r-c.g)/p+4.;float k=floor(h),g=h-k;int i=int(k)%6;v=n+p*(K[i]*(1.-g)+K[(i+1)%6]*g);}return vec3(v);}`,
     add:`uniform vec3 d;vec3 f(vec3 c){return c+d;}`,
+    sola:`uniform float th;vec3 f(vec3 c){return dot(c,LW)>th?255.-c:c;}`,
     th:`uniform float v;vec3 f(vec3 c){return vec3(floor(dot(c,vec3(.3,.59,.11))+.5)>=v?255.:0.);}`};
   /* 中間值：把 0-255 分三輪縮小範圍（8 段、再 8 段、再 4 個值），每輪數鄰點有幾個不超過分界；三輪比兩輪、四輪快（RTX 5060 Ti 量的）（跟 ps.js 的 medianOf 完全一樣） */
   const MED=[3,3,2],med=()=>{let lo=8;return`uniform int r;vec4 g(ivec2 p){vec4 c=px(p);ivec2 a=max(p-r,ivec2(0)),b=min(p+r,sz-1);float h=floor(float((b.x-a.x+1)*(b.y-a.y+1))*.5);vec3 m=vec3(0.),v;
@@ -57,6 +58,32 @@ ${MED.map(k=>{lo-=k;const n=(1<<k)-1,w=1<<lo,L=[...Array(n).keys()];return`{vec3
 return vec4(m,c.a);}`;};
   const FILT={
     median:med(),
+    /* 動態（k 0，v＝位移）、放射（1，v＝中心、放大量）、旋轉模糊（2，v＝中心、角度）：把 n 張移動過的圖平均（預乘透明度） */
+    mean:`uniform int n,k;uniform vec3 v;vec4 bp(vec2 q){q=clamp(q-.5,vec2(0.),vec2(sz)-1.);vec2 i=floor(q),f=q-i;ivec2 p=ivec2(i),e=min(p+1,sz-1);return mix(mix(texelFetch(t,p,0),texelFetch(t,ivec2(e.x,p.y),0),f.x),mix(texelFetch(t,ivec2(p.x,e.y),0),texelFetch(t,e,0),f.x),f.y);}
+vec4 g(ivec2 p){vec2 q=vec2(p)+.5,d=q-v.xy;vec4 s=vec4(0.);for(int i=0;i<n;i++){float h=float(i)/float(n-1);if(k==0)s+=bp(q-v.xy*(h-.5));else if(k==1)s+=bp(v.xy+d/(1.+v.z*h));else{float a=(h-.5)*v.z,c=cos(a),w=sin(a);s+=bp(v.xy+vec2(d.x*c+d.y*w,d.y*c-d.x*w));}}s/=float(n);return s.a>0.?vec4(s.rgb/s.a*255.,s.a*255.):vec4(0.);}`,
+    /* 移軸、光圈模糊：A＝輕模糊、B＝重模糊，照離清楚範圍多遠混合（ps.js 的 weight） */
+    tilt:`uniform vec3 cc,cs;uniform vec4 q;uniform float ir;vec4 g(ivec2 p){vec2 d=vec2(p)+.5-cc.xy;float u=d.x*cs.x+d.y*cs.y,v=d.y*cs.x-d.x*cs.y,h=clamp(((ir>.5?length(vec2(u/q.z,v/q.w)):abs(v))-q.x)/q.y,0.,1.);h=h*h*(3.-2.*h);vec4 c=px(p);if(h<=0.)return c;vec4 a=un(texelFetch(A,p,0));return h<.5?mix(c,a,h*2.):mix(a,un(texelFetch(B,p,0)),h*2.-1.);}`,
+    emboss:`uniform vec3 d;uniform float amt,kp;vec4 g(ivec2 p){ivec2 e=ivec2(d.xy);vec4 c=px(p);float h=(dot(pc(p+e).rgb,LW)-dot(pc(p-e).rgb,LW))*amt*.5;return vec4(kp>.5?c.rgb+h:vec3(128.+h),c.a);}`,
+    /* 扭曲／透視：輸出點 → 原圖 0-1 的投影變換 */
+    warp:`uniform vec3 M0,M1,M2;vec4 g(ivec2 p){vec3 X=vec3(vec2(p)+.5,1.);float w=dot(M2,X);vec2 q=vec2(dot(M0,X),dot(M1,X))/w;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.)return vec4(0.);q=q*vec2(sz)-.5;vec2 i=floor(q),f=q-i;ivec2 a=ivec2(i);return mix(mix(pc(a),pc(a+ivec2(1,0)),f.x),mix(pc(a+ivec2(0,1)),pc(a+ivec2(1,1)),f.x),f.y);}`,
+    /* 網點：A＝縮成「一格兩點」的小圖；md 0 四色、1 黑白、2 原色圓點 */
+    halftone:`uniform float s,blk;uniform int md;uniform vec3 cs[4];vec3 at(vec2 q){ivec2 z=textureSize(A,0);vec4 c=un(texelFetch(A,clamp(ivec2(floor(q*vec2(z)/vec2(sz))),ivec2(0),z-1),0));return mix(vec3(255.),c.rgb,c.a/255.);}
+vec4 ck(vec3 q){vec3 c=q/255.;float k=1.-mx3(c);return k>=.999?vec4(0.,0.,0.,1.):vec4((1.-c-k)/(1.-k),k);}
+vec4 g(ivec2 p){vec2 S=vec2(sz),q=vec2(p)+.5,d=q-S*.5;float R=length(S)*.5+s,m=floor(2.*R/s);vec3 o=vec3(md==2&&blk>.5?0.:255.);
+for(int k=0;k<(md==0?4:1);k++){vec2 c=cs[k].xy,b=floor((vec2(d.x*c.x+d.y*c.y,d.y*c.x-d.x*c.y)+R)/s+.5);float cv=0.;
+for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 n=b+vec2(i,j);if(n.x<0.||n.y<0.||n.x>m||n.y>m)continue;n=n*s-R;vec2 P=S*.5+vec2(n.x*c.x-n.y*c.y,n.x*c.y+n.y*c.x);if(P.x<-s||P.y<-s||P.x>S.x+s||P.y>S.y+s)continue;vec3 a=at(P);float L=dot(a,LW)/255.,D=length(q-P);
+if(md==2){float h=blk>.5?L:1.-L*.85;o=mix(o,floor(a),clamp(max(.3,s*.5*sqrt(max(.05,h))*1.1)+.5-D,0.,1.));}
+else{float h=md==1?1.-L:k==3?ck(a).a*.9:ck(a)[k];if(h>.01)cv=max(cv,clamp(min(s*.75,s*sqrt(h/3.14159265)*1.05)+.5-D,0.,1.));}}
+if(md!=2)o*=mix(vec3(1.),md==1?vec3(0.):k==0?vec3(0.,174.,239.)/255.:k==1?vec3(236.,0.,140.)/255.:k==2?vec3(255.,242.,0.)/255.:vec3(35.,31.,32.)/255.,cv);}
+return vec4(o,px(p).a);}`,
+    /* 一次調好光線顏色：FT 第 0-2 列＝曝光和白平衡後的三色對照、第 3 列＝色調曲線（1025 格）；A 的紅綠藍＝清晰度、紋理、霧的大範圍平均。跟 ps.js 的 rawFilter 對應 */
+    raw:`uniform sampler2D FT;uniform float nt,cs,cl,tx,dz,vb,st;const vec3 W7=vec3(.2126,.7152,.0722);float ft(float i,int y){return texelFetch(FT,ivec2(int(i),y),0).r;}
+vec4 g(ivec2 p){vec4 z=px(p);vec3 c=vec3(ft(z.r,0),ft(z.g,1),ft(z.b,2));
+if(nt>.5){float L=dot(c,W7),l=ft(clamp(floor(L*1024.),0.,1024.),3),k=L>.002?l/L:1.;if(l>=L||L<.002)c=l+(c-L)*(1.+(min(k,4.)-1.)*.35)*cs;else{c*=k;float m=(c.r+c.g+c.b)/3.;c=m+(c-m)*cs;}}
+if(cl!=0.||tx!=0.||dz!=0.){vec3 a=un(texelFetch(A,p,0)).rgb/255.;float L=dot(c,W7),w=1.-(2.*L-1.)*(2.*L-1.)*.7;c+=(L-a.r)*cl*.9*w*step(1e-6,abs(cl))+(L-a.g)*tx*1.1;
+if(dz!=0.){float h=min(.92,a.b*abs(dz)*.85);if(dz>0.){c=(c-h)/(1.-h);float m=(c.r+c.g+c.b)/3.;c=m+(c-m)*(1.+dz*.25);}else c=c*(1.-h)+h;}}
+if(vb!=0.||st!=0.){float L=dot(c,W7),a=mx3(c),s=a>0.?(a-mn3(c))/a:0.,k=max(0.,1.+st+(vb>0.?vb*(1.-s)*(c.r>c.g&&c.g>c.b&&c.r-c.b>.06?.5:1.)*1.2:vb*.9));c=L+(c-L)*k;}
+return vec4(c*255.+.5,z.a);}`,
     /* 鏡頭模糊：直接把圓盤裡的點加起來（ps.js 的 lens 光圈最大只到 10，更大的先縮小），亮點先放大；跟 ps.js 的 lensOf 對應 */
     lens:`uniform int ri;uniform float span[21];uniform float gain,th,area;vec4 g(ivec2 p){vec3 s=vec3(0.);float n=0.;ivec2 e=sz-1;for(int d=-ri;d<=ri;d++){int w=int(span[d+ri]),y=clamp(p.y+d,0,e.y);for(int x=-w;x<=w;x++){vec4 c=un(texelFetch(t,ivec2(clamp(p.x+x,0,e.x),y),0));float a=c.a/255.,l=dot(c.rgb,LW);s+=c.rgb*(a*(l>th?1.+gain*min(1.,(l-th)/max(1.,255.-th)*2.):1.));n+=a;}}return n>0.?vec4(min(s/n,vec3(255.)),n/area*255.):vec4(0.);}`,
     /* A＝模糊過的圖 */
@@ -104,16 +131,17 @@ vec4 s=texelFetch(t,p,0);vec3 c=s.a<=0.?vec3(0.):floor(min(s.rgb/s.a,1.)*255.+.5
   function setU(gl,u,v){const a=Array.isArray(v)?v.flat():[+v];if(u.t===gl.FLOAT)gl.uniform1fv(u.l,a);else if(u.t===gl.FLOAT_VEC3)gl.uniform3fv(u.l,a);else if(u.t===gl.FLOAT_VEC4)gl.uniform4fv(u.l,a);else gl.uniform1i(u.l,a[0]);}
   const upTex=(gl,n,im)=>{gl.activeTexture(gl.TEXTURE0+n);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,im);};
   function run(src,spec){const W=src.width,H=src.height;if(!spec||window.RABY_NO_GPU||bad||W*H<MIN||!(BODY[spec.m]||FILT[spec.m]||spec.m==='denoise'))return null;const g=boot();if(!g||g.gl.isContextLost()||Math.max(W,H)>g.tmax)return null;const gl=g.gl;
-    try{const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d'),TL=spec.m==='median'?Math.max(256,Math.min(TILE,Math.floor(Math.sqrt(2e9/((2*spec.u.r+1)**2*MED.length))))):spec.m==='lens'?2048:TILE,/* 範圍越大一次畫越小塊，慢的顯示卡才不會卡住 */tw=Math.min(TL,W),th=Math.min(TL,H);
+    try{const[OW,OH]=spec.out||[W,H],o=document.createElement('canvas');o.width=OW;o.height=OH;const x=o.getContext('2d'),TL=spec.m==='median'?Math.max(256,Math.min(TILE,Math.floor(Math.sqrt(2e9/((2*spec.u.r+1)**2*MED.length))))):spec.m==='lens'?2048:spec.m==='mean'?Math.max(512,Math.min(TILE,Math.floor(Math.sqrt(1.5e9/(spec.u.n*4))))):spec.m==='halftone'?2048:TILE,/* 範圍越大一次畫越小塊，慢的顯示卡才不會卡住 */tw=Math.min(TL,OW),th=Math.min(TL,OH);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.BLEND);upTex(gl,0,src);if(gl.getError())throw new Error('gpuadj：顯示卡記憶體不夠');
       if(spec.m==='denoise'){if(!g.flt)return null;dn(g,o,x,spec.u);}
       else{const P=prog(g,spec.m);gl.useProgram(P.p);
         if(spec.lut){const a=new Uint8Array(1024);for(let i=0;i<256;i++){a[i*4]=spec.lut[i*3];a[i*4+1]=spec.lut[i*3+1];a[i*4+2]=spec.lut[i*3+2];a[i*4+3]=255;}gl.activeTexture(gl.TEXTURE1);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,1,0,gl.RGBA,gl.UNSIGNED_BYTE,a);}
         if(spec.tab){gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,21,21,0,gl.RED,gl.FLOAT,Float32Array.from(spec.tab));}
+        if(spec.ftab){const a=new Float32Array(1025*4);spec.wtab.forEach((w,i)=>a.set(w,i*1025));a.set(spec.ftab,3*1025);gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,1025,4,0,gl.RED,gl.FLOAT,a);}
         (spec.tex||[]).forEach((c,i)=>upTex(gl,3+i,c));
-        const U=P.U,one=(k,v)=>{if(U[k]&&(U[k].t===gl.SAMPLER_2D||U[k].t===gl.INT))gl.uniform1i(U[k].l,v);};one('t',0);one('T',1);one('SG',2);one('A',3);one('B',4);if(U.sz)gl.uniform2i(U.sz.l,W,H);for(const k in spec.u||{})if(U[k])setU(gl,U[k],spec.u[k]);
+        const U=P.U,one=(k,v)=>{if(U[k]&&(U[k].t===gl.SAMPLER_2D||U[k].t===gl.INT))gl.uniform1i(U[k].l,v);};one('t',0);one('T',1);one('SG',2);one('FT',2);one('A',3);one('B',4);if(U.sz)gl.uniform2i(U.sz.l,W,H);for(const k in spec.u||{})if(U[k])setU(gl,U[k],spec.u[k]);
         size(g,tw,th);gl.viewport(0,0,tw,th);one('H',th);
-        for(let y=0;y<H;y+=th)for(let q=0;q<W;q+=tw){if(U.off)gl.uniform2i(U.off.l,q,y);gl.drawArrays(gl.TRIANGLES,0,3);x.drawImage(g.c,q,y);}}
+        for(let y=0;y<OH;y+=th)for(let q=0;q<OW;q+=tw){if(U.off)gl.uniform2i(U.off.l,q,y);gl.drawArrays(gl.TRIANGLES,0,3);x.drawImage(g.c,q,y);}}
       if(gl.isContextLost()||gl.getError())throw new Error('gpuadj：顯示卡出錯');
       clearTimeout(idle);idle=setTimeout(rest,20000);return o;
     }catch(e){console.warn(e.message);if(!/記憶體|出錯/.test(e.message)||++fails>2)bad=true;rest();return null;}}
