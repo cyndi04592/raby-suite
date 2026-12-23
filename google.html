@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>連接 Google｜RiDEA 芮點</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"></head>
+<body style="font:15px/1.7 system-ui,sans-serif;background:#141416;color:#ececf0;display:grid;place-items:center;height:100vh;margin:0"><p id="m">正在連接 Google…</p>
+<script>
+/* Google 登入完會回到這一頁：把通行證（只有一小時有效）交給剛剛那個分頁，然後自己關掉。不會存起來。 */
+(function(){const h=new URLSearchParams(location.hash.slice(1)),o={token:h.get('access_token'),exp:+h.get('expires_in')||0,state:h.get('state'),scope:h.get('scope'),error:h.get('error')};history.replaceState(null,'',location.pathname);
+  const b=new BroadcastChannel('raby-google');b.postMessage(o);document.getElementById('m').textContent=o.token?'連接好了，可以關掉這一頁':'沒有連接成功，可以關掉這一頁再試一次';setTimeout(()=>window.close(),400);})();
+</script></body></html>
