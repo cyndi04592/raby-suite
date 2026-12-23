@@ -1555,6 +1555,19 @@ function meanOf(src,n,place){/* 把 n 張變化過的圖平均起來（逐張用
 function pix(src,fn){const W=src.width,H=src.height,c=src.getContext('2d'),a=c.getImageData(0,0,W,H),o=mk(W,H),oc=o.getContext('2d'),b=oc.createImageData(W,H);fn(a.data,b.data,W,H);oc.putImageData(b,0,0);return o;}
 function warpPix(src,map){/* 反向取樣：map(x,y)→原圖座標（雙線性） */return pix(src,(A,B,W,H)=>{const q={x:0,y:0};for(let y=0;y<H;y++)for(let x=0;x<W;x++){map(x+.5,y+.5,q);let fx=q.x-.5,fy=q.y-.5;fx=Math.max(0,Math.min(W-1.001,fx));fy=Math.max(0,Math.min(H-1.001,fy));
   const ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i0=(iy*W+ix)*4,i1=i0+4,i2=i0+W*4,i3=i2+4,o=(y*W+x)*4;for(let k=0;k<4;k++)B[o+k]=(A[i0+k]*(1-ax)+A[i1+k]*ax)*(1-ay)+(A[i2+k]*(1-ax)+A[i3+k]*ax)*ay;}});}
+/* 鏡頭模糊：圓盤平均（亮點先放大）。一列一列往下算，只留用得到的 2ri+1 列累加表；不透明的圖不用算透明度。顯示卡版在 shared/gpuadj.js 的 lens */
+function lensOf(A,B,W,H,{ri,span,gain,th,area}){let op=true;for(let i=3;i<A.length;i+=4)if(A[i]!==255){op=false;break;}
+  const n=2*ri+1,C=op?3:4,W1=W+1,P=[],X=[],K=new Float64Array(W),O=[],w0=ri+1;/* w0＝左右兩邊要另外處理的寬度 */
+  for(let c=0;c<C;c++){P.push(Array.from({length:n},()=>new Float64Array(W1)));O.push(new Float64Array(W));X.push(new Float64Array(n*2));}
+  const load=y=>{const k=y%n;for(let x=0,i=y*W*4;x<W;x++,i+=4){const l=A[i]*.299+A[i+1]*.587+A[i+2]*.114;K[x]=(l>th?1+gain*Math.min(1,(l-th)/Math.max(1,255-th)*2):1)*(op?1:A[i+3]/255);}
+    for(let c=0;c<C;c++){const p=P[c][k];let t=0;if(c<3)for(let x=0,i=y*W*4+c;x<W;x++,i+=4)p[x+1]=t+=A[i]*K[x];else for(let x=0,i=y*W*4+3;x<W;x++,i+=4)p[x+1]=t+=A[i]/255;X[c][k*2]=p[1];X[c][k*2+1]=t-p[W-1];}};
+  for(let y=0;y<Math.min(H,ri);y++)load(y);
+  for(let y=0;y<H;y++){if(y+ri<H)load(y+ri);
+    for(let c=0;c<C;c++){const o=O[c];o.fill(0);for(let d=0;d<n;d++){const w=span[d],k=Math.min(H-1,Math.max(0,y+d-ri))%n,p=P[c][k],L=X[c][k*2],R=X[c][k*2+1],a=Math.min(W,w0),b=Math.max(a,W-w0);
+        const side=(x,e)=>{for(;x<e;x++){const q=x-w,z=x+w+1;o[x]+=(z>W?p[W]+R*(z-W):p[z])-(q<0?L*q:p[q]);}};
+        side(0,a);for(let x=a,q=a-w,z=a+w+1;x<b;x++,q++,z++)o[x]+=p[z]-p[q];side(b,W);}}
+    const[r,g,u,h]=O;if(op)for(let x=0,i=y*W*4;x<W;x++,i+=4){B[i]=r[x]/area;B[i+1]=g[x]/area;B[i+2]=u[x]/area;B[i+3]=255;}
+    else for(let x=0,i=y*W*4;x<W;x++,i+=4){const a=h[x]/area;B[i+3]=Math.round(a*255);if(a>1e-9){B[i]=r[x]/area/a;B[i+1]=g[x]/area/a;B[i+2]=u[x]/area/a;}}}}
 /* 中間值：每個顏色取 (2r+1)² 個鄰點的中位數（邊緣只算圖裡面的點）。範圍小：滑動直方圖，記住目前的中位數，下一點只往旁邊挪一點；範圍大：每欄一個直方圖，時間跟範圍無關。顯示卡版在 shared/gpuadj.js 的 median，結果要完全一樣 */
 function medianOf(A,B,W,H,r){const N=W*H,S=new Uint8Array(N),D=new Uint8Array(N);
   for(let c=0;c<3;c++){for(let i=0,j=c;i<N;i++,j+=4)S[i]=A[j];(r<4?medSlide:medCols)(S,D,W,H,r);for(let i=0,j=c;i<N;i++,j+=4)B[j]=D[i];}
@@ -1635,17 +1648,8 @@ function runFilter(src,k,p,res){/* res＝圖片像素／畫布像素，讓「像
   case'median':{const r=Math.max(1,Math.min(30,Math.round(R(p.r))));return gp('median',{r})||pix(src,(A,B,W2,H2)=>medianOf(A,B,W2,H2,r));}
   case'lens':{if(R(p.r)>10){/* 光圈大時先縮小算再放大（結果本來就很糊，看不出差別，快很多） */const k=10/R(p.r),sm=mk(Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k)));const sc=sm.getContext('2d');sc.imageSmoothingQuality='high';sc.drawImage(src,0,0,sm.width,sm.height);const r2=runFilter(sm,'lens',{...p,r:10},1),o=mk(W,H),oc=o.getContext('2d');oc.imageSmoothingQuality='high';oc.drawImage(r2,0,0,W,H);return o;}}
   {/* 圓形光圈：每一橫列用累加表取圓盤內的平均（浮點數，邊緣是硬的不是高斯）；亮點先放大再平均＝光斑 */const r=Math.max(.5,R(p.r)),ri=Math.ceil(r),gain=p.bright/100*8,th=p.th;
-    return pix(src,(A,B,W2,H2)=>{const N=W2*H2,span=[];for(let dy=-ri;dy<=ri;dy++){const w=Math.floor(Math.sqrt(Math.max(0,r*r-dy*dy)));span.push([dy,w]);}
-      const F=[new Float32Array(N),new Float32Array(N),new Float32Array(N),new Float32Array(N)];
-      for(let i=0;i<N;i++){const a=A[i*4+3]/255,l=A[i*4]*.299+A[i*4+1]*.587+A[i*4+2]*.114,k=1+(l>th?gain*Math.min(1,(l-th)/Math.max(1,255-th)*2):0);for(let c=0;c<3;c++)F[c][i]=A[i*4+c]*a*k;F[3][i]=a;}
-      const W1=W2+1,P=new Float64Array(W1*H2);
-      for(let c=0;c<4;c++){const X=F[c],O=new Float32Array(N);
-        for(let y=0;y<H2;y++){const o=y*W1,row=y*W2;P[o]=0;for(let x=0;x<W2;x++)P[o+x+1]=P[o+x]+X[row+x];}
-        for(const[dy,w]of span){for(let y=0;y<H2;y++){const sy=Math.min(H2-1,Math.max(0,y+dy)),row=sy*W2,pr=sy*W1,o=y*W2,L=X[row],Rv=X[row+W2-1];
-            for(let x=0;x<W2;x++){const x0=x-w,x1=x+w+1;O[o+x]+=(x1>W2?P[pr+W2]+Rv*(x1-W2):P[pr+x1])-(x0<0?-L*(-x0):P[pr+x0]);}}}
-        F[c]=O;}
-      let area=0;for(const[,w]of span)area+=2*w+1;
-      for(let i=0;i<N;i++){const a=F[3][i]/area;B[i*4+3]=Math.round(a*255);for(let c=0;c<3;c++)B[i*4+c]=a>0?Math.min(255,F[c][i]/area/a):0;}});}
+    const span=[];for(let dy=-ri;dy<=ri;dy++)span.push(Math.floor(Math.sqrt(Math.max(0,r*r-dy*dy))));const area=span.reduce((q,w)=>q+2*w+1,0);
+    return gp('lens',{ri,span,gain,th,area})||pix(src,(A,B,W2,H2)=>lensOf(A,B,W2,H2,{ri,span,gain,th,area}));}
   }return cloneCv(src);}
 const fCache=new WeakMap();
 /* v56：畫筆、仿製改了圖片的一小塊後，濾鏡只重算那一塊附近（會擴散多遠照濾鏡算），不用整張 8000 像素重算。

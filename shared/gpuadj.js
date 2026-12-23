@@ -57,6 +57,8 @@ ${MED.map(k=>{lo-=k;const n=(1<<k)-1,w=1<<lo,L=[...Array(n).keys()];return`{vec3
 return vec4(m,c.a);}`;};
   const FILT={
     median:med(),
+    /* 鏡頭模糊：直接把圓盤裡的點加起來（ps.js 的 lens 光圈最大只到 10，更大的先縮小），亮點先放大；跟 ps.js 的 lensOf 對應 */
+    lens:`uniform int ri;uniform float span[21];uniform float gain,th,area;vec4 g(ivec2 p){vec3 s=vec3(0.);float n=0.;ivec2 e=sz-1;for(int d=-ri;d<=ri;d++){int w=int(span[d+ri]),y=clamp(p.y+d,0,e.y);for(int x=-w;x<=w;x++){vec4 c=un(texelFetch(t,ivec2(clamp(p.x+x,0,e.x),y),0));float a=c.a/255.,l=dot(c.rgb,LW);s+=c.rgb*(a*(l>th?1.+gain*min(1.,(l-th)/max(1.,255.-th)*2.):1.));n+=a;}}return n>0.?vec4(min(s/n,vec3(255.)),n/area*255.):vec4(0.);}`,
     /* A＝模糊過的圖 */
     sharp:`uniform float amt,th,hp;vec4 g(ivec2 p){vec4 c=px(p);vec3 d=c.rgb-un(texelFetch(A,p,0)).rgb;if(hp>.5)return vec4(128.+d,c.a);return vec4(c.rgb+d*amt*vec3(greaterThanEqual(abs(d),vec3(th))),c.a);}`,
     edge:`uniform float amt;float L(ivec2 p){return dot(pc(p).rgb,LW);}vec4 g(ivec2 p){float a=L(p+ivec2(-1,-1)),b=L(p+ivec2(0,-1)),c=L(p+ivec2(1,-1)),d=L(p+ivec2(-1,0)),e=L(p+ivec2(1,0)),f=L(p+ivec2(-1,1)),h=L(p+ivec2(0,1)),i=L(p+ivec2(1,1));return vec4(vec3(255.-min(255.,length(vec2(c+2.*e+i-a-2.*d-f,f+2.*h+i-a-2.*b-c))*amt/2.)),px(p).a);}`,
@@ -102,7 +104,7 @@ vec4 s=texelFetch(t,p,0);vec3 c=s.a<=0.?vec3(0.):floor(min(s.rgb/s.a,1.)*255.+.5
   function setU(gl,u,v){const a=Array.isArray(v)?v.flat():[+v];if(u.t===gl.FLOAT)gl.uniform1fv(u.l,a);else if(u.t===gl.FLOAT_VEC3)gl.uniform3fv(u.l,a);else if(u.t===gl.FLOAT_VEC4)gl.uniform4fv(u.l,a);else gl.uniform1i(u.l,a[0]);}
   const upTex=(gl,n,im)=>{gl.activeTexture(gl.TEXTURE0+n);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,im);};
   function run(src,spec){const W=src.width,H=src.height;if(!spec||window.RABY_NO_GPU||bad||W*H<MIN||!(BODY[spec.m]||FILT[spec.m]||spec.m==='denoise'))return null;const g=boot();if(!g||g.gl.isContextLost()||Math.max(W,H)>g.tmax)return null;const gl=g.gl;
-    try{const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d'),TL=spec.m==='median'?Math.max(256,Math.min(TILE,Math.floor(Math.sqrt(2e9/((2*spec.u.r+1)**2*MED.length))))):TILE,/* 範圍越大一次畫越小塊，慢的顯示卡才不會卡住 */tw=Math.min(TL,W),th=Math.min(TL,H);
+    try{const o=document.createElement('canvas');o.width=W;o.height=H;const x=o.getContext('2d'),TL=spec.m==='median'?Math.max(256,Math.min(TILE,Math.floor(Math.sqrt(2e9/((2*spec.u.r+1)**2*MED.length))))):spec.m==='lens'?2048:TILE,/* 範圍越大一次畫越小塊，慢的顯示卡才不會卡住 */tw=Math.min(TL,W),th=Math.min(TL,H);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.disable(gl.BLEND);upTex(gl,0,src);if(gl.getError())throw new Error('gpuadj：顯示卡記憶體不夠');
       if(spec.m==='denoise'){if(!g.flt)return null;dn(g,o,x,spec.u);}
       else{const P=prog(g,spec.m);gl.useProgram(P.p);
