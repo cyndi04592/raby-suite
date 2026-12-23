@@ -702,3 +702,8 @@
   - 「不想自己動手？」讀 `shared/products.js` 的 brandos、kol，填上 url 就會變成可以點的連結。
   - 指令 `ai.connect`、`ai.status`（不會回傳金鑰）。測試 /mnt/project-files/handoff/tests-v442（假的 API 回應，沒有用真金鑰測過）。
 - v444 「用我們的模型」（RA：小學四年級到 80 歲都會用，動動手指就能生成）：連接 AI 選一家的畫面最下面 `#aiOurs`，畫面在 `shared/ai-setup.js` 的 `ours()`（三張圖：點你要做的 → 點喜歡的樣子 → 好了），設定在 `shared/products.js` 的 `RABY_OURS`。接的是 RA 自己的服務，工具本身不內建模型；live 是 false 時一律寫「即將開放」，不可以假裝能生成。v445 起顯示 `RABY_OURS.patent`：RA 給的是申請案號，所以只寫「專利申請中」加名稱，拿到證書號才能寫成已有專利。v446 起寫明「需訂閱 Brand OS，不是免費」（RA 2026-12-23），不可以寫成免費或「不用申請」，按鈕帶到 Brand OS（ai.rabyai.com）。
+- v447 PS 多份文件分頁（ps.js 最後的 `psTabs`）：目前這份照舊在 `S.doc`／`S.layers`／`hist`／`hi`，其他份整組收在 `T[i].st`。
+  - 會「換成一份新文件」的程式（新增、開 PSD、開專案、別的工具送來）在寫 S.doc 之前先呼叫 `psTabs.fresh(名字)`：目前是空白就直接用，不然開新分頁。拖到畫面上、貼上、「放進目前這份」才是加成圖層。
+  - 新的「跟著文件走」的狀態：放在 S 上的加進 `KEYS`；模組自己的變數聽 window 的 `psdoc`（換好了）和 `psleave`（要離開了）事件重設，不然會把上一份的東西寫進這一份。
+  - 自動存檔：`auto`＝目前這份（多了 tab、name、ts），`doc:編號`＝其他份，`tabs`＝順序；重開時其他份點到才解開。沒在看的分頁復原步驟合起來超過預算會丟最舊的。
+  - 快捷鍵 Ctrl+Alt+→／←、Ctrl+Alt+W；指令 `document.list/switch/close/rename/copyLayers`。測試 handoff/tests-v447：tab.mjs（滑鼠）、mem.mjs（三份 2400 萬像素、專案、AI 送來）。
