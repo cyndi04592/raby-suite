@@ -670,3 +670,13 @@
   - `rabyZip` 改成不把檔案整份讀進記憶體，總共 4GB 以內。指令 `project.exportJianying`。按鈕 `#bJy`（檔案 → 匯出 → 剪映專業版草稿）。
   - 限制照實講：沒有在真的剪映開過；字幕字級是估的（1080 短邊 10 像素＝1 級，對話框可調倍率）；字型變剪映預設；轉場換成最像的；巢狀攤平；調整圖層、自畫遮罩、逐字變色、標記不帶。
   - 測試 /mnt/project-files/handoff/tests-v438：jy.mjs＋jyr.py（照剪映規則重畫草稿跟我們的畫面比）、jyui.mjs（真的操作）、jyn.mjs（少見組合）、wkjy.mjs（Safari 核心）。
+- v439 PDF 工具裡的 Word、Excel、Google 試算表（RA：大家都用 Word、Excel 做好再轉 PDF 很麻煩，想三個在同一個地方用）：
+  - `pdf.js` 最後 v439 區塊（`window.__off`）：檔案分頁 `#offTabs`、每份 {id,kind x/w,name,blob,ctl,fi,ver,pv}。丟 .docx／.xlsx／.csv 照舊轉成 PDF 頁面，同時開分頁；`sync()` 在回到 PDF、匯出前重轉改過的那份：頁面 `item.of`＝哪一份，轉出來的記號有 `m.g`，使用者自己加的記號、旋轉、裁切會留著，刪掉的頁不會跑回來。自動存檔 data.off（沒放進 PDF 的檔案接在 files 後面，`nf` 記幾個是 PDF 的）。
+  - `shared/xlsx.js`（`rabyXlsx`）：解壓縮、讀寫 .xlsx、公式（約 200 個函數 `F`）、數字格式 `fmt()`（PDF 轉換也用它）、條件格式 `cfAt()`。存檔只換我們會改的，圖表、圖片、驗證、列印設定整份留著，插入刪除列欄記在 `sh.ops` 存檔時才套到那些 XML 和圖表範圍。不認得的公式留著原本的值。格子物件不可直接改，一律換新的。
+  - `shared/sheet.js`（`rabySheet.create`）：格子畫在畫布；改東西一定包在 `t.tx(步驟名稱,()=>…)`，裡面用 `put()`、`snap(工作表)`。打字的輸入框 `.shIn` 一直有焦點（中文輸入法才接得到第一個字）。
+  - `shared/doc.js`（`rabyDoc`）：.docx ↔ 可打字的網頁。段落裡只有一層 span（`data-r` 原本的文字設定、style 只寫跟樣式不一樣的），沒動過的段落、表格原封不動寫回（`D.o[k].h` 比對）；看不懂的東西是 `.at[data-x]`。Enter、倒退、跨段刪除、貼上都自己做，不要改用瀏覽器的 execCommand。
+  - `shared/office.js`：編輯 Word／Excel 時鍵盤先交給它們（`rabyOffKey`，要在 pdf.js 前面載入）；`rabyGoogle`：讀公開連結（瀏覽器擋住就請使用者下載 .xlsx 拖進來）、登入後 `load/save/create`，`diff()` 只送改過的格子。用戶端編號存 localStorage `raby-google-cid`，公司共用的可以寫 `window.RABY_GOOGLE_CLIENT`（不是密碼）；登入回來的頁面 `google.html`，通行證只放記憶體。
+  - `xlsxPages()` 會照列印範圍；`docxPages()` 靠右 Tab 不會再把頁首右邊的字擠到下一行。
+  - 限制照實講：Excel 不能新增圖表（原本的看得到、會留著）、沒有樞紐分析和巨集、不能讀 .xls；條件格式不能新增；Word 是一整張連著的紙（分頁線是大約的），註腳、文字方塊、追蹤修訂會留著但不能改，沒有自動目錄；Google 沒有在真的帳號測過。
+  - 指令：`office.new/list/show/save/toPdf/savePdf/close`、`sheet.set/get/format/rows/sort/filter/freeze/tab/replace`、`doc.addText/text/replace/table`、`google.open/save/clientId`。
+  - 測試 /mnt/project-files/handoff/tests-v439：core.mjs＋mkf.py（公式跟 LibreOffice 比）、chk.py、s2／s3.mjs（Excel 滑鼠鍵盤）、big.mjs（5 萬列）、d1.mjs（docx 來回）、w1.mjs（Word）、g1.mjs（假的 Google）、leaf.mjs x|w（每個選單和按鈕）、wk.mjs（Safari 核心）、m.mjs（手機）。

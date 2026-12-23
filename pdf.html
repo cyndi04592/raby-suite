@@ -4,21 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PDF 編輯（類 Acrobat）｜RiDEA 芮點</title>
-<meta name="description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單。打開瀏覽器就能用，不用安裝。">
+<meta name="description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單，Word、Excel、Google 試算表也能在同一個地方改。打開瀏覽器就能用，不用安裝。">
 <meta property="og:title" content="PDF 編輯（類 Acrobat）｜RiDEA 芮點">
-<meta property="og:description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單。打開瀏覽器就能用，不用安裝。">
+<meta property="og:description" content="RiDEA 芮點的PDF 編輯工具，功能類似 Acrobat：改字、簽名、合併、拆分、填表單，Word、Excel、Google 試算表也能在同一個地方改。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=438" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=438" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=438">
+<link rel="icon" href="shared/icons/suite.png?v=439" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=439" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=439">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pdf.css?v=438">
-<link rel="stylesheet" href="shared/theme.css?v=438">
+<link rel="stylesheet" href="pdf.css?v=439">
+<link rel="stylesheet" href="shared/theme.css?v=439">
+<link rel="stylesheet" href="shared/office.css?v=439">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pdf.svg?v=438" alt=""><b>PDF 編輯</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pdf.svg?v=439" alt=""><b>PDF 編輯</b></a>
     <button id="bAdd" class="pri">加入 PDF／圖片／Office</button>
     <button id="bExport">匯出 PDF</button>
     <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
@@ -162,7 +163,7 @@
   <div class="hint">簽名、印章、改過的字、浮水印、頁碼都會一起轉進圖片。多頁會打包成一個壓縮檔。</div><div id="imgProg" class="hint"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="imgOk">開始轉換</button></div>
 </dialog>
-<input type="file" id="fIn" accept=".pdf,application/pdf,image/*,.docx,.xlsx,.pptx" multiple hidden>
+<input type="file" id="fIn" accept=".pdf,application/pdf,image/*,.docx,.xlsx,.pptx,.csv,.tsv" multiple hidden>
 <dialog id="dAI">
   <h3>AI 設定</h3>
   <p style="color:var(--mut);margin:0 0 10px;max-width:440px;line-height:1.7">AI 功能會用你自己的 API 金鑰連線，費用算在你的 API 帳號。金鑰只存在這台電腦的瀏覽器，不會寫進檔案。</p>
@@ -172,11 +173,15 @@
   <div class="row"><label>服務網址</label><input id="aiBase" style="flex:1;user-select:text" placeholder="只有 OpenAI 相容才要填，例如 http://主機:11434/v1"></div>
   <div class="foot"><button data-close>取消</button><button class="pri" id="aiOk">儲存</button></div>
 </dialog>
-<script src="shared/canvasfilter.js?v=438"></script>
-<script src="shared/ai-connect.js?v=438"></script>
-<script src="shared/nav.js?v=438"></script>
-<script src="shared/autosave.js?v=438"></script>
-<script src="shared/compact.js?v=438"></script>
-<script src="pdf.js?v=438"></script>
+<script src="shared/canvasfilter.js?v=439"></script>
+<script src="shared/ai-connect.js?v=439"></script>
+<script src="shared/nav.js?v=439"></script>
+<script src="shared/autosave.js?v=439"></script>
+<script src="shared/compact.js?v=439"></script>
+<script src="shared/xlsx.js?v=439"></script>
+<script src="shared/sheet.js?v=439"></script>
+<script src="shared/doc.js?v=439"></script>
+<script src="shared/office.js?v=439"></script>
+<script src="pdf.js?v=439"></script>
 </body>
 </html>
