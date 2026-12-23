@@ -616,3 +616,11 @@
   - 看得到的工具名稱（RA 定的）：修圖 PS、調色 LR、向量 AI、剪輯 PR、動態 AE、PDF 編輯。主色在各工具 css 的 `--acc`：PS #ff4d8d、LR #31a8ff、AI #ff9a3d、PR #9b6bff、AE #d291ff、PDF #2fbf8f；主色上面的字一律用 `var(--onacc)`，不要寫死白色。主色按鈕是平的，不加光澤和光暈。
   - 首頁：左邊 `#left`（首頁、全部工具、我的作品、品牌產品、六個工具、備份與搬家），中間大工具卡（點＝直接打開，「介紹」看新功能和教學）、最近的作品、常做的事、新功能（每個工具挑一個，標題寫在 `HOT`）。加新功能照舊寫進 `home.js` 的 `T[工具].news` 最前面。
   - 套件名稱是「RiDEA 芮點」（RA 2026-12-22 定名；R 的直筆是 i，點＝點子），不要再寫「芮比」。只出現在：各 html 的 `<title>`、index.html 的 `.logo`、manifest 的 name／short_name；程式裡的 raby 開頭名稱、存檔 key 不可以改，不然使用者的資料會不見。
+- v429 第二輪速度（在 RA 的電腦 RTX 5060 Ti 上用 Claude 內建瀏覽器量過，2400 萬像素、21 層）：
+  - PS 用顯示卡算調色和濾鏡：`shared/gpuadj.js` 的 `rabyGpuAdj.run(畫布,{m,u,lut,tex})`，回傳新畫布或 null（null＝沒有 WebGL2、只有軟體模擬、圖小於 30 萬像素、出錯，呼叫的人改用原本的算法）。調色＝`gpuSpec(adj)`（ps.js，在 `adjustCanvas()` 前面），濾鏡＝`runFilter()` 裡的 `gp()`（sharp／hpass／twirl／sphere／wave／edge／denoise／skin／shl）、mcol 的 `match()`、lcor、polar。**改任何一種調色或濾鏡的公式，一般算法和著色器兩邊都要改**，再跑 adjeq.mjs、filteq.mjs（差 1～2 以內）。著色器的貼圖一定要 highp，不然 Safari 會算錯。還是一般算法的：中間值、鏡頭模糊、雜訊、取代顏色、一次調好光線顏色、彩色網點、油畫。
+  - 沒有顯示卡時色相／飽和度走 `hsFast()`。
+  - 補洞 `pmInpaint()`（污點修復、移除、LR 去除雜物共用）：細的那幾層只在附近找、少跑幾輪、不透明的圖不比透明度，約快一倍；用 7 張照片 21 個洞比過，品質跟以前一樣。
+  - PS 縮圖 `MIP` 改成記在畫布上（WeakMap），復原／重做不用重縮，筆刷改一塊只重縮那塊（靠 `markBox()`，所以直接改像素又沒換新畫布的做法會讓畫面不對，一律用新畫布）；總量上限 `MIP_MAX`。
+  - LR 批次匯出：直接從顯示卡畫到輸出畫布，並先讀下一張（`lrQueue(清單)` 開始、`lrQueue(null)` 結束，新的多張匯出要記得包）。AE 預覽大照片用縮小的圖（`pvImg()`，匯出用原圖）。
+  - 實測舊→新（毫秒）：調色按確定 630→70、曲線 210→65、污點修復 680→345、復原 65→20、減少雜訊 2250→200、配合顏色 2790→110、鏡頭校正 1160→110、找出邊緣 1300→95、陰影亮部 770→130、銳利化 490→140、LR 匯出 8 張 3670→2370。沒有顯示卡的電腦：調色差不多，污點修復停頓 1.5→0.7 秒。
+  - 在 RA 的電腦上量還沒上線的版本：內建瀏覽器開 test/apple.html，把分支的 html＋js（raw.githubusercontent）寫進 iframe，先把 IndexedDB／localStorage 的寫入關掉，不會碰到她的自動存檔。測試在 /mnt/project-files/handoff/tests-v429。

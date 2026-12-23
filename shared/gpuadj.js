@@ -1,12 +1,12 @@
 /* RiDEA 共用：用顯示卡（WebGL2）算逐點的調色，2400 萬像素的照片從半秒多變成幾乎馬上好。
    rabyGpuAdj.run(src, spec) → 新的 2D 畫布（跟 src 同尺寸）；這台電腦不能用、圖太小（用一般算法就很快）或出錯時回傳 null，呼叫的人要自己用原本的算法。
    spec：{m:模式, lut:Uint8Array(256×3，各色對照表) , u:{uniform 名稱:數值或陣列}}，模式的公式在 BODY，跟 ps.js adjustCanvas() 的算法逐條對應（差 1 以內），改其中一邊要一起改。
-   也有濾鏡（FILT、減少雜訊 DN）：spec.tex 是另外一兩張一樣大的圖（例如模糊過的）。結果切成 4096×4096 以下的塊畫；閒置 20 秒把顯示卡記憶體放掉。沒有真的顯示卡（用軟體模擬）時不用，反而比較慢。
+   貼圖一定要宣告 highp（precision highp sampler2D），不然 Safari 只用低精度讀，減少雜訊會算錯。也有濾鏡（FILT、減少雜訊 DN）：spec.tex 是另外一兩張一樣大的圖（例如模糊過的）。結果切成 4096×4096 以下的塊畫；閒置 20 秒把顯示卡記憶體放掉。沒有真的顯示卡（用軟體模擬）時不用，反而比較慢。
    測試：window.RABY_NO_GPU=true 關掉，網頁一打開就設 window.RABY_FORCE_GPU=true 可以強制用軟體模擬的跑。 */
 (function(){
   const TILE=4096,MIN=3e5;let G=null,bad=false,idle=0;
   const HEAD=`#version 300 es
-precision highp float;precision highp int;uniform sampler2D t;uniform sampler2D T;uniform int H;uniform ivec2 off,sz;out vec4 o;
+precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D t;uniform sampler2D T;uniform int H;uniform ivec2 off,sz;out vec4 o;
 vec3 lut(vec3 c){return vec3(texelFetch(T,ivec2(int(c.r),0),0).r,texelFetch(T,ivec2(int(c.g),0),0).g,texelFetch(T,ivec2(int(c.b),0),0).b)*255.;}
 float mx3(vec3 c){return max(c.r,max(c.g,c.b));}float mn3(vec3 c){return min(c.r,min(c.g,c.b));}
 const vec3 LW=vec3(.299,.587,.114);
@@ -74,16 +74,16 @@ vec4 g(ivec2 p){vec4 c=px(p);if(c.a==0.)return c;vec3 l=vec3(fl(c.r/255.),fl(c.g
 y=(q.x+16.)/116.;x=iv(y+q.y/500.)*.95047;z=iv(y-q.z/200.)*1.08883;y=iv(y);vec3 r=vec3(ts(3.2406*x-1.5372*y-.4986*z),ts(-.9689*x+1.8758*y+.0415*z),ts(.0557*x-.204*y+1.057*z));return vec4(mix(r,c.rgb,fade),c.a);}`};
   /* 減少雜訊（導向濾波，跟 ps.js 的 denoise 對應）：四趟，切成小塊做，中間結果用浮點數貼圖。r＝半徑、eps＝門檻（0-255 的平方） */
   const DN=[`#version 300 es
-precision highp float;precision highp int;uniform sampler2D t;uniform ivec2 org,sz;uniform int r;layout(location=0) out vec4 a;layout(location=1) out vec4 b;
+precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D t;uniform ivec2 org,sz;uniform int r;layout(location=0) out vec4 a;layout(location=1) out vec4 b;
 void main(){ivec2 p=org+ivec2(gl_FragCoord.xy);a=b=vec4(0.);if(p.y<0||p.y>=sz.y)return;float n=0.;for(int i=-r;i<=r;i++){int x=p.x+i;if(x<0||x>=sz.x)continue;vec4 s=texelFetch(t,ivec2(x,p.y),0);vec3 c=s.a<=0.?vec3(0.):floor(min(s.rgb/s.a,1.)*255.+.5);a.rgb+=c;b.rgb+=c*c;n+=1.;}a.w=n;}`,
   `#version 300 es
-precision highp float;precision highp int;uniform sampler2D A,B;uniform ivec2 org,sz;uniform int r;uniform float eps;layout(location=0) out vec4 a;layout(location=1) out vec4 b;
+precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D A,B;uniform ivec2 org,sz;uniform int r;uniform float eps;layout(location=0) out vec4 a;layout(location=1) out vec4 b;
 void main(){ivec2 f=ivec2(gl_FragCoord.xy),q=textureSize(A,0);vec3 m=vec3(0.),v=vec3(0.);float n=0.;for(int i=-r;i<=r;i++){int y=f.y+i;if(y<0||y>=q.y)continue;vec4 s=texelFetch(A,ivec2(f.x,y),0);m+=s.rgb;n+=s.w;v+=texelFetch(B,ivec2(f.x,y),0).rgb;}if(n==0.){a=b=vec4(0.);return;}m/=n;v=max(v/n-m*m,0.);vec3 k=v/(v+eps);a=vec4(k,0.);b=vec4(m-k*m,0.);}`,
   `#version 300 es
-precision highp float;precision highp int;uniform sampler2D A,B;uniform ivec2 org,sz;uniform int r;layout(location=0) out vec4 a;layout(location=1) out vec4 b;
+precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D A,B;uniform ivec2 org,sz;uniform int r;layout(location=0) out vec4 a;layout(location=1) out vec4 b;
 void main(){ivec2 f=ivec2(gl_FragCoord.xy),q=textureSize(A,0);a=b=vec4(0.);float n=0.;int py=org.y+f.y;if(py<0||py>=sz.y)return;for(int i=-r;i<=r;i++){int x=f.x+i,X=org.x+x;if(x<0||x>=q.x||X<0||X>=sz.x)continue;a.rgb+=texelFetch(A,ivec2(x,f.y),0).rgb;b.rgb+=texelFetch(B,ivec2(x,f.y),0).rgb;n+=1.;}a.w=n;}`,
   `#version 300 es
-precision highp float;precision highp int;uniform sampler2D t,A,B;uniform ivec2 org,sz,off;uniform int r,H;uniform float keep;out vec4 o;
+precision highp float;precision highp int;precision highp sampler2D;uniform sampler2D t,A,B;uniform ivec2 org,sz,off;uniform int r,H;uniform float keep;out vec4 o;
 void main(){ivec2 p=off+ivec2(int(gl_FragCoord.x),H-1-int(gl_FragCoord.y)),f=p-org,q=textureSize(A,0);if(p.x>=sz.x||p.y>=sz.y){o=vec4(0.);return;}vec3 a=vec3(0.),b=vec3(0.);float n=0.;for(int i=-r;i<=r;i++){int y=f.y+i;if(y<0||y>=q.y)continue;vec4 s=texelFetch(A,ivec2(f.x,y),0);a+=s.rgb;n+=s.w;b+=texelFetch(B,ivec2(f.x,y),0).rgb;}
 vec4 s=texelFetch(t,p,0);vec3 c=s.a<=0.?vec3(0.):floor(min(s.rgb/s.a,1.)*255.+.5);vec3 v=(a*c+b)/n;v=clamp(floor(v+(c-v)*keep+.5),0.,255.)/255.;o=vec4(v*s.a,s.a);}`];
   function boot(){if(G||bad)return G;const c=document.createElement('canvas');c.width=c.height=1;let gl=null;try{gl=c.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:false});}catch(e){}if(!gl){bad=true;return null;}
