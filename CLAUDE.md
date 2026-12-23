@@ -617,7 +617,7 @@
   - 首頁：左邊 `#left`（首頁、全部工具、我的作品、品牌產品、六個工具、備份與搬家），中間大工具卡（點＝直接打開，「介紹」看新功能和教學）、最近的作品、常做的事、新功能（每個工具挑一個，標題寫在 `HOT`）。加新功能照舊寫進 `home.js` 的 `T[工具].news` 最前面。
   - 套件名稱是「RiDEA 芮點」（RA 2026-12-22 定名；R 的直筆是 i，點＝點子），不要再寫「芮比」。只出現在：各 html 的 `<title>`、index.html 的 `.logo`、manifest 的 name／short_name；程式裡的 raby 開頭名稱、存檔 key 不可以改，不然使用者的資料會不見。
 - v429 第二輪速度（在 RA 的電腦 RTX 5060 Ti 上用 Claude 內建瀏覽器量過，2400 萬像素、21 層）：
-  - PS 用顯示卡算調色和濾鏡：`shared/gpuadj.js` 的 `rabyGpuAdj.run(畫布,{m,u,lut,tex})`，回傳新畫布或 null（null＝沒有 WebGL2、只有軟體模擬、圖小於 30 萬像素、出錯，呼叫的人改用原本的算法）。調色＝`gpuSpec(adj)`（ps.js，在 `adjustCanvas()` 前面），濾鏡＝`runFilter()` 裡的 `gp()`（sharp／hpass／twirl／sphere／wave／edge／denoise／skin／shl）、mcol 的 `match()`、lcor、polar。**改任何一種調色或濾鏡的公式，一般算法和著色器兩邊都要改**，再跑 adjeq.mjs、filteq.mjs（差 1～2 以內）。著色器的貼圖一定要 highp，不然 Safari 會算錯。還是一般算法的：鏡頭模糊、雜訊、取代顏色、一次調好光線顏色、彩色網點、油畫。
+  - PS 用顯示卡算調色和濾鏡：`shared/gpuadj.js` 的 `rabyGpuAdj.run(畫布,{m,u,lut,tex})`，回傳新畫布或 null（null＝沒有 WebGL2、只有軟體模擬、圖小於 30 萬像素、出錯，呼叫的人改用原本的算法）。調色＝`gpuSpec(adj)`（ps.js，在 `adjustCanvas()` 前面），濾鏡＝`runFilter()` 裡的 `gp()`（sharp／hpass／twirl／sphere／wave／edge／denoise／skin／shl）、mcol 的 `match()`、lcor、polar。**改任何一種調色或濾鏡的公式，一般算法和著色器兩邊都要改**，再跑 adjeq.mjs、filteq.mjs（差 1～2 以內）。著色器的貼圖一定要 highp，不然 Safari 會算錯。還是一般算法的：雜訊、取代顏色、一次調好光線顏色、彩色網點、油畫。
   - 沒有顯示卡時色相／飽和度走 `hsFast()`。
   - 補洞 `pmInpaint()`（污點修復、移除、LR 去除雜物共用）：細的那幾層只在附近找、少跑幾輪、不透明的圖不比透明度，約快一倍；用 7 張照片 21 個洞比過，品質跟以前一樣。
   - PS 縮圖 `MIP` 改成記在畫布上（WeakMap），復原／重做不用重縮，筆刷改一塊只重縮那塊（靠 `markBox()`，所以直接改像素又沒換新畫布的做法會讓畫面不對，一律用新畫布）；總量上限 `MIP_MAX`。
@@ -625,3 +625,4 @@
   - 實測舊→新（毫秒）：調色按確定 630→70、曲線 210→65、污點修復 680→345、復原 65→20、減少雜訊 2250→200、配合顏色 2790→110、鏡頭校正 1160→110、找出邊緣 1300→95、陰影亮部 770→130、銳利化 490→140、LR 匯出 8 張 3670→2370。沒有顯示卡的電腦：調色差不多，污點修復停頓 1.5→0.7 秒。
   - 在 RA 的電腦上量還沒上線的版本：內建瀏覽器開 test/apple.html，把分支的 html＋js（raw.githubusercontent）寫進 iframe，先把 IndexedDB／localStorage 的寫入關掉，不會碰到她的自動存檔。測試在 /mnt/project-files/handoff/tests-v429。
 - v430 中間值加快：顯示卡版＝`shared/gpuadj.js` 的 `median`（分三輪縮小範圍，結果跟一般算法完全一樣；範圍越大一次畫越小塊，慢的顯示卡才不會卡住），一般算法＝ps.js 的 `medianOf()`（範圍 3 以下滑動直方圖記住目前中位數，4 以上每欄一個直方圖，時間幾乎不隨範圍變長）。RTX 5060 Ti、2400 萬像素：範圍 2 約 20 毫秒、10 約 0.2 秒、15 約 0.4 秒。改其中一邊要跑 tests-v430 的 med.mjs（一般算法跟舊版逐點比）和 filteq.mjs median（顯示卡跟一般算法比，要差 0）。
+- v431 鏡頭模糊加快：顯示卡版＝`shared/gpuadj.js` 的 `lens`（直接加總圓盤裡的點；光圈超過 10 像素照舊先縮小到 10 再算、再放大），一般算法＝ps.js 的 `lensOf()`（一列一列算，只留 2ri+1 列累加表，不透明的圖不算透明度，約快 3～4 倍）。改其中一邊要跑 tests-v431 的 lens.mjs（一般算法跟舊版比）和 filteq.mjs lens（顯示卡跟一般算法比，差 2 以內）。RTX 5060 Ti、2400 萬像素：光圈 14（預設）3.5 秒→約 0.1 秒內，沒有顯示卡約 1.6 秒。
