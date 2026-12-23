@@ -722,3 +722,4 @@
   - 做的時候走匯出同一條路：`exporting={fast,bg:倍率}`，在 `swap()` 裡同一段做完就還原，所以寫 `if(exporting)` 的新程式要想到 bg 這種情況（不能有副作用、不能放聲音）。
   - 疊很多層的片段畫面和聲音分成兩個元件（`pvc.split`），畫面那個才停得下來。
   - 測試 /mnt/project-files/handoff/tests-v450：pc.mjs 層數（播放格數）、pd.mjs cmp|flick（跟即時畫的比、背景做的時候畫面有沒有閃）。
+- v451 PS 沒有顯示卡可用時大圖調色不停住：`psAdjBg`（ps.js，v419 前面）把 `adjCore`（原本的 adjustCanvas 原始碼）丟到背景程式，分幾條一起算，結果逐點一樣。直接調整（Ctrl+L／M／U…）調完停一下就先算好，按確定只換上去；沒算好又做別的事就當場算。改 adjustCanvas 如果用到新的外面函式，要加進 `pool()` 的清單，不然背景會失敗退回當場算。有顯示卡的電腦照舊走 `rabyGpuAdj`。測試 handoff/tests-v451：bg.mjs eq（逐點比）、go（真的按鍵量停頓）。
