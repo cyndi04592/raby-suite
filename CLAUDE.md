@@ -711,3 +711,9 @@
   - 拖面板上面的小點（PS／AI 圖層是標題列）＝拉出來，拖回原本那側的螢幕邊、點兩下或按右上角＝收回；邊線拖＝拉寬拉高，點兩下還原。拖曳時蓋一層 `.dkShield`，瀏覽器不會送 dblclick，要用 `drag()` 的最後一個參數。
   - 擺法自動記在 localStorage `raby-dock-工具`（PR 依工作區分開），自己存的工作區在 `raby-ws-工具`；選單「視窗 → 工作區／拉出來浮動」（PDF 在「檢視」）。手機和 Tab 藏面板時不作用。指令 `panel.float/dock`、`workspace.save/load/delete/list/reset`。
   - 測試 /mnt/project-files/handoff/tests-v448：dk.mjs 工具名（滑鼠全流程）、dk2.mjs（PR 各工作區、快捷鍵、浮動時操作）。
+- v449 調色直接開相機原檔（RAW）：`shared/raw.js`（`rabyRaw`；同一檔＝解檔核心＋背景程式＋顯示卡沖洗，全部自己寫）。
+  - 自己沖的：Sony ARW（一般壓縮、無壓縮、無失真壓縮）、DNG（無壓縮、無失真 JPEG）。其他廠牌（CR2／CR3／NEF／RAF…）、手機的有損 DNG 只用檔案裡相機存的 JPG，匯入時會提示，不可以說成支援。
+  - LR：`p._src.raw`＝一半大小的原始資料（放在 lrBm，跟大圖一起放掉）。曝光、色溫、色調、亮部、陰影在 `geom()` 就用原始資料沖好，畫布標 `_raw`＝已用掉的數值，`makeGL.draw()` 會扣掉，其他滑桿照舊走原本的著色器。所以新功能讀照片一律走 geom／G.draw；要整張原尺寸用 `lrBmp(p)`，不要自己 `createImageBitmap(p.file)`（原檔會失敗）。有去除雜物的照片，拖滑桿時先用一般算法，放開才補準。
+  - 亮部、陰影用「附近亮度」`guide()`（導向濾波）決定，不可以改回一點一點算，會整片壓平。打開的亮度照相機 JPG 對齊（`level()`）；鏡頭變形用檔案裡的 Sony 數值自動修，暗角不修。剛打開預設銳利 25、顏色雜訊 20（`RAW_DEF`，還原和套風格會留著）。
+  - 其他五個工具選檔或拖進原檔：`shared/heic.js` 先載入 raw.js 沖成原尺寸 JPG（`rabyRaw.toJpg`）。匯出 JPG 的拍攝資訊由 `rabyRaw.exifSeg` 寫。
+  - 測試 /mnt/project-files/handoff/tests-v449：chk.py（跟 LibRaw 逐點比）、u2～u5.mjs（操作、匯出、還原、五個工具）；素材產生器 gen.py。真的檔只試過 FX30，A7III／A7S3 還沒試。
