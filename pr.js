@@ -80,7 +80,8 @@ async function importMedia(files){let added=0,bigN=0;const skip=[];
   if(bigN)setTimeout(()=>toast('有 '+bigN+' 支是 4K、高畫質或 120 格的影片，正在背景做「預覽用小檔」，做好後預覽會順很多。匯出一定用原檔畫質。'),2600);
   if(skip.length)toast('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));
   if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}}
-async function peaksOf(f,m){if(!actx||f.size>150e6||m.dur>1500)return;try{const buf=await actx.decodeAudioData(await f.arrayBuffer()),ch=buf.getChannelData(0),step=Math.max(1,Math.floor(buf.sampleRate/40)),n=Math.floor(ch.length/step),pk=new Float32Array(n);
+let peakN=0;/* 正在讀大檔聲音的數目：先把波形做完再做預覽小檔，兩個一起搶會都很慢 */
+async function peaksOf(f,m){if(!actx)return;if(f.size>rabyAud.BIG||m.dur>1500){/* v440：大檔只讀聲音那幾塊，一段一段算 */try{peakN++;const r=await rabyAud.peaks(f).finally(()=>peakN--);m.peaks=r.pk;m.rms=r.rm;buildTL();return;}catch(e){if(f.size>150e6||m.dur>1500)return;}}try{const buf=await actx.decodeAudioData(await f.arrayBuffer()),ch=buf.getChannelData(0),step=Math.max(1,Math.floor(buf.sampleRate/40)),n=Math.floor(ch.length/step),pk=new Float32Array(n);
     const rm=new Float32Array(n);for(let i=0;i<n;i++){let mx=0,sq=0,c=0;for(let j=i*step,e=j+step;j<e;j+=6){const v=Math.abs(ch[j]);if(v>mx)mx=v;sq+=v*v;c++;}pk[i]=mx;rm[i]=Math.sqrt(sq/(c||1));}m.peaks=pk;m.rms=rm;buildTL();}catch(e){}}
 /* ---------- 預覽用小檔（代理檔）：4K、高位元率、120 格的影片，背景自動做一份 1280 寬、每秒 30 格的小檔給預覽用，匯出仍用原檔 ---------- */
 let proxyOn=true;try{proxyOn=localStorage.getItem('raby_pr_proxy')!=='0';}catch(e){}
@@ -88,7 +89,7 @@ const PROXY_LONG=1280,PROXY_FPS=30;const proxyQ=[];let proxyBusy=false;
 function needProxy(m){if(m.kind!=='video'||!m.file||m.proxy||m.proxyState)return false;const mbps=m.file.size*8/Math.max(.1,m.dur)/1e6;return m.w*m.h>2.3e6||mbps>40;}
 function queueProxy(m,force){if(!window.VideoEncoder||!window.rabyFast||m.kind!=='video'||!m.file||m.proxy)return false;if(!force&&!needProxy(m))return false;if(proxyQ.includes(m)||m.proxyState==='making')return true;m.proxyState='wait';proxyQ.push(m);buildBin();runProxyQ();return true;}
 async function runProxyQ(){if(proxyBusy)return;proxyBusy=true;try{while(proxyQ.length){const m=proxyQ.shift();if(!P.media.includes(m)||m.missing)continue;
-    try{m.proxyState='making';m.proxyPct=0;buildBin();const url=await makeProxy(m,f=>{m.proxyPct=f;const t=document.querySelector('.media[data-mid="'+m.id+'"] .px');if(t)t.textContent='小檔 '+Math.round(f*100)+'%';});
+    try{m.proxyState='making';m.proxyPct=0;buildBin();const had=!window.__proxyOld&&await rabyBig.get(m.file);/* v440：同一支影片做過小檔就直接拿來用 */if(had)await sleep(60);const url=had?URL.createObjectURL(had):await makeProxy(m,f=>{m.proxyPct=f;const t=document.querySelector('.media[data-mid="'+m.id+'"] .px');if(t)t.textContent='小檔 '+Math.round(f*100)+'%';});
       m.proxy=url;m.proxyState='done';for(const c of P.clips)if(c.mid===m.id)dropEl(c.id);draw.ok=false;}
     catch(e){m.proxyState='fail';m.proxyErr=e.message;console.warn('預覽小檔失敗',m.name,e.message);}
     buildBin();}}finally{proxyBusy=false;}}
@@ -104,14 +105,14 @@ function makeProxy(m,onProg){return new Promise(async(res,rej)=>{
   const cvs=document.createElement('canvas');cvs.width=W;cvs.height=H;const x=cvs.getContext('2d');
   /* v437：能依序解碼的就不用「播一遍」，快好幾倍 */
   if(window.rabyVid&&!(window.__proxyOld)){const e=rabyVid.el({w:Math.round(m.w*k)});const ok=await new Promise(r2=>{e.onloadeddata=()=>r2(e.fast);e.onerror=()=>r2(false);e.src=m.url;});
-    if(ok){try{const N=Math.max(1,Math.round(m.dur*PROXY_FPS));for(let i=0;i<N;i++){while(P.playing||exporting)await sleep(250);if(err)throw err;while(enc.encodeQueueSize>12)await sleep(4);const t=i/PROXY_FPS;if(i)await new Promise(r2=>{e.onseeked=r2;e.currentTime=t;});x.drawImage(e,0,0,W,H);const vf=new VideoFrame(cvs,{timestamp:Math.round(t*1e6)});enc.encode(vf,{keyFrame:i%PROXY_FPS===0});vf.close();if(i%10===0)onProg(Math.min(.99,i/N));}
-        await enc.flush();enc.close();if(err)throw err;if(!V.desc||!V.samples.length)throw new Error('沒有畫面');V.lastDelta=Math.round(90000/PROXY_FPS);const b=rabyFast._build(V,null);e.removeAttribute('src');return res(URL.createObjectURL(b));}catch(er){e.removeAttribute('src');return rej(er);}}
+    if(ok){try{const N=Math.max(1,Math.round(m.dur*PROXY_FPS));for(let i=0;i<N;i++){while(P.playing||exporting||peakN)await sleep(120);if(err)throw err;while(enc.encodeQueueSize>12)await sleep(4);const t=i/PROXY_FPS;if(i)await new Promise(r2=>{e.onseeked=r2;e.currentTime=t;});x.drawImage(e,0,0,W,H);const vf=new VideoFrame(cvs,{timestamp:Math.round(t*1e6)});enc.encode(vf,{keyFrame:i%PROXY_FPS===0});vf.close();if(i%10===0)onProg(Math.min(.99,i/N));}
+        await enc.flush();enc.close();if(err)throw err;if(!V.desc||!V.samples.length)throw new Error('沒有畫面');V.lastDelta=Math.round(90000/PROXY_FPS);const b=rabyFast._build(V,null);rabyBig.put(m.file,b);e.removeAttribute('src');return res(URL.createObjectURL(b));}catch(er){e.removeAttribute('src');return rej(er);}}
     e.removeAttribute('src');}
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.url;
   let n=0,lastT=-1,done=false,stall=0,lastSeen=performance.now();const step=1/PROXY_FPS;
   const finish=async()=>{if(done)return;done=true;clearInterval(wd);try{v.pause();}catch(e){}
     try{await enc.flush();enc.close();if(err)throw err;if(!V.desc||!V.samples.length)throw new Error('沒有畫面');V.lastDelta=Math.round(90000/PROXY_FPS);
-      const blob=rabyFast._build(V,null);v.removeAttribute('src');v.load();res(URL.createObjectURL(blob));}catch(e){rej(e);}};
+      const blob=rabyFast._build(V,null);if(lastT>m.dur-1)rabyBig.put(m.file,blob);v.removeAttribute('src');v.load();res(URL.createObjectURL(blob));}catch(e){rej(e);}};
   const onFrame=(now,md)=>{if(done)return;lastSeen=performance.now();const t=md.mediaTime;
     if(t>=lastT+step*.75||lastT<0){lastT=t;x.drawImage(v,0,0,W,H);const vf=new VideoFrame(cvs,{timestamp:Math.round(t*1e6)});enc.encode(vf,{keyFrame:n%PROXY_FPS===0});vf.close();n++;if(n%10===0)onProg(Math.min(.99,t/m.dur));}
     /* 電腦跟不上（每秒做不到 26 張）就改回正常速度，畫面才不會跳格 */
@@ -556,13 +557,13 @@ const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.ge
 const MIMES=[['video/mp4;codecs=avc1.640028,mp4a.40.2','MP4（H.264，最通用）','mp4'],['video/mp4;codecs=avc1.42E01E,mp4a.40.2','MP4（H.264 基本，最通用）','mp4'],['video/mp4;codecs=avc1,mp4a.40.2','MP4（H.264）','mp4'],['video/mp4','MP4（編碼由瀏覽器決定，相容性較差）','mp4'],['video/webm;codecs=vp9,opus','WebM（VP9）','webm'],['video/webm;codecs=vp8,opus','WebM（VP8）','webm'],['video/webm','WebM','webm']];
 /* 快速匯出：一格一格算，不用等影片播完（WebCodecs，見 shared/fastexport.js） */
 const _abufCache=new Map();
-async function decodeAudioOf(m){if(_abufCache.has(m.id))return _abufCache.get(m.id);let b=null;try{if(m.file){const oc=new OfflineAudioContext(2,1,48000);b=await oc.decodeAudioData(await m.file.arrayBuffer());}}catch(e){b=null;}_abufCache.set(m.id,b);return b;}
+async function decodeAudioOf(m){if(_abufCache.has(m.id))return _abufCache.get(m.id);let b=null;try{if(m.file){b=await rabyAud.decode(m.file);}}catch(e){b=null;if(m.file&&m.file.size>rabyAud.BIG&&!/沒有聲音/.test(e.message))toast('「'+m.name+'」的聲音讀不出來：'+e.message);}_abufCache.set(m.id,b);return b;}
 async function mixAudio(T){const cl=P.clips.filter(c=>c.kind!=='text'&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>0.01&&(mediaOf(c)||{}).kind!=='image');if(!cl.length)return null;
-  const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){bufs.set(m.id,await decodeAudioOf(m));}if(c.dn>0&&window.dnBuf){const dk='dn'+m.id+'|'+c.dn;if(!bufs.has(dk)){let db=null;try{db=await dnBuf(m,c.dn);}catch(e){}bufs.set(dk,db);}}if(bufs.get(m.id))any=true;}if(!any)return null;
+  const bufs=new Map();let any=false;for(const c of cl){const m=mediaOf(c);if(!m||m.missing)continue;if(!bufs.has(m.id)){/* v440：很長的素材只讀片段用到的那一段，不用把整支聲音放進記憶體 */let R=null;if(m.file&&m.dur>240&&!(c.dn>0)&&!_abufCache.has(m.id))try{R=await rabyAud.open(m.file);}catch(e){}if(R){const a=Math.max(0,c.in-3),z=Math.min(R.dur,c.in+c.dur*c.speed+3);if(z>a){const b=await R.range(a,z);bufs.set('r'+c.id,{b,a,d:R.dur});any=true;}continue;}bufs.set(m.id,await decodeAudioOf(m));}if(c.dn>0&&window.dnBuf){const dk='dn'+m.id+'|'+c.dn;if(!bufs.has(dk)){let db=null;try{db=await dnBuf(m,c.dn);}catch(e){}bufs.set(dk,db);}}if(bufs.get(m.id))any=true;}if(!any)return null;
   const SR=48000,oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(T*SR)),SR);
-  for(const c0 of cl){const b=(c0.dn>0&&c0.mid&&mediaOf(c0)&&bufs.get('dn'+mediaOf(c0).id+'|'+c0.dn))||bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const X=window.xfInfo?xfInfo(c0,c,b.duration):null;if(X)c=X.c;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
+  for(const c0 of cl){const rg=bufs.get('r'+c0.id),b=rg?rg.b:(c0.dn>0&&c0.mid&&mediaOf(c0)&&bufs.get('dn'+mediaOf(c0).id+'|'+c0.dn))||bufs.get(c0.mid&&mediaOf(c0)?mediaOf(c0).id:-1);if(!b)continue;let c=c0;const nw=nestWin(c0);if(nw){const a=Math.max(c0.start,nw[0]),z=Math.min(c0.start+c0.dur,nw[1]);if(z-a<.01)continue;c={...c0,start:a,dur:z-a,in:c0.in+(a-c0.start)*c0.speed,fadeIn:a>c0.start?0:c0.fadeIn,fadeOut:z<c0.start+c0.dur?0:c0.fadeOut};}const X=window.xfInfo?xfInfo(c0,c,rg?rg.d:b.duration):null;if(X)c=X.c;const s=c.start,e=c.start+c.dur,vol=c.vol*trackVol(c),g=oc.createGain(),src=oc.createBufferSource();src.buffer=b;src.playbackRate.value=c.speed;
     g.gain.setValueAtTime(c.fadeIn>0?0:vol,s);if(c.fadeIn>0)g.gain.linearRampToValueAtTime(vol,s+c.fadeIn);if(c.fadeOut>0){g.gain.setValueAtTime(vol,Math.max(s+c.fadeIn,e-c.fadeOut));g.gain.linearRampToValueAtTime(0,e);}
-    src.connect(window.prEqIn?prEqIn(oc,c0,g):g);let gx=g;if(X){const g3=oc.createGain();g3.gain.setValueCurveAtTime(X.curve,s,Math.max(.01,e-s));g.connect(g3);gx=g3;}const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));gx.connect(g2);g2.connect(oc.destination);}else gx.connect(oc.destination);src.start(s,c.in,c.dur*c.speed);}
+    src.connect(window.prEqIn?prEqIn(oc,c0,g):g);let gx=g;if(X){const g3=oc.createGain();g3.gain.setValueCurveAtTime(X.curve,s,Math.max(.01,e-s));g.connect(g3);gx=g3;}const dk=duckCurve(c0,s,e);if(dk){const g2=oc.createGain();g2.gain.setValueCurveAtTime(dk,s,Math.max(.01,e-s));gx.connect(g2);g2.connect(oc.destination);}else gx.connect(oc.destination);src.start(s,rg?Math.max(0,c.in-rg.a):c.in,c.dur*c.speed);}
   return await oc.startRendering();}
 async function waitSeeks(){const dl=performance.now()+3000;for(;;){const pend=[...elMap.values()].map(r=>r.el).filter(e=>e.seeking||(e.readyState<2&&e.src&&e.tagName==='VIDEO'));if(!pend.length||performance.now()>dl)return;
     await Promise.race([...pend.map(e=>new Promise(r=>{const f=()=>{e.removeEventListener('seeked',f);e.removeEventListener('loadeddata',f);r();};e.addEventListener('seeked',f);e.addEventListener('loadeddata',f);})),sleep(300)]);}}
@@ -838,7 +839,8 @@ window.RABY_KEYS=[['空白鍵／J K L','播放暫停／倒退／暫停／播放�
 window.__pr={autoCut,aiCaptions,P,elMap,commit,importMedia,split,del,play,pause,seek,total,parseSRT,importSRT,addText,serialize};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
-const auto=rabyAuto('pr',{save:()=>(!P.media.length&&!P.clips.length)?null:{data:serialize(),files:P.media.filter(m=>m.file&&!m.missing).map(m=>m.file)},
+rabyBig.hook($('#fMedia'),[{description:'影片、聲音、圖片',accept:{'video/*':['.mp4','.mov','.m4v','.webm','.mkv'],'audio/*':['.mp3','.wav','.m4a','.aac','.ogg','.flac'],'image/*':['.jpg','.jpeg','.png','.webp','.gif','.heic','.heif','.hif','.avif']}}]);
+const auto=rabyAuto('pr',{handles:true,save:()=>(!P.media.length&&!P.clips.length)?null:{data:serialize(),files:P.media.filter(m=>m.file&&!m.missing).map(m=>m.file)},
   load:async s=>{deserialize(s.data);P.noWelcome=true;if(s.files.length)await importMedia(s.files);showWelcome();}});
 {const _c=commit;commit=function(){_c();auto.touch();};}
 window.__pr.auto=auto;

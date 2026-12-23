@@ -5,7 +5,9 @@
    拆不開、格式不支援、解到一半出錯，或跟真的 <video> 比對不一樣（每支影片比一次）→ 自動改用真的 <video>，結果不會錯，只是跟以前一樣慢。
    不會播放（沒有聲音、不能 play）；一直往回跳的（倒轉片段）請用真的 <video>。 */
 window.rabyVid=(function(){
-  const INFO=new Map(),BAD=new Set();
+  const INFO=new Map(),BAD=new Set(),URLS=new Map();
+  /* v440：記住每個 blob: 網址是哪個檔案。fetch(blob:) 會把整支影片複製一份到硬碟（幾 GB 的檔會讓整台電腦卡住） */
+  {const c=URL.createObjectURL,r=URL.revokeObjectURL;URL.createObjectURL=function(b){const u=c.call(URL,b);if(b instanceof Blob&&(/^video\//.test(b.type)||/\.(mp4|mov|m4v)$/i.test(b.name||'')))URLS.set(u,b);return u;};URL.revokeObjectURL=function(u){URLS.delete(u);return r.call(URL,u);};}
   const u32=(d,o)=>d.getUint32(o),u64=(d,o)=>d.getUint32(o)*4294967296+d.getUint32(o+4),tag=(d,o)=>String.fromCharCode(d.getUint8(o),d.getUint8(o+1),d.getUint8(o+2),d.getUint8(o+3));
   const rd=async(b,a,z)=>new DataView(await b.slice(a,z).arrayBuffer());
   function kids(d,a,z){const r=[];while(a+8<=z){let n=u32(d,a),h=8;const t=tag(d,a+4);if(n===1){n=u64(d,a+8);h=16;}else if(n===0)n=z-a;if(n<h||a+n>z)break;r.push({t,a:a+h,z:a+n});a+=n;}return r;}
@@ -32,7 +34,7 @@ window.rabyVid=(function(){
       const cfg={codec,codedWidth:w,codedHeight:h,description:new Uint8Array(d.buffer.slice(cf.a,cf.z))};if(!(await VideoDecoder.isConfigSupported(cfg)).supported)throw Error('不能解 '+codec);
       return{blob,cfg,w:rot%180?h:w,h:rot%180?w:h,rot,N,size,off,key,keys,pt,ord,T,us,tsu,dur:T[N-1]};}
     throw Error('沒有影片');}
-  function info(url){let p=INFO.get(url);if(!p){if(typeof VideoDecoder==='undefined'||BAD.has(url))return Promise.reject(Error('不能依序解'));p=fetch(url).then(r=>r.blob()).then(parse);p.catch(()=>BAD.add(url));INFO.set(url,p);if(INFO.size>40)INFO.delete(INFO.keys().next().value);}return p;}
+  function info(url){let p=INFO.get(url);if(!p){if(typeof VideoDecoder==='undefined'||BAD.has(url))return Promise.reject(Error('不能依序解'));const own=URLS.get(url);p=(own?Promise.resolve(own):fetch(url).then(r=>r.blob())).then(parse);p.catch(()=>BAD.add(url));INFO.set(url,p);if(INFO.size>40)INFO.delete(INFO.keys().next().value);}return p;}
   const bs=(a,v)=>{let l=0,r=a.length-1,k=0;while(l<=r){const m=l+r>>1;if(a[m]<=v){k=m;l=m+1;}else r=m-1;}return k;};
   /* 讀取器：want(第幾張畫面) → 畫到 cv 上 */
   function reader(I,paint){let dec=null,next=0,out=0,fed=0,target=-1,done=null,fail=null,q=[],gen=0,buf=null,ba=0,bz=0,pump=false,flushed=false,last=-1,small=null,ended=false;

@@ -17,7 +17,7 @@
   /* 把一串時間間隔壓成 stts 用的「(數量, 間隔)」 */
   function rle(deltas){const out=[];let last=null,n=0;for(const d of deltas){if(d===last)n++;else{if(n)out.push([n,last]);last=d;n=1;}}if(n)out.push([n,last]);return out;}
 
-  function trackBoxes(t,id,movieMs){
+  function trackBoxes(t,id,movieMs,big){
     const durMedia=t.dts.length?(t.dts[t.dts.length-1]+t.lastDelta):0;
     const tkhd=full('tkhd',0,3,u32(0,0,id,0,Math.round(durMedia/t.ts*1000)),zeros(8),u16(0,0,t.kind==='a'?0x0100:0,0),MATRIX,u32(t.kind==='v'?t.w*65536:0,t.kind==='v'?t.h*65536:0));
     const mdhd=full('mdhd',0,0,u32(0,0,t.ts,durMedia),u16(0x55c4,0));
@@ -48,7 +48,7 @@
     const sc=[[1,per,1]];if(nch===1)sc[0]=[1,rest,1];else if(rest!==per)sc.push([nch,rest,1]);
     parts.push(full('stsc',0,0,u32(sc.length),u32a(sc.flat())));
     parts.push(full('stsz',0,0,u32(0,t.sizes.length),u32a(t.sizes)));
-    parts.push(full('stco',0,0,u32(nch),u32a(t.chunkOff)));
+    if(big){const b=new Uint8Array(nch*8),dv=new DataView(b.buffer);t.chunkOff.forEach((o,i)=>{dv.setUint32(i*8,Math.floor(o/4294967296));dv.setUint32(i*8+4,o%4294967296);});parts.push(full('co64',0,0,u32(nch),b));}else parts.push(full('stco',0,0,u32(nch),u32a(t.chunkOff)));
     const minf=box('minf',t.kind==='v'?full('vmhd',0,1,u16(0,0,0,0)):full('smhd',0,0,u16(0,0)),dinf,box('stbl',...parts));
     return box('trak',tkhd,box('mdia',mdhd,hdlr,minf));
   }
@@ -56,18 +56,19 @@
   /* 把影像、聲音的樣本排成一秒一份交錯放進 mdat，再寫出整個 MP4 */
   function buildMP4(V,A){
     const tracks=[V];if(A)tracks.push(A);
-    for(const t of tracks){t.sizes=t.samples.map(s=>s.length);t.lastDelta=t.lastDelta||(t.dts.length>1?t.dts[t.dts.length-1]-t.dts[t.dts.length-2]:1);}
+    for(const t of tracks){t.sizes=t.samples.map(s=>s.length??s.size);t.lastDelta=t.lastDelta||(t.dts.length>1?t.dts[t.dts.length-1]-t.dts[t.dts.length-2]:1);}
     V.per=Math.max(1,Math.round(V.fpsInt));A&&(A.per=Math.max(1,Math.round(A.ts/(A.opus?960:1024))));
     const ftyp=box('ftyp',str('isom'),u32(512),str('isom'),str('iso2'),str('avc1'),str('mp41'));
     const order=[];const nv=Math.ceil(V.samples.length/V.per),na=A?Math.ceil(A.samples.length/A.per):0;
     for(let i=0;i<Math.max(nv,na);i++){if(i<nv)order.push([V,i]);if(A&&i<na)order.push([A,i]);}
     const sizeOfChunk=(t,i)=>{let n=0;for(let k=i*t.per;k<Math.min(t.sizes.length,(i+1)*t.per);k++)n+=t.sizes[k];return n;};
     const mk=(base)=>{let o=base;tracks.forEach(t=>t.chunkOff=[]);for(const [t,i] of order){t.chunkOff.push(o);o+=sizeOfChunk(t,i);}return o;};
+    /* v440：檔案超過 4GB 時位置要用 64 位元寫 */
+    let total=0;for(const [t,i] of order)total+=sizeOfChunk(t,i);const big=total>4.2e9;
     const mvMs=Math.max(...tracks.map(t=>Math.round((t.dts[t.dts.length-1]+t.lastDelta)/t.ts*1000)));
-    const moovFor=()=>box('moov',full('mvhd',0,0,u32(0,0,1000,mvMs,0x00010000),u16(0x0100,0),zeros(8),MATRIX,zeros(24),u32(tracks.length+1)),...tracks.map((t,i)=>trackBoxes(t,i+1,mvMs)));
-    mk(0);let moov=moovFor();const head=ftyp.length+moov.length;mk(head+8);moov=moovFor();
-    let total=0;for(const [t,i] of order)total+=sizeOfChunk(t,i);
-    const mdatHead=new Uint8Array(8),dv=new DataView(mdatHead.buffer);dv.setUint32(0,total+8);mdatHead.set(str('mdat'),4);
+    const moovFor=()=>box('moov',full('mvhd',0,0,u32(0,0,1000,mvMs,0x00010000),u16(0x0100,0),zeros(8),MATRIX,zeros(24),u32(tracks.length+1)),...tracks.map((t,i)=>trackBoxes(t,i+1,mvMs,big)));
+    mk(0);let moov=moovFor();const head=ftyp.length+moov.length;mk(head+(big?16:8));moov=moovFor();
+    const mdatHead=new Uint8Array(big?16:8),dv=new DataView(mdatHead.buffer);dv.setUint32(0,big?1:total+8);mdatHead.set(str('mdat'),4);if(big){dv.setUint32(8,Math.floor((total+16)/4294967296));dv.setUint32(12,(total+16)%4294967296);}
     const parts=[ftyp,moov,mdatHead];
     for(const [t,i] of order)for(let k=i*t.per;k<Math.min(t.sizes.length,(i+1)*t.per);k++)parts.push(t.samples[k]);
     return new Blob(parts,{type:'video/mp4'});
@@ -99,7 +100,9 @@
     const vcfg=await pickVideo(W,H,fps,o.bitrate);if(!vcfg)throw new Error('這個瀏覽器不能編 H.264 影像');
     const V={kind:'v',ts:90000,w:W,h:H,fpsInt:fps,samples:[],dts:[],cts:[],key:[],desc:null};
     const vchunks=[];let verr=null;
-    const venc=new VideoEncoder({output:(c,m)=>{const b=new Uint8Array(c.byteLength);c.copyTo(b);vchunks.push({b,ts:c.timestamp,key:c.type==='key'});if(m&&m.decoderConfig&&m.decoderConfig.description&&!V.desc){const d=m.decoderConfig.description;V.desc=new Uint8Array(d instanceof ArrayBuffer?d:d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength));}},error:e=>{verr=e;}});
+    /* v440：編好的畫面每滿 48MB 就交給瀏覽器存到硬碟，長片、4K 匯出才不會越做越吃記憶體 */
+    let spB=0,spI=0;const spill=()=>{const a=vchunks.slice(spI);if(!a.length)return;const B=new Blob(a.map(c=>c.b));let p=0;for(const c of a){const n=c.b.length;c.b=B.slice(p,p+n);p+=n;}spI=vchunks.length;spB=0;};
+    const venc=new VideoEncoder({output:(c,m)=>{const b=new Uint8Array(c.byteLength);c.copyTo(b);vchunks.push({b,ts:c.timestamp,key:c.type==='key'});spB+=b.length;if(spB>5e7)spill();if(m&&m.decoderConfig&&m.decoderConfig.description&&!V.desc){const d=m.decoderConfig.description;V.desc=new Uint8Array(d instanceof ArrayBuffer?d:d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength));}},error:e=>{verr=e;}});
     venc.configure(vcfg);
     let tmp=null,tctx=null;if(o.canvas.width!==W||o.canvas.height!==H){tmp=document.createElement('canvas');tmp.width=W;tmp.height=H;tctx=tmp.getContext('2d');}
     const step=Math.round(1e6/fps);

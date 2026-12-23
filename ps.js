@@ -2,7 +2,8 @@
 const $=s=>document.querySelector(s);
 const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;};
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c;};
-const cloneCv=c=>{const n=mk(c.width,c.height);n.getContext('2d').drawImage(c,0,0);return n;};
+let spare=null;/* v440：先在空檔複製好的一份（下面 psLite），畫筆一按下去就能用 */
+const cloneCv=c=>{if(spare&&spare.of===c){const s=spare;spare=null;s.fin();return s.cv;}const n=mk(c.width,c.height);n.getContext('2d').drawImage(c,0,0);return n;};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const rot=(p,a)=>{const c=Math.cos(a),s=Math.sin(a);return{x:p.x*c-p.y*s,y:p.x*s+p.y*c};};
 function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyText(m):m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2200);}
@@ -46,7 +47,7 @@ function commit(){clearTimeout(addEventListener.t);if(S.warp&&S._lbl!=='扭曲�
 /* v56：大圖每畫一筆，復原記錄就多存一整張（8000×6000 一張約 190MB），40 步會吃掉好幾 GB 讓分頁當掉。
    超過記憶體預算就先丟掉最舊的步驟（至少留 5 步），電腦記憶體小的預算也小。 */
 const HIST_BUDGET=((navigator.deviceMemory||8)<=4?0.7:2.2)*1073741824;
-function histBytes(h,seen){let n=0;const add=cv=>{if(cv&&cv.width&&!seen.has(cv)){seen.add(cv);n+=cv.width*cv.height*4;}};for(const l of h.layers){add(l.bmp);add(l.mask);add(l.amask);if(l.sf)l.sf.forEach(f=>add(f.m));}return n;}
+function histBytes(h,seen){let n=0;const add=cv=>{if(cv&&cv.width&&!seen.has(cv)){seen.add(cv);n+=cv.width*cv.height*4;}};for(const l of h.layers){for(const k of['bmp','mask']){const d=Object.getOwnPropertyDescriptor(l,k);if(!d)continue;if(d.get){const v=d.get.V;if(v.cv)add(v.cv);if(v.link&&!seen.has(v)){seen.add(v);n+=v.link.n;}}else add(d.value);}add(l.amask);if(l.sf)l.sf.forEach(f=>add(f.m));}return n;}
 function histTrim(){const seen=new Set();histBytes({layers:S.layers},seen);let tot=0;const per=[];for(let i=hist.length-1;i>=0;i--){per[i]=histBytes(hist[i],seen);tot+=per[i];}
   let dropped=0;while(tot>HIST_BUDGET&&hist.length>5){tot-=per[dropped]||0;hist.shift();dropped++;}if(dropped&&!histTrim.told){histTrim.told=1;toast('圖很大，為了不讓瀏覽器當掉，只保留最近 '+hist.length+' 步可以復原');}}
 window.RABY_HIST={list:()=>hist,cur:()=>hi,go:i=>restore(i),max:40};
@@ -401,7 +402,7 @@ function renderDoc0(cv,k,forceBg){const c=cv.getContext('2d');c.setTransform(1,0
 /* ---------- 畫面 ---------- */
 const checker=(()=>{const c=mk(16,16),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,16,16);x.fillStyle='#d6d6d6';x.fillRect(0,0,8,8);x.fillRect(8,8,8,8);return c;})();
 function resizeView(){const r=$('#stage').getBoundingClientRect(),d=devicePixelRatio||1;view.width=Math.max(1,r.width*d);view.height=Math.max(1,r.height*d);dirtyView=true;}
-function fit(){const r=$('#stage').getBoundingClientRect();S.zoom=clamp(Math.min((r.width-80)/S.doc.w,(r.height-80)/S.doc.h),.02,16);S.panX=(r.width-S.doc.w*S.zoom)/2;S.panY=(r.height-S.doc.h*S.zoom)/2;dirtyView=true;}
+function fit(){const m=innerWidth<=820?28:80;const r=$('#stage').getBoundingClientRect();S.zoom=clamp(Math.min((r.width-m)/S.doc.w,(r.height-m)/S.doc.h),.02,16);S.panX=(r.width-S.doc.w*S.zoom)/2;S.panY=(r.height-S.doc.h*S.zoom)/2;dirtyView=true;}
 function setZoom(z,cx,cy){z=clamp(z,.02,32);const r=$('#stage').getBoundingClientRect();if(cx==null){cx=r.width/2;cy=r.height/2;}S.panX=cx-(cx-S.panX)*z/S.zoom;S.panY=cy-(cy-S.panY)*z/S.zoom;S.zoom=z;dirtyView=true;}
 const toScr=p=>({x:p.x*S.zoom+S.panX,y:p.y*S.zoom+S.panY});
 function toDoc(e){const r=view.getBoundingClientRect();return{x:(e.clientX-r.left-S.panX)/S.zoom,y:(e.clientY-r.top-S.panY)/S.zoom};}
@@ -2005,17 +2006,21 @@ reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色�
 /* v429：以「畫布」記住小圖，復原／重做回到舊畫布時小圖還在，不用重縮；只改一塊的（畫布上有 __chg 記號）從上一張的小圖抄過來、只重縮那一塊。
    小圖總量超過 MIP_MAX 就丟掉 3 秒以上沒用到的（從最久的開始）。 */
 let MIP=new WeakMap(),MIPL=[],MIPB=0;const MIP_MAX=(navigator.deviceMemory||8)<=4?150e6:400e6;
-function mipLevel(e,cv,i){const cur=i?e.lv[i]:cv,nw=Math.floor(cur.width/2),nh=Math.max(1,Math.floor(cur.height/2)),t=mk(nw,nh),x=t.getContext('2d');x.imageSmoothingQuality='high';
-  const ch=cv.__chg,be=ch&&ch.base!==cv&&MIP.get(ch.base),bl=be&&be.lv[i+1],f=1<<(i+1);
+/* v440：lv[k]＝縮成 1/2^k 的圖。上一張（__chg.base）有同一級的就抄過來，只把改到的那塊從原圖一路縮下來補上，不用先做出 1/2 那張大的 */
+function mipLevel(e,cv,k){if(e.lv[k])return e.lv[k];const f=1<<k;let nw=cv.width,nh=cv.height;for(let i=0;i<k;i++){nw=Math.floor(nw/2);nh=Math.max(1,Math.floor(nh/2));}
+  const ch=cv.__chg,be=ch&&ch.base!==cv&&MIP.get(ch.base),bl=be&&be.lv[k];let t=null;
   if(bl&&bl.width===nw&&bl.height===nh&&cv.width%f===0&&cv.height%f===0){const x0=Math.max(0,Math.floor(ch.box[0]/f)-3),y0=Math.max(0,Math.floor(ch.box[1]/f)-3),x1=Math.min(nw,Math.ceil(ch.box[2]/f)+3),y1=Math.min(nh,Math.ceil(ch.box[3]/f)+3);
-    if((x1-x0)*(y1-y0)<nw*nh*.6){x.drawImage(bl,0,0);if(x1>x0&&y1>y0){x.save();x.beginPath();x.rect(x0,y0,x1-x0,y1-y0);x.clip();x.clearRect(x0,y0,x1-x0,y1-y0);x.drawImage(cur,x0*2,y0*2,(x1-x0)*2,(y1-y0)*2,x0,y0,x1-x0,y1-y0);x.restore();}return t;}}
-  x.drawImage(cur,0,0,nw,nh);return t;}
+    if((x1-x0)*(y1-y0)<nw*nh*.6){t=mk(nw,nh);const x=t.getContext('2d');x.drawImage(bl,0,0);if(x1>x0&&y1>y0){
+        /* 多帶 4 點的邊，縮完再切掉，邊上才會跟整張縮的一樣 */const ax=Math.max(0,x0-4),ay=Math.max(0,y0-4),bx=Math.min(nw,x1+4),by=Math.min(nh,y1+4);let sw=(bx-ax)*f,sh=(by-ay)*f,sc=mk(sw,sh);/* 先原尺寸剪下來：直接從大圖縮，瀏覽器會先替整張大圖做一套縮圖 */sc.getContext('2d').drawImage(cv,ax*f,ay*f,sw,sh,0,0,sw,sh);for(let i=0;i<k;i++){const q=mk(sw/2,sh/2),z=q.getContext('2d');z.imageSmoothingQuality='high';z.drawImage(sc,0,0,sw,sh,0,0,sw/2,sh/2);sc=q;sw/=2;sh/=2;}
+        x.clearRect(x0,y0,x1-x0,y1-y0);x.drawImage(sc,x0-ax,y0-ay,x1-x0,y1-y0,x0,y0,x1-x0,y1-y0);}}}
+  if(!t){const cur=k>1?mipLevel(e,cv,k-1):cv;t=mk(nw,nh);const x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,nw,nh);}
+  e.lv[k]=t;const b=t.width*t.height*4;e.b+=b;MIPB+=b;return t;}
 function mipTrim(now){MIPL.sort((a,b)=>a.t-b.t);while(MIPB>MIP_MAX&&MIPL.length&&now-MIPL[0].t>3000){const e=MIPL.shift();MIPB-=e.b;e.lv=[null];e.b=0;e.off=true;}}
 function mipPick(c,l,s){if(l.type!=='image'||!s||!s.cv||paintingL(l)||s.cv.width*s.cv.height<2e6)return s;const m=c.getTransform(),sc=Math.hypot(m.a,m.b);if(!sc)return s;
   const need=Math.max(1,s.dw*sc);if(s.cv.width<need*2)return s;const now=performance.now();
   let e=MIP.get(s.cv);if(!e||e.off){e={lv:[null],b:0,t:now};MIP.set(s.cv,e);MIPL.push(e);}e.t=now;
-  let i=0;while(true){const nw=Math.floor((i?e.lv[i].width:s.cv.width)/2);if(nw<need*1.05||nw<64)break;if(!e.lv[i+1]){const t=mipLevel(e,s.cv,i);e.lv[i+1]=t;const b=t.width*t.height*4;e.b+=b;MIPB+=b;if(MIPB>MIP_MAX)mipTrim(now);}i++;}
-  return i?{cv:e.lv[i],dw:s.dw,dh:s.dh}:s;}
+  let i=0,w=s.cv.width;while(true){const nw=Math.floor(w/2);if(nw<need*1.05||nw<64)break;w=nw;i++;}if(!i)return s;
+  let t=e.lv[i];if(!t){t=mipLevel(e,s.cv,i);if(MIPB>MIP_MAX)mipTrim(now);}return{cv:t,dw:s.dw,dh:s.dh};}
 /* 有些修圖動作會直接改原本的畫布：存檔點時把「選取圖層現在那張」的小圖丟掉，其他的（舊步驟的畫布）留著 */
 function mipDropLayer(id){const l=S.layers.find(x=>x.id===id),cv=l&&l.bmp,e=cv&&MIP.get(cv);if(e){MIPB-=e.b;e.b=0;e.off=true;e.lv=[null];MIPL=MIPL.filter(x=>x!==e);MIP.delete(cv);}}
 {const _c=commit;commit=function(){try{(typeof selIds==='function'?selIds():[S.sel]).forEach(mipDropLayer);}catch(e){}return _c.apply(this,arguments);};}
@@ -5781,4 +5786,50 @@ function psOptBar(C,opt,USE){
     psHead(P);
     C.sections(P,{key:'raby_ps_secs2',moreName:'效果（陰影、描邊、光暈、斜角）',hide:n=>/^(選取工具|去背|快速修圖|遮罩|濾鏡$|外觀|圖樣|人像修圖|色版運算|印刷尺寸)/.test(n)&&!(n==='濾鏡'&&sel()&&sel().sf&&sel().sf.length)||n.startsWith('智慧型物件')&&!(sel()&&sel().so)||n.startsWith('向量物件')&&!(sel()&&sel().vec),kind:()=>{const l=sel();return(l?l.type:'doc')+(S.selA?'+':'');},main:k=>(k.endsWith('+')?['選取']:[]).concat({text:['文字'],shape:['形狀','向量形狀'],image:['位置與大小','快速動作'].concat(sel()&&sel().sf&&sel().sf.length?['濾鏡']:[]),group:['群組'],adjust:[sel()&&sel().adj?ADJ[sel().adj.k].n:'調整'],doc:['畫布']}[k.replace('+','')]||[]),more:['圖層樣式','陰影','外框描邊','混合範圍']});return r;};
   C.hint($('#sHint'));buildLayers();buildProps();if(window.rabyTopFit)rabyTopFit();
+})();
+
+/* v440 大圖省記憶體、筆刷不停頓：
+   1. 復原記錄：以前每畫一筆就多留一整張（8000×6000 一張 192MB）。記錄超過 KEEP 之後，趁空檔把離現在最遠的步驟跟隔壁那一步逐點比，
+      只留「不一樣的那幾小塊」，整張放掉；復原到那一步時再拼回來（逐點一樣）。差太多的（整張調色）照舊留整張。
+      步驟裡的 l.bmp／l.mask 變成 getter（d.get.V＝這個版本），讀了才拼，所以別的程式照常用；不想觸發的要先看 getOwnPropertyDescriptor。
+   2. 備用畫布 spare：用筆刷類工具時，存檔後在空檔先把這一層一條一條複製好，下一筆按下去直接拿來用（cloneCv 會自己看），以前每一筆開頭要停下來複製整張。
+   3. 畫布上的 __chg（改了哪一塊）用完就清，不然會一直抓住上一張不放。 */
+(()=>{
+  const LOW=(navigator.deviceMemory||8)<=4,KEEP=LOW?2.5e8:7e8,T=512,PAINT=new Set(['brush','eraser','clone','heal','spot','focus','smudge','dodge','hbr','bger']),NO=new WeakMap();
+  const VER=new WeakMap(),verOf=cv=>{let v=VER.get(cv);if(!v)VER.set(cv,v={cv,link:null});return v;};let act=0;
+  for(const t of['pointerdown','pointermove','pointerup','wheel','keydown'])addEventListener(t,e=>{if(t!=='pointermove'||e.buttons)act=performance.now();},{capture:true,passive:true});
+  const busy=()=>drag||ptrDown||performance.now()-act<220;
+  const idle=()=>new Promise(r=>{const f=()=>busy()?setTimeout(f,90):window.requestIdleCallback?requestIdleCallback(()=>busy()?f():r(),{timeout:400}):setTimeout(r,12);f();});
+  function getV(v){if(v.cv)return v.cv;const L=[];let u=v;while(!u.cv){L.push(u);u=u.link.to;}const c=cloneCv(u.cv),x=c.getContext('2d');let b=null;while(L.length)for(const p of L.pop().link.t){x.putImageData(new ImageData(p.d,p.w,p.h),p.x,p.y);b=b?[Math.min(b[0],p.x),Math.min(b[1],p.y),Math.max(b[2],p.x+p.w),Math.max(b[3],p.y+p.h)]:[p.x,p.y,p.x+p.w,p.y+p.h];}
+    if(b)c.__chg={base:u.cv,box:b};v.cv=c;v.link=null;VER.set(c,v);later();return c;}
+  const raw=(l,k)=>{const d=Object.getOwnPropertyDescriptor(l,k);return d?d.get?d.get.V:d.value?verOf(d.value):null:null;};
+  function lazy(l,k,v){const g=()=>getV(v);g.V=v;Object.defineProperty(l,k,{enumerable:true,configurable:true,get:g,set(x){Object.defineProperty(l,k,{value:x,writable:true,enumerable:true,configurable:true});}});}
+  const sa=mk(T,T).getContext('2d',{willReadFrequently:true}),sb=mk(T,T).getContext('2d',{willReadFrequently:true});sa.globalCompositeOperation=sb.globalCompositeOperation='copy';
+  /* A 跟 B 不一樣的小塊（留 A 的像素）；差太多回傳 null */
+  async function diff(A,B){const W=A.width,H=A.height,out=[],max=W*H*4*.5;let n=0,t0=0;for(let y=0;y<H;y+=T)for(let x=0;x<W;x+=T){if(performance.now()-t0>7){await idle();t0=performance.now();}
+      const w=Math.min(T,W-x),h=Math.min(T,H-y);sa.drawImage(A,x,y,w,h,0,0,w,h);sb.drawImage(B,x,y,w,h,0,0,w,h);const p=new Uint32Array(sa.getImageData(0,0,w,h).data.buffer),q=new Uint32Array(sb.getImageData(0,0,w,h).data.buffer);
+      let x0=w,x1=-1,y0=-1,y1=-1;for(let j=0;j<h;j++){const o=j*w;let a=0;while(a<w&&p[o+a]===q[o+a])a++;if(a===w)continue;let b=w-1;while(p[o+b]===q[o+b])b--;if(y0<0)y0=j;y1=j;if(a<x0)x0=a;if(b>x1)x1=b;}
+      if(x1<0)continue;const d=sa.getImageData(x0,y0,x1-x0+1,y1-y0+1);out.push({x:x+x0,y:y+y0,w:d.width,h:d.height,d:d.data});n+=d.data.length;if(n>max)return null;}
+    return{t:out,n};}
+  const steps=()=>hist.map((h,i)=>[Math.abs(i-hi),i,h]).sort((a,b)=>b[0]-a[0]);
+  function total(cur){const seen=new Set();let n=0;for(const h of hist)for(const l of h.layers)for(const k of['bmp','mask']){const v=raw(l,k);if(v&&v.cv&&!cur.has(v.cv)&&!seen.has(v.cv)){seen.add(v.cv);n+=v.cv.width*v.cv.height*4;}}return n;}
+  const curSet=()=>{const s=new Set();for(const l of S.layers){s.add(l.bmp);s.add(l.mask);if(l.so)s.add(l.so.src);}return s;};
+  /* 找下一個可以壓的：[這個版本, 隔壁版本] */
+  function next(cur){for(const[far,i,h]of steps()){if(far<2)break;const st=i<hi?1:-1;for(const l of h.layers)for(const k of['bmp','mask']){const v=raw(l,k);if(!v||!v.cv||cur.has(v.cv)||v.cv.width*v.cv.height<1e6)continue;
+        for(let j=i+st;j>=0&&j<hist.length;j+=st){const q=hist[j].layers.find(z=>z.id===l.id),u=q&&raw(q,k);if(!u)break;if(u!==v){if(u.cv&&u.cv.width===v.cv.width&&u.cv.height===v.cv.height&&NO.get(v)!==u)return[v,u];break;}if(j===hi)break;}}}return null;}
+  function put(v,link){const A=v.cv;if(curSet().has(A))return;v.link=link;v.cv=null;VER.delete(A);for(const h of hist)for(const l of h.layers)for(const k of['bmp','mask'])if(Object.getOwnPropertyDescriptor(l,k)?.value===A)lazy(l,k,v);}
+  let run=false,again=false,tm=0;
+  async function pass(){if(run){again=true;return;}run=true;try{await idle();
+      for(const h of[...hist,{layers:S.layers}])for(const l of h.layers)for(const k of['bmp','mask']){const d=Object.getOwnPropertyDescriptor(l,k),c=d&&(d.get?d.get.V.cv:d.value);if(c&&c.__chg&&!l.__live)c.__chg=null;}
+      await prep();for(let g=0;g<60;g++){const cur=curSet();if(total(cur)<=KEEP)break;const nx=next(cur);if(!nx)break;const[v,u]=nx;const A=v.cv,B=u.cv,d=await diff(A,B);if(!d||v.cv!==A||u.cv!==B){NO.set(v,u);continue;}put(v,{to:u,t:d.t,n:d.n});}
+    }catch(e){console.warn('整理復原記錄',e);}finally{run=false;if(again){again=false;later();}}}
+  const later=()=>{clearTimeout(tm);tm=setTimeout(pass,260);};
+  async function prep(){const l=sel(),c=l&&l.type==='image'&&(S.maskEdit&&l.mask?l.mask:l.bmp);if(LOW||!c||l.qm||l.locked||!PAINT.has(S.tool)||c.width*c.height<6e6){if(spare)spare=null;return;}if(spare&&spare.of===c)return;
+    const H=c.height,cv=mk(c.width,H),x=cv.getContext('2d'),st=Math.max(64,Math.ceil(2.5e6/c.width));let y=0;const s={of:c,cv,fin(){if(y<H){x.drawImage(c,0,y,c.width,H-y,0,y,c.width,H-y);y=H;}}};spare=s;
+    while(y<H&&spare===s){const h=Math.min(st,H-y);x.drawImage(c,0,y,c.width,h,0,y,c.width,h);y+=h;await idle();}}
+  const _c=commit;commit=function(){spare=null;const r=_c.apply(this,arguments);later();return r;};
+  const _r=restore;restore=function(){const r=_r.apply(this,arguments);spare=null;later();return r;};
+  const _t=setTool;setTool=function(){const r=_t.apply(this,arguments);later();return r;};
+  const _s=select;select=function(){const r=_s.apply(this,arguments);later();return r;};
+  window.psLite={raw,total:()=>total(curSet()),pass,spare:()=>spare,stat:()=>{let k=0,n=0;for(const h of hist)for(const l of h.layers){const v=raw(l,'bmp');if(v&&!v.cv){k++;n+=v.link.n;}}return{steps:hist.length,real:total(curSet()),packed:k,bytes:n};},busy:()=>run};
 })();

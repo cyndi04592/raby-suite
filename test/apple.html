@@ -31,7 +31,7 @@ a{color:#8ab4ff}
 <div class="r" id="sum">測試中…</div>
 <pre id="raw" style="font-size:12px;color:#889;white-space:pre-wrap"></pre>
 
-<script src="../shared/heic.js?v=419"></script>
+<script src="../shared/heic.js?v=440"></script>
 <script>
 const R={ua:navigator.userAgent};
 document.getElementById('ua').textContent=navigator.userAgent;
@@ -46,7 +46,7 @@ async function heicTest(){
   let hevc=null;
   if(R.heic.videoDecoder){try{const s=await VideoDecoder.isConfigSupported({codec:'hvc1.1.6.L93.90'});hevc=!!s.supported;}catch(e){hevc=false;}}
   R.heic.hevcDecoder=hevc;
-  line('heic',hevc?'ok':'bad',hevc?'這台電腦的瀏覽器有 HEVC 解碼器（iPhone 照片解得開）':'這台電腦的瀏覽器沒有 HEVC 解碼器');
+  line('heic','ok',hevc?'瀏覽器有內建的 HEVC 解碼器（用不到，我們自己會解）':'瀏覽器沒有內建的 HEVC 解碼器，沒關係，我們自己會解');
   const files=[['plain.heic','一般 iPhone 照片'],['rot.heic','直拍（要自動轉正）'],['C007.heic','大張照片（分塊拼起來）']];
   for(const [n,cap] of files){
     const t0=performance.now();

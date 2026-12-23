@@ -1,10 +1,12 @@
 /* RiDEA 芮點：iPhone 照片（HEIC／HEIF）自動轉成 JPG
    做法：先試瀏覽器自己會不會開（Safari 會）；不會就自己拆 HEIF 檔（ISOBMFF 盒子：pitm、iinf、iloc、iref、iprp），
-   把每一塊 HEVC 畫面交給瀏覽器內建的 VideoDecoder（Windows／Mac 的 Chrome、Edge 有硬體解碼時可以），
+   把每一塊 HEVC 畫面交給我們自己寫的解碼器 hevc.js（v440，開好幾個 Worker 同時解，不用靠電腦有沒有硬體解碼或延伸模組）；
+   萬一它解不開才試瀏覽器內建的 VideoDecoder。照片是 Display P3 顏色時會換成一般的 sRGB，顏色才不會變淡。
    照格子（grid）拼回去，照 clap／irot／imir 裁切、轉正、翻面，再存成 JPG（有透明存 PNG）。
    拍攝資訊（Exif）會搬進 JPG，方向改成 1（畫面已經轉正）。
    所有工具的「選檔」和「拖檔進來」都會先經過這裡：在 capture 階段攔下有 HEIC 的事件，轉好後換成 JPG 重新送一次。 */
 (function(){
+  const SRC=(document.currentScript&&document.currentScript.src||'shared/heic.js').replace('heic.js','hevc.js');
   const isHeic=f=>f&&(/\.(heic|heif|hif)$/i.test(f.name||'')||/image\/hei[cf]/i.test(f.type||''));
   const u32=(d,o)=>((d[o]<<24)>>>0)+(d[o+1]<<16)+(d[o+2]<<8)+d[o+3];
   const u16=(d,o)=>(d[o]<<8)|d[o+1];
@@ -41,6 +43,14 @@
     dec.configure({codec,description,optimizeForLatency:true});
     tiles.forEach((t,i)=>dec.decode(new EncodedVideoChunk({type:'key',timestamp:i,data:H.dataOf(t)})));
     await dec.flush();try{dec.close();}catch(_){}if(err)throw err;return tiles.map((_,i)=>frames.get(i));}
+  /* 自己的解碼器：每個 Worker 一次解一塊 */
+  let pool=null,poolT=0;
+  function getPool(n){clearTimeout(poolT);poolT=setTimeout(()=>{if(pool&&!pool.some(w=>w.job)){pool.forEach(w=>w.terminate());pool=null;}},60000);pool=pool||[];while(pool.length<n)pool.push(new Worker(SRC));return pool;}
+  async function decodeOwn(H,tiles,color,put){const N=Math.min(tiles.length,Math.max(2,Math.min(12,(navigator.hardwareConcurrency||4)-1))),W=getPool(N).slice(0,N);let i=0,bad=null;
+    await Promise.all(W.map(async w=>{while(i<tiles.length&&!bad){const k=i++,t=tiles[k],h=H.prop(t,'hvcC');if(!h){bad=new Error('找不到 HEVC 設定（hvcC）');break;}const data=H.dataOf(t);
+      const r=await new Promise(ok=>{w.job=1;w.onmessage=e=>ok(e.data);w.onerror=e=>ok({err:'Worker '+(e.message||'開不起來')});w.postMessage({id:k,hv:H.d.slice(h.s,h.e),data,color},[data.buffer]);});w.job=0;if(r.err){bad=new Error(r.err);break;}put(k,new ImageData(r.px,r.w,r.h));}}));
+    getPool(0);if(bad)throw bad;}
+  function colorOf(H,I,t){const d=H.d,o={};for(const it of[I,t])for(const p of it.props)if(p.type==='colr'){const k=s4(d,p.s);if(k==='nclx'&&o.mx==null){o.mx=u16(d,p.s+8);o.full=d[p.s+10]>>7;o.pri=u16(d,p.s+4);}else if((k==='prof'||k==='rICC')&&o.p3==null){let a='';for(let i=p.s+4;i<p.e;i++)if(d[i]>31&&d[i]<127)a+=String.fromCharCode(d[i]);o.p3=/Display ?P3/.test(a);}}if(o.p3==null)o.p3=o.pri===12;return o;}
   function orient(c,H,I){const ord=I.props.filter(p=>p.type==='clap'||p.type==='irot'||p.type==='imir');const d=H.d;
     for(const p of ord){let n;
       if(p.type==='clap'){const r=k=>{const a=u32(d,p.s+k*8),b=u32(d,p.s+k*8+4)||1;return (a|0)/b;};const cw=r(0),ch=r(1),ho=r(2),vo=r(3);const x=Math.round((c.width-1)/2+ho-(cw-1)/2),y=Math.round((c.height-1)/2+vo-(ch-1)/2);
@@ -49,11 +59,12 @@
       else{const ax=d[p.s]&1;n=document.createElement('canvas');n.width=c.width;n.height=c.height;const g=n.getContext('2d');if(ax===0){g.translate(c.width,0);g.scale(-1,1);}else{g.translate(0,c.height);g.scale(1,-1);}g.drawImage(c,0,0);}
       c=n;}return c;}
   async function decodeHeif(buf){const H=parseCached(buf),P=H.primary;let c;
-    if(P.type==='grid'){const g=H.dataOf(P),big=g[1]&1,rows=g[2]+1,cols=g[3]+1,W=big?u32(g,4):u16(g,4),Hh=big?u32(g,8):u16(g,6);const ids=(P.refs.dimg||[]).map(id=>H.items.get(id));
-      if(ids.length<rows*cols)throw new Error('格子數量不對（'+ids.length+'／'+rows*cols+'）');const fr=await decodeTiles(H,ids);
-      c=document.createElement('canvas');c.width=W;c.height=Hh;const x=c.getContext('2d');const tw=fr[0].displayWidth,th=fr[0].displayHeight;
-      for(let r=0;r<rows;r++)for(let k=0;k<cols;k++){const f=fr[r*cols+k];if(f){x.drawImage(f,k*tw,r*th);f.close();}}}
-    else if(P.type==='hvc1'){const fr=await decodeTiles(H,[P]);c=document.createElement('canvas');c.width=fr[0].displayWidth;c.height=fr[0].displayHeight;c.getContext('2d').drawImage(fr[0],0,0);fr[0].close();}
+    const grid=P.type==='grid';let W=0,Hh=0,cols=1,rows=1,ids=[P];
+    if(grid){const g=H.dataOf(P),big=g[1]&1;rows=g[2]+1;cols=g[3]+1;W=big?u32(g,4):u16(g,4);Hh=big?u32(g,8):u16(g,6);ids=(P.refs.dimg||[]).map(id=>H.items.get(id));if(ids.length<rows*cols)throw new Error('格子數量不對（'+ids.length+'／'+rows*cols+'）');ids=ids.slice(0,rows*cols);}
+    if(grid||P.type==='hvc1'){const col=colorOf(H,P,ids[0]);let x=null,tw=0,th=0;const open=(w,h,p3)=>{c=document.createElement('canvas');c.width=grid?W:w;c.height=grid?Hh:h;x=(p3&&c.getContext('2d',{colorSpace:'display-p3'}))||c.getContext('2d');tw=w;th=h;};
+      try{await decodeOwn(H,ids,{mx:col.mx,full:col.full},(k,im)=>{if(!x)open(im.width,im.height,col.p3);let z=im;if(col.p3)try{z=new ImageData(im.data,im.width,im.height,{colorSpace:'display-p3'});}catch(_){}x.putImageData(z,k%cols*tw,(k/cols|0)*th);});
+        if(col.p3){const n=document.createElement('canvas');n.width=c.width;n.height=c.height;n.getContext('2d').drawImage(c,0,0);c=n;}}
+      catch(e){console.warn('自己的 HEVC 解碼',e.message);let fr;try{fr=await decodeTiles(H,ids);}catch(q){if(q.message==='NOCODEC')throw new Error('這張 HEIC 解不開（'+e.message+'）');throw q;}open(fr[0].displayWidth,fr[0].displayHeight,false);fr.forEach((f,k)=>{if(f){x.drawImage(f,k%cols*tw,(k/cols|0)*th);f.close();}});}}
     else throw new Error('這種 HEIF（'+(P.type||'?')+'）還不支援');
     return orient(c,H,P);}
   let LAST=null;function parseCached(buf){if(LAST&&LAST.buf===buf)return LAST.H;const H=parse(buf);LAST={buf,H};return H;}
@@ -66,26 +77,28 @@
     const seg=new Uint8Array(4+head.length+tiff.length);seg[0]=0xFF;seg[1]=0xE1;seg[2]=len>>8;seg[3]=len&255;seg.set(head,4);seg.set(tiff,4+head.length);
     let p=2;if(jpg[2]===0xFF&&jpg[3]===0xE0)p=4+((jpg[4]<<8)|jpg[5]);const out=new Uint8Array(jpg.length+seg.length);out.set(jpg.subarray(0,p),0);out.set(seg,p);out.set(jpg.subarray(p),p+seg.length);return out;}
   function hasAlpha(c){const k=Math.min(1,300/Math.max(c.width,c.height)),t=document.createElement('canvas');t.width=Math.max(1,c.width*k|0);t.height=Math.max(1,c.height*k|0);t.getContext('2d').drawImage(c,0,0,t.width,t.height);const d=t.getContext('2d').getImageData(0,0,t.width,t.height).data;for(let i=3;i<d.length;i+=4)if(d[i]<250)return true;return false;}
-  const MSG='這台電腦的瀏覽器解不開 HEIC（iPhone 照片）。可以：用 Safari 打開；或在 Windows 的 Microsoft Store 安裝「HEVC 視訊延伸模組」後用 Chrome／Edge；或在 iPhone「設定 > 相機 > 格式」選「最相容」以後拍的就是 JPG。';
   async function toCanvas(file){let bm=null;try{bm=await createImageBitmap(file);}catch(_){}
     if(bm){const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);bm.close&&bm.close();return{c,native:true};}
-    const buf=await file.arrayBuffer();try{return{c:await decodeHeif(buf),native:false,buf};}catch(e){if(e&&e.message==='NOCODEC')throw new Error(MSG);throw e;}}
+    const buf=await file.arrayBuffer();return{c:await decodeHeif(buf),native:false,buf};}
   async function convert(file,o){o=o||{};const{c,buf}=await toCanvas(file);const a=hasAlpha(c),type=a?'image/png':'image/jpeg';
     const blob=await new Promise(r=>c.toBlob(r,type,o.quality||.93));let bytes=new Uint8Array(await blob.arrayBuffer());if(!a&&buf&&o.exif!==false)bytes=withExif(bytes,exifOf(buf));
     const name=(file.name||'photo').replace(/\.(heic|heif|hif)$/i,'')+(a?'.png':'.jpg');return new File([bytes],name,{type,lastModified:file.lastModified||Date.now()});}
   async function fix(files){const out=[],bad=[];for(const f of files){if(!isHeic(f)){out.push(f);continue;}try{out.push(await convert(f));}catch(e){bad.push((f.name||'')+'：'+e.message);}}return{files:out,bad};}
   const say=m=>{try{if(typeof toast==='function')return toast(m);}catch(_){}const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 14px;border-radius:10px;z-index:9999;max-width:70vw;font-size:13px';document.body.append(d);setTimeout(()=>d.remove(),6000);};
   /* 選檔：input[type=file] 的 change */
-  document.addEventListener('change',async e=>{const inp=e.target;if(!inp||inp.type!=='file'||inp.__heicPass||!inp.files||![...inp.files].some(isHeic))return;
+  const onPick=async e=>{const inp=e.target;if(!inp||inp.type!=='file'||inp.__heicPass||!inp.files||![...inp.files].some(isHeic))return;
     e.stopImmediatePropagation();const n=[...inp.files].filter(isHeic).length;say('正在轉換 '+n+' 張 iPhone 照片（HEIC）…');const r=await fix([...inp.files]);if(r.bad.length)say(r.bad.join('；'));
-    if(!r.files.length)return;const dt=new DataTransfer();r.files.forEach(f=>dt.items.add(f));inp.files=dt.files;inp.__heicPass=true;try{inp.dispatchEvent(new Event('change',{bubbles:true}));}finally{inp.__heicPass=false;}},true);
+    if(!r.files.length)return;const dt=new DataTransfer();r.files.forEach(f=>dt.items.add(f));inp.files=dt.files;inp.__heicPass=true;try{inp.dispatchEvent(new Event('change',{bubbles:true}));}finally{inp.__heicPass=false;}};document.addEventListener('change',onPick,true);
   /* 拖檔進來：drop */
   window.addEventListener('drop',async e=>{if(e.__heicPass||!e.dataTransfer||!e.dataTransfer.files||![...e.dataTransfer.files].some(isHeic))return;
     e.preventDefault();e.stopImmediatePropagation();const tgt=e.target,cx=e.clientX,cy=e.clientY,fl={bubbles:true,cancelable:true,clientX:cx,clientY:cy,shiftKey:e.shiftKey,altKey:e.altKey,ctrlKey:e.ctrlKey};
     say('正在轉換 iPhone 照片（HEIC）…');const r=await fix([...e.dataTransfer.files]);if(r.bad.length)say(r.bad.join('；'));if(!r.files.length)return;
     const dt=new DataTransfer();r.files.forEach(f=>dt.items.add(f));const ev=new DragEvent('drop',{...fl,dataTransfer:dt});ev.__heicPass=true;(tgt&&tgt.isConnected?tgt:document.body).dispatchEvent(ev);},true);
   /* 讓選檔視窗看得到 .heic */
-  const addAccept=()=>{for(const i of document.querySelectorAll('input[type=file][accept]')){const a=i.getAttribute('accept');if(/image/.test(a)&&!/heic/i.test(a))i.setAttribute('accept',a+',.heic,.heif,image/heic,image/heif');}};
+  const fixA=i=>{const a=i.getAttribute('accept');if(a&&/image|\.(jpe?g|png)/i.test(a)&&!/heic/i.test(a))i.setAttribute('accept',a+',.heic,.heif,.hif,image/heic,image/heif');};
+  const addAccept=()=>document.querySelectorAll('input[type=file][accept]').forEach(fixA);
+  /* 臨時做出來、沒放進頁面的選檔（換圖片那種）：按下去之前補上 */
+  const _ck=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){if(this.type==='file'){fixA(this);if(!this.isConnected&&!this.__heicOn){this.__heicOn=1;this.addEventListener('change',onPick,true);}}return _ck.call(this);};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addAccept);else addAccept();setTimeout(addAccept,1500);
   window.rabyHeic={isHeic,parse,codecOf:(H,I)=>codecOf(H.d,H.prop(I,'hvcC')),decode:async f=>(await toCanvas(f)).c,convert,fix,exifOf,decodeHeif};
 })();
