@@ -5344,7 +5344,7 @@ function pdfMenus(C,before,X){
   /* ---- 一開始的畫面：拖進來，或直接選要做的事 ---- */
   {const w=$('#welcome .wbox'),pk=$('#wOpen');let want=null;w.textContent='';const dz=G('div','dz');dz.innerHTML=C.svg('ins',40);dz.append(G('b','','把檔案拖進來'),G('span','','PDF、圖片、Word、Excel、PowerPoint'));pk.textContent='選擇檔案';dz.append(pk);
     const row=G('div','wq');[['合併','ins',null],['改字','pEdit',()=>X.tool('edit')],['簽名','pSig',()=>X.tool('sig')],['填表單','pForm',()=>X.tool('form')],['轉成 Word','type',()=>X0('bWord').click()],['壓縮','psize',()=>{$('#cmp').value='normal';$('#cmp').dispatchEvent(new Event('change'));X.show('檔案');toast('壓縮已設成「一般」，按匯出就好');}],['加密碼','lock',()=>X.show('安全')]].forEach(([n,ic,f])=>{const b=G('button');b.innerHTML=C.svg(ic,22);b.append(G('span','',n));b.onclick=()=>{want=f;$('#fIn').click();};row.append(b);});
-    pk.addEventListener('click',()=>want=null);w.append(dz,row,G('p','wn','檔案只在你的電腦裡處理，不會上傳'));$('#fIn').addEventListener('cancel',()=>want=null);
+    pk.addEventListener('click',()=>want=null);w.append(dz,row,G('p','wn','檔案只在你自己的裝置裡處理，不會上傳'));$('#fIn').addEventListener('cancel',()=>want=null);
     const _r=refresh;refresh=function(){const r=_r.apply(this,arguments);if(want&&A.items.length){const f=want;want=null;setTimeout(f,60);}return r;};}
   /* ---- 快捷鍵：/ 打字叫 AI、Tab 藏右邊、選頁面時也能用工具快捷鍵 ---- */
   addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&(ae.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&!/^(range|checkbox|color)$/.test(ae.type))||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
