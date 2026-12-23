@@ -656,3 +656,10 @@
   - 圖卡、形狀、動畫這些小圖不再列在素材庫；開專案檔時自己補回來，不用重新選檔。
   - 限制：範本放進巢狀後不會動；轉場範本放好後，之後再移動影片不會自動跟著接點。字型用電腦裡的黑體／明體。
   - 測試 /mnt/project-files/handoff/tests-v436：mg.mjs（真的操作＋匯出）、mo.mjs（全部款式截圖）、wk36.mjs（Safari 核心）、reel.mjs（展示影片）。
+- v437 PR／AE 影片讀取加速（`shared/vidread.js`，`rabyVid.el({w})`）：自己拆 MP4／MOV（H.264、HEVC、旋轉、剪輯表），用 VideoDecoder 從前往後解。回傳「假的 video」（其實是畫布，有 src、currentTime、seeking、readyState、videoWidth、onloadeddata、onseeked），一格一格讀的新功能直接拿它代替 `document.createElement('video')`；w＝分析用小圖寬。拆不開、不支援、解到一半出錯、或跟真的 video 比對不同 → 自動換回真的 video。不能播放、沒聲音；倒轉片段照舊用真的 video。
+  - 用在：PR 快速匯出（含 GIF、佇列；`ensureEl` 只有 `exporting.fast` 時）、穩定畫面、追蹤、自動切場景、自動置中、預覽小檔；AE 匯出（`fastOf()`，匯出完 `slowBack()` 換回）、AE 追蹤。實測（無顯示卡）：PR 5 秒匯出 21.8→3.0 秒、七層 3 秒 75→11.5 秒、AE 有影片 17→3.2 秒、穩定畫面 6.5→2 秒、追蹤 4.9→0.9 秒。
+  - 匯出時間剛好落在兩格交界時，以前約三分之一的格子會拿到前一格（看起來一頓一頓），現在每一格都對（88 格逐格比）。
+  - 防手震：`refine()` 用整張圖的明暗坡度把每格的平移、旋轉修準（以前每格偏一點，累積 4 秒差 200 多點，現在約 2 點）。
+  - 多層播放：`draw()` 有一層還沒跟上時只等 0.12 秒，那層先用跳之前留的 `e._snap`（以前整個預覽停住）；自動畫質跟不上會再降（`PK`，停下來回到完整）；同時疊 4 層以上的 1080p 影片也自動做預覽小檔（`prCrowd`）。
+  - 修好：時間軸有巢狀時匯出會被說缺素材；AE 匯出單張或 PNG 序列後，影片圖層的預覽不會再播。
+  - 測試 /mnt/project-files/handoff/tests-v437：vr.mjs（跟真的 video 逐格比）、ex.mjs／ex2.mjs（新舊匯出比）、st.mjs（防手震誤差）、an.mjs、pl.mjs（播放格數）、px.mjs（小檔）、aex.mjs（AE）、wk37.mjs（Safari 核心）。素材用 mk.sh 產生。
