@@ -5431,7 +5431,7 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
     window.__psPrintLast=blob;if(!a.noDownload)download(blob,name+'.'+ext);return r;}
   /* JPG 寫上 dpi（JFIF 密度），印刷廠打開才是對的尺寸 */
   window.psSetJpgDpi=async(blob,ppi)=>{const b=new Uint8Array(await blob.arrayBuffer());if(b[0]===0xFF&&b[1]===0xD8&&b[2]===0xFF&&b[3]===0xE0&&b[6]===0x4A&&b[7]===0x46){b[13]=1;b[14]=ppi>>8;b[15]=ppi&255;b[16]=ppi>>8;b[17]=ppi&255;}return new Blob([b],{type:'image/jpeg'});};
-  window.psPrint={newPrintDoc,setPrint,info,photoCheck,exportPrint,SIZES};
+  window.psPrint={newPrintDoc,workLong,setPrint,info,photoCheck,exportPrint,SIZES};
   reg('doc.newPrint','新增印刷尺寸的畫布（照成品公分設定，工作時用輕量解析度，輸出時才放大）','wmm、hmm（公釐）或 size（現成名稱開頭，例如 A1、展場背板）、ppi（輸出，預設 150）、work（工作長邊像素，不給＝自動）、bg、transparent',
     a=>{a=a||{};if(a.size){const s=SIZES.find(x=>x[0].startsWith(a.size));if(!s)throw new Error('找不到尺寸：'+a.size);a.wmm=a.landscape?Math.max(s[1],s[2]):s[1];a.hmm=a.landscape?Math.min(s[1],s[2]):s[2];}return{nocommit:true,result:newPrintDoc(a)};});
   reg('doc.printSize','設定這張畫布印出來多大、輸出幾 ppi（像素不變）','wmm 或 hmm（公釐）、ppi（輸出）',a=>({nocommit:true,result:setPrint(a||{})}));
@@ -5548,6 +5548,20 @@ ADJ.rc={n:'取代顏色',p:[['fz','範圍（顏色多接近才算）',1,200,40],
   const _im=window.RABY_IMPORT;window.RABY_IMPORT=function(f,meta){if(meta&&meta.rt&&meta.rt.from==='ai')return open(f,meta.rt);return _im.apply(this,arguments);};
   window.psPhotoRT={open,sendBack,get rt(){return RT;}};
   reg('roundtrip.sendToAI','把修好的照片送回 AI（只有從 AI「送到 PS 修圖」打開時能用）','',async()=>({nocommit:true,result:await sendBack()}));
+})();
+
+/* v435 收 AI 整份送來的東西：照片＝圖片圖層（原本的像素，直接能用仿製印章），字和形狀＝向量物件，上下順序、位置照 AI 的。
+   工作畫布最長 4000 像素：AI 那邊是 300ppi 的大稿時自動縮小來做（S.doc.outPpi 記住原本解析度），輸出用「印刷大尺寸輸出」照原本 ppi 重畫，所以不用在 300dpi 的大畫布上操作。 */
+(function(){
+  const load=u=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('讀不到 AI 送來的照片'));i.src=u;});
+  async function openLayers(D){if(!D||!Array.isArray(D.layers)||!D.layers.length)throw new Error('沒有收到東西');const L=Math.max(D.w,D.h),k=L>4000?Math.max(4000/L,D.ppi>=150&&psPrint&&psPrint.workLong?Math.min(1,psPrint.workLong(L/D.ppi*25.4,D.ppi)/L):0):1,W=Math.max(1,Math.round(D.w*k)),H=Math.max(1,Math.round(D.h*k));
+    S.noWelcome=true;S.savedSels=[];S.doc={w:W,h:H,bg:D.bg||'#ffffff',bgOn:!!D.bgOn,user:true};if(D.ppi>=150){S.doc.ppi=D.ppi*k;S.doc.outPpi=D.ppi;}S.layers=[];S.sel=null;S.multi=[];S.selA=null;S.crop=null;cache.clear();hist=[];hi=-1;
+    const ok=new Set(BLENDS.map(b=>b[0]));let photos=0;for(const q of D.layers){S.sel=S.layers.length?S.layers[S.layers.length-1].id:null;let l;if(q.t==='img'){addImage(await load(q.href),q.name||'照片');l=sel();photos++;}else l=await psVecObj.addVector(q.svg,q.name||'形狀');if(!l)continue;
+      l.w=q.w*k;l.h=q.h*k;l.x=(q.x+q.w/2)*k;l.y=(q.y+q.h/2)*k;l.rot=(q.rot||0)*Math.PI/180;l.opacity=q.op==null?1:q.op;if(q.bl&&ok.has(q.bl))l.blend=q.bl;l.name=q.name||l.name;}
+    const ph=S.layers.filter(l=>l.type==='image'&&!l.vec).pop();if(ph)select(ph.id);hist=[];hi=-1;S._lbl='從 AI 送來';commit();showWelcome();buildLayers();buildProps();fit();
+    setTimeout(()=>toast('AI 送來 '+S.layers.length+' 個圖層：照片可以直接用仿製印章（S）修，字和形狀點兩下縮圖能回 AI 改'+(k<1?'。畫布先用 '+W+'×'+H+' 做比較順，輸出請用「匯出 → 印刷大尺寸輸出」，會照 '+D.ppi+'ppi 重畫':''),9000),900);return{layers:S.layers.length,photos,w:W,h:H,work:+k.toFixed(3)};}
+  const _im=window.RABY_IMPORT;window.RABY_IMPORT=function(f,meta){if(meta&&meta.layers&&!(meta.rt))return openLayers(meta.layers).catch(e=>{console.warn(e);return _im.call(this,f,null);});return _im.apply(this,arguments);};
+  window.psOpenLayers=openLayers;
 })();
 
 /* v419 直接調整（像影像 > 調整）：Ctrl+L 色階、Ctrl+M 曲線、Ctrl+U 色相飽和度、Ctrl+B 色溫、Ctrl+I 反相、Ctrl+Shift+U 去色，直接改目前這張圖片，不會多一個圖層（以前每按一次就多一個調整圖層）。
