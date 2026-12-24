@@ -819,3 +819,11 @@
   - 修訂：`ins.tk`／`del.tk`、段落 `data-pm`、表格列 `data-tm`。標亮只用 CSS highlight，不改 DOM（不然會多一步復原）。段落合併用 `pmTo`，刪表格列用 `dropRow`。追蹤時不記樣子的改動、不記表格加減列。
   - PDF 版面（`docxPages`）規則都是拿真的 Word 量的：行高對齊格線（docGrid）、中英之間空 1/4 字、段落不拆單行、與下段同頁、註腳在同頁底、分欄（跨頁剩下的重新平均）、儲存格邊界、直向合併高度、頁首頁尾沿用上一節、單雙頁、頁碼起始。放字的位置要在排版當下記住（`x0=cx()`），不可以在 posts 裡才讀 S，S 那時已經是最後一節。
   - 還沒有：註腳太長跨頁、文繞圖、分欄裡的註腳照欄寬。字型不同，換行位置會差一兩個字。
+- v467 試算表：真正的樞紐分析表（測試在 C:\BrandOS\work\suite-full-test：pc1.py 跟真 Excel 14 種標準答案比、pc2.py 重寫後真 Excel 重新整理前後比、pfz.py 隨機組合（doc/pvd.xlsx 是髒資料）、pu1～pu6.py 操作）：
+  - 三個檔：`shared/pivot.js`（`rabyPivot`：讀檔 read、計算 build、排格子 plan、存檔 save）、`shared/pivotui.js`（`rabyPivotUI`：右邊欄位面板、commit、篩選、看明細、給指令用的 setup）、`shared/sheet.js` 的掛接點（變數 `PV`）。載入順序：xlsx → pivot → … → pivotui → sheet。
+  - 樞紐放在 `sh.pv`（陣列），改就換新物件，復原靠 shot／lay 帶著 pv。改樞紐一律走 `commit()`。別的操作動到樞紐裡的格子，`tx` 做完由 `PV.check` 發現就整步退回並說明；資料改了 `PV.auto` 在同一步裡重算（來源超過 3 萬列或 `auto` 關掉的只提醒）。`auto` 存在 pivotTableDefinition 的 tag="raby-auto"，別人用 Excel 做的檔預設不自動。
+  - 實測真 Excel 的規則：rowGrandTotals＝最下面那列；要寫 x14 hideValuesRow，不然重新整理會多一列；英數排在中文前；日期分組遇到空白日期歸在「<最早那天」排最前面；照值排序時沒有資料的當 0，同值再看整張總數；佔比的分母沒有數字＝#DIV/0!。同分的先後 Excel 不固定，不追。
+  - 沒動過的樞紐原封保留。讀不懂的（OLAP、計算欄位、切片器篩選等）標 `ro`，只能看，面板說原因。
+  - 指令 `sheet.pivot`（create/set/refresh/list/detail/delete）。舊的「摘要表」還在，改名「摘要表（用公式）…」。
+  - 還沒有：樞紐分析圖、切片器、計算欄位、手動把項目分組、小計選擇放上面或下面。
+  - `shared/autosave.js`：「已自動存檔」改放在選單後面，以前字一出現選單會往右跳，正要點的就點錯（全部工具）。
