@@ -119,8 +119,11 @@ body.ph.ph-lr.ph1 #stripWrap{display:none!important}
   function share(f){$('#phDone')?.remove();const o=document.createElement('div');o.id='phDone';const d=document.createElement('div');o.append(d);const u=mk(f),end=()=>{o.remove();setTimeout(()=>rm(u),30000);};
     const e=(t,x)=>{const q=document.createElement(t);if(x)q.textContent=x;d.append(q);return q;};if(/^image\//.test(f.type))e('img').src=u;else if(/^video\//.test(f.type)){const v=e('video');v.src=u;v.controls=true;v.playsInline=true;}
     e('b','做好了');e('small',f.name+'　'+(f.size>1048576?(f.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(f.size/1024))+' KB'));
-    const s=e('button',/^(image|video)\//.test(f.type)?'存到相簿或分享':'分享或存檔');s.className='pri';s.onclick=()=>navigator.share({files:[f]}).then(end,x=>{if(x&&x.name!=='AbortError')say('這支手機不能分享，請按「下載檔案」');});
-    const g=e('button','下載檔案');g.onclick=()=>{const a=document.createElement('a');a.href=u;a.download=f.name;B.append(a);ac.call(a);a.remove();end();};e('button','關閉').onclick=end;
+    /* 安卓的分享選單多半沒有「存到相簿」，下載的圖片影片相簿本來就看得到，所以主要按鈕是存檔；iPhone 反過來，下載會跑到「檔案」，相簿要從分享選「儲存影像」 */
+    const and=!!(window.rabyMob&&rabyMob.android),pic=/^(image|video)\//.test(f.type),dl=()=>{const a=document.createElement('a');a.href=u;a.download=f.name;B.append(a);ac.call(a);a.remove();end();if(and)say(pic?'已存到手機，打開相簿或「下載」就找得到':'已存到手機的「下載」');},
+      sh=()=>navigator.share({files:[f]}).then(end,x=>{if(x&&x.name!=='AbortError')say('這支手機不能分享，請改按存檔的那顆');});
+    const s=e('button',and?(pic?'存到手機':'下載檔案'):pic?'存到相簿或分享':'分享或存檔');s.className='pri';s.onclick=and?dl:sh;if(!and&&pic&&window.rabyMob&&rabyMob.ios)s.after(Object.assign(document.createElement('small'),{textContent:/^video/.test(f.type)?'選「儲存影片」就會進相簿':'選「儲存影像」就會進相簿'}));
+    e('button',and?'分享給別人':'下載檔案').onclick=and?sh:dl;e('button','關閉').onclick=end;
     /* 有對話框開著時（最上層），要放進裡面才按得到 */([...document.querySelectorAll('dialog[open]')].pop()||B).append(o);}
   window.rabyPhoneQ={share,typing};
   if(on())go(B.dataset.ph||'',true);
