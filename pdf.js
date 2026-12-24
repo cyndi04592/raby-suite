@@ -1599,8 +1599,12 @@ reg('export.word','轉成 Word（.docx，可以改字）','pages（可省略＝�
 reg('export.images','把頁面轉成圖片下載','format（"png"／"jpg"）, dpi（清晰度：96 螢幕、150 一般、300 印刷）, pages（可省略＝全部）',async a=>{await exportImages(a);return'nocommit';});
 
 /* ============ 畫面 ============ */
-function refresh(){const g=$('#grid');g.textContent='';$('#count').textContent=A.items.length?`共 ${A.items.length} 頁`:'';$('#welcome').style.display=(!A.items.length&&!A.noWelcome)?'grid':'none';
-  A.items.forEach((it,i)=>{const v=viewSize(it),t=el('div','tile'+(A.sel.has(it.id)?' on':''));t.draggable=true;t.dataset.i=i;
+/* 頁面縮圖格：沒變的那一格直接沿用，不要整頁重做（500 頁每按一下重做 500 格會越用越肥，v465）。
+   格子裡的按鈕一律用 A.items[i] 拿現在的那一頁，不可以留住舊的 it（復原後物件會換）。 */
+const tileKey=(it,i)=>[i,it.id,thumbKey(it),JSON.stringify(it,(k,v)=>k==='src'||k==='marks'||k[0]==='_'?undefined:v)].join('|');
+function refresh(){const g=$('#grid'),oldT=new Map();for(const x of g.children)if(x._k)oldT.set(x._k,x);const newT=[];$('#count').textContent=A.items.length?`共 ${A.items.length} 頁`:'';$('#welcome').style.display=(!A.items.length&&!A.noWelcome)?'grid':'none';
+  A.items.forEach((it,i)=>{const K=tileKey(it,i),was=oldT.get(K);if(was&&was._s===it.src){was.classList.toggle('on',A.sel.has(it.id));was.classList.remove('over');was.querySelectorAll('.cropOv').forEach(x=>x.remove());newT.push(was);return;}
+    const v=viewSize(it),t=el('div','tile'+(A.sel.has(it.id)?' on':''));t._k=K;t._s=it.src;t.draggable=true;t.dataset.i=i;
     const paper=el('div','paper');const k=Math.min(120/v.w,150/v.h);paper.style.width=Math.max(30,v.w*k)+'px';paper.style.height=Math.max(30,v.h*k)+'px';
     if(it.src.type==='img'&&!(it.marks&&it.marks.length)){const im=el('img');im.src=it.src.thumb;im.style.transform=`rotate(${it.rot}deg)`;im.draggable=false;paper.append(im);}else{paper.append(el('span','pno',String(i+1)));queueThumb(it,paper);}
     const cap=el('div','cap',(it.src.type==='pdf'?`${it.src.name}・原第 ${it.src.idx+1} 頁`:it.src.name));cap.title=cap.textContent;
@@ -1609,7 +1613,8 @@ function refresh(){const g=$('#grid');g.textContent='';$('#count').textContent=A
     t.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey){A.sel.has(it.id)?A.sel.delete(it.id):A.sel.add(it.id);}else{A.sel.clear();A.sel.add(it.id);}document.querySelectorAll('.tile').forEach((x,j)=>x.classList.toggle('on',A.sel.has(A.items[j].id)));showPage(i+1);};
     t.ondblclick=e=>{e.preventDefault();openEditor(i);};t.ondragstart=e=>e.dataTransfer.setData('text/raby-page',String(i));t.ondragover=e=>{if([...e.dataTransfer.types].includes('text/raby-page')){e.preventDefault();t.classList.add('over');}};t.ondragleave=()=>t.classList.remove('over');
     t.ondrop=e=>{t.classList.remove('over');const f=e.dataTransfer.getData('text/raby-page');if(f==='')return;e.preventDefault();e.stopPropagation();if(+f!==i)act('pages.move',{from:+f+1,to:i+1});};
-    g.append(t);});
+    newT.push(t);});
+  const keep=new Set(newT);for(const x of [...g.children])if(!keep.has(x))x.remove();newT.forEach((t,i)=>{if(g.children[i]!==t)g.insertBefore(t,g.children[i]||null);});thQ=thQ.filter(q=>q[1].isConnected);
   schedulePreview();if(E.on){if(!A.items.length)closeEditor();else{E.i=Math.min(E.i,A.items.length-1);drawEditor();}}}
 let lastBlob=null,lastPage=1;
 function showPage(n){lastPage=n;if(prevURL)$('#preview').src=prevURL+'#page='+n+'&toolbar=0&navpanes=0';}
