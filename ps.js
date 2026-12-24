@@ -1159,12 +1159,13 @@ const TPL=[
    {type:'text',text:'2026 SPRING BEAUTY',y:94,size:1.9,color:'#b4485f',weight:400,ls:.6}]}]];
 const DESIGN_SYS='你是平面設計師。依使用者需求設計一張廣告圖，只輸出一個 JSON 物件，不要任何其他文字。格式：{"bg":"#RRGGBB","bg2":"#RRGGBB","layers":[...]}，bg2 可省略，有的話背景是由上到下的漸層。layers 由下層到上層，最多 12 個。所有元素的 x、y 是中心點，單位是畫布寬、高的百分比（0 到 100）；w 是畫布寬的百分比，h 是畫布高的百分比。元素種類：{"type":"rect" 或 "ellipse","x":,"y":,"w":,"h":,"fill":"#RRGGBB","radius":寬度百分比,"opacity":0到1,"rot":角度}；{"type":"photo","x":,"y":,"w":,"h":,"radius":} 代表留給使用者放商品照的位置，需要照片時才用；{"type":"text","text":"文字，可用\\n換行","x":,"y":,"size":字高佔畫布寬度的百分比（標題 8 到 14，內文 3 到 5）,"color":"#RRGGBB","weight":400 或 700 或 900,"align":"center"}。規則：文案用繁體中文，簡短有力；每一行的「字數 × size」不可超過 86，超過就換行或縮小；文字中心要離邊緣至少 8；文字和它下面的底色對比要明顯；主標題最大、只放一個重點；顏色一律用 #RRGGBB。';
 /* v461：AI 當面動手做（shared/ai-live.js）。bg、add 是只給 AI 用的兩個指令，版面寫法跟範本一樣 */
-const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個元素'})[c]||(CMDS[c]&&CMDS[c].label)||'',extraIds:['bg','add'],
+const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個元素',art:'畫插圖'})[c]||(CMDS[c]&&CMDS[c].label)||'',extraIds:['bg','add'],
   core:['layer.set','layer.order','layer.align','layer.delete','layer.duplicate','layer.style','layer.blend','text.set','shape.add','shape.set','adjustLayer.add','canvas.background','image.removeBackground'],
   sys:'你是資深平面設計師，坐在使用者旁邊，直接操作修圖軟體做給他看。從背景開始，再放大色塊、照片位置、主標題、副標、小字、點綴，一步一個元素，由下層做到上層。座標 x、y 是中心點，單位是畫布寬、高的百分比；大小是百分比；顏色用 #RRGGBB。圖層清單裡 order 越大越上層。只是要改東西時，只動他說的那幾層，其他不要碰；他沒指定是哪一層就依描述判斷（「標題」是字最大的文字）。設計規則：文案簡短有力；主標題最大、只有一個重點；每一行「字數 × size」不超過 86，超過就換行或縮小；文字中心離邊緣至少 8，不要疊在一起；字和底色對比要明顯；字要嘛整個在照片框裡、要嘛整個在外面，不要壓在框的邊上；不要放沒有用途的色塊；留白要夠，配色用一個主色加一個點綴色；新設計用 8 到 14 步。',
   extra:['bg：鋪滿背景。參數：color, color2（可省略，有的話由上到下漸層）','add：加一個元素。參數：type（rect、ellipse、text、photo＝留給使用者放照片的位置）, name（圖層名稱）, x, y, w（畫布寬的%）, h（畫布高的%）, fill, radius（寬的%）, opacity（0到1）, rot（度）, hollow（true＝只有外框）, stroke, strokeW（寬的%）, shadow（soft＝柔和陰影）；text 另有 text（\\n 換行）, size（字高佔畫布寬的%：標題 8 到 14、內文 3 到 5）, color, weight（400、700、900）, align, ax（l＝x 是左邊緣、r＝右邊緣）, font（'+Object.keys(SPEC_FONT).join('、')+'）, ls（字距，寬的%）, lh（行距倍數）'],
   exec(c,a){S.aiHold=true;S.noWelcome=true;let r;try{if(c==='bg'){const b=specBuild({bg:a.color,bg2:a.color2},S.doc.w,S.doc.h);S.doc.bg=b.doc.bg;S.doc.bgOn=true;S.layers=S.layers.filter(l=>!l.aiBg);if(b.layers[0]){b.layers[0].aiBg=1;addLayer(b.layers[0],0);}}
       else if(c==='add'){if(a.type==='text'&&(a.text==null||!String(a.text).trim()))throw new Error('text 沒有寫要放什麼字');const b=specBuild({layers:[a]},S.doc.w,S.doc.h).layers;if(!b.length)throw new Error('type 只能用 rect、ellipse、text、photo');b.forEach(l=>{/* 照片框、大色塊永遠放在字下面，不會把先寫好的字蓋住 */const i=l.ph||(l.type==='shape'&&l.fillOn&&l.w*l.h>.12*S.doc.w*S.doc.h)?S.layers.findIndex(x=>x.type==='text'):-1;addLayer(l,i<0?undefined:i);});}
+      else if(c==='art'){const A=rabyLayout.ART[a.art],W=S.doc.w,H=S.doc.h,w=pct(a.w,W),h=pct(a.h,H);psVecArt(a.d?[['p','m',a.d]]:A[1],{x:pct(a.x,W)-w/2,y:pct(a.y,H)-h/2,w,h},a.colors,a.name||'插圖');}
       else r=runCmd(c,a);}catch(e){S.aiHold=false;throw e;}
     if(r&&typeof r.then==='function')return r.finally(()=>{S.aiHold=false;});S.aiHold=false;return r;},
   ids:()=>S.layers.map(l=>l.id),summary:()=>docSummary(),
@@ -1183,6 +1184,9 @@ const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個�
         else{const up=l.y/H<f.y+f.h/2,sp=up?T:B,h=l.h/H;if(sp>h+.02)l.y=(up?f.y-.02-h/2:f.y+f.h+.02+h/2)*H;}
         l.fitW=Math.max(l.w,l.fitW||0);l.fitSize=l.size;l._fs=l.size;}
       else if(p.k==='dim')l.color=p.bg>.3?'#1d1a18':'#ffffff';}},
+  /* v463：從頭設計時 AI 只出文案和挑選，版面由 shared/ai-layout.js 排 */
+  brief:{sys:()=>rabyLayout.sys,ask:q=>rabyLayout.ask(q),plan(t,q){const b=rabyLayout.parse(t);if(!b)return null;const d=rabyLayout.vary(rabyLayout.clean(b,q)),c=mk(1,1).getContext('2d');
+    return{extra:d.extra,steps:rabyLayout.compose(d,S.doc.w,S.doc.h,(x,f)=>{c.font=fontStr({italic:false,weight:f.weight>=800?'900':f.weight>=600?'700':'400',size:f.size,font:FONTS[SPEC_FONT[f.font]||0][1]});return c.measureText(x).width;})};}},
   /* 從頭設計時附一個我們自己的範本當底，留白和大小比例會好很多。只給一個：給兩個的話比較弱的模型會混在一起 */
   fresh(q){const K={美妝:11,保養:11,雜誌:9,封面:9,公告:5,通知:5,會員:6,金:7,精品:7,最後:8,倒數:8,活動:10,課程:10,展:10,新品:1,上市:1,折:2,特賣:0,週年:0,引言:3,語錄:3},i=Object.keys(K).filter(k=>q.includes(k)).map(k=>K[k]),num=/[0-9０-９]/.test(q),k0=i.length?i[0]:[4,1,10][q.length%3],p=[!num&&[0,2,6,8].includes(k0)?7:k0],/* 沒給折扣就不要用折扣版面；範本裡的假日期、假數字先換掉，不然 AI 會照抄 */fake=x=>JSON.stringify({...x,layers:x.layers.map(l=>l.text&&/\d/.test(l.text)&&!(num&&+l.size>12)?{...l,text:'活動說明'}:l)});return'\n專業版面（拿它當底：元素的位置、大小、字距、字型直接沿用，文案和配色換成這次的，用不到的元素拿掉，需要的再加，它沒有照片位置就不要放照片；裡面的日期、數字、品牌名是假的，不可以留下來；寫法跟 add 一樣）：\n'+p.map(k=>fake(TPL[k][3])).join('\n')+'\n';},
   refresh(){dirty();buildLayers();buildProps();showWelcome();},commit(n){S.aiHold=false;S.noWelcome=true;S._lbl=n;commit();buildProps();},doc:()=>{const c=CMDS['document.list'];return c?(c.run({}).result.find(x=>x.current)||{}).id:0;}};
@@ -4377,6 +4381,12 @@ var drawCrop;
   window.psVecTrace=(x,l,pad)=>{const W=l.w,H=l.h,X=q=>pad+q.x*W,Y=q=>pad+q.y*H;(l.vp||[]).forEach(s=>{const P=s.p,n=P.length;if(!n)return;x.moveTo(X(P[0]),Y(P[0]));
     const seg=(a,b)=>{const c1=a.o||a,c2=b.i||b;if(c1===a&&c2===b)x.lineTo(X(b),Y(b));else x.bezierCurveTo(X(c1),Y(c1),X(c2),Y(c2),X(b),Y(b));};
     for(let k=1;k<n;k++)seg(P[k-1],P[k]);if(s.c){seg(P[n-1],P[0]);x.closePath();}});};
+  /* AI 版面的插圖（v463）：shapes 畫在 100×100 的格子，放到文件的 bx 框裡，每塊一個向量形狀，兩塊以上包成一組 */
+  window.psVecArt=(shapes,bx,col,name)=>{const ls=shapes.map(q=>{let l;const c=hexOk(col[q[1]],'#888888');
+      if(q[0]==='p'){const N=normalize(parse(q[2]).map(s=>({c:s.c,p:s.p.map(t=>{const f=z=>z&&{x:bx.x+z.x/100*bx.w,y:bx.y+z.y/100*bx.h};return{...f(t),i:f(t.i),o:f(t.o)};})})));l=newLayer('shape',{kind:'path',vp:N.vp,x:N.box.x0+N.w/2,y:N.box.y0+N.h/2,w:Math.max(1,N.w),h:Math.max(1,N.h)});}
+      else{const e=q[0]==='e',w=q[4]/100*bx.w*(e?2:1),h=q[5]/100*bx.h*(e?2:1);l=newLayer('shape',{kind:e?'ellipse':'rect',x:bx.x+q[2]/100*bx.w+(e?0:w/2),y:bx.y+q[3]/100*bx.h+(e?0:h/2),w:Math.max(1,w),h:Math.max(1,h)});}
+      Object.assign(l,{fill:c,fillOn:true,stroke:'#000000',strokeW:0,radius:q[0]==='r'?(q[6]||0)/100*bx.w:0,name});addLayer(l);return l;});
+    if(ls.length>1){const g=makeGroup(ls.map(l=>l.id));g.name=name;g.open=false;}};
   const shapeN=()=>S.layers.filter(l=>l.type==='shape'&&l.kind==='path').length+1;
   function makeVec(subs,o){o=o||{};const N=normalize(subs),closed=N.vp.some(s=>s.c);if(N.w<1&&N.h<1)throw new Error('路徑太小');
     const l=newLayer('shape',{kind:'path',vp:N.vp,fill:o.fill||S.brush.color||'#ff4d8d',fillOn:closed,stroke:o.stroke||'#000000',strokeW:closed?(+o.strokeW||0):Math.max(1,+o.strokeW||4),radius:0,x:N.box.x0+N.w/2,y:N.box.y0+N.h/2,w:Math.max(1,N.w),h:Math.max(1,N.h)});

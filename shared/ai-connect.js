@@ -47,8 +47,9 @@ async function aiStream(system,text,img,onText,signal){if(!aiReady())throw aiNee
     body={model:c.model||AI_MODEL.anthropic,max_tokens:16000,stream:true,system:[{type:'text',text:system,cache_control:{type:'ephemeral'}}],messages:[{role:'user',content:[...(m?[{type:'image',source:{type:'base64',media_type:m[1],data:m[2]}}]:[]),{type:'text',text}]}]};if(!c.model)body.output_config={effort:'medium'};}
   else{url=(p==='gemini'?GEMINI_URL:c.base||OPENAI_URL).replace(/\/+$/,'')+'/chat/completions';if(c.key)h.authorization='Bearer '+c.key;
     body={model:c.model||(p==='gemini'?AI_MODEL.gemini:AI_MODEL.openai),stream:true,messages:[{role:'system',content:system},{role:'user',content:m?[{type:'text',text},{type:'image_url',image_url:{url:img}}]:text}]};}
-  const net=()=>{const e=new Error('連不到 AI 服務，看一下網路，或是被公司網路、擋廣告的外掛擋住了');e.ai='net';return e;};let res;
-  try{res=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),signal});}catch(x){if(x.name==='AbortError')throw x;throw net();}
+  /* 自己架的模型（Ollama 這類）：先想很久會把長度用完、答案出不來，叫它直接答；不認得這個設定的服務就拿掉再問一次 */const own=p==='openai'&&c.base&&!/\/\/api\.openai\.com/i.test(c.base);if(own)body.reasoning_effort='none';
+  const net=()=>{const e=new Error('連不到 AI 服務，看一下網路，或是被公司網路、擋廣告的外掛擋住了');e.ai='net';return e;};let res;const go=()=>fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),signal});
+  try{res=await go();if(own&&(res.status===400||res.status===422)){delete body.reasoning_effort;res=await go();}}catch(x){if(x.name==='AbortError')throw x;throw net();}
   if(!res.ok){const t=await res.text();let j=null;try{j=JSON.parse(t);}catch(x){}throw aiErr(res.status,j,j?'':t.slice(0,160));}
   let out='',raw='',buf='',stop='',sse=false,fin=false;const one=line=>{if(!line.startsWith('data:'))return;sse=true;const d=line.slice(5).trim();if(d==='[DONE]')fin=true;if(!d||d==='[DONE]')return;let j;try{j=JSON.parse(d);}catch(x){return;}
     if(j.type==='error'||j.error)throw aiErr(/overloaded/.test(JSON.stringify(j.error||''))?529:0,j,'');

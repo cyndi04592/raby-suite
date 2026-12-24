@@ -76,6 +76,9 @@ async function run(t,text,o){o=o||{};if(J)throw new Error('AI 正在做，先按
     const p=aiStream(base,user,img,feed,j.ac.signal).then(r=>{if(r.cut)j.fail.push('AI 沒講完，被截斷');},e=>{err=e;}).finally(()=>{end=true;wake();});
     for(;;){if(j.stop)break;if(j.q.length){await step(j.q.shift());continue;}if(end)break;await new Promise(r=>{wake=r;j.go=r;});}
     if(j.stop)return got;await p;if(err)throw err;return got;}
+  /* 從頭設計（v463）：先問文案和挑版面，位置由程式算好再一步一步放上去。AI 沒照格式回答就回到原本的做法 */
+  async function plan(){j.say='AI 正在想文案和版面';live();let tx='';const r=await aiStream(t.brief.sys(),t.brief.ask(text),null,x=>{tx=x;},j.ac.signal);if(j.stop)return 0;const p=t.brief.plan((r&&r.text)||tx,text);if(!p)return 0;
+    j.ok.add('art');for(const s of p.steps){if(j.stop)break;await step(s);}j.plan=true;j.extra=p.extra;return p.steps.length;}
   async function see(user,cv){let img=null;if(cv&&canSee())try{img=cv.toDataURL('image/jpeg',.8);}catch(e){}
     try{return await ask(user,img);}catch(e){/* 這個 AI 看不懂圖：記下來，改用文字描述，不用使用者處理 */
       if(img&&!j.stop&&(e.status===400||e.status===404||e.status===415||e.status===422)&&!/key|money/.test(e.ai||'')&&(e.ai==='other'||/image|vision|modal/i.test(e.raw||''))){const r=await ask(user,null);if(r)try{localStorage.setItem(NOVIS,visKey());}catch(x){}return r;}throw e;}}
@@ -83,10 +86,11 @@ async function run(t,text,o){o=o||{};if(J)throw new Error('AI 正在做，先按
   try{
     /* 使用者原本就有的小毛病不要順手改 */
     const first=t.ids().length?await t.shot():null;if(first)old=new Set(lint(t,first));
-    let got=await see((o.fresh?'畫布是空的，從頭設計。':'')+'使用者要求：'+text+(o.fresh&&t.fresh?t.fresh(text):'')+state(),first);
+    let got=o.fresh&&t.brief&&!first?await plan():0;if(got&&j.extra&&!j.stop)await see('畫面已經排好了。使用者還要求：'+j.extra+'\n只做這件事，其他不要動。最多 6 步；已經做到了或做不到，就只輸出 {"done":true,"say":"白話說明"}。'+state(),await t.shot());
+    if(!got&&!j.stop)got=await see((o.fresh?'畫布是空的，從頭設計。':'')+'使用者要求：'+text+(o.fresh&&t.fresh?t.fresh(text):'')+state(),first);
     /* 比較弱的 AI 有時會先講一大段話：再簡單問一次 */
     if(!got&&!j.stop){j.say='AI 沒有照格式回答，再問一次';live();got=await see('只輸出 JSON 步驟，一行一個，第一個字就是 {。最多 10 步。使用者要求：'+text+state(),null);if(!got&&!j.stop)throw Object.assign(new Error('這個 AI 沒辦法照步驟做事，換強一點的型號試試'),{ai:'weak'});}
-    for(let k=0;k<2&&!j.stop&&aiCfg().look!==false;k++){await hold();if(j.stop)break;const cv=await t.shot(),prob=lint(t,cv).filter(x=>!old.has(x)),f=j.fail.splice(0),n0=j.n;if(o.fresh)for(const x of made(t,text))prob.push('「'+x.a.text+'」(id '+x.a.id+')裡的數字是你自己編的，使用者沒有給：刪掉這一層，跟它一組的符號和單位也一起刪，或改成使用者說的內容');if(k?!prob.length:!prob.length&&!f.length&&(j.n<4||!canSee()))break;if(!j.n&&!f.length)break;
+    for(let k=0;k<2&&!j.stop&&!j.plan&&aiCfg().look!==false;k++){await hold();if(j.stop)break;const cv=await t.shot(),prob=lint(t,cv).filter(x=>!old.has(x)),f=j.fail.splice(0),n0=j.n;if(o.fresh)for(const x of made(t,text))prob.push('「'+x.a.text+'」(id '+x.a.id+')裡的數字是你自己編的，使用者沒有給：刪掉這一層，跟它一組的符號和單位也一起刪，或改成使用者說的內容');if(k?!prob.length:!prob.length&&!f.length&&(j.n<4||!canSee()))break;if(!j.n&&!f.length)break;
       j.say=prob.length?'AI 發現 '+prob.length+' 個小地方，正在修':'AI 正在看成品，檢查一次';live();j.done='';
       await see('你剛剛照這個要求做完了：'+text+'\n請用設計師的眼光看現在的畫面（有附圖就看圖），只修真的有問題的地方：看不清楚、超出去、疊在一起、大小或間距不對、沒做到要求。最多 8 步，不要重做、不要刪掉使用者原本的東西。沒有問題就只輸出 {"done":true}。'+(prob.length?'\n電腦量到的問題：'+prob.join('；'):'')+(f.length?'\n剛剛沒成功的步驟：'+f.slice(0,6).join('；'):'')+state(),cv);if(j.n===n0)break;}
     /* 從頭設計時最後的保險：AI 沒修好的（字壓在照片邊上、看不清楚）在本機直接排好，不花錢 */
