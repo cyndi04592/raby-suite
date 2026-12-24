@@ -65,8 +65,10 @@ function probe(file,kind,url){return new Promise(res=>{
   const v=document.createElement(kind==='audio'?'audio':'video');v.preload='auto';v.muted=true;v.playsInline=true;let done=false;
   const fin=o=>{if(done)return;done=true;res(o);};
   const ready=()=>{const dur=v.duration;if(kind==='audio')return fin({dur,w:0,h:0});
-    const grab=()=>{let thumb='';try{const c=document.createElement('canvas');c.width=240;c.height=150;const s=Math.max(240/v.videoWidth,150/v.videoHeight);c.getContext('2d').drawImage(v,(240-v.videoWidth*s)/2,(150-v.videoHeight*s)/2,v.videoWidth*s,v.videoHeight*s);thumb=c.toDataURL('image/jpeg',.75);}catch(e){}fin({dur,w:v.videoWidth,h:v.videoHeight,thumb});};
-    v.onseeked=grab;v.currentTime=Math.min(.5,dur/3);setTimeout(grab,1500);};
+    /* 縮圖：等那一格真的解出來才畫；整張幾乎全黑（還沒畫好、開頭淡入）就往後面再找一格（v465） */
+    const at=[Math.min(.5,dur/3),dur*.3,dur*.6];let k=0,tm=0,best='';const grab=()=>{if(done)return;let dark=false;try{const c=document.createElement('canvas');c.width=240;c.height=150;const s=Math.max(240/v.videoWidth,150/v.videoHeight),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(v,(240-v.videoWidth*s)/2,(150-v.videoHeight*s)/2,v.videoWidth*s,v.videoHeight*s);const d=g.getImageData(0,0,240,150).data;let m=0;for(let i=0;i<d.length;i+=404)m=Math.max(m,d[i],d[i+1],d[i+2]);dark=m<24;if(!best||!dark)best=c.toDataURL('image/jpeg',.75);}catch(e){}
+      if(dark&&++k<at.length)return go();fin({dur,w:v.videoWidth,h:v.videoHeight,thumb:best});};
+    const go=()=>{clearTimeout(tm);v.onseeked=()=>{v.onseeked=null;clearTimeout(tm);tm=setTimeout(grab,k?160:60);};tm=setTimeout(grab,1500);v.currentTime=at[k];};go();};
   v.onloadedmetadata=()=>{if(isFinite(v.duration)&&v.duration>0)return ready();v.ontimeupdate=()=>{if(isFinite(v.duration)){v.ontimeupdate=null;v.currentTime=0;ready();}};v.currentTime=1e7;};
   v.onerror=()=>fin(null);setTimeout(()=>fin(null),15000);v.src=url;});}
 async function importMedia(files){let added=0,bigN=0;const skip=[];
