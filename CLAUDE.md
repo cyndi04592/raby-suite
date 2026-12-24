@@ -763,7 +763,7 @@
   - 文件：目錄 `<div class="toc" data-toc>`（1＝我們做的，存檔、列印前 `tocSync()` 自動更新；0＝檔案原本的，原封不動），頁碼用 `docxPages().heads`；大綱 `navOn()`；合併名單 {{欄位}}（`mergeUI`，貼資料的框 `.mmCsv` 可以連試算表）；段落有自己的定位點時 Tab 變成 `span.tab`（tab-size）。
   - Ctrl+P＝真的列印（`printIt`，藏起來的 iframe），手機改存 PDF。轉 PDF 會排內容控制項（Word 自己的目錄以前會不見）、資料橫條、重複標題列、頁首頁尾 &P &N。
   - 指令 `sheet.summary/dedup/split/note/print`、`doc.toc`、`doc.merge`。測試 handoff/tests-v457：b1.mjs（試算表）、c1.mjs（文件）、d1.mjs（手機、選單）、wk.mjs（Safari 核心）。
-  - 還沒有：註腳編輯、追蹤修訂的接受拒絕、檔案密碼、.doc／.xls 舊格式、Google 文件直接打開。
+  - 還沒有：註腳編輯、追蹤修訂的接受拒絕、檔案密碼、Google 文件直接打開。
 - v458 用真的 Word、Excel（Office 16，RA 的 Windows 電腦）打開檢查後修的：
   - 行高：Word 對中文字型的單行間距比網頁高（微軟正黑體 1.725 倍字級、新細明體和標楷體 1.305），倍數在 pdf.js 的 `rabyLineK(font,cjk)`，畫面、轉 PDF、目錄頁碼共用。空白文件預設改成單行間距（240）。
   - 空白文件多了 `word/settings.xml`（compatibilityMode 15），不然 Word 會用「相容模式」打開，表格也會往左凸出去。`addTable` 的線色要記在 `dataset.bc`，存檔才會寫進去。
@@ -774,7 +774,7 @@
 - v459 舊版 Excel 也能開（RA 公司常只有 2012 年前後的版本）：
   - .docx／.xlsx 只用 2006 年的標準格式，沒有新版才有的命名空間；新功能要加新格式時，先確認 2010 開得起來。
   - `NEWF`（shared/xlsx.js）是 Excel 2010／2013 沒有的函數，加新函數時要一起補。存檔時有用到就問要不要換成算好的結果：`Z.save(wb,{old:true})`、指令 `office.save` 的 old。檔案打開會重算（fullCalcOnLoad），所以不換的話舊版會直接看到 #NAME?。
-  - 還沒有：讀寫 .doc／.xls。
+  - 讀 .doc／.xls 在 v464 做了；存檔一律是 .docx／.xlsx，不寫回舊格式。
 - v460 PS 存成 PSD（`shared/psdsave.js` 的 `rabyPsd.write`／`rabyPsd.adj`，畫面端在 ps.js 最後 v460 區塊 `psSavePsd()`；檔案選單、匯出視窗的格式、指令 `file.savePsd`）：
   - 要讓 2012 年的 CS6 也開得起來：版本 1、8 位元 RGB、只用 RLE 壓縮，圖層資料只寫 CS6 就有的鍵（清單在測試 audit.py 的 OK）。要加新鍵先確認 CS6 有沒有。這裡沒有 CS6 可以測，是對規格檢查＋用 RA 電腦的 Photoshop 27 打開比像素。
   - 群組（巢狀）、遮罩、剪裁、混合模式、透明度、混合範圍、大部分調整圖層照樣存；文字、形狀、向量、圖層樣式畫成像素。寫不進去的一定要放進 notes 告訴使用者。
@@ -803,3 +803,10 @@
   - AI 沒照格式回答時退回 v462 的做法（`fresh()`、`tidy()`）。版面排不進去的要求放在 extra，會再問一次 AI 只改那件事。
   - 自己架的模型送 `reasoning_effort:'none'`（ai-connect.js）：Ollama 預設長度只有 4096，先想很久會沒有答案；不認得的服務會自動拿掉再問。
   - 還沒有：向量（ai.js）還是舊做法；Claude、ChatGPT、Gemini 沒用真的金鑰試過。
+- v464 文件、試算表、PDF 直接開舊格式：.xls（Excel 97～2003）、.doc（Word 97～2003）、.rtf，還有「其實是網頁或文字」的 .doc／.xls（很多系統匯出是這種，含單一檔案網頁）：
+  - 入口只有一個：`rabyOld.files(files,toast)`（shared/oldxls.js），看內容不看副檔名，先在瀏覽器裡轉成 .xlsx／.docx 的 File，再走原本的路。新的開檔入口要先過這裡。原檔不動、不上傳。
+  - 讀不到的東西一律放進 `notes`，會顯示在提示裡（巨集、樞紐、色階、畫的圖形、向量圖片、外面的圖片）。不可以默默少掉。
+  - .doc、.rtf 轉出來要帶舊版排版規則（olddoc.js 的 `OLDC`、相容模式 11），註腳分隔線要寫前後不留空，不然分頁會跑掉。
+  - 網頁版的 .doc 放進關起來的 iframe（不能跑程式、不能連外）排一次版再讀樣子。
+  - 檢查方法：用真的 Office 產生舊檔，轉完再用真的 Office 開，逐格、逐段比對（字型、縮排、框線、圖、註腳、註解、修訂、分節、頁碼）。
+  - 還沒有：寫回 .doc／.xls、有密碼的舊檔、Excel 95 的公式、舊的 .ppt、圖形和群組。
