@@ -752,3 +752,9 @@
   - `rabyTables`（IndexedDB raby-shared）：試算表每次改完 1.5 秒把每張表（顯示的文字）放進去；修圖資料組、向量資料合併、動態範本、PDF 表單貼資料的框上面多「從試算表選…」，選了就連著，試算表改了那邊跟著換（BroadcastChannel）。新的貼 CSV 的框把選擇器加進 `BOX`。
   - 指令 `office.template`、`brand.get/set/placeLogo`、`tables.list/csv`。手機沿用 PDF 的手機版面（各共用檔看 RABY_OFF）。
   - 測試 handoff/tests-v454：of.mjs word|excel|brand|phone。
+- v456 試算表圖表、變色規則、下拉選單：
+  - 圖表 `sh.uc`（shared/xlsx.js「自己加的圖表」）：col／bar／line／area／pie，存檔用 `chartXml()` 寫成標準圖表＋`putUC()` 放進圖層檔；descr 記「raby:設定|檢查碼」，重開時 `takeUC()` 拿出來才能再改；別的軟體改過就變一般圖表（只能看）。畫面用 pdf.js 的 `rabyChart()` 畫。改的時候換新陣列。
+  - 變色規則：自己加的是 `sh.cf` 裡 `u:1` 的，存檔時 `addRules()` 接在檔案原本的後面（樣式進 dxfs）；刪檔案原本的記在 `sh.cfX`（第幾個 cfRule）。下拉選單一樣：`sh.dv` 的 u、`sh.dvX`。
+  - 介面在 sheet.js 的 chartUI／cfUI／dvUI；指令 `sheet.chart`、`sheet.colorRule`、`sheet.dropdown`。
+  - 限制：存成 PDF 時資料橫條不會畫；圖表不會送到 Google；一個圖表只能用自己那張工作表的資料。
+  - 測試 handoff/tests-v454/ch.mjs（存出來的檔用 openpyxl、LibreOffice 檢查）。
