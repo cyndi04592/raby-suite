@@ -827,3 +827,12 @@
   - 指令 `sheet.pivot`（create/set/refresh/list/detail/delete）。舊的「摘要表」還在，改名「摘要表（用公式）…」。
   - 還沒有：樞紐分析圖、切片器、計算欄位、手動把項目分組、小計選擇放上面或下面。
   - `shared/autosave.js`：「已自動存檔」改放在選單後面，以前字一出現選單會往右跳，正要點的就點錯（全部工具）。
+- v468 動態：效果的數值和顏色也能做動畫；剪輯：遮罩、特效、調色也能做動畫、遮罩會跟著東西走（測試在 C:\BrandOS\work\suite-full-test：kf1～kf3.py 動態、ek1～ek5.py 剪輯，素材 out/mov.mp4 有真值）：
+  - 動態（ae.js v468 區塊）：`l.kf` 的鍵可以是路徑（`fx.sh.dist`、`masks.0.feather`、`fill`、`gf.c1`…），`l.kn` 存顯示名字。屬性面板的滑桿、顏色旁自動長出碼表 `button.wt.fxk`，時間軸子列的顏色值顯示小色塊。指令 `key.set`／`key.clear` 收路徑，`key.props` 列出能用的。
+  - 剪輯（pr.js v468 區塊）：`c.ek={路徑:[{t 片段內秒,v 數字或 #rrggbb,e 'linear'}]}`、`c.ekn` 名字。畫面用 `wear()` 在 draw 前換成那一刻的值、畫完換回；所以 `P.clips` 裡的值不等於畫面，要那一刻的值用 `prEk.now(c,t)`，要不受播放頭影響的用 `prEk.base(c)`（快取的鑰匙一定用它）。改陣列一律換新的，不要直接改。
+  - 會移動片段開頭的功能（剪頭、切開、定格、比例伸縮）都要平移或縮放 ek。commit 會自動認出剪頭和切開；切開後又先移動位置才 commit 的（像定格）認不出來，要自己平移。
+  - 碼表 `button.ekb` 是從滑桿／顏色自動認出來的；沒有滑桿的（遮罩位置、色輪）在那一列寫 `data-ek="路徑"`、`data-ekn="名字"`。
+  - 指令 `clip.effectKey`、`clip.effectProps`、`clip.maskTrack`（遮罩跟著裡面的東西走）、`clip.hideArea`（遮住臉、車牌：調整圖層＋馬賽克＋遮罩，剪輯選單 → 影像）。
+  - `shared/compact.js` 收合段落用 `cmpZ`；buildProps 之後才加進段落的東西，要自己跟著標題的 `_open` 收放。
+  - 形狀片段的 `c.shp` 是形狀設定，不是銳利化；`clip.color` 的銳利化遇到形狀會說明不行，以前會把形狀弄壞。
+  - 限制：追蹤只跟位置，不跟大小和旋轉；變速曲線、去掉空白會拿掉這些動畫；LUT 換檔、曲線形狀不能做動畫。

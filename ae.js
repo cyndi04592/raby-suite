@@ -968,7 +968,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
 /* v175 圖層效果和混合模式（像動畫軟體的「投影、外光暈、色彩校正、混合模式」，做法自己寫）：
    `l.fx={sh:{c,dist,ang,blur,op},gl:{c,r,amt},cc:{br,ct,sa,hue}}`、`l.bm`（混合模式，canvas globalCompositeOperation 名稱）。
    drawLayer 最外層包一層：畫面先存起來→清空→照常畫這層（所以遮罩、3D、動態模糊、父子都照用）→ 把這層當成一張圖，用 canvas filter（亮度對比飽和色相、drop-shadow 光暈和投影）和混合模式疊回去。
-   距離、模糊以 1920 寬為準照畫面縮放。效果數值不能做關鍵影格（要照實講）。 */
+   距離、模糊以 1920 寬為準照畫面縮放。效果數值從 v468 起可以做關鍵影格。 */
 (function(){
   const BM=[['source-over','一般'],['multiply','色彩增值（變暗）'],['screen','濾色（變亮）'],['overlay','覆蓋'],['soft-light','柔光'],['hard-light','實光'],['color-dodge','加亮顏色'],['color-burn','加深顏色'],['lighter','相加（發光）'],['darken','變暗'],['lighten','變亮'],['difference','差異化'],['hue','色相'],['saturation','飽和度'],['color','顏色'],['luminosity','明度']];
   const keep=document.createElement('canvas'),A=document.createElement('canvas');const fit=c=>{if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}};
@@ -1010,7 +1010,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     if(f.gl){const g=()=>l.fx.gl,u=(k,v)=>{l.fx={...l.fx,gl:{...l.fx.gl,[k]:v}};};box.append(row('顏色',col(()=>g().c,v=>u('c',v))),row('大小',rng(()=>g().r,v=>u('r',v),1,150)),row('強度',rng(()=>g().amt,v=>u('amt',v),0,100)));}
     box.append(chk('調色',!!f.cc,v=>setFx(l,{color:v?{}:false})));
     if(f.cc){const c=()=>l.fx.cc,u=(k,v)=>{l.fx={...l.fx,cc:{...l.fx.cc,[k]:v}};};box.append(row('亮度',rng(()=>c().br,v=>u('br',v),0,200)),row('對比',rng(()=>c().ct,v=>u('ct',v),0,200)),row('飽和度',rng(()=>c().sa,v=>u('sa',v),0,300)),row('色相',rng(()=>c().hue,v=>u('hue',v),-180,180)));}
-    const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';t.textContent='效果數值不能做關鍵影格；投影和光暈照這層的形狀（透明的地方）算。';box.append(t);
+    const t=el('div');t.style.cssText='font-size:11px;color:var(--mut,#999);margin:4px 0';t.textContent='按數值旁的碼表就能做動畫；投影和光暈照這層的形狀（透明的地方）算。';box.append(t);
     const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>/^抖動/.test(x.textContent))||h4s.find(x=>/遮罩（用上面那層）/.test(x.textContent));if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
 /* v181 運動路徑（像動畫軟體在畫面上顯示的位置路徑）：選取的圖層位置（x、y）有 2 個以上關鍵影格時，停著時在畫面畫出路徑：
@@ -1365,13 +1365,13 @@ var aePcReset;
     const box=el('div','gfBox'),h=el('h4','','漸層填色');box.append(h);const run=a=>{try{CMDS['layer.gradient'].run(a);commit();buildProps();}catch(e){toast(e.message);}};
     const s=el('select');s.id='aeGrad';s.append(new Option('單色（不要漸層）',''));Object.entries(aeGrad.PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));s.append(new Option('自訂兩色','custom'));
     s.value=l.gf?(l.gf.p&&aeGrad.PRE[l.gf.p]?l.gf.p:'custom'):'';s.onchange=()=>run(s.value===''?{off:true}:s.value==='custom'?{color1:'#ffffff',color2:l.type==='text'?l.color:l.fill,color3:'',angle:90,type:'linear'}:{preset:s.value});box.append(row('漸層',s));
-    if(l.gf){const g=l.gf,touch=()=>{delete g.p;};
-      box.append(row('顏色',uiColor(()=>g.c1,v=>{g.c1=v;touch();}),el('span','hint','中間'),uiColor(()=>g.c3||'#ffffff',v=>{g.c3=v;touch();}),el('span','hint','到'),uiColor(()=>g.c2,v=>{g.c2=v;touch();})));
+    if(l.gf){const g=l.gf,G=()=>l.gf||g,set=(k,v)=>{const n={...G(),[k]:v};delete n.p;l.gf=n;};
+      box.append(row('顏色',uiColor(()=>G().c1,v=>set('c1',v)),el('span','hint','中間'),uiColor(()=>G().c3||'#ffffff',v=>set('c3',v)),el('span','hint','到'),uiColor(()=>G().c2,v=>set('c2',v))));
       const ty=el('select');[['lin','直線'],['rad','由中間往外']].forEach(([v,t])=>ty.append(new Option(t,v)));ty.value=g.type||'lin';ty.onchange=()=>run({type:ty.value});
       const m3=el('label','hint');m3.innerHTML='<input type=checkbox> 用中間色';const ck=m3.querySelector('input');ck.checked=!!g.c3;ck.onchange=()=>run({color3:ck.checked?(g.c3||'#ffffff'):''});box.append(row('方式',ty,m3));
-      if(g.type!=='rad')box.append(row('角度',uiRange(()=>g.ang??90,v=>{g.ang=v;touch();},0,359,1)));
-      if(g.c3)box.append(row('中間色位置',uiRange(()=>g.mid??50,v=>{g.mid=v;touch();},2,98,1)));
-      box.append(row('強度',uiRange(()=>g.op??100,v=>{g.op=v;touch();},0,100,1)));
+      if(g.type!=='rad')box.append(row('角度',uiRange(()=>G().ang??90,v=>set('ang',v),0,359,1)));
+      if(g.c3)box.append(row('中間色位置',uiRange(()=>G().mid??50,v=>set('mid',v),2,98,1)));
+      box.append(row('強度',uiRange(()=>G().op??100,v=>set('op',v),0,100,1)));
       const tip=el('div','hint');tip.textContent=l.type==='text'?'描邊也會一起變成漸層；只要字有漸層，描邊寬度設 0。':'外框線也會一起變成漸層。';box.append(tip);}
     const at=P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
@@ -1765,7 +1765,7 @@ var aePcReset;
       R(D.k==='twirl'?'角度':D.k==='bulge'?'膨脹 %':'扭曲量','amt',D.k==='twirl'?-720:-100,D.k==='twirl'?720:200,1);R(D.k==='wave'||D.k==='ripple'?'波長':D.k==='turb'?'顆粒大小':'範圍 %','size',4,D.k==='twirl'||D.k==='bulge'?200:800,1);R('速度','sp',0,6,.1);
       if(D.k==='wave'){const dv=el('select');dv.append(new Option('左右擺','h'),new Option('上下擺','v'));dv.value=D.dir||'h';dv.onchange=()=>{run({dir:dv.value});dv.blur();};box.append(row('方向',dv));}
       R('開頭變正常（秒）','fin',0,5,.1);R('結尾變扭曲（秒）','fout',0,5,.1);
-      box.append(el('div','hint','用時間算的，匯出每次一樣。數值不能做關鍵影格；要「扭一下就恢復」用「開頭變正常」。'));}
+      box.append(el('div','hint','用時間算的，匯出每次一樣。按數值旁的碼表能做動畫；要「扭一下就恢復」用「開頭變正常」。'));}
     const at=P.querySelector('.keyBox')||P.querySelector('.esBox')||P.querySelector('.gfBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
 /* v282 操控點（釘子）動畫（像 AE 的操控工具）：在圖層上釘幾根釘子，拖釘子＝圖層照釘子彎曲（最小平方剛性變形，跟 PS 操控彎曲同一套），
@@ -1940,7 +1940,7 @@ var aePcReset;
    F9＝把選取圖層在播放頭這格的所有關鍵影格設成「平滑」（像 Easy Ease），Shift+F9＝先慢後快、Ctrl+Shift+F9＝先快後慢。 */
 (function(){
   const EXTRA={ls:'字距',rx:'上下翻轉',ry:'左右翻轉',z:'前後距離',ts:'描繪起點',te:'描繪終點',inr:'星形內圈',tpo:'沿路徑位移'};
-  const nameOf=k=>(PROPS.find(p=>p[0]===k)||[0,EXTRA[k]||k])[1];
+  const nameOf=k=>(PROPS.find(p=>p[0]===k)||[0,EXTRA[k]||window.aeKfName&&aeKfName(sel(),k)||k])[1];
   let box=null,cvs=null,G={prop:null,mode:'value',sel:-1},drag=null;
   const props=l=>l?Object.keys(l.kf||{}).filter(k=>Array.isArray(l.kf[k])&&l.kf[k].length):[];
   function css(){if($('#geCss'))return;const s=document.createElement('style');s.id='geCss';s.textContent='#geBox{position:absolute;inset:0;z-index:30;background:#121316;display:flex;flex-direction:column}#geBox .geBar{display:flex;gap:6px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line,#333);font-size:12px;flex-wrap:wrap}#geBox .geBar select,#geBox .geBar button{font-size:11px;padding:2px 8px}#geBox canvas{flex:1;min-height:0;width:100%;cursor:crosshair}#geBox .geHint{color:var(--mut,#999);margin-left:auto}';document.head.append(s);}
@@ -1955,7 +1955,7 @@ var aePcReset;
     if(a)for(let i=0;i<=N;i++){const t=t0+(t1-t0)*i/N,v=+f(t)||0;vs.push([t,v]);lo=Math.min(lo,v);hi=Math.max(hi,v);}if(a&&G.mode==='value')a.forEach(k=>{lo=Math.min(lo,k.v);hi=Math.max(hi,k.v);});
     if(!isFinite(lo)){lo=0;hi=1;}if(hi-lo<1e-6){lo-=1;hi+=1;}const pad=(hi-lo)*.12;lo-=pad;hi+=pad;if(G.mode==='speed')lo=Math.min(0,lo);
     const X=t=>PL+(t-t0)/Math.max(1e-6,t1-t0)*(W-PL-PR),Y=v=>PT+(1-(v-lo)/(hi-lo))*(H-PT-PB),T=x=>t0+(x-PL)/(W-PL-PR)*(t1-t0),V=y=>lo+(1-(y-PT)/(H-PT-PB))*(hi-lo);return{l,a,W,H,PL,PT,PB,t0,t1,lo,hi,X,Y,T,V,vs};}
-  function paint(){if(!box||!cvs)return;const l=sel(),ps=props(l),ps2=$('.geP',box)||box.querySelector('.geP');if(!ps.includes(G.prop))G.prop=ps[0]||null;
+  function paint(){if(!box||!cvs)return;const l=sel(),ps=props(l).filter(k=>typeof l.kf[k][0].v==='number'),ps2=$('.geP',box)||box.querySelector('.geP');if(!ps.includes(G.prop))G.prop=ps[0]||null;
     ps2.innerHTML=ps.length?ps.map(k=>`<option value="${k}">${nameOf(k)}（${l.kf[k].length} 格）</option>`).join(''):'<option>（這層沒有關鍵影格）</option>';if(G.prop)ps2.value=G.prop;box.querySelector('.geM').value=G.mode;
     const DP=devicePixelRatio||1,W=cvs.clientWidth,H=cvs.clientHeight;if(!W||!H)return;cvs.width=W*DP;cvs.height=H*DP;const g=cvs.getContext('2d');g.setTransform(DP,0,0,DP,0,0);g.clearRect(0,0,W,H);g.font='10px sans-serif';
     const k=box.querySelector('.geK');if(!l){g.fillStyle='#888';g.fillText('先在時間軸選一個圖層',20,30);k.textContent='';return;}if(!G.prop){g.fillStyle='#888';g.fillText('這層還沒有關鍵影格：在屬性面板按碼表 ⏱ 開始做動畫',20,30);k.textContent='';return;}
@@ -2295,7 +2295,7 @@ var aePcReset;
       if(D.k==='tile'){R('每格寬 %','tw',5,200,1);R('每格高 %','th',5,200,1);const cb=el('input');cb.type='checkbox';cb.id='aeStyMir';cb.checked=!!D.mir;cb.onchange=()=>run({mirrorEdges:cb.checked});box.append(row('翻轉接縫',cb));R('往右捲（格／秒）','sx',-3,3,.05);R('往下捲（格／秒）','sy',-3,3,.05);}
       else if(D.k==='mirror'){R('鏡子角度','ang',-180,180,1);const sd=el('select');[['l','保留左邊（或上面）'],['r','保留右邊（或下面）']].forEach(([v,t])=>sd.append(new Option(t,v)));sd.value=D.side==='r'||D.side==='b'?'r':'l';sd.onchange=()=>{run({keep:sd.value});sd.blur();};box.append(row('保留',sd));}
       else{R('片數','n',2,36,1);R('起始角度','rot',-180,180,1);R('每秒轉幾度','sp',-180,180,1);R('範圍（0＝整個畫面）','r',0,100,1);}
-      box.append(el('div','hint','用時間算的，匯出每次一樣。拼貼以圖層外框（不含旋轉）當一格；鏡射、萬花筒以圖層中心為中心，移動圖層就會換花樣。數值不能做關鍵影格。'));}
+      box.append(el('div','hint','用時間算的，匯出每次一樣。拼貼以圖層外框（不含旋轉）當一格；鏡射、萬花筒以圖層中心為中心，移動圖層就會換花樣。按數值旁的碼表能做動畫。'));}
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
 /* v330 亂碼解碼＋文字內容關鍵影格（動態設計常用的「字一個個從亂碼解出來」和「同一個文字圖層在不同時間換字」，做法自己寫）：
@@ -2602,7 +2602,7 @@ var aePcReset;
       R(D.k==='spin'?'角度':D.k==='zoom'?'放射 %':'長度','amt',D.k==='spin'?-180:-100,D.k==='spin'?180:150,1);
       if(D.k==='dir')R('方向角度','ang',-180,180,1);else{R('中心左右 %','cx',-100,100,1);R('中心上下 %','cy',-100,100,1);}
       R('開頭變清楚（秒）','fin',0,5,.1);R('結尾變模糊（秒）','fout',0,5,.1);
-      box.append(el('div','hint','把這層疊好幾份平均起來，所以光暈、投影也會一起糊。數值不能做關鍵影格；要「衝進來」用「開頭變清楚」。'));}
+      box.append(el('div','hint','把這層疊好幾份平均起來，所以光暈、投影也會一起糊。按數值旁的碼表能做動畫；要「衝進來」用「開頭變清楚」。'));}
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(f=>{try{f();}catch(e){}});};
 })();
 /* v365 故障效果（RGB 分離、切片位移、色塊、掃描線、雜訊；做法自己寫）：l.glt={amt,rgb,sl,rate,blk,lines,noise,sp,fin,fout,p}（換新物件）。
@@ -2661,7 +2661,7 @@ var aePcReset;
     s.value=l.glt?(l.glt.p||'custom'):'none';s.onchange=()=>{if(s.value!=='custom')run({preset:s.value});s.blur();};box.append(row('樣式',s));
     if(l.glt){const R=(t,k,mn,mx,st)=>box.append(row(t,uiRange(()=>(l.glt||{})[k]??0,v=>{if(l.glt){l.glt={...l.glt,[k]:v};delete l.glt.p;draw();}},mn,mx,st)));
       R('位移量','amt',0,300,1);R('RGB 分開 %','rgb',0,150,1);R('切幾條','sl',0,40,1);R('故障時間比例','rate',0,1,.05);R('色塊','blk',0,15,1);R('掃描線','lines',0,80,1);R('雜訊','noise',0,80,1);R('每秒換幾次','sp',1,30,1);R('開頭故障後變正常（秒）','fin',0,3,.1);R('結尾變故障（秒）','fout',0,3,.1);
-      box.append(el('div','hint','用時間算的，匯出每次一樣。數值不能做關鍵影格。'));}
+      box.append(el('div','hint','用時間算的，匯出每次一樣。按數值旁的碼表能做動畫。'));}
     const at=P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
 
@@ -2908,20 +2908,20 @@ var aePcReset;
     const run=a=>{try{CMDS['layer.colorFx'].run(Object.assign({layer:l.id},a));C._lbl='顏色效果';commit();buildProps();}catch(e){toast(e.message);}};
     const s=el('select');s.id='aeCfx';Object.entries(aeColorFx.PRE).forEach(([k,v])=>s.append(new Option(v[0],k)));s.append(new Option('自己調','custom'));
     s.value=!f?'none':(f.p&&aeColorFx.PRE[f.p]?f.p:'custom');s.onchange=()=>{if(s.value==='custom')run({tint:['#000000','#ffffff'],amount:100});else run({preset:s.value});};box.append(row('效果',s));
-    if(f){const touch=()=>{delete f.p;};
+    if(f){const F=()=>l.cfx||f,put=(k,c,v)=>{const n=JSON.parse(JSON.stringify(F()));if(c)n[k]={...n[k],[c]:v};else n[k]=v;delete n.p;l.cfx=n;},cc=(k,c)=>uiColor(()=>(F()[k]||{})[c],v=>put(k,c,v));
       const md=el('select');md.id='aeCfxMode';[['','不上色'],['bw','黑白'],['tint','色調（兩色）'],['tri','三色調'],['fill','整層填一個顏色']].forEach(([v,t])=>md.append(new Option(t,v)));
       md.value=f.fill?'fill':f.tri?'tri':f.tint?'tint':f.bw?'bw':'';md.onchange=()=>{const v=md.value,a={tint:null,tritone:null,fill:'',bw:false};if(v==='bw')a.bw=true;if(v==='tint')a.tint=['#000000','#ffffff'];if(v==='tri')a.tritone=['#000000','#808080','#ffffff'];if(v==='fill')a.fill='#ffffff';
         if(!v&&!f.lv&&!f.inv)a.off=true;run(a);};box.append(row('上色',md));
-      if(f.tint)box.append(row('暗→亮',uiColor(()=>f.tint.c1,v=>{f.tint.c1=v;touch();}),el('span','hint','到'),uiColor(()=>f.tint.c2,v=>{f.tint.c2=v;touch();})));
-      if(f.tri)box.append(row('暗、中、亮',uiColor(()=>f.tri.c1,v=>{f.tri.c1=v;touch();}),uiColor(()=>f.tri.c2,v=>{f.tri.c2=v;touch();}),uiColor(()=>f.tri.c3,v=>{f.tri.c3=v;touch();})));
-      if(f.fill)box.append(row('填色',uiColor(()=>f.fill,v=>{f.fill=v;touch();})));
+      if(f.tint)box.append(row('暗→亮',cc('tint','c1'),el('span','hint','到'),cc('tint','c2')));
+      if(f.tri)box.append(row('暗、中、亮',cc('tri','c1'),cc('tri','c2'),cc('tri','c3')));
+      if(f.fill)box.append(row('填色',uiColor(()=>F().fill,v=>put('fill',null,v))));
       const lvk=el('label','hint');lvk.innerHTML='<input type=checkbox id=aeCfxLv> 色階';const ck=lvk.querySelector('input');ck.checked=!!f.lv;ck.onchange=()=>run({levels:ck.checked?{ib:0,iw:255,g:1}:null});
       const ivk=el('label','hint');ivk.innerHTML='<input type=checkbox id=aeCfxInv> 反轉';const ci=ivk.querySelector('input');ci.checked=!!f.inv;ci.onchange=()=>run({invert:ci.checked});box.append(row('',lvk,ivk));
-      if(f.lv){const L=f.lv,g=k=>()=>L[k]??(k==='iw'||k==='ow'?255:k==='g'?1:0),st=k=>v=>{L[k]=v;if(L.iw<=L.ib)L.iw=Math.min(255,L.ib+1);touch();};
+      if(f.lv){const g=k=>()=>(F().lv||{})[k]??(k==='iw'||k==='ow'?255:k==='g'?1:0),st=k=>v=>{put('lv',k,v);const L=F().lv;if(L.iw<=L.ib)L.iw=Math.min(255,L.ib+1);};
         box.append(row('輸入黑',uiRange(g('ib'),st('ib'),0,254,1)));box.append(row('輸入白',uiRange(g('iw'),st('iw'),1,255,1)));box.append(row('中間調',uiRange(g('g'),st('g'),.1,4,.01)));
         box.append(row('輸出黑',uiRange(g('ob'),st('ob'),0,255,1)));box.append(row('輸出白',uiRange(g('ow'),st('ow'),0,255,1)));}
-      box.append(row('強度',uiRange(()=>f.amt??100,v=>{f.amt=v;touch();},0,100,1)));
-      const tip=el('div','hint');tip.textContent='投影、光暈不會被上色；整層填一個顏色＝Logo 反白、剪影。數值不能做關鍵影格。';box.append(tip);}
+      box.append(row('強度',uiRange(()=>F().amt??100,v=>put('amt',null,v),0,100,1)));
+      const tip=el('div','hint');tip.textContent='投影、光暈不會被上色；整層填一個顏色＝Logo 反白、剪影。';box.append(tip);}
     const at=P.querySelector('.gfBox')||P.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);upd.forEach(fn=>{try{fn();}catch(e){}});};
 })();
 
@@ -3055,7 +3055,7 @@ var aePcReset;
       const o=el('input');o.type='checkbox';o.id='aeRayOrig';o.checked=!l.ray.col;o.onchange=()=>run({color:o.checked?'original':(c.value||'#ffffff')});
       const ol=el('label');ol.style.cssText='display:flex;gap:4px;align-items:center;font-size:12px';ol.append(o,document.createTextNode('照原本顏色'));box.append(row('光的顏色',c,ol));
       const an=el('select');an.id='aeRayAn';Object.entries(AN).forEach(([k,v])=>an.append(new Option(v,k)));an.value=l.ray.an||'none';an.onchange=()=>{run({anim:an.value});an.blur();};box.append(row('動畫',an));
-      box.append(el('div','hint','畫面上的黃色十字＝光源，可以拖。光線是加亮疊上去的（只會變亮），數值不能做關鍵影格；要動起來用「動畫」。'));}
+      box.append(el('div','hint','畫面上的黃色十字＝光源，可以拖。光線是加亮疊上去的（只會變亮）；要動起來用「動畫」，或按數值旁的碼表自己做。'));}
     const at=P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
 
@@ -3126,7 +3126,7 @@ var aePcReset;
       R(G.k==='halftone'?'網點大小':'方塊大小','sz',1,G.k==='dissolve'?80:160,1);if(G.k==='halftone')R('網點角度','ang',-90,90,1);R('開頭幾秒（變清楚／出現）','fin',0,3,.1);R('結尾幾秒（變效果／消失）','fout',0,3,.1);
       const cc=(lab,f,id)=>{const c=el('input');c.type='color';c.id=id;c.value=G[f]||'#ffffff';c.onchange=()=>run({[f==='col'?'color':f==='bg'?'background':'edge']:c.value});const n=el('button','',G[f]?'不要':'用');n.onclick=()=>run({[f==='col'?'color':f==='bg'?'background':'edge']:G[f]?'none':c.value});box.append(row(lab,c,n));};
       if(G.k==='halftone'){cc('網點顏色（不要＝照原本）','col','aePxfCol');cc('底色（不要＝透明）','bg','aePxfBg');}if(G.k==='dissolve')cc('邊緣發光','edge','aePxfEdge');
-      box.append(el('div','hint','開頭／結尾秒數都是 0＝整段都有效果；只設開頭＝進場（馬賽克慢慢變清楚、溶解慢慢出現），只設結尾＝離場。數值不能做關鍵影格。'));}
+      box.append(el('div','hint','開頭／結尾秒數都是 0＝整段都有效果；只設開頭＝進場（馬賽克慢慢變清楚、溶解慢慢出現），只設結尾＝離場。按數值旁的碼表能做動畫。'));}
     const at=P.querySelector('.rayBox')||P.querySelector('.gltBox')||P.querySelector('.dstBox')||P.querySelector('.keyBox');if(at)at.parentNode.insertBefore(box,at);else P.append(box);};
 })();
 
@@ -3252,10 +3252,10 @@ reg('layer.clearEffects','拿掉這個圖層的所有效果（動畫、遮罩不
       TK.querySelectorAll('.trow').forEach(row=>{const l=C.layers.find(x=>x.id===+row.dataset.lid),nmE=row.querySelector('.lbl');if(!l||!nmE)return;
         row.querySelectorAll('.sw button').forEach(b=>{const k=b.dataset.sw;if(IC[k])b.replaceChildren(icn(IC[k](l),14));});
         const tx=G('span','nm');[...nmE.childNodes].filter(n=>n.nodeType===3).forEach(n=>tx.append(n));const ex=G('i','ex');if(hasK(l)){ex.textContent=EXP.has(l.id)?'▾':'▸';ex.title='看每個屬性的關鍵影格（U）';ex.onclick=e=>{e.stopPropagation();EXP.has(l.id)?EXP.delete(l.id):EXP.add(l.id);buildTL();};}const ic=G('span','ti '+l.type);ic.append(icn(TI(l),15));nmE.prepend(ex,ic,tx);
-        if(!EXP.has(l.id)||!hasK(l))return;let at=row;Object.keys(l.kf).filter(k=>l.kf[k]&&l.kf[k].length).forEach(k=>{const s=G('div','trow sub'),lb=G('div','lbl');lb.append(G('span','nm',names[k]||k),G('b','v',String(Math.round(val(l,k,C.t)*10)/10)));lb.onclick=()=>{C.sel=l.id;refresh();};upTL.push(()=>{lb.lastChild.textContent=String(Math.round(val(l,k,C.t)*10)/10);});s.append(lb);
+        if(!EXP.has(l.id)||!hasK(l))return;let at=row;Object.keys(l.kf).filter(k=>l.kf[k]&&l.kf[k].length).forEach(k=>{const s=G('div','trow sub'),lb=G('div','lbl');const kn=names[k]||window.aeKfName&&aeKfName(l,k)||k,vs=v=>typeof v==='string'?v:String(Math.round(v*10)/10);const vb=G('b','v'),pv=()=>{const v=val(l,k,C.t);if(typeof v==='string'){vb.classList.add('kc');vb.style.background=v;vb.title=v;}else vb.textContent=vs(v);};pv();lb.append(G('span','nm',kn),vb);lb.title=kn;lb.onclick=()=>{C.sel=l.id;refresh();};upTL.push(pv);s.append(lb);
           const ln=G('div','sbar'),q=l.kf[k];ln.style.left=(LBL+q[0].t*p)+'px';ln.style.width=((q[q.length-1].t-q[0].t)*p)+'px';s.append(ln);
-          q.forEach(f=>{const d=G('b','kf');d.dataset.k=k;d.style.left=(LBL+f.t*p)+'px';d.title=(names[k]||k)+' '+Math.round(f.v*10)/10+'（'+f.t+' 秒）：拖曳改時間，點兩下刪除';
-            d.onpointerdown=e=>{e.stopPropagation();const x0=e.clientX;let nt=f.t,m=false;const mv=v=>{if(!m&&Math.abs(v.clientX-x0)<3)return;m=true;nt=clamp(Math.round((f.t+(v.clientX-x0)/p)*C.fps)/C.fps,0,C.dur);d.style.left=(LBL+nt*p)+'px';},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);C.sel=l.id;if(m){try{runCmd('key.move',{layer:l.id,prop:k,t:f.t,to:nt});C._lbl='移動關鍵影格';commit();}catch(er){err(er);buildTL();}}else{C.t=f.t;const n=performance.now();if(lastD&&lastD.k===k&&lastD.t===f.t&&n-lastD.n<450){l.kf[k]=l.kf[k].filter(z=>z.t!==f.t);if(!l.kf[k].length){l[k]=f.v;delete l.kf[k];}lastD=null;C._lbl='刪除關鍵影格';commit();return;}lastD={k,t:f.t,n};refresh();}};addEventListener('pointermove',mv);addEventListener('pointerup',up);};s.append(d);});
+          q.forEach(f=>{const d=G('b','kf');d.dataset.k=k;d.style.left=(LBL+f.t*p)+'px';d.title=kn+' '+vs(f.v)+'（'+f.t+' 秒）：拖曳改時間，點兩下刪除';
+            d.onpointerdown=e=>{e.stopPropagation();const x0=e.clientX;let nt=f.t,m=false;const mv=v=>{if(!m&&Math.abs(v.clientX-x0)<3)return;m=true;nt=clamp(Math.round((f.t+(v.clientX-x0)/p)*C.fps)/C.fps,0,C.dur);d.style.left=(LBL+nt*p)+'px';},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);C.sel=l.id;if(m){try{runCmd('key.move',{layer:l.id,prop:k,t:f.t,to:nt});C._lbl='移動關鍵影格';commit();}catch(er){err(er);buildTL();}}else{C.t=f.t;const n=performance.now();if(lastD&&lastD.k===k&&lastD.t===f.t&&n-lastD.n<450){l.kf[k]=l.kf[k].filter(z=>z.t!==f.t);if(!l.kf[k].length){if(!k.includes('.'))l[k]=f.v;delete l.kf[k];}lastD=null;C._lbl='刪除關鍵影格';commit();return;}lastD={k,t:f.t,n};refresh();}};addEventListener('pointermove',mv);addEventListener('pointerup',up);};s.append(d);});
           at.after(s);at=s;});});}catch(e){console.warn(e);}return r;};
   let upTL=[],lastD=null;{const _b=buildTL;buildTL=function(){upTL=[];const K=$('#tracks'),y=K.scrollTop,r=_b.apply(this,arguments);if(y&&K.scrollTop!==y)K.scrollTop=y;/* 重畫後停在原來捲到的地方 */return r;};const _s=syncProps;syncProps=function(){const r=_s.apply(this,arguments);upTL.forEach(f=>f());return r;};}
   {const h=G('div','tlGrip');h.title='拖曳改時間軸高度';$('#tlWrap').prepend(h);const put=v=>{v=clamp(Math.round(v),130,Math.max(160,innerHeight-320));app.style.setProperty('--tlh',v+'px');return v;};let v0=+localStorage.getItem('raby_ae_tlh')||0;if(v0)put(v0);h.onpointerdown=e=>{e.preventDefault();const y=e.clientY,s=$('#tlWrap').offsetHeight;let v=s;const mv=q=>{v=put(s+y-q.clientY);},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);localStorage.setItem('raby_ae_tlh',v);};addEventListener('pointermove',mv);addEventListener('pointerup',up);};}
@@ -3362,6 +3362,74 @@ reg('layer.clearEffects','拿掉這個圖層的所有效果（動畫、遮罩不
     else if(!moving){slow=fast=0;if(A.drop){A.drop=0;dirty=true;}}
     const s=same();if(uiDrawn&&s&&!C.playing){uiDrawn=false;return;}
     if(C.playing||now<busy||dirty||!s||now-lastAt>Math.max(300,cost*15)){draw();uiDrawn=false;dirty=false;lastAt=now;pend=true;}};
+})();
+
+/* v468 效果的數值、顏色也能做動畫：關鍵影格放在原本的 l.kf，名字用「路徑」（例 'fx.sh.dist'、'masks.0.feather'、'color'、'size'），
+   所以時間軸菱形、拖曳、圖表、曲線、複製貼上、復原、存檔全部沿用。值可以是數字或 #rrggbb。
+   畫之前 sync() 把播放頭那一刻的值寫回圖層（一律換新物件，不改舊的），所以每個效果自己的畫法都不用改。
+   commit 前：值跟剛才寫回去的不一樣＝使用者改了 → 在播放頭記一格；存進復原記錄的一律是第一格的值（不然移動播放頭也會變成一步）。
+   碼表是自動長出來的：probe() 把每條滑桿、色格試撥一下，看圖層哪個值跟著變，就知道它管哪個路徑（試撥時畫圖、commit 先停掉，撥完還原）。新做的效果段落不用另外接。 */
+(function(){
+  const K=window.rabyCompact,NAT=k=>PROPS.some(p=>p[0]===k)||/^(ls|ts|te|inr|tpo)$/.test(k);
+  const HEX=/^#[0-9a-f]{6}$/i,isP=k=>!NAT(k);
+  const SKIP=/^(id|in|out|vin|vol|mdur|spd|inDur|outDur|uid|par|n|sides|kf|kn|ex|pc|img|vid|aud|tr|pp|stk|pin|parRef|tr|ta|scr|cnt|sweep|weight|rdl|mbShutter|_.*|[a-z]file)(\.|$)|\.(pts|fin|fout|start|dur|st|rep|rate|rel|lo|hi|seed|k|p|src|kf|rv)(\.|$)|^(wg\.f|echo\.n|spec\.n|gen\.(sp|oc|n)|dst\.sp|pfx\.sp|glt\.sp|sty\.s[xy]|tbx\.ad)$/;
+  const get=(l,p)=>{let o=l;for(const k of p.split('.')){if(o==null)return undefined;o=o[k];}return o;};
+  const put=(l,p,v)=>{const a=p.split('.');const go=(o,i)=>{const c=Array.isArray(o)?o.slice():{...o};c[a[i]]=i===a.length-1?v:go(o[a[i]],i+1);return c;};if(a.length===1)l[p]=v;else if(l[a[0]]!=null)l[a[0]]=go(l[a[0]],1);};
+  const paths=l=>Object.keys(l.kf||{}).filter(k=>isP(k)&&l.kf[k]&&l.kf[k].length);
+  const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),mix=(a,b,u)=>{const p=rgb(a),q=rgb(b);return'#'+p.map((v,i)=>Math.max(0,Math.min(255,Math.round(v+(q[i]-v)*u))).toString(16).padStart(2,'0')).join('');};
+  const _v=val;val=function(l,k,t){if(!isP(k))return _v.apply(this,arguments);const a=l.kf&&l.kf[k];if(!a||!a.length)return get(l,k);if(typeof a[0].v!=='string')return _v.apply(this,arguments);
+    if(t<=a[0].t)return a[0].v;for(let i=0;i<a.length-1;i++){const p=a[i],q=a[i+1];if(t<q.t)return mix(p.v,q.v,ez(p.e||'inout',(t-p.t)/(q.t-p.t)));}return a[a.length-1].v;};
+  const near=(a,t)=>a.findIndex(x=>Math.abs(x.t-t)<.5/C.fps);
+  function key(l,p,v,t,e){const a=(l.kf[p]||[]).slice(),i=near(a,t);if(i>=0)a[i]={...a[i],v,e:e||a[i].e};else a.push({t:R(t),v,e:e||'inout'});a.sort((x,y)=>x.t-y.t);l.kf[p]=a;}
+  const SY=new WeakMap();
+  function sync(l){const ps=paths(l);if(!ps.length)return;let sg=C.t+'';for(const p of ps)for(const k of l.kf[p])sg+='|'+k.t+','+k.v+','+k.e;const s=SY.get(l);if(s&&s.sg===sg)return;const v={};for(const p of ps){if(get(l,p)===undefined)continue;v[p]=val(l,p,C.t);if(get(l,p)!==v[p])put(l,p,v[p]);}SY.set(l,{sg,v});}
+  const all=()=>{for(const l of C.layers)if(l.kf)sync(l);};
+  const _d=draw;draw=function(){all();return _d.apply(this,arguments);};
+  /* 遮罩刪掉一個：後面的關鍵影格跟著往前搬 */
+  function shiftMasks(l,old){if(!old||!old.masks||!paths(l).some(p=>/^masks\./.test(p)))return;const now=(l.masks||[]).map(m=>m.pts),kf={...l.kf},was=paths(l).filter(p=>/^masks\./.test(p)).map(p=>[p,l.kf[p]]);if(now.length===old.masks.length)return;was.forEach(([p])=>delete kf[p]);
+    was.forEach(([p,a])=>{const q=p.split('.'),j=now.indexOf((old.masks[+q[1]]||{}).pts);if(j>=0){q[1]=j;kf[q.join('.')]=a;}});l.kf=kf;SY.delete(l);sync(l);}
+  const _c=commit;commit=function(){const H=hist[hi],om=H?new Map(H.layers.map(x=>[x.id,x])):new Map();
+    for(const l of C.layers){if(!paths(l).length)continue;shiftMasks(l,om.get(l.id));const s=SY.get(l);
+      for(const p of paths(l)){const v=get(l,p);if(v===undefined){delete l.kf[p];continue;}if(typeof v!==typeof l.kf[p][0].v)continue;if(s&&s.v[p]!==undefined&&s.v[p]!==v)key(l,p,v,C.t);}
+      for(const p of paths(l))put(l,p,l.kf[p][0].v);SY.delete(l);}
+    const r=_c.apply(this,arguments);all();return r;};
+  /* 名字 */
+  const base={color:'顏色',fill:'填色',size:'字級',w:'寬',h:'高',radius:'圓角',strokeW:'描邊粗細',stroke:'描邊顏色',sw:'外框線粗',sc:'外框線色',count:'粒子數量',psize:'粒子大小',rn:'重複幾個',rdx:'重複左右間隔',rdy:'重複上下間隔',rrot:'重複每個轉',rsc:'重複每個縮放'},SEEN={},GRP=[['fx.sh.','投影'],['fx.gl.','光暈'],['fx.cc.','調色']];
+  const nice=(p,n)=>base[p]||(g=>g?g[1]+' '+n.split(' ').pop():n)(GRP.find(g=>p.startsWith(g[0])));
+  window.aeKfName=(l,k)=>isP(k)?(l&&l.kn&&l.kn[k])||base[k]||SEEN[k]||k:null;
+  const ONLY={count:'particles',psize:'particles',size:'text',color:'text',stroke:'text',strokeW:'text',radius:'shape',h:'shape',sw:'shape',sc:'shape',fill:'shape particles'};
+  const good=(l,p)=>{const v=get(l,p);return isP(p)&&!(ONLY[p]&&!ONLY[p].includes(l.type)&&!(l.type==='image'&&p==='h'))&&!SKIP.test(p)&&(typeof v==='number'||typeof v==='string'&&HEX.test(v));};
+  const leaves=(l,f)=>{const go=(o,p,d)=>{for(const k in o){const q=p?p+'.'+k:k,v=o[k];if(SKIP.test(q)||!p&&NAT(k))continue;if(typeof v==='number'||typeof v==='string')f(q,v);else if(v&&typeof v==='object'&&d<4&&(Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype))go(v,q,d+1);}};go(l,'',0);};
+  const snap=l=>{const m=new Map();leaves(l,(p,v)=>m.set(p,v));return m;};
+  /* 試撥時不要真的畫、存 */
+  function quiet(l,fn){const keep={...l},f=[draw,commit,refresh,buildProps,buildTL,syncProps,toast],no=()=>{};draw=commit=refresh=buildProps=buildTL=syncProps=no;try{toast=no;}catch(e){}
+    try{return fn();}finally{[draw,commit,refresh,buildProps,buildTL,syncProps]=f;try{toast=f[6];}catch(e){}for(const k in l)if(!(k in keep))delete l[k];Object.assign(l,keep);}}
+  const fire=(i,v)=>{i.value=v;i.dispatchEvent(new Event('input'));};
+  function probe(l,i){return quiet(l,()=>{const a=snap(l),v0=i.value,num=i.type==='range';let v1;if(num){const lo=+i.min,hi=+i.max,d=(hi-lo)*.13||1;v1=+v0+d<=hi?+v0+d:+v0-d;}else v1=v0.toLowerCase()==='#123456'?'#654321':'#123456';
+    let b;try{fire(i,v1);v1=i.value;b=snap(l);fire(i,v0);}catch(e){try{i.value=v0;}catch(x){}return null;}
+    const ch=[...b].filter(([p,v])=>a.get(p)!==v);if(!ch.length)return null;const h=num?ch.find(q=>q[1]===+v1)||ch.find(q=>typeof q[1]==='number'):ch.find(q=>HEX.test(q[1]));if(!h)return null;const p=h[0];
+    if(!num)return{i,p,to:v=>v,from:v=>v};const r0=a.get(p),k=typeof r0==='number'&&+v1!==+v0?(h[1]-r0)/(+v1-+v0):1;if(!isFinite(k)||!k)return null;const c=h[1]-k*+v1;return{i,p,to:v=>(v-c)/k,from:s=>+(k*s+c).toFixed(5)};});}
+  const kname=(e,q)=>e.L.length===1?e.n:base[q.p]||e.n+' '+(e.L.indexOf(q)+1);
+  let NUM=[],ROWS=[];
+  if(K&&K.num){const n0=K.num;K.num=function(r){const w=n0.apply(this,arguments);r.__w=w;NUM.push(r);return w;};}
+  const on=(l,e)=>e.L.some(q=>l.kf[q.p]&&l.kf[q.p].length);
+  function show(l){for(const e of ROWS){if(!on(l,e))continue;quiet(l,()=>{for(const q of e.L){const v=get(l,q.p);if(v===undefined||document.activeElement===q.i&&q.i.type!=='range'&&q.i.type!=='color')continue;const s=q.to(v);if(q.i.type==='range'?Math.abs(+q.i.value-s)>1e-6:q.i.value!==s)try{fire(q.i,s);}catch(x){}}});}}
+  function toggle(l,e,o){sync(l);if(on(l,e)&&!o){for(const q of e.L){delete l.kf[q.p];if(l.kn&&l.kn[q.p]){l.kn={...l.kn};delete l.kn[q.p];}}C._lbl='拿掉「'+e.n+'」動畫';}
+    else{for(const q of e.L){if(get(l,q.p)===undefined)put(l,q.p,q.from(q.i.type==='range'?+q.i.value:q.i.value));l.kn={...(l.kn||{}),[q.p]:kname(e,q)};key(l,q.p,get(l,q.p),C.t);}C._lbl='「'+e.n+'」開始做動畫';}SY.delete(l);commit();}
+  function deco(){const l=sel(),P=$('#props');ROWS=[];if(!l||!P||l.type==='audio')return;const m=new Map();
+    for(const i of [...P.querySelectorAll('input[type=range],input[type=color]'),...NUM]){const at=i.__w||i;if(!at.isConnected||!P.contains(at))continue;const r=at.closest('.srow')||at.parentElement;if(!r||r.querySelector(':scope>.wt,:scope>button.sw')||m.get(r)&&m.get(r).some(q=>q.i===i))continue;const q=probe(l,i);if(q)(m.get(r)||m.set(r,[]).get(r)).push(q);}
+    for(const[r,L]of m){const lb=r.querySelector('label'),sec=r.closest('.aeS'),h=sec&&sec.firstElementChild,t=(lb&&lb.textContent.trim())||[...r.childNodes].filter(n=>n.nodeType===3||n.nodeName==='SPAN'&&!n.classList.contains('cmpNum')).map(n=>n.textContent.trim()).filter(Boolean)[0]||'數值';const e={L,n:t.replace(/[：:]$/,''),r};
+      const s=(h?[...h.childNodes].filter(n=>n.nodeType===3||n.nodeName==='SPAN'&&n.textContent.length>1).map(n=>n.textContent).join('').replace(/（.*$/,'').trim():'');if(s&&!/文字內容|形狀$|畫面$/.test(s)&&!e.n.includes(s))e.n=s.slice(0,8)+' '+e.n;if(L.length===1)e.n=nice(L[0].p,e.n);L.forEach(q=>{SEEN[q.p]=kname(e,q);});ROWS.push(e);
+      const b=el('button','wt fxk');b.type='button';if(K)b.innerHTML=K.svg('watch',15);else b.textContent='⏱';b.title='「'+e.n+'」做動畫：開啟後，在不同時間改這個數值就會自己變過去；再按一次＝拿掉';b.setAttribute('aria-label',b.title);b.classList.toggle('on',on(l,e));b.onclick=v=>{v.preventDefault();v.stopPropagation();toggle(l,e);};r.classList.add('hasFxk');r.prepend(b);}
+    show(l);}
+  const _b=buildProps;buildProps=function(){NUM=[];all();const r=_b.apply(this,arguments);try{deco();}catch(e){console.error(e);}return r;};
+  const _s=syncProps;syncProps=function(){all();const r=_s.apply(this,arguments);const l=sel();if(l&&ROWS.length&&paths(l).length)show(l);return r;};
+  /* 指令 */
+  const KS=CMDS['key.set'],r0=KS.run;KS.params=KS.params.replace('prop（','prop（效果的數值用路徑，例 fx.sh.dist、color，可用的看 key.props；');
+  KS.run=a=>{const p=String(a.prop||'');if(NAT(p))return r0(a);const l=cmdLayer(a);if(!good(l,p))throw new Error('這個圖層沒有可以做動畫的「'+p+'」（用 key.props 看有哪些；效果要先加上去）');const c=typeof get(l,p)==='string';let v=a.value;if(c){if(!HEX.test(v))throw new Error('顏色要寫成 #rrggbb');}else{v=+v;if(!isFinite(v))throw new Error('value 要是數字');}
+    sync(l);key(l,p,v,num(a.t,0,C.dur,0),pick(a.ease,EASE,'inout'));SY.delete(l);sync(l);return{keys:l.kf[p].length};};
+  const KC=CMDS['key.clear'],c0=KC.run;KC.run=a=>{if(NAT(a.prop))return c0(a);const l=cmdLayer(a);if(!l.kf[a.prop])return;sync(l);delete l.kf[a.prop];SY.delete(l);};
+  reg('key.props','列出一個圖層現在可以做動畫的效果數值和顏色','layer',a=>{const l=cmdLayer(a),o=[];leaves(l,(p,v)=>{if(good(l,p))o.push({prop:p,value:v,keys:(l.kf[p]||[]).length});});return o;});
 })();
 
 /* v448 面板浮動、拉大小、存工作區（shared/dock.js） */

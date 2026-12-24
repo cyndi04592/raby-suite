@@ -107,3 +107,5 @@ body:not(.showTxt) #props .hint:is(p,div):not(.cmpS){display:none}#props .pcBox 
 #toolTip:empty,#bar .sep:has(+#toolTip:empty){display:none}#props .srow>label:first-child{line-height:1.25}
 .cmpUI .trow .bar.particles{background:#a8792c}.cmpUI .trow .bar.camera{background:#6c6f7d}
 .cmpUI .srow:has(>:nth-child(5)){flex-wrap:wrap}.cmpUI .srow>span{white-space:nowrap}
+.fxk{opacity:.38;flex:none}.srow:hover>.fxk,.fxk.on,.ph .fxk{opacity:1}.hasFxk:not(.srow){display:flex;align-items:center;gap:6px}
+.trow.sub .lbl .v.kc{width:26px;height:12px;border-radius:4px;flex:none;border:1px solid #ffffff40;padding:0}
