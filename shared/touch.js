@@ -6,7 +6,7 @@
    做法：觸控的第一根手指先等 70 毫秒，這段時間有第二根手指＝手勢（不會畫到東西），沒有才把按下送給工具。
    滑鼠、觸控筆（Apple Pencil）不經過這裡，照原本馬上畫。 */
 (function(){
-  const TOOL=(location.pathname.split('/').pop()||'').replace(/\.html$/,'');
+  const TOOL=window.RABY_OFF?'pdf':(location.pathname.split('/').pop()||'').replace(/\.html$/,'');
   const ALL={ps:[{sel:'#view',k:.0015}],ai:[{sel:'#svg',k:.0015}],lr:[{sel:'#stage',k:.002}],pdf:[{sel:'#edScroll',step:1.1,scroll:true}],
     pr:[{sel:'#cv',none:true},{sel:'#tlScroll',none:true,keepScroll:true}],ae:[{sel:'#cv',none:true}]};
   const AREAS=ALL[TOOL]||[];

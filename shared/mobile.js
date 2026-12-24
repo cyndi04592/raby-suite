@@ -23,7 +23,7 @@
   let asked=false;addEventListener('pointerup',()=>{if(asked)return;asked=true;try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{});}catch(e){}},true);
 
   /* ---- 返回 ---- */
-  const T=(location.pathname.split('/').pop()||'').replace(/\.html$/,''),tool=/^(ps|ai|pr|ae|lr|pdf)$/.test(T),$=s=>document.querySelector(s),seen=e=>!!(e&&e.getClientRects().length);
+  const T=window.RABY_OFF?'pdf':(location.pathname.split('/').pop()||'').replace(/\.html$/,''),tool=/^(ps|ai|pr|ae|lr|pdf)$/.test(T),$=s=>document.querySelector(s),seen=e=>!!(e&&e.getClientRects().length);
   const say=s=>{if(typeof toast==='function')toast(s);};
   function shutOne(){let e;
     if(e=$('#phDone')){e.remove();return true;}

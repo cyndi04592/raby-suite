@@ -2,7 +2,7 @@
    最上面一列：工具切換、復原重做、選單、匯出；中間是畫布或照片；下面一列分頁，按哪個就在畫面下半部打開哪一塊（再按一次收起來，畫布變大）。
    所有按鈕都是原本那一顆（搬位置或代按），功能沒有另外寫一套。各工具的分頁在 CFG；版面都掛在 body.ph 底下，電腦版完全不受影響。 */
 (function(){'use strict';
-  const T=(location.pathname.split('/').pop()||'').replace(/\.html$/,'');
+  const T=window.RABY_OFF?'pdf':(location.pathname.split('/').pop()||'').replace(/\.html$/,'');
   const ws=k=>{if(typeof setWs==='function')setWs(k);};
   /* [名稱, 圖示, body 上的分頁代號, 打開時多做的事] */
   const CFG={ps:{tabs:[['常用','star','q'],['工具','brush','tool'],['屬性','sliders','props'],['圖層','layers','lay']],def:'q'},ai:{tabs:[['常用','star','q'],['工具','brush','tool'],['屬性','sliders','props'],['圖層','layers','lay']],def:'q'},

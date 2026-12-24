@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<!-- 這頁跟 pdf.html 是同一份內容（只差名稱、顏色和 RABY_OFF），改 pdf.html 要一起改，見 CLAUDE.md v455 -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>試算表（類 Excel）｜RiDEA 芮點</title>
+<meta name="description" content="RiDEA 芮點的試算表工具，功能類似 Excel：公式、篩選、排序、格式，直接開、直接存 .xlsx，也能跟 Google 試算表互通。打開瀏覽器就能用，不用安裝。">
+<meta property="og:title" content="試算表（類 Excel）｜RiDEA 芮點">
+<meta property="og:description" content="RiDEA 芮點的試算表工具，功能類似 Excel：公式、篩選、排序、格式，直接開、直接存 .xlsx，也能跟 Google 試算表互通。打開瀏覽器就能用，不用安裝。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="shared/icons/suite.png?v=456" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=456" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=456">
+<meta name="theme-color" content="#1b1c20">
+<link rel="stylesheet" href="pdf.css?v=456">
+<link rel="stylesheet" href="shared/theme.css?v=456">
+<link rel="stylesheet" href="shared/office.css?v=456">
+<style>:root,body{--acc:#2fbf71}</style>
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/excel.svg?v=456" alt=""><b>試算表</b></a>
+    <button id="bAdd" class="pri">加入 PDF／圖片／Office</button>
+    <button id="bExport">匯出 PDF</button>
+    <button id="bSplit" title="每一頁存成一個獨立的 PDF">拆成單頁</button>
+    <button id="bImg" title="每一頁轉成 PNG 或 JPG 圖片">轉成圖片</button>
+    <button id="bOcr" title="掃描檔（整頁是圖片）讀出字來，之後可以搜尋、複製、轉 Word。要用你自己的 AI 金鑰">文字辨識</button>
+    <button id="bWord" title="轉成 Word 檔（.docx），字可以直接改。有勾選頁面就只轉勾選的">轉成 Word</button>
+    <button id="bCmp" title="比對兩個 PDF，找出改了哪些字、哪些圖">比對兩個檔案</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <input id="aiCmd" placeholder="叫 AI 幫你整理，例如：刪掉第 2 頁，全部加上「機密」浮水印和頁碼">
+    <button id="aiCmdGo" class="pri">叫 AI 整理</button>
+    <button id="bAI">連接 AI</button>
+  </div>
+  <div id="main">
+    <div id="bar2">
+      <button id="bEdit" class="pri" title="打開頁面：改原本的字、加字、簽名、蓋章、遮蓋（也可以在頁面上點兩下）">改字・簽名・蓋章</button>
+      <span id="count"></span>
+      <span class="grow"></span>
+      <label>頁碼 <input id="range" placeholder="例如 1-3,5"></label>
+      <button id="bKeep" title="只留下這些頁，其他刪掉">只保留</button>
+      <button id="bDel" title="刪掉這些頁">刪除</button>
+      <span class="sep"></span>
+      <button id="bRotAll" title="有選取就轉選取的頁，沒選就全部轉">旋轉 90°</button>
+      <button id="bRev">順序反轉</button>
+      <button id="bClear">全部清空</button>
+    </div>
+    <div id="gridWrap"><div id="grid"></div>
+      <div id="welcome"><div class="wbox">
+        <h2>想對 PDF 做什麼？</h2>
+        <div class="steps">
+          <div><b>合併</b>把好幾個 PDF 或圖片一起拖進來，就會接成一份。</div>
+          <div><b>刪頁、排順序、旋轉</b>拖曳頁面換順序，按 ✕ 刪掉，按 ↻ 轉方向。</div>
+          <div><b>拆分</b>按「拆成單頁」，或填頁碼後按「只保留」。</div>
+          <div><b>浮水印、頁碼</b>在右邊打字就會加到每一頁。</div>
+          <div><b>圖片轉 PDF</b>直接把 JPG、PNG 拖進來。</div>
+          <div><b>Word、Excel、PowerPoint 轉 PDF</b>把 .docx、.xlsx、.pptx 拖進來就變成 PDF 頁面，字還能再改。</div>
+          <div><b>改字、簽名、蓋章</b>按「改字・簽名・蓋章」，或在頁面上點兩下。改的字會用原本的字型、對齊原本的位置。</div>
+          <div><b>轉成圖片</b>每一頁存成 PNG 或 JPG。</div>
+          <div><b>填表單</b>打開有欄位的 PDF，點兩下頁面、選「填表單」就能直接打字、勾選。</div>
+          <div><b>比對兩個檔案</b>按上面「比對兩個檔案」，找出新舊版改了哪些字、哪些圖。</div>
+          <div><b>叫 AI 整理</b>在上方打一句話，例如「把奇數頁刪掉」、「把王小明換成李大同」。</div>
+        </div>
+        <div class="wrow"><button class="pri" id="wOpen">選擇檔案</button></div>
+        <div class="hint" style="margin-top:12px">檔案只在你自己的裝置裡處理，不會上傳。有密碼的 PDF 也能開，匯出時也能壓縮、加密碼。目前不能轉成 Word、辨識掃描圖裡的文字。</div>
+      </div></div>
+    </div>
+    <div id="editor" hidden>
+      <div id="edBar">
+        <button id="edBack" title="回到全部頁面（Esc）">← 全部頁面</button>
+        <button id="edPrev" title="上一頁（PageUp）">‹</button><span id="edPno"></span><button id="edNext" title="下一頁（PageDown）">›</button>
+        <span class="sep"></span>
+        <span id="edTools" class="seg">
+          <button data-mode="edit" title="點原本的字直接改（E）">改字</button>
+          <button data-mode="text" title="在頁面上點一下加新的字（T）">加文字</button>
+          <button data-mode="box" title="拖一個框，蓋掉不要的地方（W）">白色遮蓋</button>
+          <button data-mode="redact" title="塗黑要保密的地方，匯出時底下的字會真的刪掉（R）">塗黑</button>
+          <button data-mode="hl" title="在字上畫螢光筆、底線、刪除線（H）">螢光筆</button>
+          <button data-mode="note" title="貼一張便利貼留言（N）">便利貼</button>
+          <button data-mode="form" title="在表單的框框裡直接打字、勾選（F）">填表單</button>
+          <button data-mode="fld" title="拖一個框做成可以填的欄位：文字框、勾選框">做表單欄位</button>
+          <button data-mode="move" title="拖曳、改大小、刪除放上去的東西（V）">選取</button>
+        </span>
+        <button id="edSig" class="pri2">簽名</button><button id="edStamp" class="pri2">蓋章</button>
+        <span class="sep"></span>
+        <button id="edZo" title="縮小（Ctrl＋滾輪）">－</button><span id="edZoom"></span><button id="edZi" title="放大（Ctrl＋滾輪）">＋</button><button id="edFit">符合寬度</button>
+        <span id="edBusy" class="hint" hidden>畫面處理中…</span>
+      </div>
+      <div id="edHintRow"><span id="edHint" class="hint"></span><span id="edHlOpts" hidden><span class="seg"><button data-ht="hl" class="on">螢光</button><button data-ht="ul">底線</button><button data-ht="so">刪除線</button></span><span class="seg"><button data-hc="yellow" class="on" title="黃（底線、刪除線用紅）">黃</button><button data-hc="green">綠</button><button data-hc="pink">粉紅</button><button data-hc="blue">藍</button></span></span><span id="edRedFind" hidden><input id="edRedQ" placeholder="找字全部塗黑，例如電話號碼" style="width:200px;user-select:text"><label class="chk"><input type="checkbox" id="edRedRe"> 用規則找</label><button id="edRedGo">全部塗黑</button></span><span id="edNote" class="hint warn" hidden></span></div>
+      <div id="edScroll"><div id="edPage"><canvas id="edCv"></canvas><div id="edOv"></div><div id="edHl" hidden></div></div></div>
+    </div>
+  </div>
+  <div id="side">
+    <div id="prevWrap" class="empty"><iframe id="preview" title="預覽"></iframe><div class="ph">加入檔案後，這裡會顯示成品預覽</div></div>
+    <div id="opts">
+      <h4>匯出</h4>
+      <div class="row"><label>檔名</label><input id="outName" value="raby-pdf" style="flex:1"><span id="size" class="hint"></span></div>
+      <div class="row"><label>壓縮</label><select id="cmp" style="flex:1"><option value="none">不壓縮（畫質最好）</option><option value="normal">一般（照片縮小，列印還是清楚）</option><option value="small">最小（適合用 Email 寄，照片會比較糊）</option></select></div>
+      <div class="row"><label>密碼</label><input id="pwOpen" type="password" autocomplete="new-password" placeholder="可不填；填了，打開檔案要輸入密碼" style="flex:1;user-select:text"></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="pwLock"> 只能看和列印（不准複製文字、不准修改）</label></div>
+      <div class="row"><label class="chk" title="填好的表單內容直接變成頁面上的字，別人就不能再改欄位"><input type="checkbox" id="formFlat"> 表單填完固定（別人不能再改欄位）</label></div>
+      <div class="hint" id="pwHint" hidden>密碼只用在這次匯出，不會存起來。忘記密碼就打不開，請自己記好。</div>
+      <h4>浮水印</h4>
+      <div class="row"><label>文字</label><input id="wmText" placeholder="打字就會出現在每一頁" style="flex:1"></div>
+      <div class="row"><label>常用</label><span id="wmQuick" class="btns"></span></div>
+      <div class="row"><label>大小</label><input type="range" id="wmSize" min="10" max="100"><label style="width:auto">角度</label><input type="range" id="wmAngle" min="-90" max="90" style="width:80px"></div>
+      <div class="row"><label>濃淡</label><input type="range" id="wmOp" min="3" max="100"><input type="color" id="wmColor"><label class="chk"><input type="checkbox" id="wmTile"> 鋪滿</label></div>
+      <h4>頁碼</h4>
+      <div class="row"><label class="chk"><input type="checkbox" id="pnOn"> 加上頁碼</label><select id="pnFmt"><option value="nt">1 / 5</option><option value="n">1</option><option value="p">- 1 -</option></select><select id="pnPos"><option value="c">置中</option><option value="l">靠左</option><option value="r">靠右</option></select></div>
+      <div class="row"><label>編號</label><select id="pnSkip" style="flex:1"><option value="0">每一頁都編</option><option value="1">第 1 頁（封面）不編，第 2 頁算 1</option><option value="2">前 2 頁不編</option><option value="3">前 3 頁不編</option></select><select id="pnV"><option value="b">頁尾</option><option value="t">頁首</option></select></div>
+      <h4>頁首頁尾</h4>
+      <div class="row"><label class="chk" title="在每一頁的上下角落加文字，例如公司名稱、日期、機密字樣"><input type="checkbox" id="hfOn"> 加上頁首頁尾文字</label></div>
+      <div id="hfBox" hidden>
+      <div class="row hfRow"><input id="hfTL" placeholder="左上"><input id="hfTC" placeholder="中上"><input id="hfTR" placeholder="右上"></div>
+      <div class="row hfRow"><input id="hfBL" placeholder="左下"><input id="hfBC" placeholder="中下"><input id="hfBR" placeholder="右下"></div>
+      <div class="row"><label>字</label><input type="number" id="hfSize" min="5" max="30" value="9" style="width:56px"><input type="color" id="hfColor" value="#555555"><select id="hfSkip"><option value="0">每一頁都加</option><option value="1">第 1 頁（封面）不加</option></select></div>
+      <div class="row" title="法律、會計文件常用：每一頁一個不重複的流水號，例如 ABC000123"><label>流水號</label><input id="hfBp" placeholder="前綴，例：案件A-" style="width:110px"><input type="number" id="hfBs" min="0" value="1" style="width:70px" title="從幾號開始"><select id="hfBd" title="補零到幾位數"><option value="0">不補零</option><option value="4">4 位</option><option value="6" selected>6 位</option><option value="8">8 位</option></select><button id="hfBates" title="右下角放 {編號}">放右下</button></div>
+      <div class="hint">可以打 {頁}、{總頁}、{日期}、{檔名}、{編號}（流水號），匯出時自動換掉。離頁邊約 12 公釐。</div>
+      </div>
+      <h4>書籤</h4>
+      <div class="row"><label class="chk" title="合併好幾個檔案時，每個檔案在 PDF 的書籤（目錄）列一條，點了就跳過去"><input type="checkbox" id="bmOn" checked> 合併時每個檔案做一個書籤</label></div>
+      <h4>圖片變成頁面時</h4>
+      <div class="row"><select id="imgSize" style="flex:1"><option value="a4m">A4，四周留白</option><option value="a4">A4，貼滿</option><option value="orig">跟圖片一樣大</option></select></div>
+    </div>
+  </div>
+</div>
+<div id="cmpView" hidden>
+  <div id="cmpTop"><button id="cmpClose">← 回去</button><b>比對兩個檔案</b>
+    <label>舊版 <select id="cmpA"></select></label><span class="hint">→</span><label>新版 <select id="cmpB"></select></label>
+    <button id="cmpGo" class="pri">開始比對</button><span class="sep"></span><button id="cmpPrev" title="上一處">↑ 上一處</button><button id="cmpNext" title="下一處">↓ 下一處</button>
+    <button id="cmpExp" title="把新版存成 PDF，改過的地方加上螢光筆和便利貼，寄給別人看">匯出標好差異的新版</button><span id="cmpSum" class="hint"></span></div>
+  <div id="cmpMain"><div id="cmpList"></div><div id="cmpBody"></div></div>
+</div>
+<div id="toast"></div>
+<dialog id="dSig">
+  <h3>簽名</h3>
+  <div class="tabs"><button data-t="draw" class="on">用滑鼠／觸控筆寫</button><button data-t="photo">用照片</button><button data-t="saved">之前存的</button></div>
+  <div class="tp" data-t="draw"><canvas id="sigPad" width="1200" height="400"></canvas>
+    <div class="row"><span id="sigColors" class="btns"><button data-c="#111111" class="on">黑</button><button data-c="#1a3fb0">藍</button><button data-c="#c0161b">紅</button></span><label style="width:auto">粗細</label><input type="range" id="sigLw" min="2" max="12" step="0.5" value="5"><span class="grow"></span><button id="sigUndo">退一筆</button><button id="sigClr">清除重寫</button></div></div>
+  <div class="tp" data-t="photo" hidden><div class="row"><button id="sigPick" class="pri">選一張簽名的照片</button><span class="hint">在白紙上簽名、拍照就可以，紙會自動變透明</span></div><canvas id="sigPrev"></canvas>
+    <div class="row"><label style="width:auto">去背強度</label><input type="range" id="sigStr" min="0" max="1" step="0.05" value="0.5"><label style="width:auto">顏色</label><select id="sigCol"><option value="">照片原色</option><option value="#111111">黑</option><option value="#1a3fb0">藍</option></select></div></div>
+  <div class="tp" data-t="saved" hidden><div class="lib"></div></div>
+  <div class="foot"><label class="chk"><input type="checkbox" id="sigKeep" checked> 存起來下次直接用（只存在這台電腦）</label><span class="grow"></span><button data-close>取消</button><button class="pri" id="sigOk">放到頁面上</button></div>
+</dialog>
+<dialog id="dStamp">
+  <h3>蓋章</h3>
+  <div class="tabs"><button data-t="make" class="on">自己做一個</button><button data-t="photo">用印章照片</button><button data-t="saved">之前存的</button></div>
+  <div class="tp" data-t="make"><div class="row"><label>樣式</label><select id="stShape"><option value="round">圓形（公司章）</option><option value="square">方形（名字章）</option><option value="oval">橢圓（日期章）</option></select><label style="width:auto">顏色</label><input type="color" id="stColor" value="#d01c1c"></div>
+    <div class="row"><label>字</label><input id="stText" value="你的公司名稱" style="flex:1"></div><div class="row"><label>小字</label><input id="stSub" placeholder="可不填，例如：統一編號、收文、已付款" style="flex:1"></div><canvas id="stMk"></canvas>
+    <div class="hint">這是幫你畫的樣子，不是正式登記的印鑑。正式文件請用真的印章拍照。</div></div>
+  <div class="tp" data-t="photo" hidden><div class="row"><button id="stPick" class="pri">選一張印章的照片</button><span class="hint">在白紙上蓋一下拍照，紙會自動變透明</span></div><canvas id="stPrev"></canvas>
+    <div class="row"><label style="width:auto">去背強度</label><input type="range" id="stStr" min="0" max="1" step="0.05" value="0.5"><label class="chk"><input type="checkbox" id="stRed" checked> 只留紅色印泥</label></div></div>
+  <div class="tp" data-t="saved" hidden><div class="lib"></div></div>
+  <div class="foot"><label class="chk"><input type="checkbox" id="stKeep" checked> 存起來下次直接用（只存在這台電腦）</label><span class="grow"></span><button data-close>取消</button><button class="pri" id="stOk">蓋到頁面上</button></div>
+</dialog>
+<dialog id="dImg">
+  <h3>轉成圖片</h3>
+  <div class="row"><label>格式</label><select id="imgFmt"><option value="png">PNG（清楚，檔案大）</option><option value="jpg">JPG（檔案小）</option></select></div>
+  <div class="row"><label>清晰度</label><select id="imgDpi"><option value="96">螢幕看（96）</option><option value="150" selected>一般（150）</option><option value="300">印刷（300）</option></select></div>
+  <div class="row"><label>頁面</label><select id="imgRange"><option value="all">全部</option><option value="selected">選取的頁</option><option value="range">指定頁碼</option></select><input id="imgPages" placeholder="例如 1-3,5" hidden></div>
+  <div class="hint">簽名、印章、改過的字、浮水印、頁碼都會一起轉進圖片。多頁會打包成一個壓縮檔。</div><div id="imgProg" class="hint"></div>
+  <div class="foot"><button data-close>取消</button><button class="pri" id="imgOk">開始轉換</button></div>
+</dialog>
+<input type="file" id="fIn" accept=".pdf,application/pdf,image/*,.docx,.xlsx,.pptx,.csv,.tsv" multiple hidden>
+<script>window.RABY_OFF='x'</script>
+<script src="shared/mobile.js?v=456"></script>
+<script src="shared/canvasfilter.js?v=456"></script>
+<script src="shared/products.js?v=456"></script>
+<script src="shared/ai-connect.js?v=456"></script>
+<script src="shared/ai-setup.js?v=456"></script>
+<script src="shared/nav.js?v=456"></script>
+<script src="shared/autosave.js?v=456"></script>
+<script src="shared/compact.js?v=456"></script>
+<script src="shared/dock.js?v=456"></script>
+<script src="shared/xlsx.js?v=456"></script>
+<script src="shared/sheet.js?v=456"></script>
+<script src="shared/doc.js?v=456"></script>
+<script src="shared/office.js?v=456"></script>
+<script src="shared/office-tpl.js?v=456"></script>
+<script src="pdf.js?v=456"></script>
+<script src="shared/phone.js?v=456"></script>
+<script src="shared/phonequick.js?v=456"></script>
+</body>
+</html>
