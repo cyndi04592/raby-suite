@@ -756,5 +756,11 @@
   - 圖表 `sh.uc`（shared/xlsx.js「自己加的圖表」）：col／bar／line／area／pie，存檔用 `chartXml()` 寫成標準圖表＋`putUC()` 放進圖層檔；descr 記「raby:設定|檢查碼」，重開時 `takeUC()` 拿出來才能再改；別的軟體改過就變一般圖表（只能看）。畫面用 pdf.js 的 `rabyChart()` 畫。改的時候換新陣列。
   - 變色規則：自己加的是 `sh.cf` 裡 `u:1` 的，存檔時 `addRules()` 接在檔案原本的後面（樣式進 dxfs）；刪檔案原本的記在 `sh.cfX`（第幾個 cfRule）。下拉選單一樣：`sh.dv` 的 u、`sh.dvX`。
   - 介面在 sheet.js 的 chartUI／cfUI／dvUI；指令 `sheet.chart`、`sheet.colorRule`、`sheet.dropdown`。
-  - 限制：存成 PDF 時資料橫條不會畫；圖表不會送到 Google；一個圖表只能用自己那張工作表的資料。
+  - 限制：圖表不會送到 Google；一個圖表只能用自己那張工作表的資料。
   - 測試 handoff/tests-v454/ch.mjs（存出來的檔用 openpyxl、LibreOffice 檢查）。
+- v457 文件、試算表日常辦公補強（`shared/office-more.js` 的 `rabyOffice`＋sheet.js／doc.js／xlsx.js）：
+  - 試算表：摘要表 `pivot()`（像樞紐分析，用 SUMIFS 這類公式做在新工作表，資料改了會重算，但新出現的分類要再做一次）、移除重複、一欄拆好幾欄、註解 `sh.nt`（換新 Map，改過設 `ntCh` 存檔才重寫；對話式留言只能看）、格式刷 `brush()`、列印設定（`sh.pr`＋wb.names 的 Print_Titles／Print_Area，改過設 `prCh`）。使用者打的字一律走 `Z.typed()`：0 開頭的數字當文字。
+  - 文件：目錄 `<div class="toc" data-toc>`（1＝我們做的，存檔、列印前 `tocSync()` 自動更新；0＝檔案原本的，原封不動），頁碼用 `docxPages().heads`；大綱 `navOn()`；合併名單 {{欄位}}（`mergeUI`，貼資料的框 `.mmCsv` 可以連試算表）；段落有自己的定位點時 Tab 變成 `span.tab`（tab-size）。
+  - Ctrl+P＝真的列印（`printIt`，藏起來的 iframe），手機改存 PDF。轉 PDF 會排內容控制項（Word 自己的目錄以前會不見）、資料橫條、重複標題列、頁首頁尾 &P &N。
+  - 指令 `sheet.summary/dedup/split/note/print`、`doc.toc`、`doc.merge`。測試 handoff/tests-v457：b1.mjs（試算表）、c1.mjs（文件）、d1.mjs（手機、選單）、wk.mjs（Safari 核心）。
+  - 還沒有：註腳編輯、追蹤修訂的接受拒絕、檔案密碼、.doc／.xls 舊格式、Google 文件直接打開。
