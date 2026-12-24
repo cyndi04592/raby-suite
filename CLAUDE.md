@@ -844,3 +844,11 @@
   - 存檔：comments.xml、commentsExtended.xml（回覆、已解決），刪掉的連 commentsIds、commentsExtensible 一起清；沒動過就原封不動。`R.add` 的 type 可以給完整網址。
   - 指令 `doc.comment`（list/add/reply/edit/resolve/reopen/delete/clear）；Ctrl+Alt+M。
   - 限制：頁首、頁尾、註腳裡不能加；有圖片的註解不能在這裡改字；轉 PDF 不會帶註解；沒有 @ 提到人。
+- v470 試算表：樞紐分析圖、交叉分析篩選器（`shared/slicer.js`，excel／pdf／word.html 在 pivot.js 後面載入；測試在 C:\BrandOS\work\suite-full-test：s1～s9.py、xl.py 用真 Excel 開、重新整理前後比、按篩選器）
+  - 兩種都放在 `sh.uc`（換新陣列）：圖＝一般圖表多 `pv`（樞紐 id），資料每次由 `chartData()` 照樞紐現算；篩選器＝`t:'sl'`，連到的樞紐用 `links()` 找，同一張資料的好幾張樞紐可以共用。
+  - 一步裡會動到好幾張樞紐時用 slicer.js 的 `run()`（hold＋tx＋draw），不然會被「不能改樞紐裡面的格子」擋下來。
+  - 存檔：slicer、slicerCache、drawing、活頁簿和工作表的 extLst 都自己寫；看不懂的原有篩選器、時間軸原封不動，只把 tabId 換成新的工作表順序。複製工作表時 skel 裡帶 r:id 的 `<ext>` 一定要拿掉，重複的 r:id 會讓 Excel 打不開。
+  - 表格式、兩個值以上時 Excel 可能多一列「值」（`p.vr`，讀 firstDataRow＝2）；寫回去時不可以加 hideValuesRow，不然 Excel 重新整理後會少一列。
+  - 手機：圖表、篩選器要先點一下選起來才拖得動，沒選起來時手指是捲動畫面（`uT`）；pointercancel 不存拖到一半的結果。
+  - 指令 `sheet.slicer`（add/set/select/clear/delete/list）、`sheet.chart` 的 pivot。
+  - 限制：「月」的篩選器這裡排 1～12 月，Excel 重新整理後會變成它自己的文字順序（10月、11月、12月、1月…）；存 PDF 不會印出篩選器按鈕（有提示）；時間軸篩選器只保留、不能操作；沒有在真的手機上測過。
