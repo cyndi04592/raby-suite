@@ -737,3 +737,10 @@
   - 手機沒有 Alt：`rabyTouch.alt=true` 讓下一次點當成按住 Alt（仿製、修復的「設來源」）。提示裡只有鍵盤做得到的句子由 phonequick.js 的 `noKeys()` 拿掉。PDF 改字用打字視窗 `pdfPop()`。
   - 浮動小條（class 結尾 Bar）用 phone.js 的那串選擇器在手機撐滿一排，新的小條要加進去；同時寫 left 和 right 的浮動面板會自動改成左右各 8。
   - 測試 /mnt/project-files/handoff/tests-v453：st.mjs 尺寸（每個分頁、常用按鈕有沒有被擋）、cr.mjs 尺寸 工具 第幾份/幾份（每個選單每一項點一次再關掉）、g.mjs 尺寸（真的拖、捏、滑）。改手機版面或加新面板後都要跑。
+- v454 手機加速、iPhone／安卓差別：`shared/mobile.js`（每個 html 的第一個 script；電腦完全不作用）和 `sw.js`。
+  - `window.rabyMob`（只有手機、平板有）：ios、android、old（iOS 17 以前，一張畫布最多 4096×4096）、photo／out（一張照片、一張輸出最多幾個像素）。`devicePixelRatio` 最多 2、`deviceMemory` 最多 4，所以看這兩個值的程式自動變輕；新的大圖功能要記得看 `rabyMob.out`。
+  - PS 在手機：照片最多約 2400 萬像素，長邊超過 4100 就用輕的畫布（BIGL），復原記錄上限 0.35GB。兩指縮放每格 94→19 毫秒（模擬、CPU 放慢 4 倍），4800 萬像素照片記憶體 649→358MB。
+  - 返回鍵 `rabyMob.back()`：先關掉開著的東西，都沒開才提醒「再返回一次就會離開」。新的浮動面板只要有 ✕／關閉／取消的按鈕就會被認得。
+  - 存檔 `#phDone`：安卓主要按鈕是「存到手機」（下載，相簿看得到），iPhone 是分享（選「儲存影像」）。輸出影片時螢幕不會關（wakeLock）；iPhone 靜音鍵開著也有聲音（audioSession）。
+  - `sw.js`：帶 ?v= 的程式檔存在手機，網頁先問網路。所以**每次改版一定要改 ?v=**，不然手機會一直用舊的；nav.js 載入的共用檔現在也會帶 ?v=。首頁手機版有「加到主畫面」。
+  - 測試 handoff/tests-v454：pf.mjs 目錄 照片（速度）、t1.mjs（返回、存檔、離線）；`window.RABY_MOB='ios17'|'ios'|'android'` 可以模擬。

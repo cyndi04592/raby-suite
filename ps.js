@@ -46,7 +46,7 @@ function commit(){clearTimeout(addEventListener.t);if(S.warp&&S._lbl!=='扭曲�
   dirty();buildLayers();refreshProps();scheduleSave();showWelcome();if(window.rabyHist)rabyHist.refresh();}
 /* v56：大圖每畫一筆，復原記錄就多存一整張（8000×6000 一張約 190MB），40 步會吃掉好幾 GB 讓分頁當掉。
    超過記憶體預算就先丟掉最舊的步驟（至少留 5 步），電腦記憶體小的預算也小。 */
-const HIST_BUDGET=((navigator.deviceMemory||8)<=4?0.7:2.2)*1073741824;
+const HIST_BUDGET=(window.rabyMob?0.35:(navigator.deviceMemory||8)<=4?0.7:2.2)*1073741824;
 function histBytes(h,seen){let n=0;const add=cv=>{if(cv&&cv.width&&!seen.has(cv)){seen.add(cv);n+=cv.width*cv.height*4;}};for(const l of h.layers){for(const k of['bmp','mask']){const d=Object.getOwnPropertyDescriptor(l,k);if(!d)continue;if(d.get){const v=d.get.V;if(v.cv)add(v.cv);if(v.link&&!seen.has(v)){seen.add(v);n+=v.link.n;}}else add(d.value);}add(l.amask);if(l.sf)l.sf.forEach(f=>add(f.m));}return n;}
 function histTrim(){const seen=new Set();histBytes({layers:S.layers},seen);let tot=0;const per=[];for(let i=hist.length-1;i>=0;i--){per[i]=histBytes(hist[i],seen);tot+=per[i];}
   let dropped=0;while(tot>HIST_BUDGET&&hist.length>5){tot-=per[dropped]||0;hist.shift();dropped++;}if(dropped&&!histTrim.told){histTrim.told=1;toast('圖很大，為了不讓瀏覽器當掉，只保留最近 '+hist.length+' 步可以復原');}}
@@ -514,10 +514,10 @@ function addLayer(l,i){if(!l.name)l.name=({image:'圖片',text:'文字',shape:'�
 /* 新圖層放在「選取的圖層」正上方、同一個群組裡（跟專業軟體一樣）；選的是群組就放在整個群組上面 */
 function addAbove(l){const b=sel();if(!b)return addLayer(l);if(b.type==='group'){l.parent=b.parent||null;return addLayer(l,Math.max(...blockOf(b).map(idxOf))+1);}l.parent=b.parent||null;return addLayer(l,idxOf(b)+1);}
 /* v56：放進來的照片保留原本解析度（以前一律縮到 4096，A7III 6000 像素的照片會變糊）；畫布小的時候最多留到 4096 或畫布兩倍，省記憶體 */
-function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const first=!S.layers.length&&!S.doc.user,cap=first?16000:Math.min(16000,Math.max(4096,2*Math.max(S.doc.w,S.doc.h),...(outK()>1?dimOf():[]))),k=Math.min(1,cap/Math.max(w,h),Math.sqrt(1.6e8/(w*h)));const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);if(srcFile&&cv.width===w&&cv.height===h&&/^image\/(jpeg|png)$/.test(srcFile.type))blobCache.set(cv,srcFile);/* 沒改過的照片存檔時直接存原檔 */
+function addImage(img,name){let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;const first=!S.layers.length&&!S.doc.user,cap=first?16000:Math.min(16000,Math.max(4096,2*Math.max(S.doc.w,S.doc.h),...(outK()>1?dimOf():[]))),k=Math.min(1,cap/Math.max(w,h),Math.sqrt((window.rabyMob?rabyMob.photo:1.6e8)/(w*h)));if(window.rabyMob&&w*h>rabyMob.photo*1.01)setTimeout(()=>toast('照片很大，手機上先縮成 '+Math.round(w*k)+'×'+Math.round(h*k)+'，要原尺寸請用電腦修'),60);const cv=mk(w*k,h*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);if(srcFile&&cv.width===w&&cv.height===h&&/^image\/(jpeg|png)$/.test(srcFile.type))blobCache.set(cv,srcFile);/* 沒改過的照片存檔時直接存原檔 */
   const ph=sel();if(ph&&ph.ph){const sc=Math.max(ph.w/cv.width,ph.h/cv.height),pl=newLayer('image',{bmp:cv,w:cv.width*sc,h:cv.height*sc,x:ph.x,y:ph.y,name:name||'',clip:true});addLayer(pl,idxOf(ph)+1);setTool('move');commit();buildProps();toast('照片已放進框裡，拖曳可以調整位置');return;}
   /* v59：空白文件放第一張照片＝畫布直接變成照片大小（像打開照片來修），不會縮小留白邊 */
-  if(first){delete S.doc.ppi;delete S.doc.outPpi;delete S.doc.oz;/* 8192 以內照原尺寸；更大的自動用輕的畫布，照片本身還是原檔像素 */Object.assign(S.doc,Math.max(cv.width,cv.height)>8192?lightDoc(cv.width,cv.height):{w:cv.width,h:cv.height});fit();const t=lightMsg()||`畫布已改成照片大小 ${S.doc.w}×${S.doc.h}`;setTimeout(()=>toast(t),50);}
+  if(first){delete S.doc.ppi;delete S.doc.outPpi;delete S.doc.oz;/* 8192 以內照原尺寸；更大的自動用輕的畫布，照片本身還是原檔像素 */Object.assign(S.doc,Math.max(cv.width,cv.height)>(window.rabyMob?BIGL:8192)?lightDoc(cv.width,cv.height):{w:cv.width,h:cv.height});fit();const t=lightMsg()||`畫布已改成照片大小 ${S.doc.w}×${S.doc.h}`;setTimeout(()=>toast(t),50);}
   const s=Math.min(1,S.doc.w/cv.width,S.doc.h/cv.height);const nl=newLayer('image',{bmp:cv,w:cv.width*s,h:cv.height*s,name:name||''});if(first&&outK()>1){/* 對齊左上角，匯出才會跟原檔一個像素對一個像素 */const u=1/outK();nl.w=cv.width*u;nl.h=cv.height*u;nl.x=nl.w/2;nl.y=nl.h/2;}addAbove(nl);setTool('move');commit();buildProps();}
 async function decodeFile(f){
   try{return await createImageBitmap(f,{imageOrientation:'from-image'});}catch(e){}
@@ -995,7 +995,7 @@ function saveProject(){download(new Blob([serialize()],{type:'application/json'}
 function outK(){const d=S.doc,k=d.outPpi&&d.ppi?d.outPpi/d.ppi:1;return k>1.005?k:1;}
 /* S.doc.oz＝使用者要的準確像素（倍率除不盡時用），畫布尺寸一變就不算數 */
 function dimOf(){const k=outK(),z=S.doc.oz;if(k>1&&z&&z.sw===S.doc.w&&z.sh===S.doc.h)return[z.w,z.h];return[Math.round(S.doc.w*k),Math.round(S.doc.h*k)];}
-const BIGL=5000;
+const BIGL=window.rabyMob?4100:5000;
 /* 原尺寸 w×h 要用多大的畫布來做：長邊 5000 以下照原尺寸；以上縮到 4000（超大的取四分之一，最多 8000）*/
 function workOf(w,h){const L=Math.max(w,h);return L<=BIGL?1:Math.min(8000,Math.max(4000,L/4))/L;}
 function lightDoc(w,h,ppi){const k=workOf(w,h),o=Math.max(1,ppi||300);if(k===1)return{w,h};const sw=Math.ceil(w*k-1e-6),sh=Math.ceil(h*k-1e-6);return{w:sw,h:sh,ppi:o*k,outPpi:o,oz:{w,h,sw,sh}};}
@@ -1003,7 +1003,7 @@ function lightDoc(w,h,ppi){const k=workOf(w,h),o=Math.max(1,ppi||300);if(k===1)r
 function outWH(K){const[w,h]=dimOf(),k=K/outK();return[Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k))];}
 const lightMsg=()=>{const[w,h]=dimOf();return outK()>1?'大圖會自動用輕的畫面讓你操作，匯出時是原尺寸 '+w+'×'+h:'';};
 /* 照原尺寸 × k 畫一張。太大（單邊 16000、1.6 億像素）回傳 null，請改用 PDF */
-function outCanvas(k,white){const K=outK()*k,[W,H]=outWH(K);if(W>16000||H>16000||W*H>1.6e8)return null;return psPrint.tile(K,0,0,W,H,white);}
+function outCanvas(k,white){const K=outK()*k,[W,H]=outWH(K);if(W>16000||H>16000||W*H>(window.rabyMob?rabyMob.out:1.6e8))return null;return psPrint.tile(K,0,0,W,H,white);}
 async function exportOut(o){o=o||{};const type=o.type||'image/png',k=o.scale||1,cv=outCanvas(k,type==='image/jpeg');if(!cv)return null;let b=await new Promise(r=>cv.toBlob(r,type,o.quality||.92));const w=cv.width,h=cv.height;cv.width=cv.height=1;cache.clear();dirty();if(!b)return null;if(type==='image/jpeg'&&S.doc.outPpi)b=await psSetJpgDpi(b,Math.round(S.doc.outPpi*k));return{blob:b,w,h};}
 function exportImage(){if(outK()>1&&!$('#eFmt').value.startsWith('pdf')){const fmt=$('#eFmt').value,k=parseFloat($('#eScale').value),nm=$('#eName').value||'raby-ps',q=$('#eQ').value/100;$('#dExp').close();toast('正在用原尺寸輸出…');
     return void setTimeout(async()=>{try{const r=await exportOut({type:fmt,scale:k,quality:q});if(r){download(r.blob,nm+'.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'})[fmt]);toast('已匯出 '+r.w+'×'+r.h);return;}
@@ -2025,7 +2025,7 @@ reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色�
    commit 時把選取圖層的小圖丟掉（有些修圖動作會直接改原本的畫布）。 */
 /* v429：以「畫布」記住小圖，復原／重做回到舊畫布時小圖還在，不用重縮；只改一塊的（畫布上有 __chg 記號）從上一張的小圖抄過來、只重縮那一塊。
    小圖總量超過 MIP_MAX 就丟掉 3 秒以上沒用到的（從最久的開始）。 */
-let MIP=new WeakMap(),MIPL=[],MIPB=0;const MIP_MAX=(navigator.deviceMemory||8)<=4?150e6:400e6;
+let MIP=new WeakMap(),MIPL=[],MIPB=0;const MIP_MAX=window.rabyMob?90e6:(navigator.deviceMemory||8)<=4?150e6:400e6;
 /* v440：lv[k]＝縮成 1/2^k 的圖。上一張（__chg.base）有同一級的就抄過來，只把改到的那塊從原圖一路縮下來補上，不用先做出 1/2 那張大的 */
 function mipLevel(e,cv,k){if(e.lv[k])return e.lv[k];const f=1<<k;let nw=cv.width,nh=cv.height;for(let i=0;i<k;i++){nw=Math.floor(nw/2);nh=Math.max(1,Math.floor(nh/2));}
   const ch=cv.__chg,be=ch&&ch.base!==cv&&MIP.get(ch.base),bl=be&&be.lv[k];let t=null;
@@ -5832,7 +5832,7 @@ function psOptBar(C,opt,USE){
    2. 備用畫布 spare：用筆刷類工具時，存檔後在空檔先把這一層一條一條複製好，下一筆按下去直接拿來用（cloneCv 會自己看），以前每一筆開頭要停下來複製整張。
    3. 畫布上的 __chg（改了哪一塊）用完就清，不然會一直抓住上一張不放。 */
 (()=>{
-  const LOW=(navigator.deviceMemory||8)<=4,KEEP=LOW?2.5e8:7e8,T=512,PAINT=new Set(['brush','eraser','clone','heal','spot','focus','smudge','dodge','hbr','bger']),NO=new WeakMap();
+  const LOW=(navigator.deviceMemory||8)<=4,KEEP=window.rabyMob?1.2e8:LOW?2.5e8:7e8,T=512,PAINT=new Set(['brush','eraser','clone','heal','spot','focus','smudge','dodge','hbr','bger']),NO=new WeakMap();
   const VER=new WeakMap(),verOf=cv=>{let v=VER.get(cv);if(!v)VER.set(cv,v={cv,link:null});return v;};let act=0;
   for(const t of['pointerdown','pointermove','pointerup','wheel','keydown'])addEventListener(t,e=>{if(t!=='pointermove'||e.buttons)act=performance.now();},{capture:true,passive:true});
   const busy=()=>drag||ptrDown||performance.now()-act<220;
