@@ -870,7 +870,7 @@ view.addEventListener('pointerdown',e=>{
   if(S.pickSel){const kind=S.pickSel;S.pickSel=null;view.style.cursor='';try{selByColor(p.x,p.y,{contiguous:kind==='wand',mode:e.shiftKey?'add':e.altKey?'sub':'new'});}catch(er){toast(er.message);}return;}
   if(t==='move'){const l=sel(),r=view.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
     if(boxy(l)&&!l.locked){const q0=rot({x:p.x-l.x,y:p.y-l.y},-l.rot),tiny=Math.min(l.w,l.h)*S.zoom<44&&Math.abs(q0.x)<l.w/2-3/S.zoom&&Math.abs(q0.y)<l.h/2-3/S.zoom;/* 小東西：點在裡面就是移動，不會誤抓到控制點 */
-      const h=tiny?null:handlePts(l).find(h=>Math.hypot(h.x-mx,h.y-my)<10);if(h){drag={mode:h.rot?'rotate':'resize',h,l0:cp(l),a0:Math.atan2(p.y-l.y,p.x-l.x),moved:false};return;}}
+      const inn=Math.abs(q0.x)<l.w/2&&Math.abs(q0.y)<l.h/2,near=window.rabyTch?(inn?clamp(Math.min(l.w,l.h)*S.zoom/4,10,24):24):10,hs=tiny?[]:handlePts(l).map(h=>[Math.hypot(h.x-mx,h.y-my),h]).filter(q=>q[0]<near).sort((a,b)=>a[0]-b[0]),h=hs[0]&&hs[0][1];/* 手指比較粗：控制點抓得到的範圍放大 */if(h){drag={mode:h.rot?'rotate':'resize',h,l0:cp(l),a0:Math.atan2(p.y-l.y,p.x-l.x),moved:false};return;}}
     if(boxy(l)&&!l.locked&&cornerRot(l,mx,my,p)){drag={mode:'rotate',h:{rot:1},l0:cp(l),a0:Math.atan2(p.y-l.y,p.x-l.x),moved:false};return;}
     if(l&&l.type==='group'&&!l.locked){const b=groupBox(l),hit=hitLayer(p);if((b&&p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)||(hit&&isAncestor(l,hit))){drag={mode:'gmove',p0:p,g:l,last:{x:0,y:0},moved:false};return;}}
     const hit=hitLayer(p);if(hit){if(e.shiftKey){if(!selIds().includes(hit.id))toggleMulti(hit.id);}else if(!(selIds().includes(hit.id)&&selIds().length>1))select(hit.id);else if(S.sel!==hit.id){S.multi=selIds().filter(x=>x!==hit.id);S.sel=hit.id;}
@@ -3510,7 +3510,7 @@ var drawCrop;
   const optHide=on=>{const o=$('#opt');if(!o)return;for(const ch of o.children){if(ch.id==='cropBar')continue;if(on&&!ch.dataset.cropHid){ch.dataset.cropHid='1';ch.dataset.prevD=ch.style.display;ch.style.display='none';}else if(!on&&ch.dataset.cropHid){ch.style.display=ch.dataset.prevD||'';delete ch.dataset.cropHid;delete ch.dataset.prevD;}}};
   const _st=setTool;setTool=function(t){if(t!=='crop')optHide(false);_st.apply(this,arguments);if(t==='crop'&&!S.crop&&S.layers.length)initCrop();if(t==='crop'){optHide(true);if($('#cropBar'))$('#cropBar').style.display=S.crop?'':'none';}};
   // 拖曳
-  view.addEventListener('pointerdown',e=>{if(S.tool!=='crop'||!S.crop||e.button!==0)return;const C0={...S.crop},p0=toDoc(e),L0=local(C0,p0),tol=10/S.zoom;
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='crop'||!S.crop||e.button!==0)return;const C0={...S.crop},p0=toDoc(e),L0=local(C0,p0),tol=(window.rabyTch?clamp(Math.min(C0.w,C0.h)*S.zoom/4,10,30):10)/S.zoom;
     let mode=null,hu=0,hv=0;for(const[u,v]of HS){if(Math.abs(L0.x-u*C0.w/2)<tol&&Math.abs(L0.y-v*C0.h/2)<tol){mode='size';hu=u;hv=v;break;}}
     if(!mode)mode=(Math.abs(L0.x)<=C0.w/2&&Math.abs(L0.y)<=C0.h/2)?'move':'rot';
     e.preventDefault();e.stopImmediatePropagation();view.setPointerCapture&&view.setPointerCapture(e.pointerId);const a0=Math.atan2(p0.y-(C0.y+C0.h/2),p0.x-(C0.x+C0.w/2));
