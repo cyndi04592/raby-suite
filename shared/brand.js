@@ -50,7 +50,7 @@
     async list(){return(await T.books()).sort((a,b)=>b.ts-a.ts).flatMap(b=>b.sheets.map(s=>({id:b.book+'/'+s.sheet,book:b.book,sheet:s.sheet,rows:s.rows.length,cols:(s.rows[0]||[]).length,ts:b.ts})));},
     async csv(id){for(const b of await T.books())for(const s of b.sheets)if(b.book+'/'+s.sheet===id)return csv(s.rows);throw new Error('找不到「'+id+'」這張表，請先在「試算表」工具打開它');}};
   /* 貼資料的框（四個工具）旁邊加一顆按鈕 */
-  const BOX='#dsCsv,.dmCsv,#tfCsv,.fdCsv',link=new Map();
+  const BOX='#dsCsv,.dmCsv,#tfCsv,.fdCsv,.mmCsv',link=new Map();
   async function fill(ta,id){ta.value=await T.csv(id);ta.dispatchEvent(new Event('input',{bubbles:true}));ta.dispatchEvent(new Event('change',{bubbles:true}));}
   function hook(ta){if(ta._rb)return;ta._rb=1;const k='raby-link-'+(ta.id||ta.className.split(' ')[0]),row=el('div','rbPick'),b=el('button','','從試算表選…'),m=el('span');b.type='button';row.append(b,m);ta.before(row);const show=id=>{m.textContent=id?'跟「'+id.replace('/','」的「')+'」連著，試算表改了這裡會跟著換':'';if(id){localStorage.setItem(k,id);link.set(ta,id);}else{localStorage.removeItem(k);link.delete(ta);}};
     b.onclick=async()=>{const L=await T.list().catch(()=>[]);if(!L.length){if(await rabyConfirm('還沒有表格。先在「試算表」打開或做一張表，回來就選得到。',{ok:'打開試算表',title:'從試算表選'}))window.open('excel.html','_blank');return;}const v=await rabyChoose('用哪一張表？',L.slice(0,14).map(x=>[x.id,x.book+(x.sheet==='工作表1'?'':'／'+x.sheet),x.rows+' 列 × '+x.cols+' 欄']));if(v){try{await fill(ta,v);show(v);}catch(e){say(e.message);}}};
