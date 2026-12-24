@@ -744,3 +744,11 @@
   - 存檔 `#phDone`：安卓主要按鈕是「存到手機」（下載，相簿看得到），iPhone 是分享（選「儲存影像」）。輸出影片時螢幕不會關（wakeLock）；iPhone 靜音鍵開著也有聲音（audioSession）。
   - `sw.js`：帶 ?v= 的程式檔存在手機，網頁先問網路。所以**每次改版一定要改 ?v=**，不然手機會一直用舊的；nav.js 載入的共用檔現在也會帶 ?v=。首頁手機版有「加到主畫面」。
   - 測試 handoff/tests-v454：pf.mjs 目錄 照片（速度）、t1.mjs（返回、存檔、離線）；`window.RABY_MOB='ios17'|'ios'|'android'` 可以模擬。
+- v455 文件（word.html）、試算表（excel.html）獨立工具，品牌設定和表格全部工具共用：
+  - 兩頁跟 `pdf.html` 是同一份內容，只差標題、圖示、`--acc` 顏色、最前面的 `window.RABY_OFF='w'|'x'` 和多載入 `shared/office-tpl.js`。**改 pdf.html 時要重新產生**：handoff/tests-v454/pages.py。程式全部在 pdf.js 的 v439 區塊，獨立時 `SO`＝'w'／'x'：PDF 那一整套藏起來（css 看 `body.offSolo`，沒打開檔案時 `offNone`），開始畫面 `home()`，加檔案走 `soloAdd()`（PDF 拖進來會轉成 Word／Excel），「送到 PDF 編輯」用 rabyHandoff。
+  - 自動存檔各存各的（raby-auto 的 word、excel），打開時自動接回所有檔案，列在「上次的檔案」。
+  - 範本在 `shared/office-tpl.js` 的 `OF_TPL`，會用品牌設定的公司名稱和主色；文件用 `ctl.addText/addTable`，試算表用指令。
+  - `shared/brand.js`（nav.js 自動載入，首頁也有）：`rabyBrand`（localStorage raby-brand：name、main、fonts、logo；色票還是 raby-swatches），`openUI()` 在「全部工具」選單和首頁左邊，`place()` 把 Logo 放進目前的作品，可存成檔案給同事。新工具的字型清單要叫 FONTS 或 AE_FONTS（[名稱, css]）才會自動加進品牌字型。
+  - `rabyTables`（IndexedDB raby-shared）：試算表每次改完 1.5 秒把每張表（顯示的文字）放進去；修圖資料組、向量資料合併、動態範本、PDF 表單貼資料的框上面多「從試算表選…」，選了就連著，試算表改了那邊跟著換（BroadcastChannel）。新的貼 CSV 的框把選擇器加進 `BOX`。
+  - 指令 `office.template`、`brand.get/set/placeLogo`、`tables.list/csv`。手機沿用 PDF 的手機版面（各共用檔看 RABY_OFF）。
+  - 測試 handoff/tests-v454：of.mjs word|excel|brand|phone。

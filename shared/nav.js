@@ -20,10 +20,10 @@
   addEventListener('blur',()=>held.clear());
 })();
 /* 共用選色面板（可打色碼、品牌色票）：所有載入 nav.js 的工具都會帶上 */
-(function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','touch.js']){const c=document.createElement('script');const u=new URL(f,s.src);u.search=new URL(s.src).search;c.src=u.href;document.head.append(c);}})();
+(function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','touch.js','brand.js']){const c=document.createElement('script');const u=new URL(f,s.src);u.search=new URL(s.src).search;c.src=u.href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
 (function(){
-  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','','PDF 編輯']];
+  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','','PDF 編輯'],['word.html','Word','文件'],['excel.html','Excel','試算表']];
   window.RABY_APPS=APPS;
   const b=document.querySelector('.brand');if(!b)return;
   let here=location.pathname.split('/').pop()||'index.html';if(!here.includes('.'))here+='.html';
@@ -35,7 +35,7 @@
   const row=(href,tag,name)=>{const a=document.createElement('a');a.href=href;const on=href===here;a.style.cssText='display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:7px;text-decoration:none;color:#e6e7ea;white-space:nowrap'+(on?';background:#ffffff14':'');
     const i=document.createElement(href[0]==='#'?'span':'img');if(i.src!=null){i.src='shared/icons/'+(href==='index.html'?'suite':href.replace('.html',''))+'.svg?v=428';i.alt='';}i.style.cssText='width:22px;height:22px;flex:none';
     const n=document.createElement('span');n.textContent=name;a.append(i,n);if(tag&&tag!==name){const t=document.createElement('small');t.textContent=tag;t.style.cssText='margin-left:auto;padding-left:18px;color:#7d7d88';a.append(t);}a.onmouseenter=()=>a.style.background='#ffffff14';a.onmouseleave=()=>a.style.background=on?'#ffffff14':'';return a;};
-  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#ffffff14;margin:6px 4px';const bk=row('#backup','','備份與搬家');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};menu.append(hr,row('index.html','','首頁'),bk);document.body.append(menu);/* 放在 body 最外層、固定位置：不會被工具列、面板蓋住 */
+  APPS.forEach(a=>menu.append(row(...a)));const hr=document.createElement('div');hr.style.cssText='height:1px;background:#ffffff14;margin:6px 4px';const bk=row('#backup','','備份與搬家');bk.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBackup)window.rabyBackup.openUI();};const br=row('#brand','','品牌設定');br.onclick=e=>{e.preventDefault();menu.style.display='none';if(window.rabyBrand)rabyBrand.openUI();};menu.append(hr,row('index.html','','首頁'),br,bk);document.body.append(menu);/* 放在 body 最外層、固定位置：不會被工具列、面板蓋住 */
   btn.onclick=e=>{e.stopPropagation();if(window.__sendMenu)window.__sendMenu.style.display='none';if(menu.style.display!=='none'){menu.style.display='none';return;}const r=btn.getBoundingClientRect();menu.style.left=Math.max(6,r.left-40)+'px';menu.style.top=(r.bottom+6)+'px';menu.style.display='block';};
   document.addEventListener('click',()=>{menu.style.display='none';});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){menu.style.display='none';if(window.__sendMenu)window.__sendMenu.style.display='none';}});
@@ -45,14 +45,14 @@
   const take=async()=>{const d=await idb();return new Promise(res=>{const t=d.transaction('box','readwrite'),st=t.objectStore('box'),g=st.get('item');g.onsuccess=()=>{const v=g.result;if(v&&v.target===here&&Date.now()-v.ts<600000){st.delete('item');res(v);}else res(null);};g.onerror=()=>res(null);});};
   /* v411：直接把檔案（加上說明 meta）送到另一個工具的新分頁，給「在 AI 中編輯」這種來回編輯用 */
   window.rabyHandoff={send:async(href,blob,name,meta)=>{const w=window.open('about:blank','_blank');try{await put({target:href,blob:await blob,name,meta:meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;return true;}catch(e){if(w)w.close();throw e;}}};
-  const ACCEPT={'ps.html':['image'],'lr.html':['image'],'ai.html':['image'],'ae.html':['image'],'pr.html':['image','video','audio'],'pdf.html':['image','pdf']};
+  const ACCEPT={'ps.html':['image'],'lr.html':['image'],'ai.html':['image'],'ae.html':['image'],'pr.html':['image','video','audio'],'pdf.html':['image','pdf','office'],'word.html':['image'],'excel.html':[]};const OFF=t=>/officedocument/.test(t);
   const say=m=>{if(typeof window.toast==='function')window.toast(m);};
   window.addEventListener('load',async()=>{
     if(typeof window.RABY_EXPORT==='function'){
       const sb=document.createElement('button');sb.id='sendBtn';sb.textContent='送到 ▾';sb.title='把目前的成品直接送到另一個工具繼續做';sb.style.cssText='margin-left:6px;padding:3px 8px;white-space:nowrap';wrap.append(sb);
       const sm=document.createElement('div');sm.id='sendMenu';sm.style.cssText=menu.style.cssText+';left:auto;right:0';window.__sendMenu=sm;
-      APPS.filter(a=>a[0]!==here).forEach(([href,tag,name])=>{const a=row(href,tag,name);a.onclick=async e=>{e.preventDefault();sm.style.display='none';const w=window.open('about:blank','_blank');
-          try{const r=await window.RABY_EXPORT(href);if(!r||!r.blob){if(w)w.close();return;}const kind=r.blob.type==='application/pdf'?'pdf':r.blob.type.split('/')[0];
+      APPS.filter(a=>a[0]!==here&&ACCEPT[a[0]].length).forEach(([href,tag,name])=>{const a=row(href,tag,name);a.onclick=async e=>{e.preventDefault();sm.style.display='none';const w=window.open('about:blank','_blank');
+          try{const r=await window.RABY_EXPORT(href);if(!r||!r.blob){if(w)w.close();return;}const kind=r.blob.type==='application/pdf'?'pdf':OFF(r.blob.type)?'office':r.blob.type.split('/')[0];
             if(!ACCEPT[href].includes(kind)){if(w)w.close();return say('「'+name+'」收不了這種檔案');}
             await put({target:href,blob:r.blob,name:r.name,meta:r.meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;}
           catch(err){if(w)w.close();say('沒有送成功：'+err.message);}};sm.append(a);});

@@ -53,3 +53,20 @@ body.offOn #top .mPdf,body:not(.offX) #top .mXls,body:not(.offW) #top .mDoc,body
 .gsDlg{width:min(520px,94vw)}.gsDlg ol{padding-left:20px;line-height:1.75;font-size:13px;margin:8px 0}.gsDlg code{user-select:all;background:var(--field);padding:2px 6px;border-radius:5px;font-size:12px;word-break:break-all}.gsDlg input{width:100%;user-select:text}.gsDlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 @media (max-width:600px){.dcSc{padding:10px 8px 60px}.shFx .shNm{width:64px}}
 @media print{#offTabs{display:none}}
+/* v455 獨立的文件、試算表工具：一開始的畫面 */
+#offHome{display:none;overflow:auto}body.offSolo.offNone #offHome{display:block}
+body.offSolo #main,body.offSolo #side,body.offSolo #edTools,body.offSolo #phTabs,body.offSolo #phQ,body.offSolo #autoResume{display:none!important}
+body.offSolo.offNone #offSave,body.offSolo.offNone #offPdf,body.offSolo:not(.hasOff) #offTabs,body.offSolo #top :is(#bUndo,#bRedo,#bExport,.mPdf){display:none!important}
+#offHome .box{max-width:860px;margin:0 auto;padding:54px 24px 80px}#offHome h2{font-size:26px;margin:0 0 22px;font-weight:600}#offHome h3{font-size:14px;font-weight:500;color:var(--mut);margin:34px 0 10px}
+#offHome .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:16px}
+#offHome .c{display:flex;flex-direction:column;gap:10px;align-items:center;background:none;border:0;box-shadow:none;padding:0;height:auto;font-size:13.5px;color:var(--tx)}
+#offHome .c i{display:grid;place-items:center;width:100%;aspect-ratio:90/116;background:#fff;border-radius:10px;overflow:hidden;transition:transform .15s,box-shadow .15s}#offHome .c:hover i{transform:translateY(-2px);box-shadow:0 0 0 2px var(--acc)}#offHome .c svg{width:100%;height:100%}
+#offHome .new b{font-style:normal;font-size:40px;font-weight:300;color:var(--acc)}
+#offHome .acts{display:flex;gap:10px;margin-top:28px;flex-wrap:wrap}#offHome .acts button{height:38px;padding:0 18px;font-size:14px}
+#offHome .last{display:grid;gap:6px}#offHome .last button{display:flex;justify-content:space-between;align-items:center;gap:12px;height:44px;padding:0 14px;text-align:left}#offHome .last b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#offHome .last small{color:var(--mut)}
+#offHome .hint{margin-top:30px;color:var(--mut);font-size:13px;line-height:1.7}
+@media (min-width:821px){body.offSolo #app{grid-template-rows:auto 1fr}body.offSolo.hasOff #app{grid-template-rows:auto auto 1fr}body.offSolo:not(.hasOff) #offHost{grid-row:2}}
+@media (max-width:820px){#offHome .box{padding:26px 16px 60px}#offHome h2{font-size:22px;margin-bottom:16px}#offHome .cards{grid-template-columns:repeat(3,1fr);gap:12px}#offHome .acts button{height:46px;flex:1}}
+body.offSolo #bAdd{display:none!important}
+/* 手機：工具列排一排，用手指左右滑，格子和紙才看得多 */
+body.ph .shBar{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none}body.ph .shBar>*{flex:none}body.ph .shBar .grow{display:none}

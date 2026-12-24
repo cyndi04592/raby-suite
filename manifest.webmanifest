@@ -28,6 +28,25 @@
      ".pdf"
     ]
    }
+  },
+  {
+   "action": "./word.html",
+   "accept": {
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
+     ".docx"
+    ]
+   }
+  },
+  {
+   "action": "./excel.html",
+   "accept": {
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
+     ".xlsx"
+    ],
+    "text/csv": [
+     ".csv"
+    ]
+   }
   }
  ],
  "shortcuts": [

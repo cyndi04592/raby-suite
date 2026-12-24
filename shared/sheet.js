@@ -322,5 +322,5 @@ function create(host,wb,O){
     save:()=>{if(ed)commitEd();return Z.save(wb);},hist:()=>({list:[...und.map(u=>u.label)],cur:und.length}),
     destroy(){dead=true;ro.disconnect();sug.remove();tipSz.remove();closeM();document.removeEventListener('pointerdown',dOut,true);cancelAnimationFrame(raf);host.textContent='';}};
   return T;}
-window.rabySheet={create,FN,NFS};
+window.rabySheet={create,FN,NFS,FONTS};
 })();
