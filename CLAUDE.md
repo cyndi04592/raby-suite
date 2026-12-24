@@ -764,3 +764,10 @@
   - Ctrl+P＝真的列印（`printIt`，藏起來的 iframe），手機改存 PDF。轉 PDF 會排內容控制項（Word 自己的目錄以前會不見）、資料橫條、重複標題列、頁首頁尾 &P &N。
   - 指令 `sheet.summary/dedup/split/note/print`、`doc.toc`、`doc.merge`。測試 handoff/tests-v457：b1.mjs（試算表）、c1.mjs（文件）、d1.mjs（手機、選單）、wk.mjs（Safari 核心）。
   - 還沒有：註腳編輯、追蹤修訂的接受拒絕、檔案密碼、.doc／.xls 舊格式、Google 文件直接打開。
+- v458 用真的 Word、Excel（Office 16，RA 的 Windows 電腦）打開檢查後修的：
+  - 行高：Word 對中文字型的單行間距比網頁高（微軟正黑體 1.725 倍字級、新細明體和標楷體 1.305），倍數在 pdf.js 的 `rabyLineK(font,cjk)`，畫面、轉 PDF、目錄頁碼共用。空白文件預設改成單行間距（240）。
+  - 空白文件多了 `word/settings.xml`（compatibilityMode 15），不然 Word 會用「相容模式」打開，表格也會往左凸出去。`addTable` 的線色要記在 `dataset.bc`，存檔才會寫進去。
+  - Word「自訂目錄」做的目錄沒有外框（sdt），`toc()` 會把整組換掉，不會變成兩份。
+  - 試算表：`sheet.set` 填的日期、金額、0 開頭的電話會自動拉寬欄位（`t.autoW`）；圖表座標數字不可以用 `#,##0.##`（Excel 會多一個點），圖表字型寫明微軟正黑體；範本預設縮成一頁寬。
+  - 圖示 word.svg、excel.svg 自己畫（藍色 W 的紙、綠色 X 的表格），不是微軟的原圖。
+  - 還沒處理：Word 檔案有「文件格線」（docGrid）時，Word 會把行高湊成格線的倍數，我們沒有照做，那種檔的頁數可能不一樣；在文件裡只改幾個字的字型，畫面行高還是照段落的字型。
