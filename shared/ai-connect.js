@@ -40,4 +40,24 @@ async function callLLM(system,user,max=4096){if(!aiReady())throw aiNeed();return
 async function callLLMImg(system,text,dataUrl,max=4096){const c=aiCfg(),m=/^data:([^;]+);base64,(.*)$/.exec(dataUrl||'');if(!m)throw new Error('圖片格式不對');
   const content=(c.provider||'anthropic')==='anthropic'?[{type:'image',source:{type:'base64',media_type:m[1],data:m[2]}},{type:'text',text}]:[{type:'text',text},{type:'image_url',image_url:{url:dataUrl}}];
   return callLLM(system,content,max);}
+/* 一邊想一邊回傳（v461，AI 當面動手做用）：每收到一段字就叫 onText(到目前為止的全文)。服務不支援分段回傳時，等整份回來再叫一次。
+   system 裡固定的指令說明會請 Claude 記住（cache），同一件事問第二次比較便宜。img 是 data:image/jpeg;base64,…，可以不給 */
+async function aiStream(system,text,img,onText,signal){if(!aiReady())throw aiNeed();const c=aiCfg(),p=c.provider||'anthropic',ant=p==='anthropic',m=img&&/^data:([^;]+);base64,(.*)$/.exec(img);let url,h={'content-type':'application/json'},body;
+  if(ant){url='https://api.anthropic.com/v1/messages';h['x-api-key']=c.key;h['anthropic-version']='2023-06-01';h['anthropic-dangerous-direct-browser-access']='true';
+    body={model:c.model||AI_MODEL.anthropic,max_tokens:16000,stream:true,system:[{type:'text',text:system,cache_control:{type:'ephemeral'}}],messages:[{role:'user',content:[...(m?[{type:'image',source:{type:'base64',media_type:m[1],data:m[2]}}]:[]),{type:'text',text}]}]};if(!c.model)body.output_config={effort:'medium'};}
+  else{url=(p==='gemini'?GEMINI_URL:c.base||OPENAI_URL).replace(/\/+$/,'')+'/chat/completions';if(c.key)h.authorization='Bearer '+c.key;
+    body={model:c.model||(p==='gemini'?AI_MODEL.gemini:AI_MODEL.openai),stream:true,messages:[{role:'system',content:system},{role:'user',content:m?[{type:'text',text},{type:'image_url',image_url:{url:img}}]:text}]};}
+  const net=()=>{const e=new Error('連不到 AI 服務，看一下網路，或是被公司網路、擋廣告的外掛擋住了');e.ai='net';return e;};let res;
+  try{res=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),signal});}catch(x){if(x.name==='AbortError')throw x;throw net();}
+  if(!res.ok){const t=await res.text();let j=null;try{j=JSON.parse(t);}catch(x){}throw aiErr(res.status,j,j?'':t.slice(0,160));}
+  let out='',raw='',buf='',stop='',sse=false,fin=false;const one=line=>{if(!line.startsWith('data:'))return;sse=true;const d=line.slice(5).trim();if(d==='[DONE]')fin=true;if(!d||d==='[DONE]')return;let j;try{j=JSON.parse(d);}catch(x){return;}
+    if(j.type==='error'||j.error)throw aiErr(/overloaded/.test(JSON.stringify(j.error||''))?529:0,j,'');
+    if(ant){if(j.type==='content_block_delta'&&j.delta&&j.delta.type==='text_delta')out+=j.delta.text;else if(j.type==='message_delta'&&j.delta)stop=j.delta.stop_reason||stop;}
+    else{const q=j.choices&&j.choices[0];if(q){if(q.delta&&typeof q.delta.content==='string')out+=q.delta.content;if(q.finish_reason)stop=q.finish_reason;}}};
+  const rd=res.body.getReader(),dec=new TextDecoder();
+  try{for(;;){const{done,value}=await rd.read();const s=done?dec.decode():dec.decode(value,{stream:true});if(!sse)raw+=s;buf+=s;const L=buf.split(/\r?\n/);buf=done?'':L.pop();const n=out.length;for(const l of L)one(l);if(out.length>n)onText(out);if(done)break;}}
+  catch(x){if(x.name==='AbortError'||x.ai)throw x;throw net();}
+  if(!sse){let j=null;try{j=JSON.parse(raw);}catch(x){}if(j){out=ant?(j.content||[]).filter(b=>b.type==='text').map(b=>b.text).join(''):(((j.choices||[])[0]||{}).message||{}).content||'';stop=j.stop_reason||'';if(out)onText(out);}}
+  /* 沒說結束就沒了＝講到一半斷線，不可以當成做完 */if(sse&&!fin&&!stop){const e=new Error('AI 講到一半斷線了');e.ai='net';throw e;}
+  if(stop==='refusal'||stop==='content_filter')throw new Error('AI 不願意做這件事，換個說法試試');return{text:out,cut:stop==='max_tokens'||stop==='length'};}
 async function aiRun(btn,fn){const t=btn.textContent;btn.disabled=true;btn.textContent='AI 處理中…';try{await fn();}catch(e){if(!e.quiet)toast('AI 沒有成功：'+e.message);}finally{btn.disabled=false;btn.textContent=t;}}
