@@ -22,7 +22,7 @@
 - 自動存檔在 `shared/autosave.js` 的 `rabyAuto(key,{save,load})`，存在使用者那台電腦的瀏覽器（IndexedDB `raby-auto`）。PR、LR、AE、PDF 用它；PS、AI 向量是早期各自寫的。新工具一律用它，並在 commit 後呼叫 `auto.touch()`。
 - 手機版面：v440 起統一在 `shared/phone.js`（六個工具都有，看最下面 v440）；各工具 css 裡舊的 `@media (max-width:820px)` 還在，會被它蓋過。上方工具列在手機上不可以用 overflow 捲動（會把下拉選單切掉），用換行。
 - `manifest.webmanifest` 讓套件可以裝成電腦上的程式；裝了以後 PDF 檔點兩下會開 `pdf.html`（`launchQueue`）。圖示在 `shared/icon-*.png`，自己畫的。
-- PS 開 PSD：讀取器在 `shared/psd.js`（`rabyPsd.parse`，只讀不寫），PS 端在 `ps.js` 的 `openPsd()`，指令 `file.openPsd`（參數 file 或 url）。讀得到：圖層、位置、透明度、混合模式、顯示隱藏、剪裁、遮罩、群組（攤平）、8／16 位元、RGB／灰階／CMYK。讀不到的（調整圖層、圖層樣式、可編輯文字、智慧型物件內容、Lab／索引色／32 位元）一定要用 `psdNotes()` 照實告訴使用者，不可假裝讀進來。測試檔產生器和驗證：用 ImageMagick 與 psd-tools 交叉比對。
+- PS 開 PSD：讀取器在 `shared/psd.js`（`rabyPsd.parse`；寫檔看 v460），PS 端在 `ps.js` 的 `openPsd()`，指令 `file.openPsd`（參數 file 或 url）。讀得到：圖層、位置、透明度、混合模式、顯示隱藏、剪裁、遮罩、群組（攤平）、8／16 位元、RGB／灰階／CMYK。讀不到的（調整圖層、圖層樣式、可編輯文字、智慧型物件內容、Lab／索引色／32 位元）一定要用 `psdNotes()` 照實告訴使用者，不可假裝讀進來。測試檔產生器和驗證：用 ImageMagick 與 psd-tools 交叉比對。
 - PS 調整圖層／群組／圖層樣式（v14）：調整圖層是 `type:'adjust'`（`adj:{k,p}`，種類表在 `ps.js` 的 `ADJ`，運算在 `adjustCanvas()`，套用在 `applyAdjust()`，只作用在它下面已經畫好的東西，可用 `amask`（跟畫布同尺寸）限制範圍、可 `clip` 到正下方一層）。群組是 `type:'group'`，成員用 `parent` 指向群組 id，渲染在 `renderList()`（群組透明度／混合模式整組套用，不能巢狀）。圖層樣式在 `FXD`／`styled()`：色彩疊加、漸層疊加、外光暈、內光暈、內陰影、浮雕（陰影、描邊仍是 `sh`、`ol`）。指令：`adjustLayer.add/set/limitToSelection`、`group.make/ungroup`、`layer.blend`、`layer.style`。做不到的要照實講：調整圖層沒有 Adobe 的全部種類；外光暈沒有混合模式（它畫在圖層外面，碰不到下面的圖層）。
 - PS v15：群組整組移動在 `moveGroup()`／`groupBox()`（拖曳 mode `gmove`、方向鍵、指令 `group.move`，調整圖層的 amask 會一起平移）。群組 `iso:true`＝獨立混合（PSD 非穿透群組）。疊加／內光暈／內陰影的 `mode` 是混合模式（`overlay()`）。斜角和浮雕在 `bevelLayers()`：用距離轉換 `edt()` 做高度圖，再算法線打光；style inner/outer/emboss/pillow、tech smooth/hard、dir up/down、亮暗部各自顏色／混合／強度。
 - PSD 調整圖層（v15，只限 RGB 檔）：`shared/psd.js` 的 `readAdj()` 讀 brit+CgEd、levl、curv（含 Crv 額外點）、expA、hue2（含只調某顏色 bands）、blwh、nvrt、post、thrs、SoCo（變圖片圖層）；最外層群組變成真的群組。算法對照 Photoshop：亮度對比新版、曲線（自然三次樣條 `natSpline`）、色相飽和度（`bandW`、`satMix` 實測表取自 psd-tools，MIT）。測試：psd-tools 專案 tests/psd_files/adjustments 裡 Photoshop 存的檔，跟檔案裡 Photoshop 自己的合成圖逐像素比對。
@@ -774,4 +774,12 @@
 - v459 舊版 Excel 也能開（RA 公司常只有 2012 年前後的版本）：
   - .docx／.xlsx 只用 2006 年的標準格式，沒有新版才有的命名空間；新功能要加新格式時，先確認 2010 開得起來。
   - `NEWF`（shared/xlsx.js）是 Excel 2010／2013 沒有的函數，加新函數時要一起補。存檔時有用到就問要不要換成算好的結果：`Z.save(wb,{old:true})`、指令 `office.save` 的 old。檔案打開會重算（fullCalcOnLoad），所以不換的話舊版會直接看到 #NAME?。
-  - 還沒有：PS 存成 PSD（只能讀）、讀寫 .doc／.xls。
+  - 還沒有：讀寫 .doc／.xls。
+- v460 PS 存成 PSD（`shared/psdsave.js` 的 `rabyPsd.write`／`rabyPsd.adj`，畫面端在 ps.js 最後 v460 區塊 `psSavePsd()`；檔案選單、匯出視窗的格式、指令 `file.savePsd`）：
+  - 要讓 2012 年的 CS6 也開得起來：版本 1、8 位元 RGB、只用 RLE 壓縮，圖層資料只寫 CS6 就有的鍵（清單在測試 audit.py 的 OK）。要加新鍵先確認 CS6 有沒有。這裡沒有 CS6 可以測，是對規格檢查＋用 RA 電腦的 Photoshop 27 打開比像素。
+  - 群組（巢狀）、遮罩、剪裁、混合模式、透明度、混合範圍、大部分調整圖層照樣存；文字、形狀、向量、圖層樣式畫成像素。寫不進去的一定要放進 notes 告訴使用者。
+  - 自然飽和度、色彩平衡、相片濾鏡、取代顏色、LUT：我們的算法跟 Photoshop 差很多（前三個實測平均差 18～35），改放一張「到這裡為止的畫面」。以後算法改成跟 Photoshop 一樣，才可以改寫成調整圖層。
+  - 半透明的算法：加深顏色、加亮顏色、差異化要寫 `tsly`＝0，線性加亮的透明度要寫在填滿（`iOpa`），不然 Photoshop 打開顏色不一樣。
+  - 讀 PSD 也一起補：小群組不再攤平、填滿不透明度、混合範圍、線性加亮／線性光源、色版混合器、選取顏色、漸層對應。
+  - 已知：剪裁到下層的圖層如果有設混合模式，我們的畫面不會套用（`renderList` 只用 source-atop），PSD 照設定寫。
+  - 還沒有：在 Photoshop 還能改字的文字圖層、圖層樣式、智慧型物件、路徑、參考線、PSB（超過 30000 像素）、CMYK／16 位元。
