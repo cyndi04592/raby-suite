@@ -836,3 +836,11 @@
   - `shared/compact.js` 收合段落用 `cmpZ`；buildProps 之後才加進段落的東西，要自己跟著標題的 `_open` 收放。
   - 形狀片段的 `c.shp` 是形狀設定，不是銳利化；`clip.color` 的銳利化遇到形狀會說明不行，以前會把形狀弄壞。
   - 限制：追蹤只跟位置，不跟大小和旋轉；變速曲線、去掉空白會拿掉這些動畫；LUT 換檔、曲線形狀不能做動畫。
+- v469 文件：註解（留言、回覆、標成已解決，跟 Word 互通）（`shared/doccmt.js`，由 docnote.js 建立，掛在 `T.note.cm`；測試在 C:\BrandOS\work\suite-full-test：gencm.py 真 Word 產生素材、cm1～cm3.py、cmw.py 用真 Word 讀回）
+  - 內文只有三種看不見的記號 `.at.hidx`：`data-cs` 開始、`data-ce` 結束、`data-cr` 註解本身；內容在 doccmt.js 的 `S`，`json` 跟著 `snap()`／`back()` 復原。標亮用 CSS highlight（raby-cm、raby-cm1），右邊泡泡 `.cmB` 畫在 `.dcOv`，都不改文件內容。
+  - `sync()` 每一步跑：只刪到一頭的補回來（跟 Word 一樣留著）、重複的拿掉、回覆排在原本那則後面（順序反了 Word 會當成另一則）。找記號用 `at()`，很多則時外面包 `quick()`。
+  - doc.js 的 `hop()`：游標旁邊有看不見的記號時，倒退鍵以前會先吃掉記號（書籤也是），現在移過去再刪字。
+  - 面板 `.dcCm` 裡的按鍵不可以交給文件：`rabyOffKey`（pdf.js）和 `key()` 都有擋，新面板有輸入框要一起加。
+  - 存檔：comments.xml、commentsExtended.xml（回覆、已解決），刪掉的連 commentsIds、commentsExtensible 一起清；沒動過就原封不動。`R.add` 的 type 可以給完整網址。
+  - 指令 `doc.comment`（list/add/reply/edit/resolve/reopen/delete/clear）；Ctrl+Alt+M。
+  - 限制：頁首、頁尾、註腳裡不能加；有圖片的註解不能在這裡改字；轉 PDF 不會帶註解；沒有 @ 提到人。
