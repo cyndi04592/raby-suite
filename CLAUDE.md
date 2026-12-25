@@ -1215,3 +1215,7 @@
   - **沒有拿到真的 CR2、NEF**：照格式自己做測試檔，跟 LibRaw 解出來的逐點一樣（差 0）。所以打開時 `odd()` 會跟相機自己的 JPG 比明暗分布和顏色，不像就退回 JPG，不會給錯的顏色。
   - 還是用相機 JPG 的：CR3、Canon 小型 RAW（sRAW／mRAW）、Nikon 高效率壓縮（Z8／Z9 預設）、Fuji、其他廠牌、不認得的型號。
   - 測試 handoff/tests-v545（gen.py 做檔＋LibRaw 對答案，real.py 用真的感光資料包成 CR2／NEF，t.mjs 整條流程）。
+- v546 剪輯：貼文稿變字幕、更多字幕檔（pr.js 最後 `prScript`，說明在檔頭）：
+  - `lines()` 切句（標點優先，太長用瀏覽器內建的斷詞），`align()` 照停頓和字數排時間（動態規劃），不是語音辨識；「跟著播放打點」＝空白鍵一句一句（`tapStart`）。指令 `captions.fromScript`。
+  - `parseSubs()` 讀 SRT、VTT、ASS／SSA、LRC，`readSubs(檔案)` 認 UTF-8、UTF-16、Big5；新的字幕入口用這兩個。`importItems()` 放到字幕軌，`exportSubs('srt'|'vtt'|'txt')`。
+  - 測試 handoff/tests-v546（gen.py 做有標準答案的假語音，每句開頭差 0.06 秒內；沒有用真人錄音試過）。
