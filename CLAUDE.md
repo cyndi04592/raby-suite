@@ -1101,3 +1101,9 @@
   - 轉外框、彎曲、封套這類：一種顏色變成一個物件包成一組，新功能要把文字轉外框時用 `.flatMap(o=>o.type==='text'?aiRich.split(outlineText(o)):[o])`。形狀效果（即時）、立體只有一種顏色。
   - 整段改顏色、字型時，幾個字自己的同一種設定會拿掉；字級是倍數會跟著放大。程式要換整段的填色或字型又想留著的，換完叫 `aiRich.rebase(o)`。
   - 指令 `text.range`（match／start、end…、list、clear）。測試 handoff/tests-v522（t.mjs、v.mjs 直排打字）。
+- v523 動態：影片、聲音、鏡頭也能包進預合成，音量能做動畫（ae.js 的 `aeWalk`／`aeAll`／`aeSrc`／`aeVol`，說明在 v154 前面）：
+  - 要動到影片、聲音元件、或「整個檔案裡有哪些圖層」的程式，一律用 aeWalk／aeAll，不要只看 `C.layers`（那只是目前這一層合成）。裡面的秒數＝外面的秒數－base。找聲音來源圖層用 `aeSrc(id)`（回傳 dt 要加上去）。
+  - 畫預合成時 `AE_CTX` 記住外面幾層；裡面有影片、跟著音樂動、頻譜的不用快取。複製預合成＝裡面也各自一份（`aePcCopy`）；兩份同時播到不同地方時自動另外開一支影片（`fork()`）。
+  - 音量 `l.vol` 可以做關鍵影格（滑桿旁有碼表），預合成也有整組音量、靜音；`layer.audioFade`＝幫忙放好淡入淡出的格子，`precomp.sound`。讀音量一律用 `aeVol(l,那一層的秒數)`。
+  - 限制：預合成本身還不能變速、倒著播、定格。
+  - 測試 handoff/tests-v523（t.mjs、f.mjs；素材 v.mp4＝亮度跟著時間變亮，產生方法：ffmpeg geq lum='20+N*1.2'＋前 3 秒小聲後 3 秒大聲的 440Hz）。
