@@ -1201,3 +1201,7 @@
   - 選取放在區塊裡的 K（'m'＋id、's'＋子片段 id），照點的順序；拖曳走 v533 的位置預覽（`prFeel.multi`＝要放的清單 [{m,in,dur,only}]，放下由 `prFeel.place()` 做、只記一步）。
   - `prSource.only`（''、'v'、'a'）管來源監看的插入、覆蓋、拖曳；`edit.insert/overwrite` 也有 only。
   - 新快捷鍵 Ctrl+Shift+V 貼上插入、D 選播放頭上的片段；圖片預設長度 `media.stillDuration`。測試 handoff/tests-v542。
+- v543 剪輯：全螢幕看片、循環播放、E 剪接點拉到播放頭、Ctrl+←→ 移一格、Ctrl+L 影音分開／接回、接回切開的地方（pr.js 最後 v543 區塊 `prPlus`，說明在檔頭）：
+  - 剪接點＝選取的片段（沒選＝選取的軌道、影片 1）離播放頭最近的一頭；兩段接著時用 `prTrim.roll`，不留空隙。
+  - 全螢幕用 #pv 自己的 requestFullscreen，不支援的（iPhone）用 class pvFull；`fitCv()` 全螢幕時不留白。
+  - 速度整輪重掃過（v542 跟 v454 比：剪輯、向量、修圖、PDF 沒有變慢）。測試 handoff/tests-v543。

@@ -216,7 +216,7 @@ body.showTxt #etools.cmp button{width:auto;min-width:44px;height:40px;padding:0 
   body[data-ws=vertical] #bin{grid-row:2/4;grid-column:1}body[data-ws=vertical] #props{grid-row:4/6;grid-column:1;border-left:0;border-top:1px solid var(--line);border-right:1px solid var(--line)}
   body[data-ws=vertical] #bar{grid-row:2;grid-column:2;border-top:0}body[data-ws=vertical] #tl{grid-row:3/6;grid-column:2}
   body[data-ws=vertical] #pv{grid-row:2/5;grid-column:3;border-left:1px solid var(--line)}body[data-ws=vertical] #xport{grid-row:5;grid-column:3;border-left:1px solid var(--line)}
-  body[data-ws=vertical] #xport .xC{order:3;flex:1 1 100%;justify-content:center}body[data-ws=vertical] #xport .icB{width:28px}body[data-ws=vertical] #bar{flex-wrap:wrap}body[data-ws=vertical] #seqBar{min-width:90px}
+  body[data-ws=vertical] #xport .xC{order:3;flex:1 1 100%;justify-content:center}body[data-ws=vertical] #xport .icB{width:auto;min-width:0!important;flex:1 1 24px;max-width:28px;padding-left:0;padding-right:0}body[data-ws=vertical] #xport #bPlay{min-width:32px!important}body[data-ws=vertical] #xport .xC{min-width:0}body[data-ws=vertical] #bar{flex-wrap:wrap}body[data-ws=vertical] #seqBar{min-width:90px}
   body.noPanels #bin,body.noPanels #props{display:none!important}
   body.noPanels #app{grid-template-columns:0 1fr 0!important}body.noPanels[data-ws=vertical] #app{grid-template-columns:0 1fr minmax(300px,30vw)!important}
 }
