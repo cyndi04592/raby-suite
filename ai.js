@@ -1014,14 +1014,14 @@ async function exportPDF(bd,po){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd
   const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map((b,i)=>toSVG(b,bls[i])),{dpi:300,ppis,bleeds:bls,marks:!!po.marks,cmyk:!!po.cmyk});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
   const b0=list[0];download(blob,`raby-ai-${list.length>1?'all':(b0.name?b0.name.replace(/[\\/:*?"<>|]/g,'')+'-':'')}${stamp()}.pdf`);
   const bl=bls[0],pw=(bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}${po.cmyk?'，印刷四色 CMYK':''}）`:po.cmyk?'（印刷四色 CMYK）':'');const cn=po.cmyk?'。四色是照一般銅版紙換算的，正式印刷顏色以打樣為準':'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
-  toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀和漸層是向量${blob.outlined?`，${blob.outlined} 段文字變成清楚的線條`:''}；有 ${blob.rasterCount} 個物件（圖片、特效，或讀不到字型的文字）放成 300dpi 圖片，印刷沒問題${cn}`:`PDF 已下載${pw}（${list.length} 頁），全部是向量${blob.outlined?'（文字變成清楚的線條，不能再改字）':''}${cn}`);return blob;}
+  toast((blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀和漸層是向量${blob.outlined?`，${blob.outlined} 段文字變成清楚的線條`:''}；有 ${blob.rasterCount} 個物件（圖片、特效，或讀不到字型的文字）放成 300dpi 圖片，印刷沒問題${cn}`:`PDF 已下載${pw}（${list.length} 頁），全部是向量${blob.outlined?'（文字變成清楚的線條，不能再改字）':''}${cn}`)+aiSpot.info(blob));return blob;}
 /* v544 存成 .ai、.eps：.ai 是 PDF 格式的內容（Illustrator CS 以後都這樣開），全部畫板都在裡面；.eps 一次一個畫板 */
 async function exportAI(po){po=po||{};if(!S.objs.length)throw new Error('畫板上還沒有東西');const list=po.board?[curBoard()]:boardsAll(),ppis=list.map(boardPpi),bls=ppis.map(p=>(+po.bleed||0)/25.4*p);toast('正在做 .ai…');await fontsFor(S.objs.filter(o=>o.type==='text'&&V(o)),!po.quiet);
   const p=await rabySvgPdf.make(list.map((b,i)=>toSVG(b,bls[i])),{dpi:300,ppis,bleeds:bls,cmyk:!!po.cmyk}),blob=new Blob([p],{type:'application/illustrator'});if(!po.noDownload)download(blob,`raby-ai-${stamp()}.ai`);
-  toast(`.ai 已下載（${list.length} 個畫板）。形狀可以直接改${p.outlined?'，文字已經轉成外框':''}${p.rasterCount?`；${p.rasterCount} 個物件（照片、特效或讀不到字型的文字）是圖片`:''}`);return{blob,boards:list.length,raster:p.rasterCount,outlined:p.outlined};}
+  toast(`.ai 已下載（${list.length} 個畫板）。形狀可以直接改${p.outlined?'，文字已經轉成外框':''}${p.rasterCount?`；${p.rasterCount} 個物件（照片、特效或讀不到字型的文字）是圖片`:''}${aiSpot.info(p)}`);return{blob,boards:list.length,raster:p.rasterCount,outlined:p.outlined};}
 async function exportEPS(bd,po){po=po||{};if(!S.objs.length)throw new Error('畫板上還沒有東西');if(!bd||!bd.w)bd=curBoard();const ppi=boardPpi(bd),bl=(+po.bleed||0)/25.4*ppi;toast('正在做 .eps…');await fontsFor(S.objs.filter(o=>o.type==='text'&&V(o)),!po.quiet);
   const blob=await rabySvgPdf.eps(toSVG(bd,bl),{dpi:300,ppi,bleed:bl,cmyk:!!po.cmyk,title:S.doc.fname});if(!po.noDownload)download(blob,`raby-ai-${stamp()}.eps`);
-  toast(`.eps 已下載${po.cmyk?'（印刷四色）':''}。${blob.outlined?'文字已經轉成外框。':''}${blob.rasterCount?`有 ${blob.rasterCount} 個物件（半透明、特效，或讀不到字型的文字）合成 300dpi 圖片，因為 EPS 不能存半透明`:'全部是向量'}`);return{blob,raster:blob.rasterCount,outlined:blob.outlined};}
+  toast(`.eps 已下載${po.cmyk?'（印刷四色）':''}。${blob.outlined?'文字已經轉成外框。':''}${blob.rasterCount?`有 ${blob.rasterCount} 個物件（半透明、特效，或讀不到字型的文字）合成 300dpi 圖片，因為 EPS 不能存半透明`:'全部是向量'}${aiSpot.info(blob)}`);return{blob,raster:blob.rasterCount,outlined:blob.outlined};}
 async function printFileUI(kind){if(!S.objs.length)return toast('畫板上還沒有東西');const eps=kind==='eps',v=await rabyChoose(eps?'存成 .eps':'存成 .ai',[['rgb','一般顏色','給設計師接著改、螢幕上用'],['cmyk','印刷四色（CMYK）','給印刷廠；照一般銅版紙換算，正式顏色以打樣為準']],{def:eps?1:0,check:['多留 3mm 出血（滿版的圖要先拉到畫板外面）',false]});if(!v)return;const o={cmyk:v.value==='cmyk',bleed:v.checked?3:0};try{await(eps?exportEPS(null,o):exportAI(o));}catch(e){toast((eps?'.eps':'.ai')+' 沒有存成：'+e.message);}}
 async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();
@@ -1579,7 +1579,7 @@ reg('symbol.list','列出符號','',()=>symList().map(s=>({id:s.id,name:s.name})
 (function(){const m=MENUS.find(m=>m[0]==='物件');if(m)m[1].push(null,['符號庫（建立／放置符號）…','',()=>{symUI();}],['更新所有同樣的符號','',()=>symUpdate()],['中斷符號連結','',()=>symBreak()]);})();
 
 /* ---------- v48：印刷顏色檢查（約略，用 shared/color.js 的 printCheck） ---------- */
-function printColors(){const out=[];const push=(o,where,hex,set)=>{if(!hex||!/^#[0-9a-f]{6}$/i.test(hex))return;const q=rabyColor.printCheck(hex);if(q&&!q.ok)out.push({o,where,hex,fix:q.fix,set});};
+function printColors(){const out=[];const SPT=(S.doc.gsw||[]).filter(s=>s.spot).map(s=>s.c),push=(o,where,hex,set)=>{if(!hex||!/^#[0-9a-f]{6}$/i.test(hex)||SPT.includes(hex.toLowerCase()))return;const q=rabyColor.printCheck(hex);if(q&&!q.ok)out.push({o,where,hex,fix:q.fix,set});};
   for(const o of S.objs){if(!o)continue;const f=o.fill;if(typeof f==='string')push(o,'填色',f,v=>o.fill=v);else if(f&&typeof f==='object'&&f.t!=='none'){const nm=f.t==='solid'?'填色':'漸層';if(f.c)push(o,nm,f.c,v=>f.c=v);if(f.t!=='solid'){if(f.c2)push(o,nm,f.c2,v=>f.c2=v);(f.st||[]).forEach(st=>push(o,nm,st[1],v=>st[1]=v));}}
     const st=o.stroke;if(typeof st==='string')push(o,'線條',st,v=>o.stroke=v);else if(st&&typeof st==='object'&&st.on!==false&&(st.w||0)>0){if(st.c)push(o,'線條',st.c,v=>st.c=v);if(st.c2&&st.t&&st.t!=='solid')push(o,'線條',st.c2,v=>st.c2=v);}
     if(o.type==='text'&&typeof o.color==='string')push(o,'文字',o.color,v=>o.color=v);}
@@ -2102,18 +2102,18 @@ function aiDrawDist(g,u){const col=g.eq?'#ff3dc8':'#31a8ff',[ax,ay]=g.a,[bx,by]=
   reg('swatch.apply','把選取的物件填上（或線條換成）文件色票的顏色','name 或 id, target（fill 填色／stroke 線條）',a=>apply(a));
   reg('swatch.delete','刪掉文件色票（用到的物件顏色不變）','name 或 id, all（true＝全部）',a=>{if(a.all){S.doc.gsw=[];return;}const s=find(a);S.doc.gsw=list().filter(x=>x.id!==s.id);S._lbl='刪文件色票';});
   reg('swatch.collect','把文件裡用到的顏色（依用量，最多 24 個）都存成文件色票','無',()=>collect());
-  reg('swatch.list','列出文件色票','無',()=>list().map(x=>({id:x.id,name:x.name,color:x.c})));
+  reg('swatch.list','列出文件色票','無',()=>list().map(x=>({id:x.id,name:x.name,color:x.c,...(x.spot?{spot:true,plate:x.plate||x.name}:{})})));
   const run=(id,a)=>{try{const r=runCmd(id,a);commit();buildProps();return r;}catch(e){toast(e.message);}};
   function section(P){const box=el('div','gswBox');box.append(el('h4','','文件色票（全域色）'));const row=el('div','gswRow');
-    list().forEach(s=>{const b=el('button','gsw');b.style.background=s.c;b.title=s.name+' '+s.c+'\n點＝填色　Shift 點＝線條　點兩下＝改顏色（整份文件一起換）　右鍵＝改名／刪除';
+    list().forEach(s=>{const b=el('button','gsw'+(s.spot?' spot':''));b.style.background=s.c;b.title=s.name+' '+s.c+(s.spot?'（特別色，自己一版）':'')+'\n點＝填色　Shift 點＝線條　點兩下＝改顏色（整份文件一起換）　右鍵＝改名／刪除';
       b.onclick=e=>{if(!selObjs().length)return toast('先選要上色的物件；點兩下可以改這個色票的顏色');run('swatch.apply',{id:s.id,target:e.shiftKey?'stroke':'fill'});};
       b.ondblclick=e=>{e.preventDefault();const i=document.createElement('input');i.type='color';i.value=s.c;i.style.cssText='position:fixed;left:'+e.clientX+'px;top:'+e.clientY+'px;width:1px;height:1px;opacity:0';document.body.append(i);
         i.onchange=()=>{const r=run('swatch.set',{id:s.id,color:i.value});i.remove();if(r)toast('「'+r.name+'」改成 '+r.color+'，換了 '+r.changed+' 處');};i.click();setTimeout(()=>{if(document.body.contains(i))i.remove();},300000);};
-      b.oncontextmenu=async e=>{e.preventDefault();const v=await rabyChoose('色票「'+s.name+'」',[['rename','改名字'],['del','刪除（物件顏色不變）']]);const ch=v&&v.value!==undefined?v.value:v;
-        if(ch==='rename'){const nm=await rabyAsk('色票名字',s.name);if(nm)run('swatch.set',{id:s.id,rename:nm});}else if(ch==='del')run('swatch.delete',{id:s.id});};
+      b.oncontextmenu=async e=>{e.preventDefault();const v=await rabyChoose('色票「'+s.name+'」',[['rename','改名字'],s.spot?['spot0','變回一般顏色','跟著四色一起印']:['spot1','改成特別色','匯出時自己一版，像指定的 PANTONE 色號'],['del','刪除（物件顏色不變）']]);const ch=v&&v.value!==undefined?v.value:v;
+        if(ch==='rename'){const nm=await rabyAsk('色票名字',s.name);if(nm)run('swatch.set',{id:s.id,rename:nm});}else if(/^spot/.test(ch)){aiSpot.put(s,ch==='spot1'?{spot:true,plate:s.plate||s.name,ov:false}:{spot:false});S._lbl='特別色';commit();buildProps();}else if(ch==='del')run('swatch.delete',{id:s.id});};
       row.append(b);});
     const plus=el('button','gswAdd','＋');plus.title='把選取物件的填色存成色票';plus.onclick=async()=>{const c=selFill();if(!c)return toast('先選一個有填色的物件');const nm=await rabyAsk('色票名字（例如：品牌主色）','品牌色 '+(list().length+1));if(nm)run('swatch.add',{name:nm,color:c});};row.append(plus);
-    box.append(row);const tools=el('div','gswTools');const cb=el('button','','收集文件用到的顏色');cb.onclick=()=>{const k=run('swatch.collect');if(k!=null)toast(k?'加了 '+k+' 個色票':'用到的顏色都已經在色票裡');};tools.append(cb);box.append(tools);
+    box.append(row);const tools=el('div','gswTools');const cb=el('button','','收集文件用到的顏色');cb.onclick=()=>{const k=run('swatch.collect');if(k!=null)toast(k?'加了 '+k+' 個色票':'用到的顏色都已經在色票裡');};const sb=el('button','','特別色版…');sb.title='燙金、刀模線、上光、白墨、指定色號';sb.onclick=()=>aiSpot.ui();tools.append(cb,sb);box.append(tools);
     box.append(el('p','hint',list().length?'點兩下色票改顏色＝整份文件用到這個顏色的地方一起換（剛好同色的也會換）。':'把品牌色存成色票，之後客戶改色只要改色票，整份文件一起換。'));
     const hs=[...P.children],fi=hs.findIndex(n=>n.tagName==='H4'&&/^填色/.test(n.textContent.trim()));let at=null;
     if(fi>=0)at=hs.slice(fi+1).find(n=>n.tagName==='H4');if(at)P.insertBefore(box,at);else P.append(box);}
@@ -4690,7 +4690,7 @@ function aiMenus(C,before,A){
   const sec=(n,t,k)=>({n,k,on:true,f:()=>A.show(t)}),shown=q=>{const e=document.querySelector(q);return!!e&&getComputedStyle(e).display!=='none';};
   const R=()=>S.rep||{};
   const defs={
-    檔案:()=>[id('新增…','bNew','Ctrl+Alt+N'),{n:'印刷廠格式（名片、傳單、海報）…',f:()=>rabyPrint.pick()},id('開啟專案…','bLoad','Ctrl+Alt+O'),id('打開或放進檔案（.ai、.eps、PDF、SVG、圖片）…','bImport','Ctrl+O'),id('圖形庫、範例作品…','bTpl'),'-',id('儲存專案','bSave','Ctrl+S'),{n:'匯出',sub:A.exports()},{n:'印刷檢查、輸出印刷檔…',f:()=>rabyPrint.review()},'-',mi('資料合併')],
+    檔案:()=>[id('新增…','bNew','Ctrl+Alt+N'),{n:'印刷廠格式（名片、傳單、海報）…',f:()=>rabyPrint.pick()},id('開啟專案…','bLoad','Ctrl+Alt+O'),id('打開或放進檔案（.ai、.eps、PDF、SVG、圖片）…','bImport','Ctrl+O'),id('圖形庫、範例作品…','bTpl'),'-',id('儲存專案','bSave','Ctrl+S'),{n:'匯出',sub:A.exports()},{n:'印刷檢查、輸出印刷檔…',f:()=>rabyPrint.review()},{n:'特別色版（燙金、刀模線）…',f:()=>aiSpot.ui()},'-',mi('資料合併')],
     編輯:()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',key('剪下','x','c','Ctrl+X',N1()),key('拷貝','c','c','Ctrl+C',N1()),act('貼上',pasteClip,clip.length?{}:{on:false,why:'還沒有拷貝東西'},'Ctrl+V'),key('貼到上層','f','c','Ctrl+F',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),key('貼到下層','b','c','Ctrl+B',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),key('原地貼上','v','cs','Ctrl+Shift+V',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),act('清除',delSel,N1(),'Delete'),'-',{n:'編輯顏色',sub:[mi('重新上色','重新上色…',N1()),key('填色和外框互換','x','s','Shift+X',N1()),mi('印刷顏色檢查','印刷顏色檢查…')]},mi('把選取的物件做成花紋','定義花紋…',N1())],
     物件:()=>{const L=[{n:'變形',sub:[mi('再次變形','再次變形'),'-',ask('旋轉…','轉幾度？（正數＝逆時針）','45','object.rotate',x=>({deg:x}),N1()),ask('縮放…','縮放幾 %？','50','object.scale',x=>({percent:x}),N1()),mi('傾斜','傾斜…',N1()),mi('水平翻轉','水平翻轉',N1()),mi('垂直翻轉','垂直翻轉',N1()),'-',mi('個別變形','個別變形…',N1()),mi('對齊像素格點','對齊像素格點',N1())]},
       {n:'排列順序',sub:[id('移到最前','lTop','Ctrl+Shift+]',N1()),id('往前一層','lUp','Ctrl+]',N1()),id('往後一層','lDown','Ctrl+[',N1()),id('移到最後','lBot','Ctrl+Shift+[',N1()),'-',mi('移到目前圖層','移到目前圖層',N1())]},
@@ -5042,7 +5042,7 @@ var aiTab=(function(){
   const cx=document.createElement('canvas').getContext('2d');
   function boxMM(o,b){let q=aabb([o]);if(o.type==='text'&&!o.rot&&!o.vt){/* 文字框上下有空白，照字真正的高度量 */cx.font=`${o.weight||400} 100px ${o.font}`;const t=cx.measureText('國'),u=Math.max(0,(t.fontBoundingBoxAscent||88)/100-.88)*o.size,d=Math.max(0,(t.fontBoundingBoxDescent||12)/100-.12)*o.size;if(u+d<q.h*.8)q={...q,y:q.y+u,h:q.h-u-d};}
     const k=mm(b);return{x:(q.x-b.x)/k,y:(q.y-b.y)/k,w:q.w/k,h:q.h/k};}
-  function items(){const b=curBoard(),f=now(),k=mm(b),out=[];for(const o of S.objs){if(!V(o))continue;const bx=boxMM(o,b);if(bx.x>f.w+f.b||bx.y>f.h+f.b||bx.x+bx.w<-f.b||bx.y+bx.h<-f.b)continue;
+  function items(){const b=curBoard(),f=now(),k=mm(b),out=[];for(const o of S.objs){if(!V(o)||aiSpot.only(o))continue;const bx=boxMM(o,b);if(bx.x>f.w+f.b||bx.y>f.h+f.b||bx.x+bx.w<-f.b||bx.y+bx.h<-f.b)continue;
       const sw=o.stroke&&o.stroke.on?o.stroke.w:0,none=o.fill&&o.fill.t==='none',n=o.type==='image'?NAT.get(o.href):null;
       const kind=o.type==='text'?'text':o.type==='image'?'image':o.isMask||clipOf(o)?'mask':(o.type==='rect'||o.type==='path'||o.type==='ellipse')&&none&&sw&&bx.w>f.w*.7&&bx.h>f.h*.7&&bx.x>=0&&bx.y>=0?'frame':'shape';
       out.push({id:o.id,name:o.type==='text'?String(o.text).replace(/\s+/g,' ').slice(0,14):o.name||'物件',k:kind,box:bx,g:o.g,line:sw&&o.type!=='text'?sw/k:0,pt:o.type==='text'?o.size/boardPpi(b)*72:0,ppi:n?Math.min(n[0]/(o.w/boardPpi(b)),n[1]/(o.h/boardPpi(b))):0});}return out;}
@@ -5060,7 +5060,7 @@ var aiTab=(function(){
     await fontsFor(S.objs.filter(o=>o.type==='text'&&V(o)),!a.noDownload);const ppis=L.map(boardPpi),bls=ppis.map(p=>f.b/25.4*p),nm=P.fname(f,S.doc.fname||S.doc.name0);api.last=null;
     const save=(blob,n,x)=>{if(a.noDownload)(api.last=api.last||[]).push(blob);else{const u=el('a');u.href=URL.createObjectURL(blob);u.download=n+x;document.body.append(u);u.click();u.remove();setTimeout(()=>URL.revokeObjectURL(u.href),4000);}};let ras=0,note='';
     await P.withInk(f.ink,async()=>{
-      if(kind==='jpg'){for(let i=0;i<L.length;i++){const b=L[i],e=bls[i],r=await aiExportImage({...b,x:b.x-e,y:b.y-e,w:b.w+e*2,h:b.h+e*2},{format:'jpg',ppi:300,quality:.95,noDownload:true,clear:false});save(r.blob||r,nm+(L.length>1?'-'+(b.name||i+1):''),'.jpg');}note='JPG 是 RGB，顏色由印刷廠轉，要準請用 PDF';}
+      if(kind==='jpg'){for(let i=0;i<L.length;i++){const b=L[i],e=bls[i],r=await aiExportImage({...b,x:b.x-e,y:b.y-e,w:b.w+e*2,h:b.h+e*2},{format:'jpg',ppi:300,quality:.95,noDownload:true,clear:false});save(r.blob||r,nm+(L.length>1?'-'+(b.name||i+1):''),'.jpg');}note='JPG 是 RGB，顏色由印刷廠轉，要準請用 PDF'+(aiSpot.list().length?'。JPG 不能分版，特別色（'+aiSpot.list().map(s=>s.name).join('、')+'）會跟著印出來':'');}
       else if(kind==='eps'){for(let i=0;i<L.length;i++){const r=await rabySvgPdf.eps(toSVG(L[i],bls[i]),{dpi:300,ppi:ppis[i],bleed:bls[i],cmyk:true,title:nm});ras+=r.rasterCount||0;save(r,nm+(L.length>1?'-'+(L[i].name||i+1):''),'.eps');}}
       else{const r=await rabySvgPdf.make(L.map((b,i)=>toSVG(b,bls[i])),{dpi:300,ppis,bleeds:bls,cmyk:true});ras=r.rasterCount||0;save(kind==='ai'?new Blob([r],{type:'application/illustrator'}):r,nm,kind==='ai'?'.ai':'.pdf');}});
     return`印刷檔做好了，${L.length>1?L.length+' 面，':''}${Math.round((f.w+f.b*2)*10)/10}×${Math.round((f.h+f.b*2)*10)/10} 公釐（含出血）${note?'。'+note:''}${ras?`。有 ${ras} 個物件變成 300dpi 圖片，不影響印刷`:''}`;}
