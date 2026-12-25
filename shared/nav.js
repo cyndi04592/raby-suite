@@ -90,7 +90,7 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
     if(document.querySelector('dialog[open]'))return;const L=window.RABY_BTNKEYS;if(!L)return;
     const k=rabyKey(e),mod=e.ctrlKey||e.metaKey,combo=(mod?'ctrl+':'')+(e.altKey?'alt+':'')+(e.shiftKey&&k.length&&!(k==='?')?'shift+':'')+k;
     if(!mod&&!e.altKey&&k==='/'&&!e.shiftKey){const i=document.getElementById('aiCmd');if(i&&vis(i)){e.preventDefault();i.focus();i.select&&i.select();return;}}
-    for(const [sel,label,cb] of L){if(!cb||cb!==combo)continue;const b=document.querySelector(sel);if(vis(b)){e.preventDefault();b.click();return;}}
+    for(const [sel,label,cb] of L){if(!cb||cb!==combo)continue;const b=document.querySelector(sel);if(vis(b)||(b&&!b.disabled&&window.RABY_KEYHID)){e.preventDefault();b.click();return;}}
   });
 })();
 
