@@ -2757,12 +2757,14 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const peakOf=buf=>{let p=0;for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++){const a=Math.abs(d[i]);if(a>p)p=a;}}return p;};
   async function norm(buf,target){const l=await lufs(buf),pk=peakOf(buf);if(l<=-69||!pk)return{buf,lufs:l,gain:0};let g=target-l;const lim=20*Math.log10(Math.pow(10,-1/20)/pk);if(g>lim)g=lim;const k=Math.pow(10,g/20);
     for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)d[i]*=k;}return{buf,lufs:l,gain:g,limited:g===lim};}
-  async function exportAudio(o){o=o||{};const bits=o.bits==24?24:16,name=(o.name||($('#eName')&&$('#eName').value)||'raby-pr').replace(/\.(wav)$/i,'');const res=[];
+  /* MP3（v504，編碼器在 shared/mp3.js）：混音是 48kHz，直接編 */
+  const toMp3=(buf,o)=>rabyMp3.encode({sr:buf.sampleRate,ch:Array.from({length:Math.min(2,buf.numberOfChannels)},(_,c)=>buf.getChannelData(c))},o);
+  async function exportAudio(o){o=o||{};const bits=o.bits==24?24:16,mp3=o.format==='mp3',name=(o.name||($('#eName')&&$('#eName').value)||'raby-pr').replace(/\.(wav|mp3)$/i,'');const res=[];
     const tracks=o.stems?TRACKS.filter(t=>P.clips.some(c=>c.track===t.id&&c.kind!=='text'&&(mediaOf(c)||{}).kind!=='image')):[null];if(!tracks.length)throw new Error('時間軸上沒有聲音');
     const sv=TRACKS.map(t=>[t,t.solo,t.mute]);try{for(const t of tracks){if(t)TRACKS.forEach(x=>{x.solo=x===t;x.mute=false;});
         let buf=await expAudio();if(!buf){if(t)continue;throw new Error('時間軸上沒有聲音（或都靜音了）');}
         let info={};if(o.lufs!=null&&o.lufs!==''&&o.lufs!==false)info=await norm(buf,+o.lufs);
-        const nm=name+(t?'-'+(t.name||t.id):'')+'.wav',blob=wav(buf,bits);res.push({name:nm,blob,sec:+(buf.length/buf.sampleRate).toFixed(2),lufs:info.lufs!=null?+info.lufs.toFixed(1):undefined,gain:info.gain!=null?+info.gain.toFixed(1):undefined,limited:info.limited});}}
+        const nm=name+(t?'-'+(t.name||t.id):'')+(mp3?'.mp3':'.wav'),blob=mp3?await toMp3(buf,{kbps:o.kbps,title:o.title||name,onProgress:o.onProgress}):wav(buf,bits);res.push({name:nm,blob,sec:+(buf.length/buf.sampleRate).toFixed(2),lufs:info.lufs!=null?+info.lufs.toFixed(1):undefined,gain:info.gain!=null?+info.gain.toFixed(1):undefined,limited:info.limited});}}
     finally{sv.forEach(([t,s,m])=>{t.solo=s;t.mute=m;});}
     if(!res.length)throw new Error('沒有可以匯出的聲音');
     if(!o.noDownload){if(res.length>1&&o.zip!==false)download(await rabyZip(res.map(r=>({name:r.name,blob:r.blob}))),name+'-分軌.zip');else res.forEach(r=>download(r.blob,r.name));}
@@ -2771,14 +2773,14 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     const L=ms.map((m,i)=>({t:m.t,name:m.name||('段落 '+(i+1))}));if(!L.length)throw new Error('時間軸上沒有標記（按 M 加標記，每個標記＝一個章節）');if(L[0].t>.5)L.unshift({t:0,name:'開場'});else L[0].t=0;
     const warn=[];if(L.length<3)warn.push('YouTube 至少要 3 個章節');for(let i=1;i<L.length;i++)if(L[i].t-L[i-1].t<10)warn.push('「'+L[i-1].name+'」不到 10 秒（YouTube 每章至少 10 秒）');
     return{text:L.map(x=>f(x.t)+' '+x.name).join('\n'),warn};}
-  window.prAudioExport={exportAudio,lufs,wav,chapters};
+  window.prAudioExport={exportAudio,lufs,wav,toMp3,chapters};
   const dlg=$('#dExp');if(dlg){const ft=dlg.querySelector('.foot');const b1=el('button',null,'只匯出聲音…');b1.id='bAudOut';const b2=el('button',null,'YouTube 章節');b2.id='bChap';b2.title='把時間軸上的標記變成影片說明裡的章節（0:00 開場…）';
     ft.prepend(b2);ft.prepend(b1);ft.style.flexWrap='wrap';
-    b1.onclick=async()=>{const r=await rabyChoose('只匯出聲音（WAV）',[['mix','整段混音（一個檔）'],['stems','分軌（每條軌道一個檔，ZIP）']],{check:['音量統一到 -14 LUFS（YouTube、IG 的標準）',false]});if(!r)return;const v=r.value||r;
-      const bits=await rabyChoose('位元深度',[['16','16 位元（一般）'],['24','24 位元（給混音師）']]);if(!bits)return;
-      toast('正在混音…');try{const out=await exportAudio({stems:v==='stems',bits:+(bits.value||bits),lufs:r.checked?-14:null});const a=out[0];toast('已匯出 '+out.length+' 個 WAV'+(a.lufs!=null?'（原本約 '+a.lufs+' LUFS，'+(a.gain>=0?'加 ':'減 ')+Math.abs(a.gain)+' dB'+(a.limited?'，為了不破音沒有拉到 -14':'')+'）':''));}catch(e){toast(e.message);}};
+    b1.onclick=async()=>{const r=await rabyChoose('只匯出聲音',[['mix','整段混音（一個檔）'],['stems','分軌（每條軌道一個檔，ZIP）']],{check:['音量統一到 -14 LUFS（YouTube、IG 的標準）',false]});if(!r)return;const v=r.value||r;
+      const bits=await rabyChoose('存成哪一種',[['mp3','MP3（傳給別人聽、上傳，檔案小）','256kbps，聽不出差別'],['320','MP3 最高音質','320kbps'],['16','WAV 16 位元（不壓縮）','要再剪輯用這個'],['24','WAV 24 位元（給混音師）']]);if(!bits)return;const bv=String(bits.value||bits),m3=bv==='mp3'||bv==='320';
+      toast('正在混音…');try{const out=await exportAudio({stems:v==='stems',bits:m3?16:+bv,format:m3?'mp3':'wav',kbps:bv==='320'?320:256,onProgress:p=>toast('正在存 MP3… '+Math.round(p*100)+'%'),lufs:r.checked?-14:null});const a=out[0];toast('已匯出 '+out.length+' 個 '+(m3?'MP3':'WAV')+(a.lufs!=null?'（原本約 '+a.lufs+' LUFS，'+(a.gain>=0?'加 ':'減 ')+Math.abs(a.gain)+' dB'+(a.limited?'，為了不破音沒有拉到 -14':'')+'）':''));}catch(e){toast(e.message);}};
     b2.onclick=async()=>{try{const c=chapters();try{await navigator.clipboard.writeText(c.text);}catch(e){}await rabyAsk('YouTube 章節（已複製，貼到影片說明）'+(c.warn.length?'\n注意：'+c.warn.join('；'):''),c.text);}catch(e){toast(e.message);}};}
-  reg('export.audio','只匯出聲音（WAV）：整段混音或分軌','stems（每條軌道一個檔）、bits 16/24、lufs（例如 -14，給了就統一響度、峰值不超過 -1 dB）、name、zip、noDownload；有入點出點時只匯出那段',async a=>({nocommit:true,result:await exportAudio(a)}));
+  reg('export.audio','只匯出聲音（WAV 或 MP3）：整段混音或分軌','stems（每條軌道一個檔）、format wav/mp3、kbps 128～320、bits 16/24、lufs（例如 -14，給了就統一響度、峰值不超過 -1 dB）、name、zip、noDownload；有入點出點時只匯出那段',async a=>({nocommit:true,result:await exportAudio(a)}));
   reg('export.chapters','把標記變成 YouTube 章節文字（0:00 開場…）','',()=>({nocommit:true,result:chapters()}));
 })();
 
@@ -3438,7 +3440,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   const BIT={low:4e6,high:8e6,veryhigh:14e6,max:24e6};
   const seqs=()=>window.prSeq?window.prSeq.all():[{id:P.seqCur||1,name:P.seqName||'序列 1',w:P.w,h:P.h}];
   function findSeq(v){const L=seqs();if(v==null||v==='')return L.find(s=>s.id===(P.seqCur||1))||L[0];const s=L.find(x=>x.id===+v||x.name===v);if(!s)throw new Error('沒有這個序列：'+v);return s;}
-  function add(o){o=o||{};const s=findSeq(o.seq);const fmt=['mp4','wav'].includes(o.format)?o.format:'mp4';const sc=Math.max(.25,Math.min(1,+o.scale||1));
+  function add(o){o=o||{};const s=findSeq(o.seq);const fmt=['mp4','wav','mp3'].includes(o.format)?o.format:'mp4';const sc=Math.max(.25,Math.min(1,+o.scale||1));
     const it={id:qid++,seq:s.id,seqName:s.name,format:fmt,fps:[24,25,30,60].includes(+o.fps)?+o.fps:30,quality:BIT[o.quality]?o.quality:'high',scale:sc,range:o.range==='io'?'io':'all',name:String(o.name||(s.name+(sc<1?'-'+Math.round(sc*100)+'%':''))).replace(/[\\/:*?"<>|]/g,'_').slice(0,60)};
     Q.push(it);ui();return {...it};}
   function remove(id){const i=Q.findIndex(x=>x.id===+id);if(i<0)throw new Error('佇列裡沒有這一項');Q.splice(i,1);ui();return Q.length;}
@@ -3447,6 +3449,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
     const ioSave=P.ioUse;if(it.range==='all')P.ioUse=false;
     try{const T=expLen(),R0=expR0();pause();P.sel=null;origOn();const ex={cancel:false,fast:true,fps0:P.fps,queue:true};exporting=ex;
       try{const audio=await expAudio();
+        if(it.format==='mp3'){if(!audio)throw new Error('「'+it.seqName+'」沒有聲音');return{blob:await window.prAudioExport.toMp3(audio,{kbps:256,title:it.name}),ext:'mp3',sec:+T.toFixed(2)};}
         if(it.format==='wav'){if(!audio)throw new Error('「'+it.seqName+'」沒有聲音');return {blob:window.prAudioExport.wav(audio,16),ext:'wav',sec:+T.toFixed(2)};}
         const w=ev(P.w*it.scale),h=ev(P.h*it.scale),bit=BIT[it.quality]*(it.scale<1?Math.max(.35,it.scale*it.scale*1.4):1);
         const ck=await rabyFast.check(w,h,it.fps,bit,!!audio);if(ck.why)throw new Error('這台電腦不能快速匯出 MP4（'+ck.why+'）');
@@ -3464,7 +3467,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
         catch(e){if(e.message==='cancel')break;fail.push({name:it.name,why:e.message});}}}
     finally{window.__qCancel=false;running=false;if(mask)mask.style.display='none';try{if(window.prSeq&&P.seqCur!==cur)window.prSeq.switchTo(cur);}catch(e){}P.t=0;sync();}
     if(out.length&&!o.noDownload){if(out.length>1&&o.zip!==false)download(await rabyZip(out.map(x=>({name:x.name,blob:x.blob}))),'匯出佇列-'+stamp()+'.zip');else out.forEach(x=>download(x.blob,x.name));}
-    if(o.clear!==false)out.forEach(x=>{const i=Q.findIndex(q=>q.name+'.'+(q.format==='wav'?'wav':'mp4')===x.name);if(i>=0)Q.splice(i,1);});ui();
+    if(o.clear!==false)out.forEach(x=>{const i=Q.findIndex(q=>q.name+'.'+(q.format==='wav'||q.format==='mp3'?q.format:'mp4')===x.name);if(i>=0)Q.splice(i,1);});ui();
     window.__prQueueOut=out;const sec=((performance.now()-t0)/1000).toFixed(1);
     toast('匯出佇列完成：'+out.length+' 個檔'+(fail.length?'，'+fail.length+' 個失敗（'+fail.map(f=>f.name+'：'+f.why).join('；')+'）':'')+'，用了 '+sec+' 秒',fail.length?9000:undefined);
     return {done:out.map(({blob,...x})=>({...x,bytes:blob.size})),failed:fail,seconds:+sec};}
@@ -3473,14 +3476,14 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   function ui(){const b=$('#bQueue');if(b)b.textContent='匯出佇列'+(Q.length?'（'+Q.length+'）':'')+'…';if(!pan||pan.hidden)return;const L=pan.querySelector('.qList');L.textContent='';
     if(!Q.length){L.innerHTML='<div class="hint" style="padding:8px">佇列是空的。選好序列、格式後按「＋ 加進去」。</div>';}
     Q.forEach(it=>{const r=el('div');r.style.cssText='display:flex;gap:6px;align-items:center;padding:4px 6px;border-bottom:1px solid var(--line,#333);font-size:12px';
-      const s=seqs().find(x=>x.id===it.seq)||{w:0,h:0};const t=el('span');t.style.flex='1';t.textContent=it.name+'　'+(it.format==='wav'?'聲音 WAV':'MP4 '+ev(s.w*it.scale)+'×'+ev(s.h*it.scale)+' '+it.fps+'fps')+(it.range==='io'?'　（入點到出點）':'');
+      const s=seqs().find(x=>x.id===it.seq)||{w:0,h:0};const t=el('span');t.style.flex='1';t.textContent=it.name+'　'+(it.format==='wav'||it.format==='mp3'?'聲音 '+it.format.toUpperCase():'MP4 '+ev(s.w*it.scale)+'×'+ev(s.h*it.scale)+' '+it.fps+'fps')+(it.range==='io'?'　（入點到出點）':'');
       const x=el('button',null,'✕');x.title='從佇列拿掉';x.onclick=()=>remove(it.id);r.append(t,x);L.append(r);});
     pan.querySelector('#qGo').disabled=!Q.length;}
   function open(){if(!pan){pan=el('div');pan.className='qPan';pan.style.cssText='position:fixed;right:24px;top:80px;width:420px;z-index:60;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:12px;box-shadow:0 12px 40px #0008;padding:10px';
       pan.innerHTML='<div style="display:flex;align-items:center;margin-bottom:6px"><b style="flex:1">匯出佇列（一次做好幾個版本）</b><button id="qClose">✕</button></div>'+
         '<div class="hint" style="margin-bottom:6px">把正片、直式短影音、純聲音排在一起，按一次全部做完打包成 ZIP。</div>'+
         '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;font-size:12px">'+
-        '<label>序列</label><select id="qSeq"></select><label>格式</label><select id="qFmt"><option value="mp4">MP4 影片</option><option value="wav">只有聲音（WAV）</option></select>'+
+        '<label>序列</label><select id="qSeq"></select><label>格式</label><select id="qFmt"><option value="mp4">MP4 影片</option><option value="mp3">只有聲音（MP3）</option><option value="wav">只有聲音（WAV）</option></select>'+
         '<label>大小</label><select id="qSc"><option value="1">原尺寸</option><option value="0.5">一半（給客戶看片、傳訊息）</option><option value="0.25">四分之一（很小的預覽）</option></select>'+
         '<label>每秒格數</label><select id="qFps"><option>24</option><option>25</option><option selected>30</option><option>60</option></select>'+
         '<label>畫質</label><select id="qQ"><option value="low">一般</option><option value="high" selected>高</option><option value="veryhigh">很高</option><option value="max">最高</option></select>'+
