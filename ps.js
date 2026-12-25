@@ -1086,11 +1086,11 @@ function loadAuto(){return new Promise(res=>{if(!db)return res(null);try{const r
 const hexOk=(v,d)=>/^#[0-9a-fA-F]{6}$/.test(v||'')?v:d;
 const pct=(v,b)=>(+v||0)/100*b;
 const SPEC_FONT={serif:1,kai:2,georgia:6,impact:5,black:4,didot:8};
-/* v549：範本的示範畫面（shared/scenes/名稱_s 方形、_p 直式、_w 橫式、_t 縮圖；自己用程式打光算的 3D 靜物，產生器在 handoff/style2026）。
+/* v552：範本的示範畫面（shared/scenes/名稱_s 方形、_p 直式、_w 橫式、_t 縮圖；自己用程式打光算的 3D 靜物，產生器在 handoff/style2026）。
    範本的 photo 加 scene:'名稱'：照片框裡預設放這張，使用者選框再匯入照片就換掉。圖要先 specScenes() 載好，specBuild 才放得進去（沒載到就只有框）。 */
 const SCN={},SCNP={};
 function scnKey(n,W,H,thumb){const a=W/H,v=a<.68?'p':a>1.35?'w':'s';return n+'_'+(thumb&&v==='s'?'t':v);}
-function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=549';}));}
+function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=552';}));}
 function specScenes(sp,W,H,thumb){return Promise.all((sp&&Array.isArray(sp.layers)?sp.layers:[]).filter(o=>o&&o.scene&&/^[a-z0-9]+$/.test(o.scene)).map(o=>scnLoad(scnKey(o.scene,W,H,thumb)).catch(()=>null)));}
 function applyTpl(sp){return specScenes(sp,S.doc.w,S.doc.h).then(()=>applySpec(sp,true));}
 /* 把範本／AI 的描述變成圖層（不動目前文件），縮圖和套用共用 */
@@ -1212,7 +1212,7 @@ const TPL_OLD=[
    {type:'text',text:'Glow Up',y:79,size:8.5,font:'georgia',italic:true,color:'#b4485f',weight:400},
    {type:'text',text:'保養品　第二件 6 折',y:88,size:3.6,color:'#5b2b35',weight:700,ls:.3},
    {type:'text',text:'2026 SPRING BEAUTY',y:94,size:1.9,color:'#b4485f',weight:400,ls:.6}]}]];
-/* v549 範本重做（RA：要 2026 韓國、日本商業設計的等級）。四條風格線各 3 款：單色靜物、暗調單光、和風留白、糖果漂浮。
+/* v552 範本重做（RA：要 2026 韓國、日本商業設計的等級）。四條風格線各 3 款：單色靜物、暗調單光、和風留白、糖果漂浮。
    畫面是滿版的示範畫面（scene），字都排在上面 40% 的留白；u:'min' ＝字級照短邊算，直式橫式都不會爆。舊的 12 款留在 TPL_OLD 給 AI 當版面參考。 */
 const TPL=[
  ['新品上市','#f0d684','#5d4208',{u:'min',bg:'#f0d684',layers:[
@@ -4374,7 +4374,7 @@ var drawCrop;
     const dp=toDoc(e),f=frameAt(dp);if(!f)return;const c=contents(f).filter(x=>x.type==='image');if(!c.length||!c[c.length-1].demo)return;const top=hitLayer(dp);if(textHit(dp)||(top&&top!==f&&!contents(f).includes(top)))return;
     e.preventDefault();e.stopImmediatePropagation();demoT=performance.now();addEventListener('pointerup',()=>demoPick(f),{capture:true,once:true});},true);
   view.addEventListener('dblclick',e=>{if(S.tool!=='move')return;const s=sel();const dp=toDoc(e),f=frameAt(dp);if(!f)return;const c=contents(f).filter(x=>x.type==='image');if(!c.length)return;
-    /* v549：框上面疊著字（滿版照片的範本）時，點兩下字要能改字；框裡是範本的示範畫面時，點兩下＝換成自己的照片 */
+    /* v552：框上面疊著字（滿版照片的範本）時，點兩下字要能改字；框裡是範本的示範畫面時，點兩下＝換成自己的照片 */
     const top=hitLayer(dp),tl=textHit(dp);if(tl||(top&&top!==f&&!contents(f).includes(top)))return;e.stopImmediatePropagation();
     if(c[c.length-1].demo){if(performance.now()-demoT>700)demoPick(f);return;}
     select(c[c.length-1].id);toast('現在拖曳只會移動框裡的照片（調整裁切位置），點框外面回到整個框');},true);
@@ -6054,7 +6054,7 @@ function psMenus(C,before){
   const fxMenu=(l,n)=>{const ok=!!l&&['image','text','shape'].includes(l.type),any=ok&&PSFX().some(([k])=>psFxOn(l,k)||(l.fxOff||[]).includes(k)),on=ok&&PSFX().some(([k])=>psFxOn(l,k));return{n:'圖層樣式',sub:[...PSFX().map(([k,t])=>({n:t+'…',ck:ok&&psFxOn(l,k),on:ok,why:'先點一個圖片、文字或形狀圖層',f:()=>psFxPick(l,k,t)})),'-',panel('拷貝圖層樣式','拷貝樣式'),panel('貼上圖層樣式','貼上樣式'),panel('清除圖層樣式','清除樣式'),'-',{n:on||!any?'隱藏全部效果':'顯示全部效果',on:any,why:'這一層沒有效果',f:()=>{psFxEye(l,'all',!on);commit();buildLayers();buildProps();}}]};};
   const aiAsk=()=>{const t=$('#top');t.classList.toggle('aiOn');if(t.classList.contains('aiOn'))$('#aiCmd').focus();};
   return C.bar([
-    ['檔案',()=>[id('新增…','bNew','Ctrl+Alt+N',{k:''}),id('新增印刷尺寸（公分）…','nPrint'),id('開啟圖片／PSD…','bOpen'),{n:'放進目前這份…',k:'',f:()=>{psTabs.place=true;$('#fImg').click();}},id('開啟專案…','bLoad'),{n:'素材庫（筆刷、漸層、圖樣、樣式檔）…',f:()=>psAssets.open()},'-',{n:'關閉這份',k:'Ctrl+Alt+W',f:()=>psTabs.close()},id('儲存專案','bSave','Ctrl+S'),{n:'存成 PSD（舊版 Photoshop 也能開）…',f:()=>psSavePsd().catch(e=>toast(e.message))},id('匯出…','bExport','Ctrl+Alt+Shift+S'),{n:'匯出更多',sub:[id('一次匯出多種尺寸…','eMulti'),id('匯出圖層成檔案…','eLayers'),id('資料組（一列一張）…','eData'),id('印刷大尺寸輸出…','ePrint')]}]],
+    ['檔案',()=>[id('新增…','bNew','Ctrl+Alt+N',{k:''}),{n:'印刷廠格式（名片、傳單、海報）…',f:()=>rabyPrint.pick()},id('新增印刷尺寸（公分）…','nPrint'),id('開啟圖片／PSD…','bOpen'),{n:'放進目前這份…',k:'',f:()=>{psTabs.place=true;$('#fImg').click();}},id('開啟專案…','bLoad'),{n:'素材庫（筆刷、漸層、圖樣、樣式檔）…',f:()=>psAssets.open()},'-',{n:'關閉這份',k:'Ctrl+Alt+W',f:()=>psTabs.close()},id('儲存專案','bSave','Ctrl+S'),{n:'存成 PSD（舊版 Photoshop 也能開）…',f:()=>psSavePsd().catch(e=>toast(e.message))},id('匯出…','bExport','Ctrl+Alt+Shift+S'),{n:'印刷檢查、輸出印刷檔…',f:()=>rabyPrint.review()},{n:'匯出更多',sub:[id('一次匯出多種尺寸…','eMulti'),id('匯出圖層成檔案…','eLayers'),id('資料組（一列一張）…','eData'),id('印刷大尺寸輸出…','ePrint')]}]],
     ['編輯',()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',{n:'剪下',k:'Ctrl+X',f:cutClip},{n:'拷貝',k:'Ctrl+C',f:()=>copyClip()},{n:'拷貝合併的畫面',k:'Ctrl+Shift+C',f:()=>copyClip(true)},{n:'貼上',k:'Ctrl+V',on:!!clip,why:'還沒有拷貝東西；外面複製的圖片請按 Ctrl+V',f:pasteClip},panel('清除內容','清除內容','Delete'),'-',panel('複製成新圖層','複製成新圖層'),panel('剪下成新圖層','剪下成新圖層'),key('填滿…','F5','s','Shift+F5'),panel('內容感知填色…','內容感知填色'),Object.assign(panel('移除圈起來的東西','移除圈起來的東西'),needSel()),panel('選取範圍描邊…','描邊'),'-',key('任意變形','t','c','Ctrl+T'),{n:'變形',sub:[panel('扭曲（拖四個角）','扭曲'),panel('透視','透視'),panel('彎曲（杯子、瓶身、網格）…','彎曲（杯子'),panel('操控彎曲（釘子）','操控彎曲'),panel('內容感知縮放…','內容感知縮放'),'-',panel('水平翻轉','水平翻轉'),panel('垂直翻轉','垂直翻轉'),panel('填滿畫布','填滿畫布')]},panel('內容感知移動','內容感知移動'),panel('修補…','修補'),'-',id('定義筆刷…','bdDef'),{n:'填滿圖樣…',on:!sel()||!!find('填滿圖樣'),f:()=>{const b=find('填滿圖樣');b?b.click():doc('填滿圖樣');}},id('動作…','bAct','Alt+F9')]],
     ['影像',()=>[{n:'調整',sub:adj()},'-',cmd('自動色調','image.auto',{kind:'tone'},'Ctrl+Shift+L'),cmd('自動對比','image.auto',{kind:'contrast'},'Ctrl+Alt+Shift+L'),cmd('自動色彩','image.auto',{kind:'color'},'Ctrl+Shift+B'),panel('一鍵變好看','一鍵變好看'),panel('色調配成下面那層','色調配成下面那層'),'-',Object.assign(D('影像尺寸…','影像尺寸'),{k:'Ctrl+Alt+I'}),Object.assign(D('畫布尺寸…','畫布尺寸…'),{k:'Ctrl+Alt+C'}),panel('裁切到選取範圍','裁切到選取'),D('修整…'),D('全部顯示'),panel('畫布改成這張圖大小','畫布改成這張圖'),D('改尺寸並重排…','改尺寸並重排'),{n:'旋轉畫布',sub:[D('順時針 90°','旋轉 90°'),D('逆時針 90°','逆轉 90°'),D('轉 180°'),'-',D('左右翻轉'),D('上下翻轉')]},'-',{n:'去背',sub:[panel('純色背景一鍵去背','純色背景'),panel('AI 去背（API）','AI 去背'),'-',panel('去除邊緣色…','去除邊緣色'),panel('去白邊','去白邊'),panel('去黑邊','去黑邊')]},{n:'人像和棚拍',sub:[panel('頻率分離…','頻率分離'),panel('加亮加深圖層','加亮加深圖層'),'-',panel('棚拍背景變乾淨…','棚拍背景變乾淨'),panel('選取棚拍背景','選取棚拍背景')]},{n:'換天空…',f:()=>{const b=find('換天空');if(b)b.click();}},panel('套用影像…','套用影像'),panel('運算…','運算')]],
     ['圖層',()=>{const l=sel(),n=need(l);return[{n:'新增',sub:[id('空白圖層','lAdd','Ctrl+Shift+N'),id('純色圖層','lFill'),id('群組','lGrp','Ctrl+G',n)]},{n:'新增調整圖層',sub:adj(k=>{addAdjust(k);commit();buildLayers();buildProps();})},id('複製圖層','lDup','Ctrl+J',n),{n:'複製到另一份文件',on:!!l&&psTabs.list().length>1,why:l?'要先開兩份文件':'要先在圖層面板點一個圖層',sub:psTabs.list().filter(t=>!t.current).map(t=>({n:t.name,f:()=>psTabs.copyTo(t.id)}))},id('刪除圖層','lDel','Delete',n),'-',fxMenu(l,n),'-',{n:'圖層遮罩',on:!!l,why:'要先在圖層面板點一個圖層',sub:psMask.menu(l)},key('剪裁到下面那層','g','ca','Ctrl+Alt+G',Object.assign({ck:!!(l&&l.clip)},n)),panel(l&&l.so?'替換智慧型物件內容…':'轉成智慧型物件',l&&l.so?'替換內容':'轉成智慧型物件'),id('變成圖片（點陣化）','lRas','',l&&(l.type==='text'||l.type==='shape')?{}:{on:false,why:'選文字或形狀圖層才能用'}),'-',key('解散群組','g','cs','Ctrl+Shift+G',l&&(l.type==='group'||l.parent)?{}:{on:false,why:'要先點一個群組'}),Object.assign({n:l&&l.visible===false?'顯示圖層':'隱藏圖層',k:'Ctrl+,',f:()=>press(',','c')},n),Object.assign({n:l&&l.locked?'解除鎖定圖層':'鎖定圖層',k:'Ctrl+/',f:()=>press('/','c')},n),{n:'排列順序',sub:[key('移到最前','}','cs','Ctrl+Shift+]',n),id('往上一層','lUp','Ctrl+]',n),id('往下一層','lDown','Ctrl+[',n),key('移到最後','{','cs','Ctrl+Shift+[',n)]},{n:'對齊畫布',sub:['靠左','水平置中','靠右','靠上','垂直置中','靠下'].map(t=>panel(t,t))},'-',id('向下合併','lMerge','Ctrl+E',n),{n:'合併看得到的圖層',k:'Ctrl+Shift+E',f:()=>mergeVisible()},key('蓋印看得到的圖層','e','csa','Ctrl+Shift+Alt+E'),cmd('全部合併成一層','layers.flatten')];}],
@@ -6981,4 +6981,45 @@ window.psMask=(function(){
   reg('mask.toSelection','把遮罩變成選取範圍','layer, mode（new、add、sub、int）',a=>{M(a);toSel(a.mode||'new');return{nocommit:true,result:true};});
   reg('view.mask','畫面上看遮罩','layer, mode（bw 黑白、red 紅色標出藏起來的、off）',a=>{M(a);VW='';if(a.mode!=='off')view(a.mode||'bw');return{nocommit:true,result:VW||'off'};});
   return{of,geo,mat,doc,proxy,begin,fill,add,invert,remove,apply,off,soften,section,menu,edit,view,toSel};
+})();
+
+/* v550 印刷廠格式、智能出血（畫面和規則在 shared/printshop.js；向量也用同一套）：
+   - 修圖的畫布＝含出血的大小（畫面外的東西會被切掉，所以出血要在畫布裡面），格式存在 S.doc.pf；裁切線畫成白黑線、安全範圍綠虛線，匯出不會有。
+   - 套到現有的圖：先照成品換算印出來多大，再把畫布四邊各多一圈，貼邊的底圖自動蓋過去。 */
+(function(){
+  if(!window.rabyPrint)return;const P=rabyPrint,K=()=>(S.doc.ppi||72)/25.4,near=(a,b,t)=>Math.abs(a-b)<(t||.35);
+  const size=()=>({w:S.doc.w/K(),h:S.doc.h/K()});
+  const now=()=>{const f=S.doc.pf;if(!f)return null;const s=size();if(near(s.w,f.w+2*f.b)&&near(s.h,f.h+2*f.b))return f;if(near(s.w,f.h+2*f.b)&&near(s.h,f.w+2*f.b))return{...f,w:f.h,h:f.w};return null;};
+  function setPf(f){S.doc={...S.doc,pf:f};}
+  async function create(f){psPrint.newPrintDoc({wmm:f.w+2*f.b,hmm:f.h+2*f.b,ppi:300});setPf(f);if(hist[hi])hist[hi].doc={...hist[hi].doc,pf:f};if(window.rabyHist)rabyHist.refresh();dirty();return true;}
+  function apply(f){const s=size();if((S.doc.w>=S.doc.h)!==(f.w>=f.h)&&f.w!==f.h)f={...f,w:f.h,h:f.w};let msg='';
+    if(!(near(s.w,f.w+2*f.b)&&near(s.h,f.h+2*f.b))){const old=now(),q=f.w/f.h;let x=0,y=0,W=S.doc.w,H=S.doc.h;if(old){/* 換一家：先拿掉原本那圈出血 */x=y=old.b*K();W-=2*x;H-=2*y;}
+      const W1=Math.max(W,H*q),H1=W1/q,k=W1/f.w,e=f.b*k;if(W1/W>1.02||H1/H>1.02)msg='比例跟原本不一樣，多出來的地方請自己補';
+      const am=S.layers.filter(l=>l.amask).map(l=>[l,l.amask]);const r=psCanvasOps.reframe(x-(W1-W)/2-e,y-(H1-H)/2-e,W1+2*e,H1+2*e);
+      /* 調整圖層的範圍貼到邊的，跟著往外延伸 */am.forEach(([l0,m])=>{const l=S.layers.find(z=>z.id===l0.id);if(!l)return;const c=l.amask.getContext('2d');c.save();c.globalCompositeOperation='destination-over';c.beginPath();c.rect(0,0,r.w,r.h);c.rect(r.dx,r.dy,m.width,m.height);c.clip('evenodd');c.drawImage(m,0,0,r.w,r.h);c.restore();});
+      S.doc={...S.doc,ppi:Math.round(S.doc.w/((f.w+2*f.b)/25.4)*1000)/1000,outPpi:300,oz:undefined};}
+    setPf(f);S._lbl='印刷廠格式';commit();buildProps();fit();return msg;}
+  const topG=l=>{let g=null,p=l.parent;while(p){g=p;const q=S.layers.find(z=>z.id===p);p=q&&q.parent;}return g;};
+  function boxMM(l,f){let c=contentBox(l);if(l.type==='text'&&!l.rot&&!l.vt&&l.lh>1){const t=l.size*(l.lh-1)/2;c={...c,y0:c.y0+t,y1:c.y1-t};}const k=K();return{x:c.x0/k-f.b,y:c.y0/k-f.b,w:(c.x1-c.x0)/k,h:(c.y1-c.y0)/k};}
+  function items(){const f=now();if(!f)throw new Error('畫布大小跟格式不一樣了，請重新選一次格式');const k=K(),out=[];for(const l of S.layers){if(!boxy(l)||!l.visible||l.qm||l.tmpAdj||hiddenByGroup(l))continue;const b=boxMM(l,f);if(b.x>f.w+f.b||b.y>f.h+f.b||b.x+b.w<-f.b||b.y+b.h<-f.b)continue;
+      const sw=l.type==='shape'?(l.kind==='line'?l.lw:l.strokeW)||0:0,fr=l.type==='shape'&&l.fillOn===false&&sw&&b.w>f.w*.7&&b.h>f.h*.7&&b.x>=0&&b.y>=0;
+      out.push({id:l.id,name:l.type==='text'?String(l.text).replace(/\s+/g,' ').slice(0,14):l.name||'圖層',k:l.type==='text'?'text':fr?'frame':l.clip?'mask':l.type==='image'?'image':'shape',box:b,g:topG(l),line:sw/k,pt:l.type==='text'?l.size/(S.doc.ppi||72)*72:0,ppi:l.type==='image'&&l.bmp&&!l.vec?Math.min(l.bmp.width/l.w,l.bmp.height/l.h)*(S.doc.ppi||72):0});}return out;}
+  const L=id=>S.layers.find(l=>l.id===id);
+  function scale1(l,s,x,y){l.x=x+(l.x-x)*s;l.y=y+(l.y-y)*s;const cx=l.x,cy=l.y;l.w*=s;l.h*=s;if(l.type==='text'){l.size*=s;l.strokeW*=s;l.ls*=s;if(l.bw>0)l.bw*=s;if(l.bh>0)l.bh*=s;measureText(l);l.x=cx;l.y=cy;}else if(l.type==='shape'){l.strokeW*=s;l.radius*=s;if(l.lw)l.lw*=s;}}
+  function ext(id,sides,e){const l=L(id),f=now(),k=K(),h=q=>sides.includes(q);if(!l)return;if(l.type==='shape'&&!l.rot&&l.kind!=='line'){const x0=h('l')?Math.min(0,l.x-l.w/2):l.x-l.w/2,x1=h('r')?Math.max(S.doc.w,l.x+l.w/2):l.x+l.w/2,y0=h('t')?Math.min(0,l.y-l.h/2):l.y-l.h/2,y1=h('b')?Math.max(S.doc.h,l.y+l.h/2):l.y+l.h/2;l.x=(x0+x1)/2;l.y=(y0+y1)/2;l.w=x1-x0;l.h=y1-y0;return;}
+    const c=P.cover(boxMM(l,f),sides,f,e);scale1(l,c.k*1.0005,(c.x+f.b)*k,(c.y+f.b)*k);}
+  async function out(f,kind,a){a=a||{};if(!now())throw new Error('畫布大小跟格式不一樣了，請重新選一次格式');if(!S.layers.length)throw new Error('畫布上還沒有東西');
+    let ppi=Math.max(300,Math.round(S.doc.ppi||72));const mw=f.w+2*f.b,mh=f.h+2*f.b,lim=window.rabyMob?rabyMob.out:1.6e8;while(ppi>100&&(mw*mh/645.16*ppi*ppi>lim||Math.max(mw,mh)/25.4*ppi>16000))ppi=ppi>300?300:ppi-25;
+    const k=ppi/S.doc.ppi,W=Math.round(mw/25.4*ppi),H=Math.round(mh/25.4*ppi),cv=psPrint.tile(k,0,0,W,H,true),nm=P.fname(f,S.doc.name||($('#eName')&&$('#eName').value!=='raby-ps'?$('#eName').value:''));let blob;
+    await P.withInk(f.ink,async()=>{if(kind==='jpg')blob=await psSetJpgDpi(await new Promise(r=>cv.toBlob(r,'image/jpeg',.95)),ppi);else if(kind==='tif')blob=await rabyTiff.save(cv,{ppi,cmyk:true});else blob=await rabySvgPdf.image(cv,{cmyk:true,ppi,trim:f.b});});cv.width=cv.height=1;cache.clear();dirty();
+    api.last=[blob];if(!a.noDownload)download(blob,nm+'.'+(kind==='jpg'?'jpg':kind==='tif'?'tif':'pdf'));return`印刷檔做好了，${Math.round(mw*10)/10}×${Math.round(mh*10)/10} 公釐（含出血），${ppi} ppi${kind==='jpg'?'。JPG 是 RGB，顏色由印刷廠轉，要準請用 PDF':''}${ppi<300?'。尺寸大，已自動降低解析度':''}`;}
+  const api=window.RABY_PRINT={kinds:[['pdf','PDF（印刷四色）'],['tif','TIFF（印刷四色）'],['jpg','JPG']],now,size,has:()=>S.layers.length>0,create,apply,items,bleed:ext,out,
+    move:l=>{const k=K();l.forEach(m=>{const o=L(m.id);if(o){o.x+=m.dx*k;o.y+=m.dy*k;}});},scale:(ids,s,x,y)=>{const f=now(),k=K();ids.forEach(id=>{const o=L(id);if(o)scale1(o,s,(x+f.b)*k,(y+f.b)*k);});},line:(id,v)=>{const o=L(id);if(o){if(o.kind==='line')o.lw=v*K();else o.strokeW=v*K();}},
+    done:n=>{S._lbl=n;dirty();commit();buildProps();},show:ids=>{if(L(ids[0])){setTool('move');select(ids[0]);if(ids.length>1)S.multi=ids.slice(1).filter(L);dirty();buildLayers();buildProps();}}};
+  P.regs(reg);
+  const _dp=drawPatch;drawPatch=function(c){const r=_dp.apply(this,arguments);try{const f=S.doc.pf&&now();if(f){const k=K(),R=(m,col,d,w)=>{const a=toScr({x:m*k,y:m*k}),z=toScr({x:S.doc.w-m*k,y:S.doc.h-m*k});c.strokeStyle=col;c.lineWidth=w||1.2;c.setLineDash(d||[]);c.strokeRect(a.x,a.y,z.x-a.x,z.y-a.y);};c.save();scrT(c);
+      if(f.b){const o=toScr({x:0,y:0}),q=toScr({x:S.doc.w,y:S.doc.h}),a=toScr({x:f.b*k,y:f.b*k}),z=toScr({x:S.doc.w-f.b*k,y:S.doc.h-f.b*k});c.fillStyle='rgba(255,60,60,.28)';c.beginPath();c.rect(o.x,o.y,q.x-o.x,q.y-o.y);c.rect(a.x,a.y,z.x-a.x,z.y-a.y);c.fill('evenodd');R(f.b,'#ff4d4d');}
+      if(f.s)R(f.b+f.s,'#22a565',[5,4]);c.restore();}}catch(e){}return r;};
+  const nf=$('#dNew')&&$('#dNew').querySelector('.foot');if(nf){const b=el('button','','印刷廠格式…');b.id='nShop';b.title='健豪、藍格、白紗這些印刷廠的名片、傳單、海報，尺寸和出血自動設好';b.onclick=()=>{$('#dNew').close();P.pick();};nf.prepend(b);}
+  dirty();
 })();

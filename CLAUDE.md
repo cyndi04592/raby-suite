@@ -1229,11 +1229,32 @@
   - 樣子是畫的時候才算（`styleAt`），轉 PDF 前 `bake()` 算進格子。
   - 修好：藏起來、篩選掉的列和欄，轉 PDF 時字會疊在一起。
   - 指令 `sheet.table`、`sheet.filter` 的 table。測試 handoff/tests-v548。還沒有：表格的篩選器按鈕（切片器）、樞紐分析的來源直接選表格。
-- v549 修圖範本重做（RA：要 2026 韓國、日本商業設計的等級，連 3D 圖也可以）：
+- v549 PDF：拿 628 份真實的 PDF（PyPI 套件附的測試檔，只當測試）跟 poppler 逐頁比，修好畫錯的：
+  - 四色 JPG、有 Decode 的 JPG 改用自己的解碼器 `rabyScan.jpeg`（瀏覽器會當成反相、整張變黑）；圖片遮罩沒寫 Decode 時以前黑白相反（isMask 的 inv 是 null，`!==` 永遠成立）；遮罩比圖細時照遮罩的大小做。
+  - 半透明群組（有混合模式、遮罩、透明度）先畫在旁邊再整組疊；向量工具的假畫布（有 __txt）不走這條。用字當剪裁（Tr 4～7）在 ET 才剪。
+  - 沒附字型的中日韓字：`shared/cidmap.js`（編號→字，由 Adobe 的 CMap 換算，授權寫在檔頭；產生器 cid.py）。Symbol、ZapfDingbats 有自己的編號表。
+  - 壓縮資料壞掉用 `inflateSalvage()` 能救多少算多少；Filter 寫在別的物件裡的 `fixF()`。
+  - 有值但沒附外觀的表單欄位：畫面用 `pdfBareField()`，匯出時 `formOverrides()` 順便補外觀。
+  - 測試 handoff/tests-v549：get.py 抓檔、sweep.mjs 分批畫、cmp.py 比、sheet.py 並排看。剩下差比較多的，看過的大多是小圖縮放、線邊緣，或 poppler 自己沒畫出來；憑證加密、壞到沒有頁面的檔打不開。
+- v550 印刷廠格式＋智能出血（RA：名片沒做出血，送印後字被裁掉；要直接選台灣印刷廠的格式）：
+  - 全部在 `shared/printshop.js` 的 `rabyPrint`：印刷廠資料 `SHOPS`（只能寫官網查得到的數字，附出處和查詢日期 `SEEN`；查不到的用 `unsure` 照實講，白紗就是這樣）、檢查 `check()`、一鍵修 `fix()`、兩個視窗 `pick()`／`review()`。向量、修圖、PDF 在各自檔案最後定義 `window.RABY_PRINT`（怎麼量、怎麼改），座標一律公釐、成品左上角 0,0。加一家印刷廠只改 SHOPS。
+  - 格式存在 `S.doc.pf`。向量的畫板＝成品大小，出血畫在畫板外；修圖的畫布＝含出血的大小（畫布外的東西會被切掉）；PDF 不改原檔，輸出一份新的。
+  - 補出血：色塊拉大、路徑把貼邊的錨點往外推、照片等比例放大一點點（不拉長）；字太靠邊先往裡推，推了會撞到別的字就整組縮小。PDF 用 `pdfPrintMarks` 的 fill:'mirror'（邊緣鏡射；靠邊有字的改成把最邊邊拉長，不然會看到倒過來的字）。
+  - 輸出：四色、含出血、不加裁切線（合版印刷要的就是出血大小的檔）、寫 TrimBox；`withInk(250,…)` 把總油墨壓在印刷廠上限。
+  - 指令 `print.shops/format/check/fix/export/panel`。
+  - 限制：不會看照片裡面的人臉或字有沒有太靠邊；向量裡 JPG 是 RGB；白紗的數字等 RA 或業務確認；沒有真的送印過。
+  - 測試 handoff/tests-v550（ai.mjs、ps.mjs、pdf.mjs、ph.mjs 手機、x.mjs；mk.py 做 PDF）。
+- v551 用真實的 Excel、Word、PDF 檔對答案（測試 handoff/tests-v551）：
+  - 試算表：跟檔案裡 Excel 自己存的 3,439 個公式答案比（x.mjs；素材 get.py 抓，xlcalculator 套件最多），修好進位換算位數、CEILING／FLOOR 正負號不同、超過 9999 年、VDB 不是整數期。剩 13 個不同是 LibreOffice 存的檔（1 和 TRUE），不是 Excel 的答案，不要改。
+  - PDF 補字（Type3）改成向量：`t3Outline()` 用 shared/trace.js 描外形，字是 d1（顏色跟著內容的 rg），所以轉四色時黑字是純黑墨；彩色圖案（表情符號）還是圖。描過的記在 T3C。
+  - 目錄（xref）指錯地方的物件，`findObj()` 在整份檔案裡找。
+  - 表單寫 NeedAppearances 的，外觀不可信：`pdfStaleField()` 決定要不要照值重畫；匯出時補外觀，值不動。
+  - 改 PDF 讀寫後要跑兩輪：tests-v549 的 sweep＋cmp（畫面跟 poppler 比）、tests-v551 的 ex＋exc（不改直接匯出，跟原檔比有沒有掉東西）。簽章外觀匯出後不見是故意的。
+- v552 修圖範本重做（RA：要 2026 韓國、日本商業設計的等級，連 3D 圖也可以）：
   - 四條風格線各 3 款：單色靜物、暗調單光、和風留白、糖果漂浮。規則：一個主角、一道主光、一個主色加一個點綴色；字只用襯線＋無襯線兩種；至少三分之一留空；畫面要有材質（霧面、亮面、金屬、影子），不用平的色塊當主視覺。之後其他工具的範本、樣本照同一套。
   - 畫面是自己寫的 3D 打光程式算的（WebGL 光線步進：SDF 場景、柔影、倒影、窗光），不用別人的素材。產生器在 /mnt/project-files/handoff/style2026（rm.html 場景 `SC`、rm.mjs 算圖：`node rm.mjs 名稱 寬 高 取樣 縮放 鏡頭上移 後綴`；方形 1600² 1 0、直式 1080×1920 .62 .6、橫式 1920×1080 1 0）。做得出幾何造型、柔光、倒影、金屬；做不出真的玻璃透光、液體、布料、人。成品放 `shared/scenes/名稱_s|p|w|t.jpg`。
   - `ps.js`：`TPL`＝新的 12 款；舊的在 `TPL_OLD`，只給 AI 當版面參考（`AI_TOOL.fresh`）。範本的 photo 加 `scene:'名稱'`，`specBuild()` 在照片框上面放一張剪裁的圖片圖層（`demo:true`）；圖要先 `specScenes(sp,W,H)` 載好，所以套範本一律走 `applyTpl(sp)`（非同步）。`scnKey()` 照畫布比例挑方形／直式／橫式。範本 `u:'min'`＝字級、字距照短邊算；形狀 `sq:1`＝寬高都照短邊算（圓才不會變橢圓）。
   - 示範畫面點兩下＝選檔換成自己的照片（v280 區塊的 `demoPick`；瀏覽器有時不送 dblclick，所以按下時自己也算一次）。滿版照片框上面的字，點兩下可以改字（以前會被照片框攔走）。
   - 修好：照片框的「放入照片」「換照片」和點兩下空框，v447 以後會把照片開成新分頁；現在放進框裡（`psTabs.place=true`）。
   - `FONTS` 多「雜誌襯線」（Didot／Bodoni MT／Georgia）。字型還是用電腦裡的，Windows 的明體會是新細明體，質感會掉；要不要內建開放授權字型等 RA 決定。
-  - 測試 /mnt/project-files/handoff/tests-v549：t.mjs（12 款 × 四種尺寸出圖）、u.mjs（滑鼠：套用、改字、換照片、復原、存 PSD、重開）、v.mjs（照片框按鈕、AI 參考、手機）。無頭 Playwright 的選檔事件偶爾收不到（程式有呼叫、有使用者動作），是測試工具的問題。
+  - 測試 /mnt/project-files/handoff/tests-v552：t.mjs（12 款 × 四種尺寸出圖）、u.mjs（滑鼠：套用、改字、換照片、復原、存 PSD、重開）、v.mjs（照片框按鈕、AI 參考、手機）。無頭 Playwright 的選檔事件偶爾收不到（程式有呼叫、有使用者動作），是測試工具的問題。
