@@ -116,8 +116,8 @@ async function write(o){
   const hb=head.out();new DataView(hb.buffer).setInt16(0,clear?-recs.length:recs.length);
   let li=hb.length;data.forEach(b=>li+=b.length);const odd=li%4?4-li%4:0,none=!recs.length;
   const top=W();top.s('8BPS').u16(1).u32(0).u16(0).u16(clear?4:3).u32(h).u32(w).u16(8).u16(3).u32(0);const rs=resources(o.ppi||72,o.res);top.u32(rs.length).raw(rs);
-  if(none)top.u32(0);else top.u32(4+li+odd+4).u32(li+odd);
-  const parts=[top.out()];if(!none)parts.push(hb,...data,new Uint8Array(odd+4));
+  const pt=!none&&o.patt&&o.patt.length?W().s('8BIM').s('Patt').u32(o.patt.length).raw(o.patt).pad(4).out():new Uint8Array(0);if(none)top.u32(0);else top.u32(4+li+odd+4+pt.length).u32(li+odd);
+  const parts=[top.out()];if(!none)parts.push(hb,...data,new Uint8Array(odd+4),pt);
   parts.push(new Uint8Array([0,1]),...mc.map(q=>q.cnt),...mc.map(q=>q.data));
   const total=parts.reduce((s,b)=>s+b.length,0);if(total>2e9)throw new Error('檔案超過 2GB，舊版 Photoshop 開不了；請把倍率調小或少一點圖層');
   return new Blob(parts,{type:'image/vnd.adobe.photoshop'});}

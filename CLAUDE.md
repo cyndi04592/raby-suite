@@ -984,3 +984,8 @@
   - 時間重新對應多了曲線圖（拖點、點兩下加刪）和 `l.trS` 平順變化；預覽照 `aeRate(l,t)` 播，匯出有聲音了（照曲線快慢，音調會變）。一般變速預設保持音調，`l.pitch==='shift'` 才跟著變。
   - 拉長聲音的 WSOLA 在 `rabyAud.stretch`（shared/bigaudio.js）。
   - 限制：東西瞬間跳很遠（背景沒變）的那幾格補出來會破碎；重開後要重新補一次。
+- v498 PS：PSD 的圖樣、多色漸層、彎曲文字讀得進來也存得出去：
+  - 漸層疊加 `fx.go` 多 `st`（[[位置,色碼,不透明]…]，頭尾顏色跟著 c1、c2）、type lin／rad／ref／ang／dia、scale、rev、tight（照有東西的範圍算，PSD 進來的都是）；畫在 `psGradFill()`，色標條 `uiStops(l,get,set)` 可重用。角度跟 Photoshop 正負相反（我們 90＝由上到下），以前沒換算，讀進來和存出去上下顛倒，已修。
+  - 圖樣：`rabyPsdX.patterns()` 讀 Patt／Pat2／Pat3（8／16／32 位元、索引、CMYK、Lab），放進 S.doc.pats（id＝'u'＋原本編號）；存檔用 `psPattern.forPsd()` 做一格、`rabyPsd.live.patterns()` 寫。有旋轉角度的圖樣照舊畫成像素（CS6 沒有這個設定）。
+  - 文字變形 `l.tw={k,b,h,v,o}` 共 15 種＋左右／上下透視＋直的彎，新的都走 `warpGrid()`；弧度跟 Photoshop 很接近但不是同一條公式。
+  - 測試 handoff/tests-v498：a.mjs（畫→存→psd-tools 重畫→讀回比）、u.mjs（滑鼠）。沒有拿到真的 Photoshop 存的圖樣檔可以比。
