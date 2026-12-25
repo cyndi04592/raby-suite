@@ -137,18 +137,20 @@ function crop(cv){const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageDat
 /* ---------- PDF 讀取程式 ---------- */
 let eng=null;
 function engine(){return eng||(eng=(async()=>{const v=(document.querySelector('script[src*="ai.js"]')||{src:''}).src.split('?')[1];const r=await fetch('pdf.js'+(v?'?'+v:''));if(!r.ok)throw new Error('讀取 PDF 的程式沒有載入，請檢查網路再試一次');const s=await r.text(),a=s.indexOf('/* ============ PDF 讀取'),b=s.indexOf('/* ============ PDF 寫出');if(a<0||b<a)throw new Error('讀取 PDF 的程式版本不對，請重新整理');
-    return new Function('Path2D','el','clamp','toast',s.slice(a,b)+'\nreturn{PDFDoc,renderPage,pageBase,ocOffOf,mapp,mmul,strBytes,sfnt,parseTT,ttCmds,t2Cmds,runOps,opsOf,gs0,nmatrix,Stream,Name,MID};')(Glyph,(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;},(v,p,q)=>Math.min(q,Math.max(p,v)),()=>{});})().catch(e=>{eng=null;throw e;}));}
+    return new Function('Path2D','el','clamp','toast',s.slice(a,b)+'\nreturn{PDFDoc,renderPage,pageBase,ocOffOf,mapp,mmul,strBytes,sfnt,parseTT,ttCmds,t2Cmds,runOps,opsOf,gs0,nmatrix,Stream,Name,MID,unPredict,lzwDec,t1Cmds,t1Decrypt,glyphUni,ENC_STD,ENC_WIN,CSCMYK};')(Glyph,(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;},(v,p,q)=>Math.min(q,Math.max(p,v)),()=>{});})().catch(e=>{eng=null;throw e;}));}
 async function openDoc(file){const E=await engine(),buf=await file.arrayBuffer(),h=new Uint8Array(buf,0,Math.min(1024,buf.byteLength)),head=String.fromCharCode(...h);
-  if(!head.includes('%PDF-')){if(/%!PS|\xc5\xd0\xd3\xc6/.test(head))throw new Error('這個檔案是舊的 PostScript 格式（很舊的 .ai 或 .eps），裡面沒有 PDF 內容。請在 Illustrator 打開後另存成 .ai（勾「建立 PDF 相容檔案」）或 .pdf、.svg');throw new Error('讀不懂這個檔案（不是 .ai 或 PDF）');}
+  if(!head.includes('%PDF-')){if(/%!PS|\xc5\xd0\xd3\xc6/.test(head)){const g=await rabyEps.prims(buf);return{eps:{prims:toBoard(g.prims,g.k,0,0,E),w:g.w,h:g.h,notes:g.notes},pages:[0]};}throw new Error('讀不懂這個檔案（不是 .ai 或 PDF）');}
   let pw,n=0;for(;;){try{const d=await E.PDFDoc.load(buf.slice(0),file.name,pw);const off=E.ocOffOf(d);d._off=off;d._oc=new Set();return d;}catch(e){if(!e.needPw||n>3)throw e;pw=await rabyAsk((n++?'密碼不對，再試一次：':'這個檔案有密碼：')+file.name,'',{pw:1});if(pw==null)throw new Error('沒有輸入密碼，沒有打開');}}}
-async function pagePrims(doc,i,dx=0,dy=0){const E=await engine(),pg=doc.pages[i],one=E.pageBase(pg,1),k=Math.min(4,Math.max(1,4000/Math.max(one.W,one.H))),pb=E.pageBase(pg,k);
+async function pagePrims(doc,i,dx=0,dy=0){if(doc.eps)return doc.eps;const E=await engine(),pg=doc.pages[i],one=E.pageBase(pg,1),k=Math.min(4,Math.max(1,4000/Math.max(one.W,one.H))),pb=E.pageBase(pg,k);
   Rec.str=s=>{const b=E.strBytes(s.raw);if(b[0]===254&&b[1]===255)return new TextDecoder('utf-16be').decode(b.subarray(2));return new TextDecoder('windows-1252').decode(b);};Rec.off=doc._off;
   const rec=new Rec(pb.W,pb.H,k,0,0),cv={width:0,height:0,getContext:()=>rec};const r=await E.renderPage(pg,k,{canvas:cv,timeout:60000});
-  /* 換成畫板座標（1 單位＝1pt） */const f=(x,y)=>[x/k+dx,y/k+dy],cm=new Map(),mapC=c=>{let q=cm.get(c);if(!q)cm.set(c,q={subs:mapS(c.subs,f),rule:c.rule,rk:null});return q;};
-  const w=(pb.box[2]-pb.box[0]),h=(pb.box[3]-pb.box[1]),out=[];
-  for(const p of rec.prims){const q={...p,clips:p.clips.map(mapC)};if(p.subs)q.subs=mapS(p.subs,f);if(p.stroke)q.stroke={...p.stroke,w:p.stroke.w/k,dash:p.stroke.dash.map(v=>v/k),g:p.stroke.g?{...p.stroke.g,p:f(...p.stroke.g.p),q:f(...p.stroke.g.q)}:null};if(p.fill&&p.fill.p)q.fill={...p.fill,p:f(...p.fill.p),q:f(...p.fill.q)};if(p.m)q.m=[p.m[0]/k,p.m[1]/k,p.m[2]/k,p.m[3]/k,...f(p.m[4],p.m[5])];
-    if(p.k==='text'){q.css=p.css.map(c=>[c[0],[c[1][0]/k,c[1][1]/k,c[1][2]/k,c[1][3]/k,...f(c[1][4],c[1][5])],c[2]]);if(p.run)q.line=lineOf(p,E,f);}out.push(q);}
-  return{prims:out,w:one.rot%180?h:w,h:one.rot%180?w:h,notes:r.notes};}
+  const out=toBoard(rec.prims,k,dx,dy,E),w=(pb.box[2]-pb.box[0]),h=(pb.box[3]-pb.box[1]);return{prims:out,w:one.rot%180?h:w,h:one.rot%180?w:h,notes:r.notes};}
+/* 假畫布的座標 → 畫板座標（1 單位＝1pt） */
+function toBoard(P,k,dx,dy,E){const f=(x,y)=>[x/k+dx,y/k+dy],cm=new Map(),mapC=c=>{let q=cm.get(c);if(!q)cm.set(c,q={subs:mapS(c.subs,f),rule:c.rule,rk:null});return q;};
+  const out=[];
+  for(const p of P){const q={...p,clips:p.clips.map(mapC)};if(p.subs)q.subs=mapS(p.subs,f);if(p.stroke)q.stroke={...p.stroke,w:p.stroke.w/k,dash:p.stroke.dash.map(v=>v/k),g:p.stroke.g?{...p.stroke.g,p:f(...p.stroke.g.p),q:f(...p.stroke.g.q)}:null};if(p.fill&&p.fill.p)q.fill={...p.fill,p:f(...p.fill.p),q:f(...p.fill.q)};if(p.m)q.m=[p.m[0]/k,p.m[1]/k,p.m[2]/k,p.m[3]/k,...f(p.m[4],p.m[5])];
+    if(p.k==='text'){q.css=p.css.map(c=>[c[0],[c[1][0]/k,c[1][1]/k,c[1][2]/k,c[1][3]/k,...f(c[1][4],c[1][5])],c[2]]);if(p.run)q.line=lineOf(p,E,f);else if(p.ln){const o=f(p.ln.x,p.ln.y);q.line={...p.ln,x:o[0],y:o[1],size:p.ln.size/k,len:p.ln.len/k};}}out.push(q);}
+  return out;}
 /* 一段字：文字內容、起點、方向、字級、長度 */
 function lineOf(p,E,f){const r=p.run,B=p.B,M=E.mmul(r.m0,B),e=E.mapp(E.mmul(r.m1,B),0,0);if(!r.g.length||r.F.vert||r.F.t3)return null;const o=f(...E.mapp(B,r.g[0].x,r.g[0].y)),q=f(...e),u=r.g.map(g=>g.u||'').join('');if(!u||/\ufffd/.test(u)||r.g.some(g=>!g.u))return null;
   const cs=Math.hypot(M[0],M[1])||1,det=M[0]*M[3]-M[1]*M[2],z0=f(0,0),z1=f(0,1),k=Math.hypot(z1[0]-z0[0],z1[1]-z0[1]),size=Math.abs(r.fs)*Math.abs(det)/cs*k;if(!(size>.2)||det*(r.fs<0?-1:1)>0)return null;/* 左右顛倒的字不能變成一般文字 */
@@ -204,7 +206,7 @@ function textObj(p){if(p.line.css)return svgLine(p);const l=p.line,f=cssFont(l),
   const ang=Math.atan2(l.sin||0,l.cos==null?1:l.cos)*180/Math.PI;if(Math.abs(ang)>.02){o.rot=ang;o._at=[l.x,l.y];}return o;}
 /* prims → 物件。text：'edit' 可以改字、'shape' 變成形狀（跟原本一模一樣）。回傳物件 id 清單 */
 function build(prims,opt={}){let P=prims;const pid=new Map();let cn=0;const keyOf=c=>{if(c.rk)return c.rk;let k=pid.get(c);if(k==null){k='c'+(++cn);const b=bbS(c.subs),sg=[b.x,b.y,b.w,b.h].map(v=>v.toFixed(2)).join()+'|'+c.subs.map(s=>s.nodes.length).join()+'|'+c.subs.slice(0,3).map(s=>s.nodes.slice(0,8).map(n=>n.x.toFixed(2)+','+n.y.toFixed(2)).join(' ')).join('/');pid.set(c,sg);k=sg;}return k;};
-  P=P.map(p=>{let bb;if(p.k==='img'){const q=[[0,0],[p.w,0],[p.w,p.h],[0,p.h]].map(z=>ap(p.m,z[0],z[1]));bb={x:Math.min(...q.map(z=>z[0])),y:Math.min(...q.map(z=>z[1]))};bb.w=Math.max(...q.map(z=>z[0]))-bb.x;bb.h=Math.max(...q.map(z=>z[1]))-bb.y;}else if(p.subs&&p.subs.length)bb=bbS(p.subs);else if(p.line){const S=p.line.size;bb={x:Math.min(p.line.x,p.line.x+p.line.len*p.line.cos)-S*.2,y:Math.min(p.line.y,p.line.y+p.line.len*p.line.sin)-S,w:Math.abs(p.line.len*p.line.cos)+S*.4,h:Math.abs(p.line.len*p.line.sin)+S*1.3};}else bb={x:0,y:0,w:0,h:0};
+  P=P.map(p=>{let bb;if(p.k==='img'){const q=[[0,0],[p.w,0],[p.w,p.h],[0,p.h]].map(z=>ap(p.m,z[0],z[1]));bb={x:Math.min(...q.map(z=>z[0])),y:Math.min(...q.map(z=>z[1]))};bb.w=Math.max(...q.map(z=>z[0]))-bb.x;bb.h=Math.max(...q.map(z=>z[1]))-bb.y;}else if(p.subs&&p.subs.length)bb=bbS(p.subs);else if(p.line){const S=p.line.size;bb={x:Math.min(p.line.x,p.line.x+p.line.len*p.line.cos)-S*.2,y:Math.min(p.line.y,p.line.y+p.line.len*p.line.sin)-S,w:Math.abs(p.line.len*p.line.cos)+S*.4,h:Math.abs(p.line.len*p.line.sin)+S*1.3};}else if(p.css&&p.css.length){const X=[],Y=[];for(const[t,m]of p.css){const z=100*Math.hypot(m[2],m[3])*(t.length+1);X.push(m[4]-z,m[4]+z);Y.push(m[5]-z,m[5]+z);}bb={x:Math.min(...X),y:Math.min(...Y)};bb.w=Math.max(...X)-bb.x;bb.h=Math.max(...Y)-bb.y;}else bb={x:0,y:0,w:0,h:0};
     if(p.stroke){const s=p.stroke.w/2;bb={x:bb.x-s,y:bb.y-s,w:bb.w+2*s,h:bb.h+2*s};}
     const cl=trimClips(p.clips||[],bb);if(!cl)return null;
     /* 長方形被長方形剪：直接把長方形縮小，不用遮色片 */
@@ -239,6 +241,7 @@ async function openPdf(file,o={}){const doc=await openDoc(file),n=doc.pages.leng
   let pages=o.pages==='all'?doc.pages.map((_,i)=>i):o.pages!=null?parsePages(o.pages,n):null;if(!pages){if(n===1||o.quiet)pages=doc.pages.map((_,i)=>i).slice(0,20);else{const v=await rabyAsk(`「${file.name}」有 ${n} 頁，要打開哪幾頁？每一頁會變成一個畫板`,n<=10?'1-'+n:'1-5');if(v==null)return null;pages=parsePages(v,n);}}
   if(!pages.length)throw new Error('沒有這一頁（這個檔案有 '+n+' 頁）');
   const got=[],notes=new Set();let x=0,y=0,rh=0;for(let i=0;i<pages.length;i++){if(pages.length>1&&!o.quiet)toast(`正在讀第 ${i+1}／${pages.length} 頁…`);const g=await pagePrims(doc,pages[i]);g.no=pages[i]+1;if(i&&i%5===0){x=0;y+=rh+60;rh=0;}g.x=x;g.y=y;x+=g.w+60;rh=Math.max(rh,g.h);g.notes.forEach(t=>notes.add(t));got.push(g);}
+  if(!got.some(g=>g.prims.length))throw new Error('這個檔案裡沒有看到任何圖形');
   /* 字怎麼處理 */
   let text=o.text;const L=got.flatMap(g=>g.prims.filter(p=>p.k==='text')),miss=[...new Set(L.filter(p=>p.line&&!family(p.line.name).ok).map(p=>family(p.line.name).fam||p.line.name))].filter(Boolean);
   if(!text){if(!L.length||o.quiet)text='edit';else{const r=await rabyChoose('檔案裡的字要怎麼放進來？',[['edit','可以改字',miss.length?`這台電腦沒有這些字型：${miss.slice(0,4).join('、')}${miss.length>4?' 等 '+miss.length+' 種':''}，會先用相近的字型`:'用這台電腦的同一套字型，之後還可以改內容'],['shape','保持原本的樣子','字變成形狀，跟原本一模一樣，但不能再改字']],{def:miss.length?1:0});if(r==null)return null;text=r;}}
@@ -301,5 +304,5 @@ function svgText(e,m,cs0){const out=[],pre=/pre/.test(cs0.whiteSpace)||e.getAttr
   return out;}
 function chars(e,n){/* 瀏覽器實際排出來的字：照 SVG 規則收空白 */let s='';const pre=/pre/.test(getComputedStyle(e).whiteSpace);const w=(q)=>{for(const c of q.childNodes)if(c.nodeType===3)s+=c.nodeValue;else if(c.nodeType===1&&!/^(title|desc)$/i.test(c.nodeName))w(c);};w(e);if(!pre)s=s.replace(/[\r\n\t ]+/g,' ').trim();return s;}
 function svgLine(p){const l=p.line,o=newObj('text',{text:l.text,x:l.x,y:l.y,font:l.css,size:l.size,weight:String(l.wt||400),anchor:l.anchor});if(l.italic)o.italic=true;if(Math.abs(l.ls)>.5)o.ls=+l.ls.toFixed(1);if(l.ul)o.ul=true;setFill(o,p.fill,null);setStroke(o,p.stroke);const a=Math.atan2(l.sin,l.cos)*180/Math.PI;if(Math.abs(a)>.02){o.rot=a;o._at=[l.x,l.y];}return o;}
-window.rabyVecIn={openPdf,build,svgPrims,svgLine,engine,pagePrims,openDoc,bbS,family};
+window.rabyVecIn={_:{Rec,Trail,p2},openPdf,build,svgPrims,svgLine,engine,pagePrims,openDoc,bbS,family};
 })();
