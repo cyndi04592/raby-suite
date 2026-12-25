@@ -8,17 +8,17 @@
 <meta property="og:title" content="剪輯 PR（類 Premiere）｜RiDEA 芮點">
 <meta property="og:description" content="RiDEA 芮點的剪輯工具（PR），功能類似 Premiere：剪影片、上字幕、配音樂，直接匯出 MP4。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=564" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=564" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=564">
+<link rel="icon" href="shared/icons/suite.png?v=565" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=565" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=565">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="pr.css?v=564">
-<link rel="stylesheet" href="shared/theme.css?v=564">
+<link rel="stylesheet" href="pr.css?v=565">
+<link rel="stylesheet" href="shared/theme.css?v=565">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pr.svg?v=564" alt=""><b>剪輯</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/pr.svg?v=565" alt=""><b>剪輯</b></a>
     <div id="wsTabs" title="換版面，不會改到專案"></div>
     <button id="bImport">匯入素材</button>
     <button id="bAuto" class="pri" title="把素材庫裡還沒用到的素材自動排上時間軸，加上轉場和動態">一鍵成片</button>
@@ -87,7 +87,7 @@
 </div>
 <div id="toast"></div>
 <div id="expMask"><div id="expBox"><h3 style="margin:0">匯出中…</h3><div id="expBar"><i></i></div><div id="expTxt" class="hint"></div><div class="hint">匯出是照實際速度錄製，影片多長就要多久。<br>請把這個分頁留在最前面，不要切換或縮小視窗。</div><div style="margin-top:14px"><button id="expCancel">取消匯出</button></div></div></div>
-<input type="file" id="fMedia" accept="video/*,audio/*,image/*,.aif,.aiff,.aifc,.caf,.au,.snd,.mts,.m2ts,.ts,.m2t" multiple hidden>
+<input type="file" id="fMedia" accept="video/*,audio/*,image/*,.aif,.aiff,.aifc,.caf,.au,.snd,.mts,.m2ts,.ts,.m2t,.prproj" multiple hidden>
 <input type="file" id="fPrj" accept=".json,application/json" hidden>
 <input type="file" id="fSrt" accept=".srt,.vtt,.ass,.ssa,.lrc,.txt" hidden>
 <dialog id="dExp">
@@ -118,29 +118,30 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/mobile.js?v=564"></script>
-<script src="shared/canvasfilter.js?v=564"></script>
-<script src="shared/fastexport.js?v=564"></script>
-<script src="shared/gif.js?v=564"></script>
-<script src="shared/products.js?v=564"></script>
-<script src="shared/ai-connect.js?v=564"></script>
-<script src="shared/ai-setup.js?v=564"></script>
-<script src="shared/nav.js?v=564"></script>
-<script src="shared/autosave.js?v=564"></script>
-<script src="shared/compact.js?v=564"></script>
-<script src="shared/dock.js?v=564"></script>
-<script src="shared/ease.js?v=564"></script>
-<script src="shared/planar.js?v=564"></script>
-<script src="shared/vidfx.js?v=564"></script>
-<script src="shared/motion.js?v=564"></script>
-<script src="shared/bigaudio.js?v=564"></script>
-<script src="shared/mp3.js?v=564"></script><script src="shared/vidread.js?v=564"></script>
-<script src="shared/alphavid.js?v=564"></script>
-<script src="shared/tsin.js?v=564"></script><script src="shared/movin.js?v=564"></script>
-<script src="shared/flow.js?v=564"></script>
-<script src="shared/jianying.js?v=564"></script>
-<script src="shared/multiedit.js?v=564"></script><script src="pr.js?v=564"></script>
-<script src="shared/phone.js?v=564"></script>
-<script src="shared/phonequick.js?v=564"></script>
+<script src="shared/mobile.js?v=565"></script>
+<script src="shared/canvasfilter.js?v=565"></script>
+<script src="shared/fastexport.js?v=565"></script>
+<script src="shared/gif.js?v=565"></script>
+<script src="shared/products.js?v=565"></script>
+<script src="shared/ai-connect.js?v=565"></script>
+<script src="shared/ai-setup.js?v=565"></script>
+<script src="shared/nav.js?v=565"></script>
+<script src="shared/autosave.js?v=565"></script>
+<script src="shared/compact.js?v=565"></script>
+<script src="shared/dock.js?v=565"></script>
+<script src="shared/ease.js?v=565"></script>
+<script src="shared/planar.js?v=565"></script>
+<script src="shared/vidfx.js?v=565"></script>
+<script src="shared/motion.js?v=565"></script>
+<script src="shared/bigaudio.js?v=565"></script>
+<script src="shared/mp3.js?v=565"></script><script src="shared/vidread.js?v=565"></script>
+<script src="shared/alphavid.js?v=565"></script>
+<script src="shared/tsin.js?v=565"></script><script src="shared/movin.js?v=565"></script>
+<script src="shared/flow.js?v=565"></script>
+<script src="shared/jianying.js?v=565"></script>
+<script src="shared/prproj.js?v=565"></script>
+<script src="shared/multiedit.js?v=565"></script><script src="pr.js?v=565"></script>
+<script src="shared/phone.js?v=565"></script>
+<script src="shared/phonequick.js?v=565"></script>
 </body>
 </html>
