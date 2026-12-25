@@ -751,16 +751,20 @@ function canUse(F,ch){if(!F||!F.codes||F.t3||F.vert)return null;const e=encMap(F
   if(!e){if(!F.embedded&&F.sub==='Type0'&&F.uniRaw&&ch.charCodeAt(0)<0x10000){try{if(F.uniRaw(ch.charCodeAt(0),2)===ch)return[ch.charCodeAt(0),2];}catch(err){}}return null;}
   if(F.embedded){if(!F.prog)return F.tu&&F.tu.size?e:null;const p=F.path(e[0]);if(p===null&&!/\s/.test(ch))return null;if(p===undefined)return null;}
   return e;}
-function fbCss(serif,bold,italic,latin){return(italic?'italic ':'')+(bold?'700 ':'400 ')+'100px '+(latin?(serif?FAMS.serif:FAMS.sans):(serif?FAMS.cserif:FAMS.csans));}
+/* ff＝檔案裡寫的字型名稱：這台電腦有裝就用真的那一套（字寬、斷行才會跟 Word 一樣），沒裝就用相近的 */const ffOk=n=>n?'"'+String(n).replace(/["\\;{}<>]/g,'')+'",'+(/^aptos/i.test(n)?/* 新版 Word 的預設英文字型是雲端字型，瀏覽器拿不到：用字寬最接近的 */'"Segoe UI",':/^calibri/i.test(n)?'Carlito,':/^cambria/i.test(n)?'Caladea,':''):'';
+function fbCss(serif,bold,italic,latin,ff){return(italic?'italic ':'')+(bold?'700 ':'400 ')+'100px '+ffOk(ff)+(latin?(serif?FAMS.serif:FAMS.sans):(serif?FAMS.cserif:FAMS.csans));}
 function measureCss(css,ch){textCtx.font=css;return textCtx.measureText(ch).width/100;}
+/* Aptos（新版 Word 的預設英文字型）是雲端字型，瀏覽器用不到：字形用相近的，字寬照真的量出來的數字（千分之一字高，空白到 ~），斷行才會一樣 */
+const APW=['199 290 370 539 530 829 643 210 290 290 459 539 289 340 289 339 534 530 539 530 530 530 530 539 530 530 289 289 530 530 539 501 897 589 611 692 689 559 520 708 707 260 320 568 500 790 709 732 577 732 609 560 479 681 589 892 553 540 529 290 340 290 539 460 552 531 558 528 561 527 301 489 551 239 239 487 250 850 551 548 561 561 330 470 323 559 471 739 449 469 438 294 270 299 539','203 290 420 539 530 841 677 232 290 299 459 530 300 340 300 389 534 530 539 539 539 530 530 539 530 530 300 300 539 530 530 518 900 620 629 700 712 570 539 718 729 294 350 623 512 829 719 739 609 739 630 590 509 699 619 940 599 591 549 337 390 337 530 460 552 540 586 549 591 559 320 519 579 268 268 530 290 889 581 573 589 580 369 500 359 582 509 779 499 509 460 337 270 337 530'].map(s=>s.split(' ').map(Number));let apHas=null;
+function apW(o,ch){if(!o.ff||!/^aptos/i.test(o.ff))return null;if(apHas==null){const a=measureCss('100px "Aptos",monospace','iW'),b=measureCss('100px monospace','iW');apHas=Math.abs(a-b)>.001;}if(apHas)return null;const c=ch.charCodeAt(0);return c>=32&&c<127?APW[o.bold?1:0][c-32]/1000:null;}
 /* 排字：每個字先找原本那一行用過的字型（一模一樣），都沒有才用電腦內建的相近字型 */
-function layoutText(text,Fs,size,o){const th=o.th||1,tcPage=o.tcPage||0,segs=[];let x=0;const fb=fbCss(o.serif,o.bold,o.italic,o.latin),miss=new Set();
+function layoutText(text,Fs,size,o){const th=o.th||1,tcPage=o.tcPage||0,segs=[];let x=0;const fb=fbCss(o.serif,o.bold,o.italic,o.latin,o.ff),miss=new Set();
   for(const ch of text){let e=null,fi=-1,w;for(let k=0;k<Fs.length&&!e;k++){e=canUse(Fs[k],ch);if(e)fi=k;}
     if(e){const F=Fs[fi];let w0=F.w(e[0]);if(w0==null)w0=fbWidth(F,ch)*1000;w=(w0/1000*size+tcPage+(ch===' '&&e[1]===1?(o.twPage||0):0))*th;}
-    else{w=measureCss(fb,ch)*size*th+(o.tcF||0);if(!/\s/.test(ch))miss.add(ch);}
+    else{w=(apW(o,ch)??measureCss(fb,ch))*size*th+(o.tcF||0);if(!/\s/.test(ch))miss.add(ch);}
     const kind=e?'o'+fi:'f',last=segs[segs.length-1];if(!last||last.kind!==kind)segs.push({kind,fi,x,gl:[]});segs[segs.length-1].gl.push({ch,e,x,w});x+=w;}
   return{segs,width:x,miss:[...miss],fb,off:0};}
-const styleOf=(m,Fs)=>m.k==='edit'?{serif:!!(Fs[0]&&Fs[0].serif),bold:!!(Fs[0]&&Fs[0].bold),italic:!!(Fs[0]&&Fs[0].italic),latin:!!(Fs[0]&&!Fs[0].cjk)}:{serif:m.font==='serif',bold:!!m.bold,italic:!!m.italic,latin:!!m.latin,tcF:m.tc||0};
+const styleOf=(m,Fs)=>m.k==='edit'?{serif:!!(Fs[0]&&Fs[0].serif),bold:!!(Fs[0]&&Fs[0].bold),italic:!!(Fs[0]&&Fs[0].italic),latin:!!(Fs[0]&&!Fs[0].cjk)}:{serif:m.font==='serif',bold:!!m.bold,italic:!!m.italic,latin:!!m.latin,tcF:m.tc||0,ff:m.ff};
 function editLayout(m,Fs){const st=styleOf(m,Fs),lay=layoutText(m.text,Fs,m.size,{th:m.th,tcPage:m.tcPage,serif:st.serif,bold:st.bold,italic:st.italic,latin:st.latin});lay.off=m.align==='c'?(m.len-lay.width)/2:m.align==='r'?m.len-lay.width:0;return lay;}
 const markLayout=(m,Fs)=>m.k==='edit'?editLayout(m,Fs):layoutText(m.text,[],m.size,styleOf(m,Fs));
 const markCS=m=>{if(m.k==='edit')return[m.cos,m.sin];const t=-(m.a||0)*Math.PI/180;return[Math.cos(t),Math.sin(t)];};
@@ -1318,7 +1322,7 @@ function openPop(idx,isNew){closePop();const it=A.items[E.i],m=it.marks[idx];if(
   if(m.k==='edit'){[['l','靠左','新字從原本那一行的開頭寫起'],['c','置中','新字對齊原本那一行的中間'],['r','靠右','新字對齊原本那一行的結尾']].forEach(([k,t,tip])=>{const b=B(t,tip,()=>{upd({align:k});bar.querySelectorAll('.al').forEach(x=>x.classList.toggle('on',x===b));});b.classList.add('al');if(m.align===k)b.classList.add('on');});
     B('還原','改回原本的字',()=>{const i2=E.pop.idx;closePop();removeMark(i2);});}
   else{B('－','字小一點',()=>{upd({size:Math.max(4,cur().size/1.15)});inp.style.fontSize=cur().size*s+'px';});B('＋','字大一點',()=>{upd({size:Math.min(300,cur().size*1.15)});inp.style.fontSize=cur().size*s+'px';});
-    const f=B(m.font==='serif'?'明體':'黑體','換字體（黑體／明體）',()=>{const nf=cur().font==='serif'?'sans':'serif';upd({font:nf});f.textContent=nf==='serif'?'明體':'黑體';inp.style.fontFamily=nf==='serif'?FAMS.cserif:FAMS.csans;});
+    const f=B(m.font==='serif'?'明體':'黑體','換字體（黑體／明體）',()=>{const nf=cur().font==='serif'?'sans':'serif';upd({font:nf,ff:undefined});f.textContent=nf==='serif'?'明體':'黑體';inp.style.fontFamily=nf==='serif'?FAMS.cserif:FAMS.csans;});
     const bb=B('粗','粗體',()=>{upd({bold:!cur().bold});bb.classList.toggle('on',cur().bold);inp.style.fontWeight=cur().bold?700:400;},m.bold);
     B('刪除','刪掉這行字',()=>{const i2=E.pop.idx;closePop();removeMark(i2);});}
   const col=el('input');col.type='color';col.title='顏色';col.value=(()=>{const c=cssRgb(m.color);return'#'+c.map(v=>Math.round(v*255).toString(16).padStart(2,'0')).join('');})();col.oninput=()=>{upd({color:col.value});inp.style.color=col.value;};bar.append(col);
@@ -1731,7 +1735,8 @@ function dxBullet(t,font){return[...t].map(c=>{const k=c.codePointAt(0);if(k>=0x
 
 /* v458 單行間距是字級的幾倍：用真的 Word 量的（中文字型 Word 會再多三成）。畫面、轉 PDF、目錄頁碼共用，改了要重新用 Word 量 */
 window.rabyLineK=(font,cjk)=>{const f=String(font||'');return/noto sans|source han|思源黑/i.test(f)?1.882:/正黑|jhenghei|malgun/i.test(f)?1.725:/雅黑|yahei/i.test(f)?1.718:/yu gothic|游ゴシック/i.test(f)?1.672:cjk?1.305:/calibri/i.test(f)?1.22:/segoe/i.test(f)?1.33:1.17;};
-async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
+const DX_NOTAIL=new Set('（「『【《〈〔｛［“‘'),DX_PZ=new Set('，。、；：！？（）「」『』【】《》〈〉〔〕');
+async function docxPages(file,assetsOut,pre){const z=await unzipFiles(await file.arrayBuffer()),notes=new Set();
   const doc=dxXml(await z.text('word/document.xml'));if(!doc)throw new Error('找不到 Word 內容（可能不是 .docx）');
   const rels=async part=>{const i=part.lastIndexOf('/'),dir=part.slice(0,i+1),x=dxXml(await z.text(dir+'_rels/'+part.slice(i+1)+'.rels')),m=new Map();if(!x)return m;
     for(const r of dxDesc(x,'Relationship')){let t=r.getAttribute('Target')||'';if(r.getAttribute('TargetMode')==='External'){m.set(r.getAttribute('Id'),{ext:t});continue;}
@@ -1782,7 +1787,7 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     return{W,H,mt:g('pgMar','top',72),mb:g('pgMar','bottom',72),ml:g('pgMar','left',90),mr:g('pgMar','right',90),mh:g('pgMar','header',36),mf:g('pgMar','footer',36),grid:(()=>{const e=dxKid(sp,'docGrid');return e&&/^(lines|linesAndChars|snapToChars)$/.test(dxA(e,'type')||'')?(+dxA(e,'linePitch')||0)/20:0;})(),ty,hd,ft,cols,pn0:pn&&dxA(pn,'start')!=null?+dxA(pn,'start'):null,pnf:pn&&dxA(pn,'fmt')||'decimal',titlePg:!!dxKid(sp,'titlePg')};};
   const docRels=await rels('word/document.xml'),dts=dxXml(await z.text('word/settings.xml')),defTab=(()=>{const e=dts&&dxDesc(dts,'defaultTabStop')[0];return e?+dxA(e,'val')/20:36;})();
   const pages=[];let S=null,page=null,y=0;
-  const gridT=!!(dts&&dxDesc(dts,'adjustLineHeightInTable')[0]);/* 表格裡要不要對齊格線 */const newPage=()=>{page={w:S.W,h:S.H,marks:[],sec:S};pages.push(page);y=ctop=S.mt;col=0;};
+  const gridT=!!(dts&&dxDesc(dts,'adjustLineHeightInTable')[0]);/* 表格裡要不要對齊格線 */const exN=[0],late=[],PZ=/^compressPunctuation/.test(dxA(dts&&dxDesc(dts,'characterSpacingControl')[0]||null,'val')||''),addEx=e=>{e.id=exN[0]++;page.ex=(page.ex||[]).filter(q=>q.id!==e.id);if((page.ln||[]).some(q=>q[1]>e.y0+.3&&q[0]<e.y1-.3&&q[3]>e.x0&&q[2]<e.x1))late.push({...e,pg:pages.indexOf(page)});else if(pre&&pre.ex.some(q=>q.id===e.id))late.push({...e,pg:pages.indexOf(page)});page.ex.push(e);},newPage=()=>{page={w:S.W,h:S.H,marks:[],sec:S};pages.push(page);if(pre){const q=pre.ex.filter(e=>e.pg===pages.length-1);if(q.length)page.ex=q.map(e=>({...e,fly:0}));}y=ctop=S.mt;col=0;};
   /* 分欄（v466）：這一欄滿了先到下一欄，最後一欄滿了才換頁 */let ctop=0,col=0,colLim=0,bal=null;const even=()=>{const H=bal.H.slice(bal.i),sum=H.reduce((a,b)=>a+b,0),n=S.cols.length,room=S.H-S.mb-ctop;if(!H.length||sum>room*n)return;for(let h=Math.max(sum/n,...H);h<=room;h+=2){let c=1,t=0;for(const x of H){if(t+x>h+.5){c++;t=0;}t+=x;}if(c<=n){colLim=ctop+h+.5;return;}}};const cmp=+((dts&&dxDesc(dts,'compatSetting').find(e=>dxA(e,'name')==='compatibilityMode')||{getAttributeNS(){return'12';},getAttribute(){return'12';}}).getAttribute('w:val')||12),nextCol=()=>{if(S.cols&&col>=S.cols.length-1)colEnd();if(S.cols&&col<S.cols.length-1){page.cb=Math.max(page.cb||0,y);col++;y=ctop;}else{newPage();colLim=0;if(bal)even();}},cx=()=>S.ml+(S.cols?S.cols[col].x:0),cwOf=()=>S.cols?S.cols[col].w:S.W-S.ml-S.mr;
   /* ---- 一段字：先切成一行一行（還不知道放哪一頁），之後再放 ---- */
   function runStyle(pst,rp){const r={...pst.r,...rp};const sz=r.sz||10;return{sz,b:!!r.b,i:!!r.i,color:r.color||'#000000',u:!!r.u,st:!!r.st,hl:r.hl||null,va:r.va||null,caps:!!r.caps,hide:!!r.hide,fa:r.fa||'',fe:r.fe||r.fa||''};}
@@ -1804,6 +1809,7 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
           else if(kl==='br'||kl==='cr'){const t=dxA(k,'type');out.push(t==='page'?{pb:1,r:st}:t==='column'?{pb:2,r:st}:{br:1,r:st});}
           else if(kl==='sym'){const ch=dxA(k,'char');if(ch)out.push({s:dxBullet(String.fromCharCode(parseInt(ch,16)),dxA(k,'font')),r:st});}
           else if(kl==='noBreakHyphen')out.push({s:'-',r:st});
+          else if(kl==='AlternateContent'){const ch=dxKid(k,'Choice')||dxKid(k,'Fallback'),dw=ch&&dxKid(ch,'drawing');if(dw)await drawing(dw,st,part,rmap,out,ctx);}
           else if(kl==='drawing')await drawing(k,st,part,rmap,out,ctx);
           else if(kl==='pict'||kl==='object'){const im=dxDesc(k,'imagedata')[0],sh=dxDesc(k,'shape')[0],tb=dxDesc(k,'txbxContent')[0];
             if(tb){notes.add('舊式文字方塊裡的字會放在段落裡');for(const p of dxKids(tb,'p'))await pieces(p,pst,part,rmap,out,ctx);}
@@ -1814,6 +1820,13 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
       else if(ln==='sdt'){const sc=dxKid(c,'sdtContent');if(sc)await pieces(sc,pst,part,rmap,out,ctx);}
       else if(ln==='AlternateContent'){const ch=dxKid(c,'Choice')||dxKid(c,'Fallback');if(ch)await pieces(ch,pst,part,rmap,out,ctx);}
       else if(ln==='oMath'||ln==='oMathPara'){const s=dxDesc(c,'t').map(t=>t.textContent).join('');if(s)out.push({s,r:runStyle(pst,{})});notes.add('數學公式只轉成一般文字');}}}
+  /* 文繞圖（v472）：字要離圖多遠、繞哪一邊；緊密＝照外形的多邊形（單位是寬高的 1/21600） */
+  const wrapOf=(box,w,h)=>{const e=[...box.children].find(c=>/^wrap(Square|Tight|Through|TopAndBottom)$/.test(c.localName));if(!e)return null;const d=k=>(+(e.getAttribute(k)||box.getAttribute(k))||0)/12700,o={t:e.localName==='wrapTopAndBottom'?'tb':'sq',side:e.getAttribute('wrapText')||'bothSides',l:d('distL'),r:d('distR'),a:d('distT'),b:d('distB')},pg=dxKid(e,'wrapPolygon');if(pg)o.poly=[...pg.children].map(c=>[(+c.getAttribute('x')||0)/21600*w,(+c.getAttribute('y')||0)/21600*h]);return o;};
+  const exOf=(q,x,y,w,h)=>({rx0:x,rx1:x+w,ry0:y,ry1:y+h,t:q.t,side:q.side,l:q.l,r:q.r,x0:x-q.l,x1:x+w+q.r,y0:y-q.a,y1:y+h+q.b,poly:q.poly&&q.poly.length>2?q.poly.map(p=>[p[0]+x,p[1]+y]):null});
+  /* 這一條橫帶裡，圖佔了左右哪一段；沒碰到＝null */
+  const exAt=(e,a,b)=>{if(b<=e.y0+.01||a>=e.y1-.01)return null;if(!e.poly)return[e.x0,e.x1];let l=1e9,r=-1e9;const P=e.poly;for(let i=0;i<P.length;i++){const[x1,y1]=P[i],[x2,y2]=P[(i+1)%P.length],t0=Math.min(y1,y2),t1=Math.max(y1,y2);if(t1<a||t0>b)continue;for(const y of[Math.max(a,t0),Math.min(b,t1)]){const x=t1-t0<1e-6?x1:x1+(x2-x1)*(y-y1)/(y2-y1);l=Math.min(l,x);r=Math.max(r,x);}if(t1-t0<1e-6){l=Math.min(l,x2);r=Math.max(r,x2);}}return l>r?null:[l-e.l,r+e.r];};
+  /* 從 y 開始放一行（高 h），欄位是 cx～cx+w：回傳要往下讓多少、可以寫字的幾段。左右不到 18 點就不放字（跟真的 Word 量出來一樣） */
+  const roomAt=(ex,y,h,cx,w)=>{const y0=y;for(let g=0;g<400;g++){let S=[[cx,cx+w]],nx=1e9,hit=false;for(const e of ex){const q=exAt(e,y,y+h);if(!q||q[1]<=cx||q[0]>=cx+w)continue;hit=true;nx=Math.min(nx,e.poly?y+2:e.y1);if(e.t==='tb'){S=[];continue;}const sd=e.side==='largest'?(q[0]-cx>=cx+w-q[1]?'left':'right'):e.side,N=[];for(const[a,b]of S){if(sd!=='right'&&Math.min(b,q[0])>a)N.push([a,Math.min(b,q[0])]);if(sd!=='left'&&Math.max(a,q[1])<b)N.push([Math.max(a,q[1]),b]);}S=N;}if(!hit)return{dy:y-y0,segs:null};S=S.filter(s=>s[1]-s[0]>=17.9);if(S.length)return{dy:y-y0,segs:S.map(s=>[s[0]-cx,s[1]-cx])};y=Math.max(y+.5,nx);}return{dy:0,segs:null};};
   async function drawing(k,st,part,rmap,out,ctx){const box=dxKid(k,'inline')||dxKid(k,'anchor');if(!box)return;const ex=dxKid(box,'extent'),w=(+ex.getAttribute('cx')||0)/12700,h=(+ex.getAttribute('cy')||0)/12700;
     const gd=dxDesc(box,'graphicData')[0],uri=gd?gd.getAttribute('uri')||'':'';const blip=dxDesc(box,'blip')[0],tb=dxDesc(box,'txbxContent')[0];
     let item=null;if(blip){item={img:await loadImg(part,blip.getAttribute('r:embed'),rmap),w,h};}
@@ -1824,15 +1837,14 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     else{const sp=dxDesc(box,'spPr')[0],sf=sp&&dxKid(sp,'solidFill'),c=sf&&dxKid(sf,'srgbClr');if(c&&w&&h)item={rect:'#'+c.getAttribute('val').toLowerCase(),w,h};else return;}
     item.r=st;
     if(box.localName==='anchor'){const ph=dxKid(box,'positionH'),pv=dxKid(box,'positionV'),off=e=>{const o=dxKid(e,'posOffset');return o?+o.textContent/12700:null;};
-      item.anchor={hf:ph&&ph.getAttribute('relativeFrom'),vf:pv&&pv.getAttribute('relativeFrom'),x:off(ph),y:off(pv),ha:(dxKid(ph,'align')||{}).textContent,va:(dxKid(pv,'align')||{}).textContent,behind:box.getAttribute('behindDoc')==='1'};
-      if(!dxKid(box,'wrapNone')&&!item.anchor.behind)notes.add('文繞圖的字不會繞開圖片（可能會重疊，用編輯畫面調整）');}
+      item.anchor={hf:ph&&ph.getAttribute('relativeFrom'),vf:pv&&pv.getAttribute('relativeFrom'),x:off(ph),y:off(pv),ha:(dxKid(ph,'align')||{}).textContent,va:(dxKid(pv,'align')||{}).textContent,behind:box.getAttribute('behindDoc')==='1',no:box.getAttribute('allowOverlap')==='0',z:+box.getAttribute('relativeHeight')||0,wr:wrapOf(box,w,h)};}
     out.push(item);}
-  const fontOf=(r,latin)=>({serif:dxSerif(latin?r.fa:r.fe)});
-  const segW=(s,r,latin,size)=>layoutText(s,[],size,{serif:fontOf(r,latin).serif,bold:r.b,italic:r.i,latin}).width;
+  const fontOf=(r,latin)=>({serif:dxSerif(latin?r.fa:r.fe),ff:(latin?r.fa:r.fe)||undefined});
+  const segW=(s,r,latin,size)=>layoutText(s,[],size,{...fontOf(r,latin),bold:r.b,italic:r.i,latin}).width;
   /* 一段 → 行 */
   async function paraLines(pEl,width,part,rmap,ctx,tst){const pp=dxKid(pEl,'pPr'),ps=pp&&dxKid(pp,'pStyle'),sid=ps?dxA(ps,'val'):defP,base=sty(sid);let p=ppr(pp,tst&&(!ps||sid===defP)?{...dP,...base.p,...tst.p}:{...dP,...base.p});
     const rb=tst&&(!ps||sid===defP)?{...dR,...base.r,...tst.r}:{...dR,...base.r};const markR=rpr(pp&&dxKid(pp,'rPr'),rb);const pst={p,r:rb};
-    let prefix=null;if(p.numId&&p.numId!=='0'){const n=numText(p.numId,p.ilvl||0);if(n){p={...p,...Object.fromEntries(Object.entries(n.lv.p).filter(([k])=>['left','first','right','tabs'].includes(k)&&!(pp&&dxKid(pp,'ind')&&k!=='tabs'))),};if(n.t)prefix={s:n.t,r:runStyle(pst,n.lv.r),suff:n.lv.suff};}}
+    let prefix=null;if(p.numId&&p.numId!=='0'){const n=numText(p.numId,p.ilvl||0);if(n){/* 縮排的先後：樣式 → 清單 → 這一段自己寫的（只寫其中一項時，其他照清單） */const own=pp&&dxKid(pp,'ind')?ppr(pp,{}):{},pick=o=>Object.fromEntries(Object.entries(o).filter(([k])=>['left','first','right'].includes(k)));p={...p,...pick(n.lv.p),...(n.lv.p.tabs?{tabs:n.lv.p.tabs}:{}),...pick(own)};if(n.t)prefix={s:n.t,r:runStyle(pst,n.lv.r),suff:n.lv.suff};}}
     const items=[];if(prefix){items.push({s:prefix.s,r:prefix.r});if(prefix.suff==='tab')items.push({tab:1,r:prefix.r,num:1});else if(prefix.suff==='space')items.push({s:' ',r:prefix.r});}
     await pieces(pEl,pst,part,rmap,items,ctx);
     const L=p.left||0,R=p.right||0,mkR=runStyle(pst,markR),defSz=mkR.sz;let first=p.first||0;if(p.firstCh)first=p.firstCh*defSz;
@@ -1840,25 +1852,36 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     const units=[],anchors=[];for(const it of items){if(it.anchor){anchors.push(it);continue;}if(it.s==null){units.push(it);continue;}
       const sz=it.r.va?it.r.sz*.65:it.r.sz,re=/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[^\s\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]+\s*|\s+/g;let m;
       while((m=re.exec(it.s))){const s=m[0],latin=!DX_CJK.test(s);units.push({s,r:it.r,latin,sz,w:segW(s,it.r,latin,sz),wn:segW(s.replace(/\s+$/,''),it.r,latin,sz),fk:it.fk});}}
-    /* 中文和英文、數字之間自動空四分之一個字（Word 預設） */for(let i=0;i+1<units.length;i++){const a=units[i];let b=units[i+1];/* 中間本來就有空格時也一樣多空一點 */if(a.s&&!a.latin&&b.s&&!b.s.trim()&&units[i+2]&&units[i+2].s&&units[i+2].latin)b=units[i+2];if(a.s==null||b.s==null||a.latin===b.latin||a.r.va||b.r.va)continue;const c=a.latin?b:a,l=a.latin?a.s.trimEnd().slice(-1):b.s[0],han=/[\u2e80-\u2fdf\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(c.s[0]);if(han&&(/\d/.test(l)?p.asN!==false:/[A-Za-z\u00c0-\u024f]/.test(l)&&p.asE!==false))a.w+=c.sz*.25;}
+    /* 碰到中文字的空格一律半個字寬（真的 Word 量出來的，跟英文字型無關） */{const cj=u=>u&&u.s&&!u.latin&&u.s.trim();for(let i=0;i<units.length;i++){const u=units[i];if(u.s==null||u.f)continue;const n=u.s.length-u.s.trimEnd().length;if(!n)continue;let b=i+1;while(units[b]&&units[b].s!=null&&!units[b].s.trim())b++;let a=i-1;if(!u.s.trim())while(units[a]&&units[a].s!=null&&!units[a].s.trim())a--;if(cj(units[b])||!u.s.trim()&&cj(units[a]))u.w=(u.s.trim()?u.wn:0)+n*u.sz*.5;}}
+    /* 中文和英文、數字之間自動空四分之一個字（Word 預設） */for(let i=0;i+1<units.length;i++){const a=units[i],b=units[i+1];if(a.s==null||b.s==null||a.latin===b.latin||a.r.va||b.r.va||/\s$/.test(a.s)||/^\s/.test(b.s))continue;const c=a.latin?b:a,l=a.latin?a.s.trimEnd().slice(-1):b.s[0],han=/[\u2e80-\u2fdf\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(c.s[0]);if(han&&(/\d/.test(l)?p.asN!==false:/[A-Za-z\u00c0-\u024f]/.test(l)&&p.asE!==false))a.w+=c.sz*.25;}
     for(const u of units){if(u.f){u.s=u.f==='PAGE'?'99':'99';u.latin=true;u.sz=u.r.sz;u.w=u.wn=segW('99',u.r,true,u.sz);}if(u.img!==undefined||u.rect||u.tbx){u.w=u.wn=u.w;}}
-    const lines=[];let cur=null;const startLine=()=>{const fl=!lines.length;cur={u:[],x0:L+(fl?first:0),x:0,fl};cur.avail=width-R-cur.x0;lines.push(cur);};startLine();
+    /* 切成一行一行。room(第幾行,離這段開頭多高,行高)＝旁邊有圖時可以寫字的範圍；沒有給就是整欄寬 */const brk=room=>{
+    const lines=[];let cur=null,yo=0,row=0,wait=[];const h0=room?hOf(units.length?{u:units}:{u:[]}).nh+(p.lr==='exact'?-.05:.2):0;const startLine=nr=>{const fl=!lines.length;if(!room)row=lines.length;if(room&&nr)wait=[];if(room&&!wait.length){if(lines.length){yo+=Math.max(...lines.filter(l=>l.row===row).map(l=>hOf(l).h));row++;}const q=room(lines.length,yo,h0);yo+=q.dy;wait=(q.segs||[[0,width]]).map((s,i)=>[...s,i?0:q.dy]);}const sg=wait.shift()||[0,width,0];cur={u:[],x0:!fl?Math.max(sg[0],L):first>0?Math.max(sg[0],L)+first:Math.max(sg[0],L+first),x:0,fl,row,dy:sg[2]};cur.avail=Math.min(sg[1],width-R)-cur.x0;lines.push(cur);};startLine();
     const tabStop=absX=>{for(const t of p.tabs||[])if(t.pos>absX+.5)return t;const hang=L;if(first<0&&absX<hang-.5)return{pos:hang,al:'left'};return{pos:Math.floor(absX/defTab+1)*defTab,al:'left'};};
     for(let i=0;i<units.length;i++){const u=units[i];
-      if(u.br){cur.end=true;startLine();continue;}if(u.pb){cur.pbAfter=u.pb;startLine();continue;}
+      if(u.br){cur.end=true;startLine(1);continue;}if(u.pb){cur.pbAfter=u.pb;startLine(1);continue;}
       if(u.tab){const abs=cur.x0+cur.x,t=tabStop(abs);const nx=Math.min(t.pos,width)-cur.x0;cur.u.push({tab:1,x:cur.x,w:Math.max(0,nx-cur.x),t,r:u.r});cur.x=Math.max(cur.x,nx);/* 靠右、置中的 Tab：後面的字是往左長的，用剩下的位置判斷要不要換行（頁首右邊的字才不會掉到下一行） */cur.gr=/right|end|center/.test(t.al||'')?{room:nx-cur.u[cur.u.length-1].x,k:t.al==='center'?.5:1,w:0}:null;continue;}
-      const w=u.w;const gr=cur.gr&&(cur.gr.w+u.wn)*cur.gr.k<=cur.gr.room+.5?cur.gr:null;if(gr)gr.w+=w;else cur.gr=null;if(!gr&&cur.x+u.wn>cur.avail+.01&&cur.u.length&&!(u.s&&DX_NOHEAD.has(u.s[0])&&cur.x+u.wn<=cur.avail+u.sz*.6)){
-        /* 標點不放行首：把上一個字一起帶到下一行 */
-        let carry=null;if(u.s&&DX_NOHEAD.has(u.s[0])&&cur.u.length>1){const lu=cur.u[cur.u.length-1];if(lu.s&&!lu.latin&&lu.s.length===1&&!DX_NOHEAD.has(lu.s)){carry=cur.u.pop();cur.x=carry.x;}}
-        startLine();if(carry){cur.u.push({...carry,x:0});cur.x=carry.w;}}
+      const w=u.w;const gr=cur.gr&&(cur.gr.w+u.wn)*cur.gr.k<=cur.gr.room+.5?cur.gr:null;if(gr)gr.w+=w;else cur.gr=null;
+      /* 標點擠壓（文件設定「只壓縮標點」時）：收尾標點後面接開頭括號，中間少半個字 */const cj=u.s&&!u.latin&&u.s.length===1,pu=cur.u[cur.u.length-1];if(PZ&&cj&&DX_NOTAIL.has(u.s)&&pu&&pu.s&&!pu.latin&&DX_PZ.has(pu.s)&&!DX_NOTAIL.has(pu.s))cur.x-=u.sz*.5;
+      const d=cur.x+u.wn-cur.avail;if(!gr&&d>.01&&cur.u.length&&!(!PZ&&cmp<15&&u.s&&DX_NOHEAD.has(u.s[0])&&d<=u.sz*.6)){
+        /* 標點不放行首、開頭括號不放行尾：從可以斷的地方斷，後面的字一起帶到下一行 */
+        const L0=cur.u,one=q=>q&&q.s&&!q.latin&&q.s.length===1;let k=L0.length,hd=u.s&&DX_NOHEAD.has(u.s[0]);while(k>1&&L0[k-1].s&&(one(L0[k-1])||!/\s$/.test(L0[k-1].s))&&(hd||DX_NOTAIL.has(L0[k-1].s))){k--;hd=DX_NOHEAD.has(L0[k].s);}if(k<=1)k=L0.length;
+        /* 行裡有標點就先試著擠進來：每個標點要擠掉的比「不擠時多出來的空白」少才擠（跟真的 Word 量出來的一樣） */const nz=PZ&&(cmp<15||/^(both|distribute)$/.test(p.jc||''))&&!L0.some(q=>q.tab)?L0.filter(q=>one(q)&&DX_PZ.has(q.s)).length+(cj&&DX_PZ.has(u.s)?1:0):0,slack=cur.avail-(k<L0.length?L0[k].x:cur.x);
+        if(nz&&(cmp<15&&cj&&/[，。、；：！？]/.test(u.s)&&d<=u.sz)/* 舊版相容模式：行尾標點可以凸出去 */||nz&&d<=nz*u.sz*.5+.01&&(cmp<15&&k===L0.length&&!(cj&&DX_NOHEAD.has(u.s))?d<=slack+.01:d/nz<slack)){L0.push({...u,x:cur.x});cur.x+=w;cur.sq=1;continue;}
+        const mv=L0.splice(k);if(mv.length)cur.x=mv[0].x;startLine();const x0=mv.length?mv[0].x:0;for(const q of mv){cur.u.push({...q,x:q.x-x0});cur.x=q.x-x0+q.w;}
+        if(PZ&&cj&&DX_NOTAIL.has(u.s)&&mv.length&&one(mv[mv.length-1])&&DX_PZ.has(mv[mv.length-1].s)&&!DX_NOTAIL.has(mv[mv.length-1].s))cur.x-=u.sz*.5;}
+      if(room&&!gr&&!cur.u.length)for(let g=0;g<300&&u.s&&u.wn>cur.avail+.01&&u.wn<=width-R-L;g++)startLine();
       if(!gr&&u.s&&u.wn>cur.avail&&u.s.length>1&&!cur.u.length){let part='';for(const ch of u.s){const nw=segW(part+ch,u.r,u.latin,u.sz);if(nw>cur.avail&&part){cur.u.push({...u,s:part,x:cur.x,w:segW(part,u.r,u.latin,u.sz)});startLine();part=ch;}else part+=ch;}
         if(part){const pw=segW(part,u.r,u.latin,u.sz);cur.u.push({...u,s:part,x:cur.x,w:pw});cur.x+=pw;}continue;}
       cur.u.push({...u,x:cur.x});cur.x+=w;}
-    /* 行高、對齊 */
-    const out=[];for(const ln of lines){let mx=0,imgH=0,nat=0;for(const u of ln.u){if(u.s!=null){mx=Math.max(mx,u.r.sz);nat=Math.max(nat,u.r.sz*rabyLineK(u.latin?u.r.fa||u.r.fe:u.r.fe||u.r.fa,!u.latin));}else if(u.img!==undefined||u.rect||u.tbx)imgH=Math.max(imgH,u.h);}if(!mx&&!imgH){mx=defSz;nat=mx*rabyLineK(mkR.fe||mkR.fa,true);}
+    /* 擠進來的行：多出來的寬度平均從每個標點扣掉 */for(const ln of lines)if(ln.sq){const e=ln.u[ln.u.length-1],z=ln.u.filter(q=>q.s&&!q.latin&&q.s.length===1&&DX_PZ.has(q.s)),o=e.x+(e.wn??e.w)-ln.avail;if(z.length&&o>0){let a=0;for(const q of ln.u){if(z.includes(q)&&DX_NOTAIL.has(q.s))a+=o/z.length;q.x-=a;if(z.includes(q)&&!DX_NOTAIL.has(q.s)){a+=o/z.length;if(q===e){q.wn=(q.wn??q.w)-o/z.length;}}}}}
+    return lines;};
+    /* 行高 */
+    const hOf=ln=>{let mx=0,imgH=0,nat=0;for(const u of ln.u){if(u.s!=null){mx=Math.max(mx,u.r.sz);nat=Math.max(nat,u.r.sz*rabyLineK(u.latin?u.r.fa||u.r.fe:u.r.fe||u.r.fa,!u.latin));}else if(u.img!==undefined||u.rect||u.tbx)imgH=Math.max(imgH,u.h);}if(!mx&&!imgH){mx=defSz;nat=mx*rabyLineK(mkR.fe||mkR.fa,true);}
       const cjk=ln.u.some(u=>u.s&&!u.latin),mult=p.lr==='auto'||!p.lr?(p.line||240)/240:1;let h=Math.max(nat*mult,imgH+mx*.25*(mx?1:0));
       if(p.lr==='exact')h=p.line/20;else if(p.lr==='atLeast')h=Math.max(nat,imgH,p.line/20);/* 對齊格線（中文 Word 文件預設有）：一行佔整數格，照真的 Word 量出來的規則（v466） */const gd=S&&S.grid>0&&p.snap!==false&&p.lr!=='exact'&&nat&&(!tst||gridT)?S.grid:0,g0=gd?Math.ceil((nat-.05)/gd)*gd:0;if(gd)h=Math.max(g0,imgH+(imgH?mx*.25:0),p.lr==='atLeast'?p.line/20:mult*gd);
-      const base=p.lr==='exact'?h*.8:gd&&!imgH?(g0-nat)/2+nat-mx*(nat>mx*1.5?.44:cjk?.3:.25)+(h-g0):Math.max(imgH,h-mx*(cjk?.3:.25)*Math.min(mult,1.2)-(mult>1?nat*(mult-1)*.0:0));
+      const base=p.lr==='exact'?h*.8:gd&&!imgH?(g0-nat)/2+nat-mx*(nat>mx*1.5?.44:cjk?.3:.25)+(h-g0):Math.max(imgH,h-mx*(cjk?.3:.25)*Math.min(mult,1.2)-(mult>1?nat*(mult-1)*.0:0));return{h,base,mx,nh:p.lr==='exact'||p.lr==='atLeast'?h:Math.min(h,Math.max(imgH?h:0,g0||nat))};};
+    const mk=lines=>{const out=[];for(const ln of lines){const{h,base,mx,nh}=hOf(ln);
       /* 右／置中 Tab：後面那一組往右推 */
       for(let k=0;k<ln.u.length;k++){const tb=ln.u[k];if(!tb.tab||!tb.t||!/right|end|center|decimal/.test(tb.t.al))continue;let e=k+1;while(e<ln.u.length&&!ln.u[e].tab)e++;const grp=ln.u.slice(k+1,e);if(!grp.length)continue;
         const gw=grp[grp.length-1].x+(grp[grp.length-1].wn??grp[grp.length-1].w)-grp[0].x,target=(tb.t.pos-ln.x0)-(tb.t.al==='center'?gw/2:gw),d=target-grp[0].x;if(d>0||target>=tb.x){grp.forEach(g=>g.x+=d);tb.w=Math.max(0,target-tb.x);}}
@@ -1866,8 +1889,9 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
       let last=ln.u.length-1;while(last>=0&&ln.u[last].s!=null&&!ln.u[last].s.trim())last--;const lw=last>=0?ln.u[last].x+(ln.u[last].wn??ln.u[last].w):0;
       const jc=p.jc||'left',extra=ln.avail-lw;let shift=0,tc=0;if(jc==='center')shift=extra/2;else if(jc==='right'||jc==='end')shift=extra;
       else if((jc==='both'||jc==='distribute')&&(ln!==lines[lines.length-1]||jc==='distribute')&&!ln.end&&extra>0&&!ln.u.some(u=>u.tab)){const n=ln.u.slice(0,last+1).reduce((a,u)=>a+(u.s?[...u.s.replace(/\s+$/,'')].length:0),0)-1;if(n>0)tc=Math.min(extra/n,mx*.5);}
-      out.push({h,base,ln,shift,tc,last});}
-    return{lines:out,wc:p.wc!==false,kn:!!p.kn,kl:!!p.kl,before:p.before||0,after:p.after||0,pbb:!!p.pbb,shd:p.shd,bb:p.bb,bt:p.bt,anchors,cs:p.cs,sid,L,R,width};}
+      out.push({h,base,ln,shift,tc,last,sl:Math.max(0,h-nh)});}
+      /* 同一行被圖切成左右兩段：高度算在最後一段，基準線對齊；往下讓開圖的距離算進行高 */for(let i=0;i<out.length;){let e=i;while(out[e+1]&&out[e+1].ln.row===out[i].ln.row&&out[i].ln.dy!=null&&!out[e+1].ln.dy)e++;const dy=out[i].ln.dy||0;if(e>i||dy){const h=Math.max(...out.slice(i,e+1).map(o=>o.h))+dy,b=Math.max(...out.slice(i,e+1).map(o=>o.base))+dy;for(let k=i;k<=e;k++){out[k].base=b;out[k].h=k===e?h:0;out[k].rh=h;}}i=e+1;}return out;};
+    return{lines:mk(brk()),flow:room=>mk(brk(room)),wc:p.wc!==false,kn:!!p.kn,kl:!!p.kl,before:p.before||0,after:p.after||0,pbb:!!p.pbb,shd:p.shd,bb:p.bb,bt:p.bt,anchors,cs:p.cs,sid,L,R,width};}
   /* 把一行畫到頁面上（x0、top 是這行左上角） */
   function emitLine(pg,o,x0,top,pageNo,nPages){const ln=o.ln,H=pg.h,marks=pg.marks,base=top+o.base;let off=o.shift,ci=0;
     const pend=[];for(let k=0;k<=o.last;k++){const u=ln.u[k];const X=x0+ln.x0+u.x+off+ci*o.tc;
@@ -1878,21 +1902,22 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
       let s=u.s;if(u.f)s=String(u.f==='PAGE'?pageNo:nPages);if(k===o.last)s=s.replace(/\s+$/,'');if(!s)continue;
       const n=[...s].length;pend.push({s,r:u.r,latin:u.latin,sz:u.sz,x:X,tc:o.tc,va:u.r.va});ci+=[...u.s].length;}
     /* 同樣式連在一起的併成一個記號 */
-    const segs=[];for(const q of pend){const l=segs[segs.length-1];if(l&&l.r===q.r&&l.latin===q.latin&&l.va===q.va&&Math.abs(l.x+l.w+l.tc-q.x)<.6){l.s+=q.s;l.w=layoutText(l.s,[],l.sz,{serif:fontOf(l.r,l.latin).serif,bold:l.r.b,italic:l.r.i,latin:l.latin,tcF:l.tc}).width;continue;}
-      segs.push({...q,w:layoutText(q.s,[],q.sz,{serif:fontOf(q.r,q.latin).serif,bold:q.r.b,italic:q.r.i,latin:q.latin,tcF:q.tc}).width});}
+    const segs=[];for(const q of pend){const l=segs[segs.length-1];if(l&&l.r===q.r&&l.latin===q.latin&&l.va===q.va&&Math.abs(l.x+l.w+l.tc-q.x)<.6){l.s+=q.s;l.w=layoutText(l.s,[],l.sz,{...fontOf(l.r,l.latin),bold:l.r.b,italic:l.r.i,latin:l.latin,tcF:l.tc}).width;continue;}
+      segs.push({...q,w:layoutText(q.s,[],q.sz,{...fontOf(q.r,q.latin),bold:q.r.b,italic:q.r.i,latin:q.latin,tcF:q.tc}).width});}
     for(const g of segs){const r=g.r,bl=base+(g.va==='superscript'?-r.sz*.33:g.va==='subscript'?r.sz*.14:0),wt=Math.max(.1,g.w-(g.tc||0));
       if(r.hl)marks.push({k:'box',cx:g.x+wt/2,cy:H-(bl-g.sz*.33),w:wt,h:g.sz*1.2,a:0,color:r.hl});
-      marks.push({k:'text',x:g.x,y:H-bl,size:g.sz,color:r.color,text:g.s,font:fontOf(r,g.latin).serif?'serif':'sans',bold:r.b,italic:r.i,latin:g.latin,tc:g.tc||0,a:0});
+      marks.push({k:'text',x:g.x,y:H-bl,size:g.sz,color:r.color,text:g.s,font:fontOf(r,g.latin).serif?'serif':'sans',bold:r.b,italic:r.i,latin:g.latin,tc:g.tc||0,a:0,ff:fontOf(r,g.latin).ff});
       if(r.u)marks.push({k:'box',cx:g.x+wt/2,cy:H-(bl+g.sz*.12),w:wt,h:Math.max(.5,g.sz*.06),a:0,color:r.color});
       if(r.st)marks.push({k:'box',cx:g.x+wt/2,cy:H-(bl-g.sz*.3),w:wt,h:Math.max(.5,g.sz*.06),a:0,color:r.color});}}
   /* 浮動的圖／文字方塊 */
-  async function placeAnchor(pg,a,paraTop,part,rmap,ctx){const s=pg.sec,an=a.anchor;let x,yy;
-    const hb=an.hf==='page'?[0,s.W]:[s.ml,s.W-s.mr];x=an.x!=null?(an.hf==='page'?0:an.hf==='character'?s.ml:s.ml)+an.x:an.ha==='center'?(hb[0]+hb[1]-a.w)/2:an.ha==='right'?hb[1]-a.w:hb[0];
-    const vb=an.vf==='page'?[0,s.H]:an.vf==='margin'?[s.mt,s.H-s.mb]:[paraTop,paraTop];yy=an.y!=null?vb[0]+an.y:an.va==='center'?(vb[0]+vb[1]-a.h)/2:an.va==='bottom'?vb[1]-a.h:vb[0];
+  function anchorPos(s,a,paraTop,cb,cell){const an=a.anchor;let f=an.hf,v=an.vf;if(cell){f='column';if(v!=='line')v='paragraph';}
+    const hb=f==='page'?[0,s.W]:f==='leftMargin'||f==='insideMargin'?[0,s.ml]:f==='rightMargin'||f==='outsideMargin'?[s.W-s.mr,s.W]:f==='margin'||!cb?[s.ml,s.W-s.mr]:[cb[0],cb[0]+cb[1]],vb=v==='page'?[0,s.H]:v==='margin'?[s.mt,s.H-s.mb]:v==='topMargin'?[0,s.mt]:v==='bottomMargin'?[s.H-s.mb,s.H]:[paraTop,paraTop];
+    const x=an.x!=null?hb[0]+an.x:an.ha==='center'?(hb[0]+hb[1]-a.w)/2:/right|outside/.test(an.ha||'')?hb[1]-a.w:hb[0];let y=an.y!=null?vb[0]+an.y:an.va==='center'?(vb[0]+vb[1]-a.h)/2:/bottom|outside/.test(an.va||'')?vb[1]-a.h:vb[0];return[x+(an.mx||0),y+(an.my||0)];}
+  async function placeAnchor(pg,a,paraTop,part,rmap,ctx,cb,cell){const s=pg.sec,an=a.anchor,[x,yy]=anchorPos(s,a,paraTop,cb,cell);
     const H=pg.h,list=[];if(a.img!==undefined){if(a.img)list.push({k:'img',asset:a.img,cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,blend:'normal'});else list.push({k:'box',cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,color:'#e6e6e6'});}
     else if(a.rect)list.push({k:'box',cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,color:a.rect});
     else if(a.tbx){if(a.fill)list.push({k:'box',cx:x+a.w/2,cy:H-(yy+a.h/2),w:a.w,h:a.h,a:0,color:a.fill});const tmp={...pg,marks:[]};let ty=yy+3.6;for(const p of dxKids(a.tbx,'p')){const pl=await paraLines(p,a.w-14.4,part,rmap,ctx);ty+=pl.before;for(const o of pl.lines){emitLine(tmp,o,x+7.2,ty,pages.indexOf(pg)+1,0);ty+=o.h;}ty+=pl.after;}list.push(...tmp.marks);}
-    if(an.behind)pg.marks.unshift(...list);else pg.marks.push(...list);}
+    if(an.behind)pg.marks.unshift(...list);else if(cb&&!cell&&an.z!=null)(pg.fr=pg.fr||[]).push([an.z,list]);else pg.marks.push(...list);}
   /* 表格 */
   async function tableRows(tbl,width,part,rmap,ctx){const tp=dxKid(tbl,'tblPr'),ts=tp&&dxKid(tp,'tblStyle'),tsty=sty(ts?dxA(ts,'val'):defT);
     const bord=e=>{if(!e)return null;const o={};for(const s of['top','left','bottom','right','insideH','insideV','start','end']){const b=dxKid(e,s);if(b){const v=dxA(b,'val');o[s==='start'?'left':s==='end'?'right':s]=v&&v!=='none'&&v!=='nil'?{w:Math.max(.25,(+dxA(b,'sz')||4)/8),c:(dxA(b,'color')&&dxA(b,'color')!=='auto')?'#'+dxA(b,'color'):'#000000'}:null;}}return o;};
@@ -1910,14 +1935,15 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
       for(const tc of dxKids(tr,'tc')){const cp=dxKid(tc,'tcPr'),span=+(dxA(cp&&dxKid(cp,'gridSpan'),'val')||1),v=cp&&dxKid(cp,'vMerge'),vmv=v?(dxA(v,'val')||'continue'):null;
         const x=G.slice(0,col).reduce((a,b)=>a+b,0),w=G.slice(col,col+span).reduce((a,b)=>a+b,0)||40;const sh=cp&&dxKid(cp,'shd');const cds=condOf(ri,col,span);let fill=sh&&dxA(sh,'fill')&&dxA(sh,'fill')!=='auto'?'#'+dxA(sh,'fill').toLowerCase():null;
         if(!sh){fill=tcShd(tsty.tc);for(const c of cds){const f=tcShd(c.tc);if(f)fill=f;}}let cst=tsty;for(const c of cds)cst={...cst,p:c.p?ppr(c.p,cst.p):cst.p,r:c.r?rpr(c.r,cst.r):cst.r};
-        let cb0={};for(const c of cds)cb0={...cb0,...(bord(c.tc&&dxKid(c.tc,'tcBorders'))||{})};const cb={...cb0,...(bord(cp&&dxKid(cp,'tcBorders'))||{})};const cm=cmOf(cp&&dxKid(cp,'tcMar'),CM),iw=Math.max(4,w-cm.l-cm.r),va=dxA(cp&&dxKid(cp,'vAlign'),'val');const blocks=[];let h=0;
-        if(vmv!=='continue'){for(const b of tc.children){if(b.localName==='p'){const pl=await paraLines(b,iw,part,rmap,ctx,cst);blocks.push(pl);h+=(blocks.length>1?pl.before:0)+pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}
+        let cb0={};for(const c of cds)cb0={...cb0,...(bord(c.tc&&dxKid(c.tc,'tcBorders'))||{})};const cb={...cb0,...(bord(cp&&dxKid(cp,'tcBorders'))||{})};const cm=cmOf(cp&&dxKid(cp,'tcMar'),CM),iw=Math.max(4,w-cm.l-cm.r),va=dxA(cp&&dxKid(cp,'vAlign'),'val');const blocks=[],exc=[];let h=0,an=null,low=0;
+        if(vmv!=='continue'){for(const b of tc.children){if(b.localName==='p'){const pl=await paraLines(b,iw,part,rmap,ctx,cst);if(pl.anchors.length){const tp=h+(blocks.length?pl.before:0);for(const a of pl.anchors){const[ax,ay]=anchorPos(S,a,tp,[0,iw],1);(an=an||[]).push({a,x:ax,y:ay});if(a.anchor.wr){exc.push(exOf(a.anchor.wr,ax,ay,a.w,a.h));low=Math.max(low,ay+a.h+a.anchor.wr.b);}}}if(exc.length)pl.lines=pl.flow((i,yo,lh)=>roomAt(exc,h+(blocks.length?pl.before:0)+yo,lh,0,iw));blocks.push(pl);h+=(blocks.length>1?pl.before:0)+pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}
           else if(b.localName==='tbl'){notes.add('表格裡的表格會攤平成文字');for(const p of dxDesc(b,'p')){const pl=await paraLines(p,iw,part,rmap,ctx,tsty);blocks.push(pl);h+=pl.lines.reduce((a,o)=>a+o.h,0)+pl.after;}}}}
-        if(blocks.length&&vmv!=='continue')h+=blocks[0].before;cells.push({x,w,col,span,vm:vmv,fill,cb,blocks,cm,va,ch:h,h:h+cm.t+cm.b+.5});col+=span;}
+        if(blocks.length&&vmv!=='continue')h+=blocks[0].before;h=Math.max(h,low);cells.push({an,x,w,col,span,vm:vmv,fill,cb,blocks,cm,va,ch:h,h:h+cm.t+cm.b+.5});col+=span;}
       let rh=Math.max(6,...cells.map(c=>c.vm?0:c.h));if(hh){const v=+dxA(hh,'val')/20,r=dxA(hh,'hRule');if(r==='exact')rh=v;else rh=Math.max(rh,v);}
       rows.push({cells,h:rh,hdr});}
     /* 直向合併的格子：高度由它跨過的每一列一起分，不夠才把最後一列撐高 */for(let ri=0;ri<rows.length;ri++)for(const c of rows[ri].cells)if(c.vm==='restart'){let e=ri,sum=rows[ri].h;while(rows[e+1]&&rows[e+1].cells.some(k=>k.col===c.col&&k.vm==='continue'))sum+=rows[++e].h;if(sum<c.h){rows[e].h+=c.h-sum;sum=c.h;}c.sh=sum;}
-    return{rows,tx,B,tw};}
+    return{rows,tx,B,tw,cl:CM.l};}
+  async function cellPics(pg,T,row,x0,top){for(const c of row.cells)if(c.an){const free=Math.max(0,(c.sh||row.h)-c.h),ty=top+.25+c.cm.t+(c.va==='center'?free/2:c.va==='bottom'?free:0)+(c.blocks[0]?c.blocks[0].before:0);for(const q of c.an)await placeAnchor(pg,{...q.a,anchor:{hf:'column',vf:'paragraph',x:q.x,y:q.y,behind:q.a.anchor.behind,z:q.a.anchor.z}},ty,'word/document.xml',docRels,{},[x0+T.tx+c.x+c.cm.l,c.w]);}}
   function emitRow(pg,T,row,ri,x0,top,first,lastR,pageNo,nPages){const H=pg.h,M=pg.marks,B=T.B;
     for(const c of row.cells){const X=x0+T.tx+c.x;if(c.fill)M.push({k:'box',cx:X+c.w/2,cy:H-(top+row.h/2),w:c.w,h:row.h,a:0,color:c.fill});}
     for(const c of row.cells){if(c.vm==='continue')continue;const X=x0+T.tx+c.x,free=Math.max(0,(c.sh||row.h)-c.h);let ty=top+.25+c.cm.t+(c.va==='center'?free/2:c.va==='bottom'?free:0);for(let bi=0;bi<c.blocks.length;bi++){const pl=c.blocks[bi];ty+=pl.before;if(pl.shd)M.push({k:'box',cx:X+c.w/2,cy:H-(ty+pl.lines.reduce((a,o)=>a+o.h,0)/2),w:c.w,h:pl.lines.reduce((a,o)=>a+o.h,0),a:0,color:pl.shd});for(const o of pl.lines){emitLine(pg,o,X+c.cm.l,ty,pageNo,nPages);ty+=o.h;}ty+=pl.after;}}
@@ -1936,17 +1962,20 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
     for(let bi=0;bi<sec.blocks.length;bi++){const b=sec.blocks[bi],cw=cwOf();if(bi&&bi===sec.blocks.length-1&&b.localName==='p'&&dxKid(dxKid(b,'pPr'),'sectPr')&&!dxKid(b,'r')&&!dxDesc(b,'t').length)continue;/* 只放分節符號的空段不佔位置 */
       if(b.localName==='p'){const pl=await plOf(b,cw);plC.delete(b);let kn=0;if(pl.kn){const n=sec.blocks[bi+1];if(n&&n.localName==='p'){const q=await plOf(n,cw);if(!q.pbb&&q.lines.length)kn=pl.after+q.before+q.lines[0].h+(q.wc&&q.lines.length>1?q.lines[1].h:0);}else if(n&&n.localName==='tbl')kn=pl.after+20;}if(pl.pbb&&(y>S.mt+1||col))newPage();
         let gap=pl.before;if(pl.cs&&pl.sid===prevSid){gap=0;y-=Math.min(prevAfter,y-ctop);}if(y<=ctop+.01)gap=page===pages[0]||pages.length?Math.min(gap,pl.before):gap;y+=Math.max(0,gap-(pl.cs&&pl.sid===prevSid?0:0));
-        const top0=y;let placedAnch=false;
-        const hdN=/^(H[1-3]|[1-3]|Heading ?[1-3])$/i.test(pl.sid||'')||/^(heading|標題) [1-3]$/i.test((ST.get(pl.sid)||{}).name||'');const LN=pl.lines,nL=LN.length;for(let li=0;li<nL;li++){const o=LN[li];let need=o.h;const all=LN.reduce((a,q)=>a+q.h,0);if(li===0&&(pl.kl||kn&&nL<4)&&all+kn<(S.H-S.mt-S.mb)*.6)need=all+kn;else if(pl.wc){if(nL>1&&li===0)need+=LN[1].h+(nL===3?LN[2].h:0);else if(nL>2&&li===nL-2)need+=LN[nL-1].h;}if(kn&&li===nL-1&&li)need+=kn;let fq=await fnAt([o],cw);if(y+need+fq.h>bot()+.5&&y>ctop+.5){nextCol();if(fq.L.length)fq=await fnAt([o],cw);}fnPut(fq);if(bal)bal.i++;
+        
+        const hdN=/^(H[1-3]|[1-3]|Heading ?[1-3])$/i.test(pl.sid||'')||/^(heading|標題) [1-3]$/i.test((ST.get(pl.sid)||{}).name||'');let LN=pl.lines,nL=LN.length,rp=null,rc=0;const BR=[];for(let li=0;li<nL;li++){let o=LN[li];let need=o.rh||o.h;const all=LN.reduce((a,q)=>a+q.h,0);if(li===0&&(pl.kl||kn&&nL<4)&&all+kn<(S.H-S.mt-S.mb)*.6)need=all+kn;else if(pl.wc){if(nL>1&&li===0)need+=LN[1].h+(nL===3?LN[2].h:0);else if(nL>2&&li===nL-2)need+=LN[nL-1].h;}if(kn&&li===nL-1&&li)need+=kn;let fq=await fnAt([o],cw);/* 頁尾：行距多出來的空白可以超出版面（跟真的 Word 一樣） */if(y+need-(need===(o.rh||o.h)?o.sl||0:0)+fq.h>bot()+.5&&y>ctop+.5){nextCol();if(fq.L.length)fq=await fnAt([o],cw);}if(li===0&&pl.anchors.length){const low=a=>a.anchor.wr&&a.h<S.H-S.mt-S.mb&&(a.anchor.vf==='paragraph'||a.anchor.vf==='line'||!a.anchor.vf)?anchorPos(S,a,y,[cx(),cw])[1]+a.h-(S.H-S.mb):0;if(cmp>=15&&y>ctop+.5&&pl.anchors.some(a=>low(a)>.5)){nextCol();if(fq.L.length)fq=await fnAt([o],cw);}for(const a of pl.anchors){const cb=[cx(),cw],e=low(a);let py=e>0?y-e:y;/* 不准重疊的圖碰到別的圖：往右挪，右邊放不下就往下 */if(a.anchor.no&&a.anchor.wr)for(let g=0;g<20;g++){const[ax,ay]=anchorPos(S,a,py,cb),q=(page.ex||[]).find(q=>q.fly&&ax<q.rx1-.1&&ax+a.w>q.rx0+.1&&ay<q.ry1-.1&&ay+a.h>q.ry0+.1);if(!q)break;const nx=q.rx1;if(nx+a.w<=cb[0]+cb[1]+.5)a.anchor.mx=(a.anchor.mx||0)+nx-ax;else{a.anchor.mx=0;a.anchor.my=(a.anchor.my||0)+q.ry1-ay;}}await placeAnchor(page,a,py,'word/document.xml',docRels,ctx,cb);if(a.anchor.wr){const[ax,ay]=anchorPos(S,a,py,cb);addEx({...exOf(a.anchor.wr,ax,ay,a.w,a.h),fly:1});}}}
+          /* 這一頁有圖要繞：從這一行開始照圖的位置重新換行（換頁以後再排一次） */if(page!==rp||col!==rc){rp=page;rc=col;const X=(page.ex||[]).filter(e=>e.y1>y&&e.x1>cx()&&e.x0<cx()+cw);if(X.length||BR.length){BR.push({li,X,y,x:cx()});LN=pl.flow((i,yo,h)=>{let k=BR.length-1;while(k&&BR[k].li>i)k--;const q=BR[k];if(q.li>i)return{dy:0,segs:null};if(q.li===i)q.yo=yo;return roomAt(q.X,q.y+yo-q.yo,h,q.x,cw);});nL=LN.length;o=LN[li];if(!o)break;if(fq.L.length&&!fq.L[0].done)fq=await fnAt([o],cw);}}
+          fnPut(fq);if(bal)bal.i++;
           if(li===0&&hdN)heads.push(pages.length);if(li===0&&pl.bt){const pg=page;pg.marks.push({k:'box',cx:cx()+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(y-pl.bt.sp),w:cw-pl.L-pl.R,h:pl.bt.w,a:0,color:pl.bt.c});}const pg=page,yy=y,x0=cx();if(pl.shd)pg.marks.push({k:'box',cx:cx()+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(yy+o.h/2),w:cw-pl.L-pl.R,h:o.h,a:0,color:pl.shd});posts.push(()=>emitLine(pg,o,x0,yy,pnOf(pg),pages.length));
-          for(const u of o.ln.u)if(u.tbx)await placeAnchor(pg,{...u,anchor:{hf:'column',vf:'paragraph',x:u.x+o.ln.x0+cx()-S.ml,y:o.base-u.h,behind:false}},yy,'word/document.xml',docRels,ctx);
-          if(!placedAnch){placedAnch=true;for(const a of pl.anchors)await placeAnchor(pg,a,yy,'word/document.xml',docRels,ctx);}
-          y+=o.h;if(li===nL-1&&pl.bb){const pg=page;pg.marks.push({k:'box',cx:cx()+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(y+pl.bb.sp+pl.bb.w/2),w:cw-pl.L-pl.R,h:pl.bb.w,a:0,color:pl.bb.c});y+=pl.bb.sp+pl.bb.w;}if(o.ln.pbAfter===2)nextCol();else if(o.ln.pbAfter===2)nextCol();else if(o.ln.pbAfter)newPage();}
+          for(const u of o.ln.u)if(u.tbx)await placeAnchor(pg,{...u,anchor:{hf:'column',vf:'paragraph',x:u.x+o.ln.x0,y:o.base-u.h,behind:false}},yy,'word/document.xml',docRels,ctx,[cx(),cw]);
+          (page.ln=page.ln||[]).push([y,y+o.h,cx(),cx()+cw]);y+=o.h;if(li===nL-1&&pl.bb){const pg=page;pg.marks.push({k:'box',cx:cx()+pl.L+(cw-pl.L-pl.R)/2,cy:pg.h-(y+pl.bb.sp+pl.bb.w/2),w:cw-pl.L-pl.R,h:pl.bb.w,a:0,color:pl.bb.c});y+=pl.bb.sp+pl.bb.w;}if(o.ln.pbAfter===2)nextCol();else if(o.ln.pbAfter===2)nextCol();else if(o.ln.pbAfter)newPage();}
         y+=pl.after;prevAfter=pl.after;prevSid=pl.sid;}
-      else if(b.localName==='tbl'){const T=tbC.get(b)||await tableRows(b,cw,'word/document.xml',docRels,ctx);const hdrs=T.rows.filter((r,i)=>r.hdr&&T.rows.slice(0,i).every(q=>q.hdr));
+      else if(b.localName==='tbl'){const T=tbC.get(b)||await tableRows(b,cw,'word/document.xml',docRels,ctx);const fp=dxKid(dxKid(b,'tblPr'),'tblpPr'),tH=T.rows.reduce((a,r)=>a+r.h,0);if(fp&&tH<S.H-S.mt-S.mb){const n=k=>(+dxA(fp,k)||0)/20,va=dxA(fp,'vertAnchor')||'page',ha=dxA(fp,'horzAnchor')||'column',it={w:T.tw,h:tH,anchor:{hf:ha==='text'?'column':ha,vf:va==='text'?'paragraph':va,x:dxA(fp,'tblpXSpec')?null:n('tblpX')-(cmp<15&&ha!=='page'?T.cl:0),y:dxA(fp,'tblpYSpec')&&va!=='text'?null:n('tblpY'),ha:dxA(fp,'tblpXSpec'),va:dxA(fp,'tblpYSpec')}};if(it.anchor.vf==='paragraph'&&y+it.anchor.y+tH>S.H-S.mb+.5&&y>ctop+.5)nextCol();const[ax,ay]=anchorPos(S,it,y,[cx(),cw]),wr={t:'sq',side:'bothSides',l:n('leftFromText'),r:n('rightFromText'),a:n('topFromText'),b:n('bottomFromText')};let ty=ay;for(let ri=0;ri<T.rows.length;ri++){const pg=page,yy=ty,r=T.rows[ri],T0={...T,tx:0};await cellPics(pg,T0,r,ax,yy);posts.push(()=>emitRow(pg,T0,r,ri,ax,yy,ri===0,ri===T.rows.length-1,pnOf(pg),pages.length));ty+=r.h;const fq=await fnAt(r.cells.flatMap(c=>c.blocks.flatMap(q=>q.lines)),cw);fnPut(fq);if(bal)bal.i++;}addEx({...exOf(wr,ax,ay,T.tw,tH),fly:1});prevSid=null;continue;}
+        /* 一般表格旁邊有圖：放得下就並排，放不下就往下 */{const tx=cx()+T.tx,h0=T.rows[0]?T.rows[0].h:0;for(let g=0;g<30;g++){const q=(page.ex||[]).find(e=>e.y1>y+.1&&e.y0<y+Math.min(tH,h0)&&e.x1>tx+.1&&e.x0<tx+T.tw-.1);if(!q||q.y1>S.H-S.mb)break;y=q.y1;}}
+        const hdrs=T.rows.filter((r,i)=>r.hdr&&T.rows.slice(0,i).every(q=>q.hdr));
         for(let ri=0;ri<T.rows.length;ri++){const row=T.rows[ri];let first=ri===0;const rl=row.cells.flatMap(c=>c.blocks.flatMap(q=>q.lines));let fq=await fnAt(rl,cw);const brk=y+row.h+fq.h>bot()+.5&&y>ctop+.5;if(brk){nextCol();fq=await fnAt(rl,cw);}fnPut(fq);if(bal)bal.i++;if(brk){first=true;if(ri>=hdrs.length&&hdrs.length){for(let hi=0;hi<hdrs.length;hi++){const pg=page,yy=y,x0=cx(),hr=hdrs[hi];posts.push(()=>emitRow(pg,T,hr,hi,x0,yy,hi===0,false,pnOf(pg),pages.length));y+=hr.h;}first=false;}}
-          const pg=page,yy=y,x0=cx(),f=first,lr=ri===T.rows.length-1,R0=row,ri0=ri,SS=S;posts.push(()=>emitRow(pg,T,R0,ri0,x0,yy,f,lr,pnOf(pg),pages.length));y+=row.h;}
-        y+=4;prevSid=null;}}}
+          const pg=page,yy=y,x0=cx(),f=first,lr=ri===T.rows.length-1,R0=row,ri0=ri,SS=S;(page.ln=page.ln||[]).push([y,y+row.h,cx(),cx()+cw]);await cellPics(pg,T,row,x0,yy);posts.push(()=>emitRow(pg,T,R0,ri0,x0,yy,f,lr,pnOf(pg),pages.length));y+=row.h;}
+        prevSid=null;}}}
   if(S&&S.cols)colEnd();colLim=0;
   {/* 文件結尾的註 */const L=[...FN.e.m.values()].filter(o=>o.no!=null),cw=S.W-S.ml-S.mr;if(L.length){y+=6;if(y+30>bot())newPage();const pg=page,yy=y;pg.marks.push({k:'box',cx:S.ml+72,cy:pg.h-(yy+2),w:144,h:.6,a:0,color:'#000000'});y+=8;for(const o of L){await fnLay(o,cw);o.pl.forEach((pl,i)=>{if(i)y+=pl.before;for(const l of pl.lines){if(y+l.h>bot()+.5&&y>S.mt+.5)newPage();const pg=page,yy=y;posts.push(()=>emitLine(pg,l,S.ml,yy,pnOf(pg),pages.length));y+=l.h;}y+=pl.after;});}}}
   for(const pg of pages)if(pg.fns){const s=pg.sec;let yy=s.H-s.mb-pg.fh;pg.marks.push({k:'box',cx:s.ml+72,cy:pg.h-(yy+4),w:144,h:.6,a:0,color:'#000000'});yy+=9;for(const o of pg.fns)o.pl.forEach((pl,i)=>{if(i)yy+=pl.before;for(const l of pl.lines){const t=yy;posts.push(()=>emitLine(pg,l,s.ml,t,pnOf(pg),pages.length));yy+=l.h;}yy+=pl.after;});}
@@ -1959,7 +1988,8 @@ async function docxPages(file,assetsOut){const z=await unzipFiles(await file.arr
       const tH=all.reduce((a,q)=>a+(q.fr?0:q.pl?q.pl.before+q.pl.lines.reduce((x,o)=>x+o.h,0)+q.pl.after:q.T.rows.reduce((x,r)=>x+r.h,0)),0);let yy=kind==='hd'?s.mh:s.H-s.mf-tH;
       for(const q of all){if(q.fr){let t=yy;for(const o of q.pl.lines){const l=o.ln.u[o.last],w=l?l.x+(l.wn??l.w):0;emitLine(pg,{...o,shift:0,tc:0},s.ml+(/center/.test(q.fr)?(cw-w)/2:/right|outside/.test(q.fr)?cw-w:0),t,pnOf(pg),pages.length);t+=o.h;}}else if(q.pl){yy+=q.pl.before;for(const a of q.pl.anchors)await placeAnchor(pg,a,yy,H.part,H.rels,{});for(const o of q.pl.lines){emitLine(pg,o,s.ml,yy,pnOf(pg),pages.length);yy+=o.h;}yy+=q.pl.after;}
         else{q.T.rows.forEach((r,ri)=>{emitRow(pg,q.T,r,ri,s.ml,yy,ri===0,ri===q.T.rows.length-1,pnOf(pg),pages.length);yy+=r.h;});}}}}
-  posts.forEach(f=>f());
+  /* 有圖伸到比自己早的段落旁邊：知道位置以後重排（最多 3 次，位置沒變就停） */if(late.length&&(!pre||pre.n<3)&&!(pre&&late.length===pre.ex.length&&late.every(e=>pre.ex.some(q=>q.id===e.id&&q.pg===e.pg&&Math.abs(q.y0-e.y0)<1&&Math.abs(q.x0-e.x0)<1))))return docxPages(file,assetsOut,{n:pre?pre.n+1:1,ex:late});
+  posts.forEach(f=>f());/* 在文字前面的圖最後畫，照 Word 記的前後順序疊 */for(const pg of pages)if(pg.fr){pg.fr.sort((a,b)=>a[0]-b[0]).forEach(f=>pg.marks.push(...f[1]));delete pg.fr;}
   return{pages:pages.map(p=>({w:p.w,h:p.h,marks:p.marks})),notes:[...notes],heads};}
 reg('office.open','開 Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx）轉成 PDF 頁面（字之後還能在編輯畫面改）','url（docx 網址）或 file（File 物件）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔');f=new File([await r.blob()],decodeURIComponent(String(a.url).split('/').pop().split('?')[0])||'word.docx');}await addFiles([f]);});
 
