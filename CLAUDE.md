@@ -1197,3 +1197,7 @@
   - 文字工具打的字預設黑色（`S.style.text`），不跟形狀的填色。
   - 測試 handoff/tests-v540（flow.mjs＝做菜單的流程）。
 - v541 匯出的檔名：PDF 跟著第一個檔案（`autoName()`）、剪輯用序列名稱或第一支影片（`prAutoName()`）、向量用文件名稱 `S.doc.fname`（打開檔案時帶進來，畫板屬性「文件名稱」可以改，`download()` 會換掉開頭的 raby-ai）。使用者自己打過的檔名不會被改（用 input._auto 判斷）。測試 handoff/tests-v541（c.html＝假合約，flow.mjs＝改合約流程）。
+- v542 剪輯：素材庫一次選好幾個、只要影像／聲音、貼上插入（pr.js 最後 v542 區塊，說明在檔頭）：
+  - 選取放在區塊裡的 K（'m'＋id、's'＋子片段 id），照點的順序；拖曳走 v533 的位置預覽（`prFeel.multi`＝要放的清單 [{m,in,dur,only}]，放下由 `prFeel.place()` 做、只記一步）。
+  - `prSource.only`（''、'v'、'a'）管來源監看的插入、覆蓋、拖曳；`edit.insert/overwrite` 也有 only。
+  - 新快捷鍵 Ctrl+Shift+V 貼上插入、D 選播放頭上的片段；圖片預設長度 `media.stillDuration`。測試 handoff/tests-v542。
