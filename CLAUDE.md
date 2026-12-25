@@ -763,7 +763,7 @@
   - 文件：目錄 `<div class="toc" data-toc>`（1＝我們做的，存檔、列印前 `tocSync()` 自動更新；0＝檔案原本的，原封不動），頁碼用 `docxPages().heads`；大綱 `navOn()`；合併名單 {{欄位}}（`mergeUI`，貼資料的框 `.mmCsv` 可以連試算表）；段落有自己的定位點時 Tab 變成 `span.tab`（tab-size）。
   - Ctrl+P＝真的列印（`printIt`，藏起來的 iframe），手機改存 PDF。轉 PDF 會排內容控制項（Word 自己的目錄以前會不見）、資料橫條、重複標題列、頁首頁尾 &P &N。
   - 指令 `sheet.summary/dedup/split/note/print`、`doc.toc`、`doc.merge`。測試 handoff/tests-v457：b1.mjs（試算表）、c1.mjs（文件）、d1.mjs（手機、選單）、wk.mjs（Safari 核心）。
-  - 還沒有：註腳編輯、追蹤修訂的接受拒絕、檔案密碼、.doc／.xls 舊格式、Google 文件直接打開。
+  - 還沒有：註腳編輯、追蹤修訂的接受拒絕、檔案密碼、Google 文件直接打開。
 - v458 用真的 Word、Excel（Office 16，RA 的 Windows 電腦）打開檢查後修的：
   - 行高：Word 對中文字型的單行間距比網頁高（微軟正黑體 1.725 倍字級、新細明體和標楷體 1.305），倍數在 pdf.js 的 `rabyLineK(font,cjk)`，畫面、轉 PDF、目錄頁碼共用。空白文件預設改成單行間距（240）。
   - 空白文件多了 `word/settings.xml`（compatibilityMode 15），不然 Word 會用「相容模式」打開，表格也會往左凸出去。`addTable` 的線色要記在 `dataset.bc`，存檔才會寫進去。
@@ -774,7 +774,7 @@
 - v459 舊版 Excel 也能開（RA 公司常只有 2012 年前後的版本）：
   - .docx／.xlsx 只用 2006 年的標準格式，沒有新版才有的命名空間；新功能要加新格式時，先確認 2010 開得起來。
   - `NEWF`（shared/xlsx.js）是 Excel 2010／2013 沒有的函數，加新函數時要一起補。存檔時有用到就問要不要換成算好的結果：`Z.save(wb,{old:true})`、指令 `office.save` 的 old。檔案打開會重算（fullCalcOnLoad），所以不換的話舊版會直接看到 #NAME?。
-  - 還沒有：讀寫 .doc／.xls。
+  - 讀 .doc／.xls 在 v464 做了；存檔一律是 .docx／.xlsx，不寫回舊格式。
 - v460 PS 存成 PSD（`shared/psdsave.js` 的 `rabyPsd.write`／`rabyPsd.adj`，畫面端在 ps.js 最後 v460 區塊 `psSavePsd()`；檔案選單、匯出視窗的格式、指令 `file.savePsd`）：
   - 要讓 2012 年的 CS6 也開得起來：版本 1、8 位元 RGB、只用 RLE 壓縮，圖層資料只寫 CS6 就有的鍵（清單在測試 audit.py 的 OK）。要加新鍵先確認 CS6 有沒有。這裡沒有 CS6 可以測，是對規格檢查＋用 RA 電腦的 Photoshop 27 打開比像素。
   - 群組（巢狀）、遮罩、剪裁、混合模式、透明度、混合範圍、大部分調整圖層照樣存；文字、形狀、向量、圖層樣式畫成像素。寫不進去的一定要放進 notes 告訴使用者。
@@ -796,3 +796,103 @@
   - `made()`：AI 自己編的數字（日期、折扣、價格）會叫它改，改不掉就在完成的提示裡告訴使用者是哪一個。
   - AI 檢查完還沒修好的，用 `AI_TOOL.tidy()` 在本機排好（字壓在照片或色塊邊上、疊在一起、看不清楚），只在從頭設計時做，不花錢。照片框和大色塊一律放在字下面。
   - 說明裡的格式範例不可以寫「{…}」，弱模型會照抄成 `{...{`（reader 已經會補救）。
+- v463 AI 從頭設計換做法（RA 看了 v462 的成品不滿意：版面空、照片框的叉叉壓著字）：
+  - AI 只出文案、挑版面／配色／插圖（一個 JSON），位置和大小由 `shared/ai-layout.js` 的 `rabyLayout.compose()` 算。5 種版面、12 組配色、17 種插圖，加新的就加進 `LAY`／`PAL`／`ART`，說明文字會自動給 AI。插圖是向量圖層包成一組。
+  - 沒說要放照片就畫插圖，不可以留空的照片框；說了才把整塊大色塊當照片位置，字都在外面。
+  - 使用者沒給的數字在 `clean()` 直接拿掉，不用再問 AI。改版面後要掃所有版面×尺寸，字不可以疊到或超出。
+  - AI 沒照格式回答時退回 v462 的做法（`fresh()`、`tidy()`）。版面排不進去的要求放在 extra，會再問一次 AI 只改那件事。
+  - 自己架的模型送 `reasoning_effort:'none'`（ai-connect.js）：Ollama 預設長度只有 4096，先想很久會沒有答案；不認得的服務會自動拿掉再問。
+  - 還沒有：向量（ai.js）還是舊做法；Claude、ChatGPT、Gemini 沒用真的金鑰試過。
+- v464 文件、試算表、PDF 直接開舊格式：.xls（Excel 97～2003）、.doc（Word 97～2003）、.rtf，還有「其實是網頁或文字」的 .doc／.xls（很多系統匯出是這種，含單一檔案網頁）：
+  - 入口只有一個：`rabyOld.files(files,toast)`（shared/oldxls.js），看內容不看副檔名，先在瀏覽器裡轉成 .xlsx／.docx 的 File，再走原本的路。新的開檔入口要先過這裡。原檔不動、不上傳。
+  - 讀不到的東西一律放進 `notes`，會顯示在提示裡（巨集、樞紐、色階、畫的圖形、向量圖片、外面的圖片）。不可以默默少掉。
+  - .doc、.rtf 轉出來要帶舊版排版規則（olddoc.js 的 `OLDC`、相容模式 11），註腳分隔線要寫前後不留空，不然分頁會跑掉。
+  - 網頁版的 .doc 放進關起來的 iframe（不能跑程式、不能連外）排一次版再讀樣子。
+  - 檢查方法：用真的 Office 產生舊檔，轉完再用真的 Office 開，逐格、逐段比對（字型、縮排、框線、圖、註腳、註解、修訂、分節、頁碼）。
+  - 還沒有：寫回 .doc／.xls、有密碼的舊檔、Excel 95 的公式、舊的 .ppt、圖形和群組。
+- v465 手機剪輯、動態的時間軸（shared/phonequick.js）：左邊只留名字，鎖、隱藏、靜音、獨奏那些收進點名字跳出來的大按鈕（`trackMenu`、`layerMenu`），播放鍵 42×44。動態的名字欄寬度是變數 `LBL`（手機 124、電腦 230），每次 `buildTL()` 重算，不要寫死。
+  - 剪輯的影片縮圖：等那一格解出來才畫，全黑就往後再找一格。
+  - 大檔連續操作：PDF 的頁面格沿用沒變的（`tileKey`），500 頁每一步 112→11 毫秒、記憶體不再變大；格子裡的動作要用 `A.items[i]`，不可以留住舊的 `it`，加新的標籤（像 .cropOv）要能重複套用。
+  - 動態 120 層：捲不到的列用 `content-visibility:auto`，重畫後停在原來捲到的地方（以前點下面的圖層會跳回最上面）。
+- v466 文件的註腳與追蹤修訂（shared/docnote.js，`T.note`）、存成 PDF 的版面：
+  - 註腳：Ctrl+Alt+F、結尾的註 Ctrl+Alt+D；內容放在文件最下面的 `.dcFns`（也是可編輯區 roots）。記號是 `.at.fnr[data-fnr]`，刪記號內容收起、復原會回來。
+  - 修訂：`ins.tk`／`del.tk`、段落 `data-pm`、表格列 `data-tm`。標亮只用 CSS highlight，不改 DOM（不然會多一步復原）。段落合併用 `pmTo`，刪表格列用 `dropRow`。追蹤時不記樣子的改動、不記表格加減列。
+  - PDF 版面（`docxPages`）規則都是拿真的 Word 量的：行高對齊格線（docGrid）、中英之間空 1/4 字、段落不拆單行、與下段同頁、註腳在同頁底、分欄（跨頁剩下的重新平均）、儲存格邊界、直向合併高度、頁首頁尾沿用上一節、單雙頁、頁碼起始。放字的位置要在排版當下記住（`x0=cx()`），不可以在 posts 裡才讀 S，S 那時已經是最後一節。
+  - 還沒有：註腳太長跨頁、文繞圖、分欄裡的註腳照欄寬。字型不同，換行位置會差一兩個字。
+- v467 試算表：真正的樞紐分析表（測試在 C:\BrandOS\work\suite-full-test：pc1.py 跟真 Excel 14 種標準答案比、pc2.py 重寫後真 Excel 重新整理前後比、pfz.py 隨機組合（doc/pvd.xlsx 是髒資料）、pu1～pu6.py 操作）：
+  - 三個檔：`shared/pivot.js`（`rabyPivot`：讀檔 read、計算 build、排格子 plan、存檔 save）、`shared/pivotui.js`（`rabyPivotUI`：右邊欄位面板、commit、篩選、看明細、給指令用的 setup）、`shared/sheet.js` 的掛接點（變數 `PV`）。載入順序：xlsx → pivot → … → pivotui → sheet。
+  - 樞紐放在 `sh.pv`（陣列），改就換新物件，復原靠 shot／lay 帶著 pv。改樞紐一律走 `commit()`。別的操作動到樞紐裡的格子，`tx` 做完由 `PV.check` 發現就整步退回並說明；資料改了 `PV.auto` 在同一步裡重算（來源超過 3 萬列或 `auto` 關掉的只提醒）。`auto` 存在 pivotTableDefinition 的 tag="raby-auto"，別人用 Excel 做的檔預設不自動。
+  - 實測真 Excel 的規則：rowGrandTotals＝最下面那列；要寫 x14 hideValuesRow，不然重新整理會多一列；英數排在中文前；日期分組遇到空白日期歸在「<最早那天」排最前面；照值排序時沒有資料的當 0，同值再看整張總數；佔比的分母沒有數字＝#DIV/0!。同分的先後 Excel 不固定，不追。
+  - 沒動過的樞紐原封保留。讀不懂的（OLAP、計算欄位、切片器篩選等）標 `ro`，只能看，面板說原因。
+  - 指令 `sheet.pivot`（create/set/refresh/list/detail/delete）。舊的「摘要表」還在，改名「摘要表（用公式）…」。
+  - 還沒有：樞紐分析圖、切片器、計算欄位、手動把項目分組、小計選擇放上面或下面。
+  - `shared/autosave.js`：「已自動存檔」改放在選單後面，以前字一出現選單會往右跳，正要點的就點錯（全部工具）。
+- v468 動態：效果的數值和顏色也能做動畫；剪輯：遮罩、特效、調色也能做動畫、遮罩會跟著東西走（測試在 C:\BrandOS\work\suite-full-test：kf1～kf3.py 動態、ek1～ek5.py 剪輯，素材 out/mov.mp4 有真值）：
+  - 動態（ae.js v468 區塊）：`l.kf` 的鍵可以是路徑（`fx.sh.dist`、`masks.0.feather`、`fill`、`gf.c1`…），`l.kn` 存顯示名字。屬性面板的滑桿、顏色旁自動長出碼表 `button.wt.fxk`，時間軸子列的顏色值顯示小色塊。指令 `key.set`／`key.clear` 收路徑，`key.props` 列出能用的。
+  - 剪輯（pr.js v468 區塊）：`c.ek={路徑:[{t 片段內秒,v 數字或 #rrggbb,e 'linear'}]}`、`c.ekn` 名字。畫面用 `wear()` 在 draw 前換成那一刻的值、畫完換回；所以 `P.clips` 裡的值不等於畫面，要那一刻的值用 `prEk.now(c,t)`，要不受播放頭影響的用 `prEk.base(c)`（快取的鑰匙一定用它）。改陣列一律換新的，不要直接改。
+  - 會移動片段開頭的功能（剪頭、切開、定格、比例伸縮）都要平移或縮放 ek。commit 會自動認出剪頭和切開；切開後又先移動位置才 commit 的（像定格）認不出來，要自己平移。
+  - 碼表 `button.ekb` 是從滑桿／顏色自動認出來的；沒有滑桿的（遮罩位置、色輪）在那一列寫 `data-ek="路徑"`、`data-ekn="名字"`。
+  - 指令 `clip.effectKey`、`clip.effectProps`、`clip.maskTrack`（遮罩跟著裡面的東西走）、`clip.hideArea`（遮住臉、車牌：調整圖層＋馬賽克＋遮罩，剪輯選單 → 影像）。
+  - `shared/compact.js` 收合段落用 `cmpZ`；buildProps 之後才加進段落的東西，要自己跟著標題的 `_open` 收放。
+  - 形狀片段的 `c.shp` 是形狀設定，不是銳利化；`clip.color` 的銳利化遇到形狀會說明不行，以前會把形狀弄壞。
+  - 限制：追蹤只跟位置，不跟大小和旋轉；變速曲線、去掉空白會拿掉這些動畫；LUT 換檔、曲線形狀不能做動畫。
+- v469 文件：註解（留言、回覆、標成已解決，跟 Word 互通）（`shared/doccmt.js`，由 docnote.js 建立，掛在 `T.note.cm`；測試在 C:\BrandOS\work\suite-full-test：gencm.py 真 Word 產生素材、cm1～cm3.py、cmw.py 用真 Word 讀回）
+  - 內文只有三種看不見的記號 `.at.hidx`：`data-cs` 開始、`data-ce` 結束、`data-cr` 註解本身；內容在 doccmt.js 的 `S`，`json` 跟著 `snap()`／`back()` 復原。標亮用 CSS highlight（raby-cm、raby-cm1），右邊泡泡 `.cmB` 畫在 `.dcOv`，都不改文件內容。
+  - `sync()` 每一步跑：只刪到一頭的補回來（跟 Word 一樣留著）、重複的拿掉、回覆排在原本那則後面（順序反了 Word 會當成另一則）。找記號用 `at()`，很多則時外面包 `quick()`。
+  - doc.js 的 `hop()`：游標旁邊有看不見的記號時，倒退鍵以前會先吃掉記號（書籤也是），現在移過去再刪字。
+  - 面板 `.dcCm` 裡的按鍵不可以交給文件：`rabyOffKey`（pdf.js）和 `key()` 都有擋，新面板有輸入框要一起加。
+  - 存檔：comments.xml、commentsExtended.xml（回覆、已解決），刪掉的連 commentsIds、commentsExtensible 一起清；沒動過就原封不動。`R.add` 的 type 可以給完整網址。
+  - 指令 `doc.comment`（list/add/reply/edit/resolve/reopen/delete/clear）；Ctrl+Alt+M。
+  - 限制：頁首、頁尾、註腳裡不能加；有圖片的註解不能在這裡改字；轉 PDF 不會帶註解；沒有 @ 提到人。
+- v470 試算表：樞紐分析圖、交叉分析篩選器（`shared/slicer.js`，excel／pdf／word.html 在 pivot.js 後面載入；測試在 C:\BrandOS\work\suite-full-test：s1～s9.py、xl.py 用真 Excel 開、重新整理前後比、按篩選器）
+  - 兩種都放在 `sh.uc`（換新陣列）：圖＝一般圖表多 `pv`（樞紐 id），資料每次由 `chartData()` 照樞紐現算；篩選器＝`t:'sl'`，連到的樞紐用 `links()` 找，同一張資料的好幾張樞紐可以共用。
+  - 一步裡會動到好幾張樞紐時用 slicer.js 的 `run()`（hold＋tx＋draw），不然會被「不能改樞紐裡面的格子」擋下來。
+  - 存檔：slicer、slicerCache、drawing、活頁簿和工作表的 extLst 都自己寫；看不懂的原有篩選器、時間軸原封不動，只把 tabId 換成新的工作表順序。複製工作表時 skel 裡帶 r:id 的 `<ext>` 一定要拿掉，重複的 r:id 會讓 Excel 打不開。
+  - 表格式、兩個值以上時 Excel 可能多一列「值」（`p.vr`，讀 firstDataRow＝2）；寫回去時不可以加 hideValuesRow，不然 Excel 重新整理後會少一列。
+  - 手機：圖表、篩選器要先點一下選起來才拖得動，沒選起來時手指是捲動畫面（`uT`）；pointercancel 不存拖到一半的結果。
+  - 指令 `sheet.slicer`（add/set/select/clear/delete/list）、`sheet.chart` 的 pivot。
+  - 限制：「月」的篩選器這裡排 1～12 月，Excel 重新整理後會變成它自己的文字順序（10月、11月、12月、1月…）；存 PDF 不會印出篩選器按鈕（有提示）；時間軸篩選器只保留、不能操作；沒有在真的手機上測過。
+- v471 有密碼的 Word、Excel（shared/offpw.js，自己寫的，掛在 rabyOld.files 裡；測試在 C:\BrandOS\work\suite-full-test：genpw.py 真 Office 產生、w1.py 打開到重存、w2.py 大檔、pwx.py 用真 Office 驗證密碼）
+  - 打得開：新格式兩種加密（agile、standard）、舊的 .xls／.doc（RC4 40、CryptoAPI）；存檔一律 AES-256（agile，跟 Office 2013 以後一樣）。打不開的要講明白：Excel 95／Word 95 的加密、公司權限管理（IRM）、憑證。
+  - 雜湊自己算（SHA-512 連算十萬次約 0.25 秒），瀏覽器內建的每次都要等，會變成好幾秒。
+  - 密碼只在記憶體（`o.pw`、File 的 `_pw`），自動存檔只記「有密碼」（`enc`）；重開後 `o.pwLost`，存檔前一定再問，不可以默默存成沒密碼。
+  - 新的存檔出口要記得過 `o.pw`。存 PDF、CSV、送到 Google 不會帶密碼。
+  - `cfb(樹)` 可以做出複合檔（真的 Windows 讀得懂），之後要寫回 .doc／.xls 可以用。
+  - 從畫面加檔案一律走 `addFilesUI`（打不開會提示），程式和指令走 `addFiles`（丟錯誤）。
+  - 指令 `office.password`；`rabyAsk` 多了 `pw:1`（打字看不到）。
+  - 限制：自動存檔在這台電腦的瀏覽器裡沒有加密；沒有「唯讀建議」和「要密碼才能修改」。
+- v472 文件：文繞圖（pdf.js 的 docxPages 排版＋shared/doc.js 編輯畫面；測試在 C:\BrandOS\work\suite-full-test：genw3～8.py 產生、真 Word 匯出 PDF，wr.py 逐行比，iw1.py／iw2.py 編輯畫面，rv2.py 追蹤修訂隨機操作）
+  - 轉 PDF：圖片、文字方塊、浮動表格旁邊的字會繞開（方形、兩邊、只有一邊、上下、浮在上面、墊在後面，格子裡的也會）。標點擠壓、碰到中文的空格半個字寬、行尾不留半個英文字，都是照真 Word 量出來的。
+  - 字型：記號 `ff`＝檔案指定的字型，電腦有裝就用真的（`ffOk()`）；Aptos 是雲端字型拿不到，字形用 Segoe UI、字寬用內建表 `APW`，斷行才會對。
+  - 編輯畫面：`wrGet` 讀 anchor、`wrPut` 擺位置（float＋shape-outside／絕對位置）、`wrSave` 寫回 wp:inline／wp:anchor。改過的才記在 `data-wr`，沒改過的存檔原封不動。選到圖片出現 `.dcImB` 七顆按鈕，浮動的圖可以直接拖（放開時掛到上緣所在的那一段）。墊在字後面的圖：點沒字的地方或按住 Alt 點。指令 `doc.imageWrap`（index、mode in/L/R/B/tb/fr/bh、x、y、gap）。
+  - 編輯畫面做不到、要照實講：瀏覽器一次只能讓一邊有字，「兩邊都有字」畫面先排一邊（PDF、Word 兩邊都有）；以頁面為準的垂直位置，畫面上先放在那一段的上緣；舊格式（VML）的圖不能改繞排。
+  - 追蹤修訂修好兩個舊錯：選取範圍含註腳再打字，剛劃掉的字會被蓋掉；在段落尾貼上好幾段，最後一段沒接手原本的分段記號，按「不要」會多出一段。
+- v473 Word 轉 PDF：長註腳、太高的表格列跨頁（pdf.js 的 docxPages；測試在 C:\BrandOS\work\suite-full-test：genf.py／genf2～5.py 產生、真 Word 匯出 PDF，wr.py 逐行比，fd.py 看每頁註腳位置）
+  - 註腳：有註號的那一行只要「這行＋分隔線＋註腳第一行」放得下就留在本頁，剩下的 `carry` 由 `fnFlow()` 排到下一頁（下一欄）最下面。`page.nz`＝每一欄的註腳區，`fnFill()` 一行一行放並照段落遺留字串控制，`sepH`＝分隔線那段的高度。有註腳的頁，段落最後一行要連段後空白一起放得下。
+  - 表格：`cutRow()`／`splitRow()` 把放不下的列切在行跟行中間；「不准跨頁」的列先移到下一頁，比整頁還高才切；固定高度、標題列不切。直向合併的格子內容太長時 `sliceMerged()` 照每一列的高度分段（`c.slc`）。以前這幾種會把字排到頁面外面，等於不見。
+  - 主題沒寫中文字型時改讀繁體中文（Hant）那一格，內文是新細明體，不再變成黑體。
+  - 還沒做到：分欄文件的註腳位置跟 Word 不同（字都在，每欄分配不一樣）；註腳字大到一頁放不下一兩行時，頁數會差一頁；表格裡的表格還是攤平成文字。
+- v474 Word 轉 PDF：位置對齊真的 Word（pdf.js 的 docxPages；樣本 genp～genp6.py 用真 Word 做，`bash run.sh 埠 基準檔` 全部回歸，92 份裡 82 份逐行全同，大多數檔的上下位置差在 0.5 點內）
+  - 行高 `hOf()`：倍數行距多的空白加在字下面、格線上下置中、atLeast 加在上面；`o.sl`＝頁尾可以超出的空白。上下兩段的間距取大的不是相加。頁裡有註腳時整行都要放得下。
+  - 表格：每列高＝上框線＋內容；比版面寬不到 8% 或固定欄寬的表格不縮。表格裡的表格：每一列當成外面格子的「一行」（`o.nt={T,ri,row}`，`emitLine` 轉給 `emitRow`），`splitRow`／`cutRow` 會連裡面的列一起切；後面那個必有的空段落不佔高度。
+  - 分欄平衡 `even()`：照實際排版規則試放（`bal.X`＝段後空白、寡行孤行），不算只放分節符號的空段。
+  - 項目符號 `dxBullet()`：Wingdings／Symbol 字碼換成對應符號。補字字型（Type3）的寬度跟排版寬度不同時（電腦沒有 Aptos 用替代字畫），`textOps` 用 TJ 逐字補正，目錄點點才會接到頁碼。
+  - 舊格式（VML）的浮動圖、文字方塊 `vml()`：位置、大小、框線、底色、繞排。`shpLook()`＝新格式文字方塊的底色、框線、內距、靠上中下；框線一半算進內距；放不下的行跟 Word 一樣不印並提示；`doNotVertAlignInTxbx`＝一律靠上。
+  - 還沒做到：分欄＋長註腳（Word 把整頁註腳平均分到各欄）、2003 模式會壓縮中英文間距、圖片間距很大時 Word 自己的怪排法、VML 群組圖形的位置。
+- v475 試算表：群組（大綱）、小計、跨工作表加總（ol0～ol4.py，樣本 ol.xlsx 用真 Excel 做，存出的檔再用真 Excel 重開核對）
+  - 列、欄物件多 `ol`（第幾層 1-7）、`oc`（它管的那組收起來了，放在摘要列／欄上）；工作表 `olB`／`olR`＝false 表示摘要列在上面／左邊。xlsx.js 讀寫 row/col 的 outlineLevel、collapsed、sheetFormatPr、outlinePr；oldxls.js 帶出 WSBOOL 的方向。以前開檔再存，群組會不見。
+  - sheet.js：`olCalc()`（layout 時算 `olLv`、`olR`、左邊寬 GW、上面高 HH-24）、`drawOl()` 畫括線和按鈕（`olBt` 供點擊）、`olTog`／`olShow`／`group`／`olClear`／`groupUI`。**HH 不再是常數**，標題列從 HH-24 開始畫，標題欄從 GW 開始。Alt+Shift+→／←、右鍵、「資料 → 群組」。
+  - 小計 `subtotal({by,cols,fn,sort,g})`：先拿掉舊的，排序，每組下面插一列 SUBTOTAL，最後總計，列設成 2 層群組；`unSubtotal()` 認得 SUBTOTAL＋「合計／總計／Total…」字樣的列才刪。對話框 `subtotalUI()`。指令 `sheet.group`、`sheet.subtotal`。
+  - 3D 參照：`一月:三月!A1`、`'甲:乙'!A1`，lex 的 sh 帶冒號，ev 用 `span3()` 展成好幾張的 union。改名、刪工作表走 `Z.reSheet()`（刪掉端點會往內縮一張，跟 Excel 一樣）。
+  - 還沒做到：3D 參照沒有用滑鼠點選好幾張工作表的方式（要自己打）；篩選中不能做小計；一張表只能有一層小計（再做一次會取代）。
+- v476 動態：公式跟著別的圖層、匯出透明背景影片；剪輯：追蹤跟大小旋轉、多機位同時看、Alt 拖曳換素材、巢狀裡的轉場（av1、av2、av4、pv1～pv3.py）
+  - `shared/alphavid.js`：`rabyAlpha.mov()`（QuickTime，每格 PNG、聲音 sowt）、`rabyAlpha.webm()`（VP9，顏色和透明度兩條編碼、BlockAdditions、Opus、Cues）。AE 匯出視窗格式 `amov`／`awebm`，指令 `export.alphaVideo`。
+  - AE 表達式多 `layer("名字"[,晚幾秒]).屬性`（也可用數字＝第幾層），循環參考用 busy 擋、圖層改名時公式自動改。屬性面板「跟著別的圖層…」、指令 `layer.link`。屬性名一律 Object.hasOwn 查表。
+  - PR 追蹤 `trackArea()`：中心附近挑最多 12 個有花紋的小方塊，樣板照預測的大小角度從參考格取樣，配「移動＋大小＋旋轉」、丟掉離群點。勾「也跟著變大變小、轉動」或 `clip.track` 的 full:true。文字只跟大小（字幕沒有旋轉）。
+  - 多機位格子 `#mcGrid`（每台一個靜音影片元件），點格子＝切過去，「全部一起看」記在 localStorage `raby_pr_mcgrid`，指令 `multicam.grid`。
+  - 素材庫按住 Alt 拖到片段上＝`prReplaceMedia`。解不開畫面的檔案不再放進素材庫（以前是黑畫面），提示放在最後才不會被蓋掉。
+  - PR 的 `cv`／`ctx` 不再是 const：`nestDraw` 暫時換成離屏畫布，走主畫面同一套 drawPair／drawVisual，所以巢狀裡的轉場、調整圖層、圖卡、軌道遮罩都會畫。`adjPrev` 要同一個 nest 才算相鄰。
+  - 修：停著跳時間時 draw() 因影片還沒好而提早返回，之後畫面鍵沒變就不再重畫，會停在舊畫面；提早返回時清掉 lastDrawKey。
+  - 限制：MOV 只用位元組檢查過，沒有在真的剪輯軟體開過；Chrome 自己不能播 PNG 編碼的 MOV；追蹤沒有透視；巢狀片段本身的軌道遮罩仍不支援。
+- v477 v463～v476 合在一起重測後上線；修好上方列：`shared/topfit.js` 用中線判斷有沒有換行（「已自動存檔」的字比較矮，以前看上緣會誤判成兩行，選單擠到左邊還多一顆「更多」）。首頁「新功能」補上 v464～v476。
+  - 動態時間軸的列用 `content-visibility`，重畫後要等下一格畫面才點得到；測試點兩下中間要隔 60 毫秒以上（真人一定超過）。

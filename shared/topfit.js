@@ -6,7 +6,7 @@
   const top=()=>document.getElementById('top');let more,menu,moved=[],busy=false;
   const css=document.createElement('style');css.textContent=`#topMore{position:relative}#topMoreMenu{position:fixed;z-index:80;display:none;flex-direction:column;gap:4px;padding:6px;min-width:160px;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:var(--r3,12px);box-shadow:var(--sh3,0 10px 30px #0008)}#topMoreMenu.on{display:flex}#topMoreMenu>*{width:100%;justify-content:flex-start;text-align:left}#topMoreMenu .sep{display:none}`;
   document.head.append(css);
-  const wrapped=t=>{const k=[...t.children].filter(x=>x.offsetParent&&x!==menu);if(k.length<2)return false;const y0=Math.min(...k.map(x=>x.offsetTop));return k.some(x=>x.offsetTop>y0+8);};
+  const wrapped=t=>{const k=[...t.children].filter(x=>x.offsetParent&&x!==menu);if(k.length<2)return false;/* 看中線不看上緣：矮的字（已自動存檔）置中時上緣比較低，不是換行 */const mid=x=>x.offsetTop+x.offsetHeight/2,y0=Math.min(...k.map(mid));return k.some(x=>mid(x)>y0+14);};
   const movable=x=>x!==more&&x!==menu&&!x.classList.contains('brand')&&!x.classList.contains('pri')&&!x.hasAttribute('data-keep')&&!/^(menus|navBtn|sendBtn|navMenu|sendMenu)$/.test(x.id)&&!x.querySelector('.brand,#navBtn,#sendBtn,#menus,[data-keep]')&&x.tagName!=='INPUT'&&!x.querySelector('input,select')&&x.offsetParent;
   function ensure(t){if(more)return;more=document.createElement('button');more.id='topMore';more.type='button';more.textContent='更多 ▾';more.title='放不下的按鈕在這裡';
     menu=document.createElement('div');menu.id='topMoreMenu';document.body.append(menu);

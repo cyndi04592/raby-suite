@@ -231,3 +231,8 @@ body.showTxt #etools.cmp button{width:auto;min-width:44px;height:40px;padding:0 
 .mgTip{grid-column:1/-1;color:var(--mut);font-size:12px;line-height:1.6;padding:2px}
 .clip.mg{background:linear-gradient(180deg,#8a5cf0,#6f45d6)!important}
 .mgBox{margin:2px 0 8px;order:-50}.mvBox{margin:2px 0 6px;order:-49}.mgRow textarea,.mgRow input:not([type]){flex:1;min-width:0;user-select:text;resize:vertical;font:inherit}.mgRow.tall{align-items:flex-start}.mgRow.tall>label{padding-top:6px;overflow:hidden;text-overflow:ellipsis}.mgCols{display:flex;gap:6px;flex-wrap:wrap}.mvBox .mvN{white-space:nowrap}.mvBox input{flex:1;min-width:40px}
+/* v468 效果數值的碼表、清單、時間軸菱形 */
+.ekb{border:0;background:none;padding:2px;margin-left:auto;flex:none;opacity:.34;line-height:0;color:inherit;cursor:pointer}.hasEk:hover>.ekb,.ekb:focus-visible{opacity:1}.ekb.on{opacity:1;color:#ffd84a}
+.ekRow{display:flex;align-items:center;gap:4px;margin:4px 0;font-size:12px}.ekRow .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ekRow .c{opacity:.6}.ekRow button{padding:3px 7px;min-width:0}.ekRow button.on{color:#ffd84a}
+.ekm{position:absolute;top:2px;width:6px;height:6px;background:#7fe0ff;transform:rotate(45deg);pointer-events:none;box-shadow:0 0 0 1px #0008}
+@media (pointer:coarse){.ekb{padding:9px;margin:-7px -5px -7px auto;opacity:.6}}

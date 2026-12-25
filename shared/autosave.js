@@ -29,7 +29,7 @@ window.rabyAuto=function(key,o){
   const say=m=>{if(typeof window.toast==='function')window.toast(m);};
   const hm=ts=>{const d=new Date(ts),p=n=>String(n).padStart(2,'0'),same=new Date().toDateString()===d.toDateString();return(same?'今天 ':(d.getMonth()+1)+'/'+d.getDate()+' ')+p(d.getHours())+':'+p(d.getMinutes());};
   let timer=0,running=false,again=false,warned=false,stored=null,loading=false;
-  function mark(ts){let m=document.querySelector('#autoMark');if(!m){const b=document.querySelector('#navBtn');if(!b)return;m=document.createElement('span');m.id='autoMark';m.style.cssText='margin-left:8px;font-size:11px;color:#8a8d98;white-space:nowrap';m.title='存在這台電腦的瀏覽器裡。清除瀏覽器資料會不見，重要的東西請另外按「儲存專案」或匯出';b.parentNode.append(m);}m.textContent='已自動存檔 '+hm(ts).replace('今天 ','');}
+  function mark(ts){let m=document.querySelector('#autoMark');if(!m){const b=document.querySelector('#navBtn');if(!b)return;m=document.createElement('span');m.id='autoMark';m.style.cssText='margin-left:8px;font-size:11px;color:#8a8d98;white-space:nowrap';m.title='存在這台電腦的瀏覽器裡。清除瀏覽器資料會不見，重要的東西請另外按「儲存專案」或匯出';const M=[...document.querySelectorAll('#top .cmpM')].pop();/* 放在選單後面：不然字一出現，選單會往右跳，正要點的就點錯 */if(M&&M.parentNode!==b.parentNode)M.after(m);else b.parentNode.append(m);}m.textContent='已自動存檔 '+hm(ts).replace('今天 ','');}
   async function flush(){if(loading)return;if(running){again=true;return;}running=true;
     try{const s=await o.save();if(s){const all=(s.files||[]).filter(Boolean);
         /* 每次都重新看資料庫裡真的有哪些檔（另一個分頁可能刪過），少了就補回去 */

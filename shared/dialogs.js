@@ -12,7 +12,7 @@
   function done(d,res,v){d.close();d.remove();res(v);}
   window.rabyAsk=(title,def,o)=>new Promise(res=>{o=o||{};const d=base(title);
     if(o.hint){const p=document.createElement('p');p.textContent=o.hint;p.style.cssText='margin:0 0 10px;color:var(--mut,#999);font-size:13px';d.append(p);}
-    const i=document.createElement(o.multi?'textarea':'input');i.value=def==null?'':def;i.style.cssText='width:100%;padding:8px 10px;user-select:text'+(o.multi?';min-height:110px;resize:vertical;font:inherit':'');d.append(i);if(o.multi){const p=document.createElement('p');p.textContent='Enter 換行，Ctrl+Enter 完成';p.style.cssText='margin:6px 0 0;color:var(--mut,#999);font-size:12px';d.append(p);}
+    const i=document.createElement(o.multi?'textarea':'input');i.value=def==null?'':def;if(o.pw){i.type='password';i.autocomplete='new-password';}i.style.cssText='width:100%;padding:8px 10px;user-select:text'+(o.multi?';min-height:110px;resize:vertical;font:inherit':'');d.append(i);if(o.multi){const p=document.createElement('p');p.textContent='Enter 換行，Ctrl+Enter 完成';p.style.cssText='margin:6px 0 0;color:var(--mut,#999);font-size:12px';d.append(p);}
     const[c,ok]=foot(d,o.ok);c.onclick=()=>done(d,res,null);ok.onclick=()=>done(d,res,i.value);
     i.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing&&(!o.multi||e.ctrlKey||e.metaKey)){e.preventDefault();done(d,res,i.value);}if(e.key==='Escape'){e.preventDefault();done(d,res,null);}});
     d.addEventListener('cancel',e=>{e.preventDefault();done(d,res,null);});d.showModal();i.focus();i.select();});
