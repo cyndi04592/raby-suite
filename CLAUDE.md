@@ -966,3 +966,9 @@
   - 加新函數：寫進 F；會往外長的加進 DYN；檔案裡要加 _xlfn. 的加進 XLFN；舊版 Excel 沒有的加進 NEWF。LET、LAMBDA 的變數存檔時自動加 _xlpm.。值是 {lam:1} 的就是函式，用 LAMC.f 叫。
   - 名稱（資料選單「名稱…」、Ctrl+F3、左上角位置框直接打新名字；指令 `sheet.name`，改名時公式一起換）、目標搜尋（`sheet.goalSeek`）在 office-more.js；GETPIVOTDATA 在 pivot.js 用 `rabyXlsx.hook.gpd` 接上。
   - 測試 handoff/tests-v494：f.txt 228 條公式，gen.mjs 算、cmp.py 用 LibreOffice 核對（11 條不同的是顯示格式，或 LibreOffice 跟 Excel 說明文件的答案不一樣，我們跟 Excel 的）；lam.mjs。
+- v495 試算表：圖片、圖形、走勢圖、圖示、限制可以填什麼、保護工作表、選擇性貼上、更多種圖表（`shared/sheetext.js` 的 `rabySheetX`，資料放哪裡寫在檔頭；xlsx.js 讀寫檔、sheet.js 畫面都來叫它）：
+  - 圖片、簡單圖形放在 `sh.uc`（t:'pic'／'sp'），檔案原本就有的也會拿出來變成可以移動的；沒改過的保留原本 XML，看不懂的（群組、連結、鋼筆形狀）留在原處只能看。圖片檔在 wb.parts，沒用到的存檔時拿掉。
+  - 資料驗證 `sh.dv` 現在讀寫全部種類（ty 沒有＝清單）；`rabySheetX.check()` 在打字確定前擋。貼上、填滿不擋（跟 Excel 一樣），用「圈出不符合的格子」找。
+  - 保護：`tx()` 做完由 `guard()` 看有沒有動到鎖住的格子，動到就整步退回；會改保護設定的步驟要先 `T.free()`。密碼存舊式 16 位元碼（每一版 Excel 都認得），讀得懂新的 SHA-512。
+  - 圖表多 donut、scatter、radar，直條圖可把幾條畫成折線（`u.ln`，`u.r2`＝右邊的刻度）、趨勢線 `u.tr`、軸名稱 xt／yt、mn／mx。`rabyChart` 認得第二組座標軸。
+  - 測試 handoff/tests-v495：t1.mjs（指令、存檔重開）、t2.mjs（滑鼠鍵盤）、t3.mjs（別人的保護檔）、mk.py（用 openpyxl、xlsxwriter 產生檔）。
