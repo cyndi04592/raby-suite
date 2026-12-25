@@ -131,21 +131,25 @@ function toPath(o){if(o.type!=='rect'&&o.type!=='ellipse')return bakeLC(o);const
 /* ---------- 繪製 ---------- */
 function paint(o){if(o.type==='image')return{opacity:o.opacity};
   const a={fill:o.fill.t==='none'?'none':o.fill.t==='solid'?o.fill.c:`url(#g${o.id})`,stroke:o.stroke.on?(o.stroke.t==='lin'||o.stroke.t==='rad'?`url(#gs${o.id})`:o.stroke.c):'none'};
-  if(o.stroke.on){a['stroke-width']=R(o.stroke.w);a['stroke-linecap']=o.stroke.cap;a['stroke-linejoin']=o.stroke.join;if(o.stroke.dash)a['stroke-dasharray']=o.stroke.dash.split(',').map(v=>R(v*o.stroke.w)).join(' ');}
+  if(o.stroke.on){a['stroke-width']=R(o.stroke.w);a['stroke-linecap']=o.stroke.cap;a['stroke-linejoin']=o.stroke.join;if(o.stroke.dash){a['stroke-dasharray']=o.stroke.dash.split(',').map(v=>+(v*o.stroke.w).toFixed(3)).join(' ');if(o.stroke.doff)a['stroke-dashoffset']=R(o.stroke.doff*o.stroke.w);}if(o.stroke.ml)a['stroke-miterlimit']=o.stroke.ml;}
   if(o.opacity<1)a.opacity=o.opacity;return a;}
 function spec(o){const a=paint(o),b=boxOf(o),tr=o.rot?`rotate(${R(o.rot)} ${R(b.cx)} ${R(b.cy)})`:null;
   if(o.type==='rect')Object.assign(a,{x:R(o.x),y:R(o.y),width:R(o.w),height:R(o.h),rx:R(clamp(o.r||0,0,Math.min(o.w,o.h)/2))});
   else if(o.type==='ellipse')Object.assign(a,{cx:R(o.cx),cy:R(o.cy),rx:R(o.rx),ry:R(o.ry)});
-  else if(o.type==='path'){a.d=pathD(o);if(o.subs.length>1)a['fill-rule']=o.rule||'evenodd';}
+  else if(o.type==='path'){a.d=pathD(o);if(o.subs.length>1||o.rule)a['fill-rule']=o.rule||'evenodd';}
   else if(o.type==='image')Object.assign(a,{x:R(o.x),y:R(o.y),width:R(o.w),height:R(o.h),preserveAspectRatio:'none'});
-  else{Object.assign(a,{x:R(o.x),y:R(o.y),'font-family':o.font,'font-size':R(o.size),'font-weight':o.weight,'text-anchor':o.anchor,'paint-order':'stroke','xml:space':'preserve'});
+  else{Object.assign(a,{x:R(o.x),y:R(o.y),'font-family':o.font,'font-size':R(o.size),'font-weight':o.weight,'text-anchor':o.anchor,'paint-order':o.stroke.top?'normal':'stroke','xml:space':'preserve'});
     if(o.ls)a['letter-spacing']=R(o.size*o.ls/1000);if(tpOf(o)){delete a.x;delete a.y;}if(o.italic)a['font-style']='italic';if(o.ul)a['text-decoration']='underline';}
   if(hasWp(o)){a.stroke='none';['stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray'].forEach(k=>delete a[k]);}
   if(o.blend&&o.blend!=='normal')a.style='mix-blend-mode:'+o.blend;if(hasFx(o))a.filter=`url(#s${o.id})`;
   if(tr)a.transform=tr;return{tag:o.type,a};}
 function gradDefs(){const st=o=>o.fill.st&&o.fill.st.length>1?o.fill.st.map(q=>`<stop offset="${R(q[0])}" stop-color="${q[1]}"${q[2]!=null&&q[2]<1?` stop-opacity="${R(q[2])}"`:''}/>`).join(''):`<stop offset="0" stop-color="${o.fill.c}"/><stop offset="1" stop-color="${o.fill.c2}"/>`;
   return S.objs.filter(o=>V(o)).map(o=>(o.type!=='image'&&o.fill.t==='lin'?`<linearGradient id="g${o.id}" gradientTransform="rotate(${R(o.fill.a)} .5 .5)">${st(o)}</linearGradient>`:o.type!=='image'&&o.fill.t==='rad'?`<radialGradient id="g${o.id}">${st(o)}</radialGradient>`:'')+
-    (o.type!=='image'&&o.stroke&&o.stroke.on&&(o.stroke.t==='lin'||o.stroke.t==='rad')?(o.stroke.t==='lin'?`<linearGradient id="gs${o.id}" gradientTransform="rotate(${R(o.stroke.a||0)} .5 .5)"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></linearGradient>`:`<radialGradient id="gs${o.id}"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></radialGradient>`):'')+(hasFx(o)?fxFilter(o):'')+(o.isMask&&o.type!=='text'&&(o.type!=='image'||o.om)?clipDef(o):'')).join('')+tpDefs();}
+    (o.type!=='image'&&o.stroke&&o.stroke.on&&(o.stroke.t==='lin'||o.stroke.t==='rad')?(sgOk(o)?sgDef(o):o.stroke.t==='lin'?`<linearGradient id="gs${o.id}" gradientTransform="rotate(${R(o.stroke.a||0)} .5 .5)"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></linearGradient>`:`<radialGradient id="gs${o.id}"><stop offset="0" stop-color="${o.stroke.c}"/><stop offset="1" stop-color="${o.stroke.c2||'#ffffff'}"/></radialGradient>`):'')+(hasFx(o)?fxFilter(o):'')+(o.isMask&&o.type!=='text'&&(o.type!=='image'||o.om)?clipDef(o):'')).join('')+tpDefs();}
+/* v597 線條漸層的完整資料（匯入的檔案才有）：stroke.st 色標、stroke.gl 位置。介面改了顏色、角度、種類就對不上，自動改用介面上的 */
+function sgOk(o){const k=o.stroke,g=k.gl,t=k.st;return !!(g&&t&&t.length>1&&g.k===k.t&&(k.t==='rad'||g.a===(k.a||0))&&t[0][1]===k.c&&t[t.length-1][1]===(k.c2||'#ffffff'));}
+function glAttr(t,g,b){const x1=b.x+g.x1*b.w,y1=b.y+g.y1*b.h,x2=b.x+g.x2*b.w,y2=b.y+g.y2*b.h;if(t==='lin')return`gradientUnits="userSpaceOnUse" x1="${R(x1)}" y1="${R(y1)}" x2="${R(x2)}" y2="${R(y2)}"`;const an=Math.atan2(y2-y1,x2-x1)*180/Math.PI,f=g.fx!=null&&window.rabyVecIn?rabyVecIn.focal([x1,y1],[b.x+g.fx*b.w,b.y+g.fy*b.h],an,g.ra):null;return`gradientUnits="userSpaceOnUse" cx="${R(x1)}" cy="${R(y1)}" r="${R(Math.max(.05,Math.hypot(x2-x1,y2-y1)))}"`+(f?` fx="${R(f[0])}" fy="${R(f[1])}"`:'')+(g.ra?` gradientTransform="translate(${R(x1)} ${R(y1)}) rotate(${R(an)}) scale(1 ${g.ra}) rotate(${R(-an)}) translate(${R(-x1)} ${R(-y1)})"`:'');}
+function sgDef(o){const b=boxOf(o),B={x:b.cx-b.w/2,y:b.cy-b.h/2,w:b.w||1,h:b.h||1},k=o.stroke.t==='lin'?'linear':'radial';return`<${k}Gradient id="gs${o.id}" ${glAttr(o.stroke.t,o.stroke.gl,B)}>${o.stroke.st.map(q=>`<stop offset="${R(q[0])}" stop-color="${q[1]}"${q[2]!=null&&q[2]<1?` stop-opacity="${R(q[2])}"`:''}/>`).join('')}</${k}Gradient>`;}
 const fxOn=o=>o.fx&&(o.fx.blur>0||o.fx.gl);
 const hasFx=o=>(o.sh&&o.sh.on)||fxOn(o);
 /* 效果（v31）：陰影、模糊、外光暈合成一個 filter */
@@ -506,7 +510,7 @@ function arcToCubic(x1,y1,rx,ry,phi,fa,fs,x2,y2){const sp=Math.sin(phi),cp=Math.
   for(let i=0;i<n;i++){const a1=th1+i*dl,a2=a1+dl,s=P(a1),e=P(a2),ds=D(a1),de=D(a2);out.push([s[0]+t*ds[0],s[1]+t*ds[1],e[0]-t*de[0],e[1]-t*de[1],e[0],e[1]]);}return out;}
 /* 弧線的兩個開關（0／1）後面常常不留空白（很多軟體存的精簡寫法 a.5.5 0 01.5-.5），先拆開再讀 */
 function arcSpace(d){if(!/[aA]/.test(d))return d;return d.replace(/([aA])([^a-df-zA-DF-Z]*)/g,(m,c,t)=>{const N=/[\s,]*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)/y,F=/[\s,]*([01])/y,o=[];let p=0;for(;;){const a=[];for(let k=0;k<7;k++){const r=k===3||k===4?F:N;r.lastIndex=p;const q=r.exec(t);if(!q)break;a.push(q[1]);p=r.lastIndex;}if(a.length<7)break;o.push(a.join(' '));}return c+' '+o.join(' ')+' ';});}
-function parseD(d){d=arcSpace(d);const tk=d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)||[],subs=[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,lcx=null,lcy=null,lqx=null,lqy=null,cur=null;
+function parseD(d){/* 遇到看不懂的字就停在那裡（瀏覽器也是這樣） */const bad=d.search(/[^\sMLHVCSQTAZmlhvcsqtaz0-9eE+\-.,]/);if(bad>=0)d=d.slice(0,bad);d=arcSpace(d);const tk=d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)||[],subs=[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,lcx=null,lcy=null,lqx=null,lqy=null,cur=null;
   const num=()=>parseFloat(tk[i++]),has=()=>i<tk.length&&!/^[a-zA-Z]$/.test(tk[i]);
   const cubic=(c1x,c1y,c2x,c2y,ex,ey)=>{const l=cur.nodes[cur.nodes.length-1];l.ox=c1x;l.oy=c1y;const n=N(ex,ey);n.ix=c2x;n.iy=c2y;cur.nodes.push(n);x=ex;y=ey;};
   const line=(ex,ey)=>{cur.nodes.push(N(ex,ey));x=ex;y=ey;};
@@ -573,7 +577,7 @@ function autosave(){if(aiLoading)return;clearTimeout(saveT);saveT=setTimeout(()=
 /* ---------- 圖形庫、AI 畫圖、起始畫面 ---------- */
 const SHAPES=[['愛心','M50 88C20 65 5 45 5 28C5 14 16 5 28 5C38 5 46 11 50 19C54 11 62 5 72 5C84 5 95 14 95 28C95 45 80 65 50 88Z'],['星星','M50 3L61 38H98L68 60 79 95 50 73 21 95 32 60 2 38H39Z'],['箭頭','M5 38H60V15L95 50 60 85V62H5Z'],['對話框','M10 10H90A8 8 0 0 1 98 18V62A8 8 0 0 1 90 70H45L25 90V70H10A8 8 0 0 1 2 62V18A8 8 0 0 1 10 10Z'],['打勾','M8 52L22 38 40 56 78 14 92 28 40 86Z'],['加號','M38 5H62V38H95V62H62V95H38V62H5V38H38Z'],['閃電','M58 3L15 55H45L38 97 85 42H54Z'],['水滴','M50 5C50 5 15 45 15 65A35 30 0 0 0 85 65C85 45 50 5 50 5Z'],['月亮','M70 8A45 45 0 1 0 92 70A36 36 0 0 1 70 8Z'],['雲','M25 80A20 20 0 0 1 22 40A28 28 0 0 1 75 35A22 22 0 0 1 78 80Z'],['地標','M50 97C50 97 15 55 15 37A35 35 0 0 1 85 37C85 55 50 97 50 97ZM50 22A15 15 0 1 0 50 52A15 15 0 1 0 50 22Z'],['標籤','M5 20A8 8 0 0 1 13 12H60L95 50 60 88H13A8 8 0 0 1 5 80ZM22 42A8 8 0 1 0 22 58A8 8 0 1 0 22 42Z']];
 function fitObjs(ids,frac){const list=S.objs.filter(o=>ids.includes(o.id));if(!list.length)return;const b=aabb(list);if(!(b.w>0)&&!(b.h>0))return;const k=Math.min(S.doc.w*frac/(b.w||1),S.doc.h*frac/(b.h||1)),px=b.x+b.w/2,py=b.y+b.h/2;
-  list.forEach(o=>{scaleAbout(o,clone(o),boxOf(o),px,py,k);if(o.stroke)o.stroke.w=Math.max(.2,o.stroke.w*k);});render();list.forEach(o=>translate(o,clone(o),S.doc.w/2-px,S.doc.h/2-py));}
+  list.forEach(o=>{scaleAbout(o,clone(o),boxOf(o),px,py,k);if(o.stroke)o.stroke.w=Math.max(.2,o.stroke.w*k);if(o.fill&&o.fill.t==='pat'&&o.fill.ox!=null)o.fill={...o.fill,sc:(o.fill.sc||1)*k,ox:o.fill.ox*k,oy:o.fill.oy*k};});render();list.forEach(o=>translate(o,clone(o),S.doc.w/2-px,S.doc.h/2-py));}
 function addShape(d,name){const o=newObj('path',{subs:parseD(d)});o.name=autoName(name);S.objs.push(o);render();fitObjs([o.id],.28);S.sel=[o.id];S.noWelcome=true;setTool('select');commit();}
 /* v461：AI 當面動手做（shared/ai-live.js）。draw 是只給 AI 用的指令：每一塊都用同一個 200×200 座標（畫板正中間最大的正方形），不會被長方形畫板拉扁 */
 const AI_TOOL={get cmds(){return CMDS;},name:c=>c==='draw'?'畫一塊形狀':(CMDS[c]&&CMDS[c].label)||'',extraIds:['draw'],
@@ -1973,8 +1977,9 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
     S.doc={...S.doc,patterns:[...pl(),p]};return p;}
   function applyPattern(objs,pid,o={}){const p=pl().find(x=>x.id===+pid||x.name===pid);if(!p)throw new Error('沒有這個花紋');let n=0;
     for(const x of objs){if(x.type==='image')continue;x.fill={...x.fill,t:'pat',pid:p.id,sc:o.scale!=null?clamp(+o.scale/100,.05,20):(x.fill.t==='pat'&&x.fill.sc)||1,rot:o.rotate!=null?+o.rotate:(x.fill.t==='pat'&&x.fill.rot)||0};n++;}return n;}
+  /* 匯入的花紋：起點 ox,oy（照物件外框左上角）、被拉歪的 pm */const patTf=o=>{const f=o.fill,t=[];if(f.ox!=null){const b=boxOf(o);t.push(`translate(${R(b.cx-b.w/2+f.ox)} ${R(b.cy-b.h/2+f.oy)})`);}if(f.pm)t.push(`matrix(${f.pm.join(' ')} 0 0)`);if(f.rot)t.push(`rotate(${R(f.rot)})`);return t.length?` patternTransform="${t.join(' ')}"`:'';};
   const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){if(!V(o)||o.type==='image'||!o.fill||o.fill.t!=='pat')continue;const p=pl().find(x=>x.id===o.fill.pid);if(!p)continue;const k=o.fill.sc||1;
-      s+=`<pattern id="g${o.id}" patternUnits="userSpaceOnUse" width="${R(p.w*k)}" height="${R(p.h*k)}"${o.fill.rot?` patternTransform="rotate(${R(o.fill.rot)})"`:''}><g transform="scale(${R(k)})">${p.svg}</g></pattern>`;}return s;};
+      s+=`<pattern id="g${o.id}" patternUnits="userSpaceOnUse" width="${+(p.w*k).toFixed(4)}" height="${+(p.h*k).toFixed(4)}"${patTf(o)}><g transform="scale(${+k.toFixed(5)})">${p.svg}</g></pattern>`;}return s;};
   reg('pattern.make','把選取的物件做成花紋（之後可以拿來填色）','name, gap（花紋之間的空隙）, objects（id 陣列，預設選取）',a=>{const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):null;const p=makePattern(objs,a.name,a.gap);S._lbl='做成花紋';commit();return p.id;});
   reg('pattern.apply','用花紋填滿選取的物件','pattern（id 或名字）, scale（%，預設 100）, rotate（度）, objects',a=>{const objs=Array.isArray(a.objects)?a.objects.map(i=>S.objs.find(o=>o.id===+i)).filter(Boolean):selObjs();const n=applyPattern(objs,a.pattern,a);if(!n)throw new Error('沒有選到可以填色的物件');S._lbl='填花紋';commit();return n;});
   reg('pattern.delete','刪掉花紋（用到的物件改回單色）','pattern',a=>{const p=pl().find(x=>x.id===+a.pattern||x.name===a.pattern);if(!p)throw new Error('沒有這個花紋');S.doc={...S.doc,patterns:pl().filter(x=>x!==p)};S.objs.forEach(o=>{if(o.fill&&o.fill.t==='pat'&&o.fill.pid===p.id)o.fill={...o.fill,t:'solid'};});S._lbl='刪除花紋';commit();return true;});
@@ -2518,8 +2523,7 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   const toW=(o,u,v)=>{const b=B(o),x=b.x+u*b.w,y=b.y+v*b.h;return b.rot?rotP(x,y,b.cx,b.cy,rad(b.rot)):[x,y];};
   const loc=(o,u,v)=>{const b=B(o);return[b.x+u*b.w,b.y+v*b.h];};
   /* v483：一次換完（漸層很多的檔案以前每個都從頭找）；gl.ra＝放射漸層壓扁的比例（短軸÷長軸），長軸是中心到邊緣那條線 */
-  const _gd=gradDefs;gradDefs=function(){const s=_gd.apply(this,arguments),T=new Map();for(const o of S.objs){const g=gl(o);if(!g||!V(o)||o.type==='image'||(o.fill.t!=='lin'&&o.fill.t!=='rad'))continue;const[x1,y1]=loc(o,g.x1,g.y1),[x2,y2]=loc(o,g.x2,g.y2);
-      const an=Math.atan2(y2-y1,x2-x1)*180/Math.PI;T.set('g'+o.id,o.fill.t==='lin'?`gradientUnits="userSpaceOnUse" x1="${R(x1)}" y1="${R(y1)}" x2="${R(x2)}" y2="${R(y2)}"`:`gradientUnits="userSpaceOnUse" cx="${R(x1)}" cy="${R(y1)}" r="${R(Math.max(.5,Math.hypot(x2-x1,y2-y1)))}"`+(g.ra?` gradientTransform="translate(${R(x1)} ${R(y1)}) rotate(${R(an)}) scale(1 ${g.ra}) rotate(${R(-an)}) translate(${R(-x1)} ${R(-y1)})"`:''));}
+  const _gd=gradDefs;gradDefs=function(){const s=_gd.apply(this,arguments),T=new Map();for(const o of S.objs){const g=gl(o);if(!g||!V(o)||o.type==='image'||(o.fill.t!=='lin'&&o.fill.t!=='rad'))continue;T.set('g'+o.id,glAttr(o.fill.t,g,B(o)));}
     return T.size?s.replace(/<(linear|radial)Gradient id="(g\d+)"[^>]*>/g,(m,k,id)=>T.has(id)?`<${k}Gradient id="${id}" ${T.get(id)}>`:m):s;};
   const stops=o=>o.fill.st&&o.fill.st.length>1?o.fill.st.map(q=>[q[0],q[1],q[2]==null?1:q[2]]):[[0,o.fill.c,1],[1,o.fill.c2||'#ffffff',1]];
   const setStops=(o,st)=>{st=st.slice().sort((a,b)=>a[0]-b[0]);o.fill={...o.fill,st,c:st[0][1],c2:st[st.length-1][1]};};
