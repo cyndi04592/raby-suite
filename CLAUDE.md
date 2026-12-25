@@ -903,3 +903,10 @@
   - 色彩模式多了索引色、Lab、雙色調、點陣、32 位元（一律轉成 8 位元 RGB 編輯）。自然飽和度、色彩平衡、相片濾鏡讀得進來但顏色只是接近，要提示。
   - 測試（handoff/tests-v478）：base.mjs 把 49 個真的 Photoshop 檔打開，跟檔案裡 Photoshop 自己的合成圖逐點比（素材來源：rubygems psd、proxy.golang.org 的 oov/psd、crates.io psd，都有授權，不放進產品）；ui.mjs 滑鼠改字、復原、重開；gen.cjs 用 ag-psd 產生。合成圖本來就沒存（nocompat）或透明當黑的檔會顯示差很多，是正常的。
   - 還沒有：一段文字裡好幾種樣式（改字後變同一種，有提示）、文字彎曲、內側描邊、三色以上的漸層覆蓋、圖樣覆蓋、存回 PSD 時文字和形狀還能改（下一版）。
+- v479 PS 存 PSD 還能改（`shared/psdlive.js` 做位元組，ps.js 最後 `psLive` 決定哪些圖層可以，psdsave.js 只負責寫）：
+  - 文字（TySh）、純色形狀（SoCo＋vmsk，外框線存成置中的描邊樣式）、圖層樣式（lfx2）、填滿不透明（iOpa）、參考線（1032）、路徑（2000 起）。彎曲、沿路徑、有顏色調整的字，線條，圖樣覆蓋，同時有外框線和描邊的，照舊畫成圖片並寫進 notes。
+  - 從 PSD 打開、沒改過的文字：原本的文字資料（`l.tc.raw`）原封寫回去，只換位置，所以好幾種樣式、彎曲都不會掉。
+  - 字型名稱用 `psLive.find()`：css 清單裡第一個這台電腦真的有的，換成 PostScript 名稱；新增內建字型時補 `NAMES`。
+  - 描邊 `l.ol` 多 `pos`（沒有＝外面、mid、in）、`op`。`raby.run` 的非同步指令現在也會解開 {nocommit,result}。
+  - 檢查：tests-v478 的 sv.mjs（各種圖層存出再讀回）、rt.mjs（真的 PSD 開→存→開），用 psd-tools 重畫、ag-psd 讀過都一致。**這版還沒在真的 Photoshop 打開過**（上一位做的另一個版本有，但程式沒留下來）。
+  - 還沒有：智慧型物件、向量存成 Photoshop 還能編輯內容的；思源黑體如果是可變字型版，在 Photoshop 改字後粗細可能變細。

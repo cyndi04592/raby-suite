@@ -192,7 +192,7 @@ async function parse(buf){
           else if(key==='lsct'&&bl>=4){r.sect=d.getUint32(q);if(bl>=12&&str4(u8,q+4)==='8BIM')r.sectBlend=str4(u8,q+8);}
           else if(key==='iOpa'&&bl>=1)r.fill=u8[q];
           else if(key==='lfx2'||key==='lmfx'){try{const o=descOf(u8.subarray(q,q+bl),8);if(key==='lmfx'||!r.fx)r.fx=o;}catch(e){r.fxBad=true;}}
-          else if(key==='TySh'){r.text=true;try{r.ty=readText(u8,d,q);}catch(e){}}
+          else if(key==='TySh'){r.text=true;try{r.ty=readText(u8,d,q);r.ty.raw=u8.slice(q,q+bl);}catch(e){}}
           else if(key==='tySh')r.text=true;
           else if(key==='vmsk'||key==='vsms')r.vm=X.path(u8.subarray(q,q+bl),W,H);
           else if(key==='vstk'){try{r.stk=descOf(u8.subarray(q,q+bl));}catch(e){}}
