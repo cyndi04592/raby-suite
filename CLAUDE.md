@@ -1473,3 +1473,9 @@
   - 濾鏡 `dust`（跟附近中間值差很多才換）、`fade`（三色各自拉開；中間亮度只對齊四成，拉滿會把整張橘色的照片變青）；`image.oldPhoto`＝兩個一起加，灰塵大小照畫布長邊／280。
   - 去網紋（`image.descreen`，直接改圖）：背景執行緒 256 小塊傅立葉轉換，分析和合成都要乘根號漢恩窗，少一個就會留點；邊緣外面接「間隔剛好對得上」的內容（`lag()`）。最明顯的頻率要比同一圈中間值高 26 倍才算網點，磚牆、文字行最多到 22。2350 萬像素約 22 秒，畫面不會停。
   - 修飾筆刷多 `teeth`、`redeye`；裁切多「拉直」（或按住 Ctrl 拖一條線，`crop.straighten`）。測試 handoff/tests-v605（a 分 id／scan／old／rt，b 手機和大檔，pk 看網點門檻）。
+- v606 向量：項目符號和編號、魔術棒、表格、QR Code 和條碼（`shared/aikit.js`＝`window.aiKit`，編碼器 `shared/barcode.js`＝`window.rabyCode`，都是自己寫的）。
+  - 項目符號：文字的 `o.li={t 符號或編號樣式, c 顏色, n 起始, g 縮排}`（換新物件）。包在 tSpanList／tLinesP 最外面，排版時暫時加大 `pl`，形狀裡的文字用 `_li`；符號是 `lead:1` 的 tspan（沒有 at，字數要算）。空白段落不編號；直排、沿路徑的不支援。套用時本來自己打的「1.」「•」會拿掉。轉外框時符號的顏色走 `aiRich.tag`／`split`。指令 `text.list`。
+  - 魔術棒 `wand`（Y，跟錨點、套索同一格）：設定存 localStorage `raby_ai_wand`，指令 `select.magicWand`。
+  - 表格：群組，成員都有 `o.tk`（b 底、t列,欄 字、h z l m s c 線和底），`o.tbl`（整份設定）只放在底那一個。字直接改，commit 前 `sync()` 把字讀回設定再重排；個別改過的顏色、粗細、字級記在 `ov`，換樣式會留著。改設定一律 `change(g,sp=>…)`；`swap()` 沿用原物件和 id，復原和選取才不會跳。轉外框就變成一般圖形。沒有合併儲存格。貼上含 Tab 的文字＝變表格（選到表格時＝從那一格貼進去）。指令 `table.make/set/data`。
+  - QR Code／條碼：路徑成員有 `o.code`＝設定，拉大縮小後改內容會照現在的大小重做（`codeRead()`）。`rabyCode.loops()` 把相鄰格子併成一個外框（分開畫會有細縫）。驗證用 zxing-cpp（只在測試機，pip 裝在自己的 venv）。商品條碼號碼要跟 GS1 申請，介面有寫。指令 `code.make/set`。
+  - 物件選單多了「加入」（表格、圖表、QR Code、尺寸標註），選單太長，新東西不要再往最下面加。
