@@ -852,3 +852,12 @@
   - 手機：圖表、篩選器要先點一下選起來才拖得動，沒選起來時手指是捲動畫面（`uT`）；pointercancel 不存拖到一半的結果。
   - 指令 `sheet.slicer`（add/set/select/clear/delete/list）、`sheet.chart` 的 pivot。
   - 限制：「月」的篩選器這裡排 1～12 月，Excel 重新整理後會變成它自己的文字順序（10月、11月、12月、1月…）；存 PDF 不會印出篩選器按鈕（有提示）；時間軸篩選器只保留、不能操作；沒有在真的手機上測過。
+- v471 有密碼的 Word、Excel（shared/offpw.js，自己寫的，掛在 rabyOld.files 裡；測試在 C:\BrandOS\work\suite-full-test：genpw.py 真 Office 產生、w1.py 打開到重存、w2.py 大檔、pwx.py 用真 Office 驗證密碼）
+  - 打得開：新格式兩種加密（agile、standard）、舊的 .xls／.doc（RC4 40、CryptoAPI）；存檔一律 AES-256（agile，跟 Office 2013 以後一樣）。打不開的要講明白：Excel 95／Word 95 的加密、公司權限管理（IRM）、憑證。
+  - 雜湊自己算（SHA-512 連算十萬次約 0.25 秒），瀏覽器內建的每次都要等，會變成好幾秒。
+  - 密碼只在記憶體（`o.pw`、File 的 `_pw`），自動存檔只記「有密碼」（`enc`）；重開後 `o.pwLost`，存檔前一定再問，不可以默默存成沒密碼。
+  - 新的存檔出口要記得過 `o.pw`。存 PDF、CSV、送到 Google 不會帶密碼。
+  - `cfb(樹)` 可以做出複合檔（真的 Windows 讀得懂），之後要寫回 .doc／.xls 可以用。
+  - 從畫面加檔案一律走 `addFilesUI`（打不開會提示），程式和指令走 `addFiles`（丟錯誤）。
+  - 指令 `office.password`；`rabyAsk` 多了 `pw:1`（打字看不到）。
+  - 限制：自動存檔在這台電腦的瀏覽器裡沒有加密；沒有「唯讀建議」和「要密碼才能修改」。
