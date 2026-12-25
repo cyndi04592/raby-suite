@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LINE 貼圖精靈｜RiDEA 芮點</title>
+<meta name="description" content="RiDEA 芮點的 LINE 貼圖精靈：自己畫、放照片，或把 AI 生好的一張大圖丟進來，自動切格、去背、縮成 LINE 規定的大小，打包成可以直接上傳的壓縮檔。打開瀏覽器就能用，不用安裝。">
+<meta property="og:title" content="LINE 貼圖精靈｜RiDEA 芮點">
+<meta property="og:description" content="自己畫、放照片，或把 AI 生好的一張大圖丟進來，自動切格、去背、打包成 LINE 貼圖的壓縮檔。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="shared/icons/suite.png?v=559" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=559" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=559">
+<meta name="theme-color" content="#1b1c20">
+<link rel="stylesheet" href="line.css?v=559">
+<link rel="stylesheet" href="shared/theme.css?v=559">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/line.svg?v=559" alt=""><b>LINE 貼圖精靈</b></a>
+    <span class="seg" id="modeSeg"><button data-mode="sticker" class="on">貼圖</button><button data-mode="emoji">表情貼</button><button data-mode="theme">主題</button></span>
+    <label class="cnt">張數 <select id="selCount"></select></label>
+    <span class="sep"></span>
+    <button id="bAI" class="pri" title="先隨手畫一個角色，AI 照你畫的把它變成漂亮的一整組">AI 幫我畫漂亮</button>
+    <button id="bSheet" title="把 AI（例如 ChatGPT）生好的一整張大圖，照幾欄幾列切開，一次放進每一格">一張大圖切成很多格</button>
+    <button id="bAddMany" title="一次選很多張圖，照順序放進空的格子">放很多張圖</button>
+    <button id="bBgAll" title="把每一格的單色背景去掉，變成透明">全部去背</button>
+    <span class="sep"></span>
+    <button id="bUndo" title="Ctrl+Z">復原</button>
+    <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
+    <button id="bNew" title="把每一格都清掉，從頭開始（可以復原）">重新開始</button>
+    <button id="bWorks" title="已經在 LINE 上架的貼圖、主題、表情貼，可以搜尋，點一下到 LINE 看">看上架作品</button>
+    <button id="bExport" class="pri" data-keep title="照 LINE 規定的大小和檔名，打包成一個壓縮檔">打包下載</button>
+  </div>
+  <div id="main">
+    <div id="gridWrap">
+      <div id="intro">
+        <b>三個步驟做好一組 LINE <span id="introKind">貼圖</span></b>
+        <span>1　點一格開始畫，或把圖片拖進格子（也可以按上面「一張大圖切成很多格」）。</span>
+        <span>2　右邊看「檢查」，有紅字的照著修。</span>
+        <span>3　按「打包下載」，照右邊的上架步驟傳到 LINE。</span>
+      </div>
+      <div id="feat" hidden><div class="fh"><b>已經在 LINE 上架的作品（點一下到 LINE 看）</b><a id="featAll">看全部</a></div><div id="featRow"></div></div>
+      <div id="grid"></div>
+      <div id="themeBox" hidden>
+        <div id="thPrev"><canvas id="thCv" width="360" height="640"></canvas><div class="hint">手機上大概長這樣（背景＋下面的選單）</div></div>
+        <div id="thRight"><div id="thCtl" class="box"></div><h4>會做出來的零件（62 個檔）</h4><div id="thParts"></div><div class="hint"><a id="bWorksT">看看已經在 LINE 上架的主題</a></div></div>
+      </div>
+    </div>
+    <div id="side">
+      <h4>這一格</h4>
+      <div id="cellBox" class="box"></div>
+      <h4>檢查</h4>
+      <div id="chk" class="box"></div>
+      <h4>字的樣子（貼圖下面的字）</h4>
+      <div id="txtBox" class="box"></div>
+      <h4>上架步驟和要貼的文字</h4>
+      <div id="guide" class="box"></div>
+    </div>
+  </div>
+</div>
+<div id="ed" hidden>
+  <div id="edBox">
+    <div id="edBar">
+      <span class="seg" id="edTool"><button data-t="pen" class="on" title="B">筆</button><button data-t="erase" title="E">橡皮擦</button></span>
+      <input type="color" id="edColor" value="#222222" title="筆的顏色">
+      <label>粗細 <input type="range" id="edSize" min="2" max="80" value="14"></label>
+      <button id="edUndo" title="Ctrl+Z">上一筆</button>
+      <button id="edClear">清空</button>
+      <button id="edImg" title="放一張照片或圖片進這一格">放圖片</button>
+      <button id="edBg" title="把單色背景去掉，變成透明">去背</button>
+      <span class="grow"></span>
+      <button id="edCancel">取消</button>
+      <button id="edOk" class="pri">完成</button>
+    </div>
+    <div id="edStage"><canvas id="edCv"></canvas></div>
+    <div id="edFoot"><label id="edTxtL">下面的字 <input id="edTxt" maxlength="12" placeholder="例如：早安、謝謝（可以不填）"></label><span class="hint">灰白格子＝透明。畫大一點、線粗一點，縮小後才看得清楚。</span></div>
+  </div>
+</div>
+<div id="ai" hidden>
+  <div id="aiBox">
+    <b>AI 幫我畫漂亮</b>
+    <div id="aiRow"><div class="aiP"><canvas id="aiRef" width="185" height="160"></canvas><span class="hint">你畫的（目前選的那一格）</span></div><div class="aiArrow">→</div><div class="aiP"><div id="aiOut">一整組<br>漂亮的貼圖</div><span class="hint">AI 照它畫出來的</span></div></div>
+    <label>它是什麼？（寫一句就好，例如：橘色的小狐狸、戴眼鏡的爸爸）<input id="aiDesc" maxlength="60" placeholder="可以不填，AI 會自己看圖"></label>
+    <div id="aiNote" class="note"></div>
+    <div id="aiBar"><span id="aiMsg" class="hint"></span><span class="grow"></span><button id="aiDraw">先去畫一張</button><button id="aiX">取消</button><button id="aiGo" class="pri">開始</button></div>
+  </div>
+</div>
+<div id="wk" hidden>
+  <div id="wkBox">
+    <div id="wkBar"><b>已經在 LINE 上架的作品</b><span class="seg" id="wkSeg"><button data-k="sticker" class="on">貼圖</button><button data-k="theme">主題</button><button data-k="emoji">表情貼</button></span><input id="wkQ" placeholder="搜尋，例如：龍脈、拉鍊兔、聖誕、羊年、上班"><span id="wkN" class="hint"></span><span class="grow"></span><button id="wkX">關閉</button></div>
+    <div id="wkList"></div>
+    <div class="hint" id="wkFoot">點一下會開 LINE STORE，用這一組的名稱搜尋，就能看到並購買。這個工具不是 LINE 官方的；LINE 是 LY Corporation 的商標。</div>
+  </div>
+</div>
+<div id="toast"></div>
+<input type="file" id="fOne" accept="image/*" hidden>
+<input type="file" id="fMany" accept="image/*" multiple hidden>
+<input type="file" id="fSheet" accept="image/*" hidden>
+<script src="shared/mobile.js?v=559"></script>
+<script src="shared/nav.js?v=559"></script>
+<script src="shared/autosave.js?v=559"></script>
+<script src="line.js?v=559"></script>
+</body>
+</html>

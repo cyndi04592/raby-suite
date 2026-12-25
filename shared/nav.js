@@ -23,7 +23,7 @@
 (function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','vecfile.js','emf.js','imgin.js','tiffsave.js','touch.js','brand.js']){const c=document.createElement('script');const u=new URL(f,s.src);u.search=new URL(s.src).search;c.src=u.href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */
 (function(){
-  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','','PDF 編輯'],['word.html','Word','文件'],['excel.html','Excel','試算表']];
+  const APPS=[['ps.html','PS','修圖'],['lr.html','LR','調色'],['ai.html','AI','向量'],['pr.html','PR','剪輯'],['ae.html','AE','動態'],['pdf.html','','PDF 編輯'],['word.html','Word','文件'],['excel.html','Excel','試算表'],['line.html','','LINE 貼圖精靈']];
   window.RABY_APPS=APPS;
   const b=document.querySelector('.brand');if(!b)return;
   let here=location.pathname.split('/').pop()||'index.html';if(!here.includes('.'))here+='.html';
@@ -45,7 +45,7 @@
   const take=async()=>{const d=await idb();return new Promise(res=>{const t=d.transaction('box','readwrite'),st=t.objectStore('box'),g=st.get('item');g.onsuccess=()=>{const v=g.result;if(v&&v.target===here&&Date.now()-v.ts<600000){st.delete('item');res(v);}else res(null);};g.onerror=()=>res(null);});};
   /* v411：直接把檔案（加上說明 meta）送到另一個工具的新分頁，給「在 AI 中編輯」這種來回編輯用 */
   window.rabyHandoff={send:async(href,blob,name,meta)=>{const w=window.open('about:blank','_blank');try{await put({target:href,blob:await blob,name,meta:meta||null,ts:Date.now()});if(w)w.location.href=href;else location.href=href;return true;}catch(e){if(w)w.close();throw e;}}};
-  const ACCEPT={'ps.html':['image'],'lr.html':['image'],'ai.html':['image','pdf'],'ae.html':['image'],'pr.html':['image','video','audio'],'pdf.html':['image','pdf','office'],'word.html':['image'],'excel.html':[]};const OFF=t=>/officedocument/.test(t);
+  const ACCEPT={'ps.html':['image'],'lr.html':['image'],'ai.html':['image','pdf'],'ae.html':['image'],'pr.html':['image','video','audio'],'pdf.html':['image','pdf','office'],'word.html':['image'],'excel.html':[],'line.html':['image']};const OFF=t=>/officedocument/.test(t);
   const say=m=>{if(typeof window.toast==='function')window.toast(m);};
   window.addEventListener('load',async()=>{
     if(typeof window.RABY_EXPORT==='function'){
