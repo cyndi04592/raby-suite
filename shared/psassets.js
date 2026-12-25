@@ -33,16 +33,17 @@ function abr(u,skip){const r=R(u),v=r.u16(),out=[],pats=[];let lost=0;
         if(t==='samp')while(r.p+4<=end){let n=r.u32();n+=(4-n%4)%4;const e=Math.min(end,r.p+n);try{const id=r.pas();r.p+=mv===1?10:264;S.set(id,bitmap(r,e));}catch(x){lost++;}r.p=e;}
         else if(t==='desc'){const o=desc(u,r.p+4);D.push(...(o.Brsh||[]));}
         else if(t==='patt')pats.push(...rabyPsdX.patterns(u.subarray(r.p,end)));}catch(x){}r.p=end+(4-end%4)%4;}
-    const pc=(x,z)=>x==null?z:+x,J=(q,z)=>q?pc(q.jitter,z||0):0,used=new Set();let tex=0,dual=0,odd=0;
+    const MX={Mltp:'mul',Sbtr:'sub',blendSubtraction:'sub',Drkn:'dark',Ovrl:'over',CDdg:'dodge',CBrn:'burn',linearBurn:'lburn',hardMix:'hard',Hght:'height',linearHeight:'height'},pc=(x,z)=>x==null?z:+x,J=(q,z)=>q?pc(q.jitter,z||0):0,used=new Set();let tex=0,dual=0,odd=0;
     for(const b of D){const q=b.Brsh||{},o={name:String(b['Nm  ']||q['Nm  ']||'').trim(),size:pc(q.Dmtr,30),ang:-pc(q.Angl,0),rnd:pc(q.Rndn,100),sp:q.Intr===false?10:Math.max(1,pc(q.Spcn,25))};const sid=q.sampledData&&String(q.sampledData).replace(/\0/g,'');
       if(sid){const s=S.get(sid);if(!s){lost++;continue;}used.add(sid);Object.assign(o,s);}else if(q.Hrdn!=null)o.hard=q.Hrdn/100;else{odd++;continue;}
       if(b.useTipDynamics){o.sj=J(b.szVr);o.aj=J(b.angleDynamics)*1.8;o.pr=b.szVr&&b.szVr.bVTy===2?'size':'none';if(b.angleDynamics&&(b.angleDynamics.bVTy===6||b.angleDynamics.bVTy===5))o.dir=true;}else o.pr='none';
       if(b.useScatter){o.sc=J(b.scatterDynamics)/2;o.cnt=Math.max(1,Math.min(16,pc(b['Cnt '],1)));}
       if(b.usePaintDynamics){o.oj=Math.max(J(b.opVr),J(b.prVr));if(o.pr==='none'&&[b.opVr,b.prVr].some(z=>z&&z.bVTy===2))o.pr='op';}
-      if(b.useColorDynamics)o.cj=J(b.clVr);const to=b.toolOptions;if(to&&to.brushPreset!==false&&to.flow!=null&&to.flow<100)o.flow=Math.max(1,to.flow);if(b.useTexture)tex++;if(b.dualBrush&&b.dualBrush.useDualBrush)dual++;
+      if(b.useColorDynamics)o.cj=J(b.clVr);const to=b.toolOptions;if(to&&to.brushPreset!==false&&to.flow!=null&&to.flow<100)o.flow=Math.max(1,to.flow);if(b.useTexture&&b.Txtr){o.tex={id:String(b.Txtr.Idnt||'').replace(/\0/g,''),sc:pc(b.textureScale,100),d:pc(b.textureDepth,100),m:MX[b.textureBlendMode]||'mul',inv:!!b.InvT,br:pc(b.textureBrightness,0),ct:pc(b.textureContrast,0)};if(!pats.some(p=>p.id===o.tex.id)){delete o.tex;tex++;}}
+      const z=b.dualBrush;if(z&&z.useDualBrush){const e=z.Brsh||{},s2=e.sampledData&&S.get(String(e.sampledData).replace(/\0/g,''));if(s2||e.Hrdn!=null)o.dual={...(s2||{hard:e.Hrdn/100}),s:pc(e.Dmtr,30)/Math.max(1,o.size)*100,sp:Math.max(1,pc(z.Spcn,pc(e.Spcn,25))),ang:-pc(e.Angl,0),rnd:pc(e.Rndn,100),sc:z.useScatter?J(z.scatterDynamics)/2:0,cnt:Math.max(1,Math.min(16,pc(z['Cnt '],1))),aj:0,m:MX[z.BlnM]||'mul'};else dual++;}
       if(!o.name)o.name=o.a?'筆刷 '+(out.length+1):'圓形 '+Math.round(o.size);out.push(o);}
     /* 沒有說明的筆尖也收 */let k=0;for(const[id,s]of S)if(!used.has(id)&&!D.some(b=>b.dualBrush&&b.dualBrush.Brsh&&String(b.dualBrush.Brsh.sampledData||'').replace(/\0/g,'')===id))out.push({name:'筆尖 '+(++k),...s,size:Math.max(s.w,s.h),sp:25});
-    if(tex)skip.push(tex+' 個筆刷有紋理設定，這裡畫出來沒有那層紋理');if(dual)skip.push(dual+' 個雙重筆刷只帶進主要的筆尖');if(odd)skip.push(odd+' 個毛刷、噴槍筆尖帶不進來');}
+    if(tex)skip.push(tex+' 個筆刷的紋理圖不在檔案裡，畫出來沒有那層紋理');if(dual)skip.push(dual+' 個雙重筆刷的第二個筆尖帶不進來');if(odd)skip.push(odd+' 個毛刷、噴槍筆尖帶不進來');}
   else bad('讀不懂這一版的筆刷檔（第 '+v+' 版）');
   if(lost)skip.push(lost+' 個筆刷資料壞掉，沒有帶進來');if(!out.length)bad('這個檔案裡沒有找到筆刷');return{brushes:out,pats};}
 function gbr(u){const r=R(u),hd=r.u32(),v=r.u32(),w=r.u32(),h=r.u32(),bp=r.u32();if(r.s(4)!=='GIMP'||!(w>0&&h>0)||w*h>36e6)bad('這不是筆刷檔');const sp=r.u32(),nm=r.utf(hd-28),a=new Uint8Array(w*h);for(let i=0;i<a.length;i++)a[i]=bp===4?u[hd+i*4+3]:u[hd+i];return[{name:nm||'筆刷',w,h,a,size:Math.max(w,h),sp:sp||25}];}

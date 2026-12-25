@@ -3928,7 +3928,7 @@ var drawCrop;
 
 /* ---------- v257 筆刷樣式（筆尖形狀、間距、散佈、大小角度抖動、顏色抖動、流量、筆壓） ---------- */
 (function(){
-  const BD={on:false,tip:'round',sp:25,sj:0,aj:0,ang:0,dir:false,rnd:100,sc:0,cnt:1,oj:0,flow:100,cj:0,pr:'size',name:'round'};
+  const BD={on:false,tip:'round',sp:25,sj:0,aj:0,ang:0,dir:false,rnd:100,sc:0,cnt:1,oj:0,flow:100,cj:0,pr:'size',name:'round',tex:null,dual:null};
   const PRE={round:['一般圓頭',null],
     air:['噴槍柔邊',{tip:'round',hard:0,sp:8,flow:12,pr:'op'}],
     ink:['沾水筆（筆壓粗細）',{tip:'round',hard:.9,sp:4,pr:'size',flow:100}],
@@ -3940,9 +3940,32 @@ var drawCrop;
     star:['星星散佈',{tip:'star',sp:150,sj:60,aj:180,sc:180,oj:50}],
     leaf:['葉子散佈（前景↔第二色）',{tip:'leaf',sp:110,sj:45,aj:180,sc:140,cnt:2,cj:60}],
     grass:['草',{tip:'grass',sp:30,sj:40,aj:18,dir:false,sc:70,cnt:3,cj:45}],
-    rough:['乾筆（毛邊）',{tip:'bristle',sp:6,dir:true,ang:90,rnd:100,aj:4,pr:'size'}]};
+    rough:['乾筆（毛邊）',{tip:'bristle',sp:6,dir:true,ang:90,rnd:100,aj:4,pr:'size'}],
+    crayon:['蠟筆（紙紋）',{tip:'round',hard:.7,sp:8,flow:70,pr:'op',tex:{k:'paper',sc:100,d:85,m:'sub'}}],
+    canvas:['油彩（帆布紋）',{tip:'bristle',sp:6,dir:true,ang:90,flow:90,pr:'size',tex:{k:'canvas',sc:100,d:60,m:'mul'}}],
+    splat:['水彩斑駁（雙重筆刷）',{tip:'round',hard:.6,sp:10,flow:80,pr:'size',dual:{tip:'spray',s:90,sp:35,sc:60,cnt:2,aj:180,m:'mul'},tex:{k:'paper',sc:140,d:45,m:'mul'}}]};
+  /* 紋理（v505）：BD.tex={k 名稱,sc 大小%,d 深度%,m 混合,inv,br 亮度,ct 對比}，灰階的無縫圖，照畫布位置貼住不跟著筆畫跑；BD.dual＝第二個筆尖 {tip,s 大小（主筆刷的 %）,sp,sc,cnt,aj,ang,rnd,m}，跟主筆刷的濃淡混合 */
+  const TEXN={paper:'水彩紙',canvas:'帆布',grain:'細砂',wood:'木紋',cloth:'亞麻布'},TEXS=new Map(),MIX={mul:'相乘',sub:'減去',dark:'變暗',over:'覆蓋',burn:'加深',dodge:'加亮',lburn:'線性加深',hard:'強烈',height:'高低'};
+  function tex(k){if(TEXS.has(k))return TEXS.get(k);if(!TEXN[k])return null;const N=256,g=new Uint8Array(N*N),lat=(n,sd)=>{const G=new Float32Array(n*n);for(let i=0;i<n*n;i++)G[i]=hsh(i,sd);return(x,y)=>{x=x/N*n;y=y/N*n;const a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b,s=t=>t*t*(3-2*t),q=(i,j)=>G[((j%n+n)%n)*n+(i%n+n)%n];return(q(a,b)*(1-s(u))+q(a+1,b)*s(u))*(1-s(v))+(q(a,b+1)*(1-s(u))+q(a+1,b+1)*s(u))*s(v);};};
+    const A=lat(64,21),B=lat(128,22),C=lat(24,23),W=lat(16,24);for(let y=0;y<N;y++)for(let x=0;x<N;x++){let v;if(k==='paper')v=(A(x,y)*.5+B(x,y)*.35+C(x,y)*.15-.5)*2.1+.5;else if(k==='grain')v=(B(x,y)*.4+hsh(y*N+x,25)*.6-.5)*1.5+.5;
+        else if(k==='canvas'){const p=8,o=((x/p|0)+(y/p|0))&1,u=(x%p+.5)/p,w=(y%p+.5)/p;v=(o?Math.sin(u*Math.PI):Math.sin(w*Math.PI))*.75+.12+(hsh(y*N+x,26)-.5)*.2;}
+        else if(k==='cloth'){v=.5+.28*Math.sin(x*Math.PI/2+W(x,y)*2)+.28*Math.sin(y*Math.PI/2+W(y,x)*2)+(hsh(y*N+x,27)-.5)*.3;}
+        else{const t=y+W(x,y)*26;v=.5+.38*Math.sin(t*Math.PI*2/16)*(.5+C(x,y))+(hsh((y*N)+(x>>4),28)-.5)*.35;}
+        g[y*N+x]=Math.max(0,Math.min(255,v*255));}
+    const T={w:N,h:N,g};TEXS.set(k,T);return T;}
+  /* 兩個濃淡怎麼合在一起（0-1） */
+  const mixA=(m,a,b)=>{switch(m){case'sub':return a-(1-b);case'dark':return Math.min(a,b);case'over':return a<.5?2*a*b:1-2*(1-a)*(1-b);case'burn':return b<=0?0:1-(1-a)/b;case'dodge':return b>=1?a>0?1:0:a/(1-b);case'lburn':return a+b-1;case'hard':return a+b>=1?a:0;case'height':return(a-(1-b)*1.15)*3;default:return a*b;}};
+  /* 主筆畫畫好後（T 是這一塊的暫存畫布，左上角是圖片的 x0,y0），套上第二個筆尖和紋理 */
+  function post(T,x0,y0,st,k){const D=BD.dual,X=BD.tex&&tex(BD.tex.k);if(!D&&!X)return;const w=T.width,h=T.height,x=T.getContext('2d',{willReadFrequently:true}),I=x.getImageData(0,0,w,h),d=I.data;let A=null;
+    if(D){const U=mk(w,h),u=U.getContext('2d',{willReadFrequently:true});u.translate(-x0,-y0);const im=tinted(D.tip,D.hard!=null?D.hard:.8,'#000000');for(const q of st.d2||[]){if(q.x+q.r<x0||q.x-q.r>x0+w||q.y+q.r<y0||q.y-q.r>y0+h)continue;u.save();u.translate(q.x,q.y);u.rotate(q.a);u.scale(q.D/im.width,q.D/im.width*(D.rnd||100)/100);u.drawImage(im,-im.width/2,-im.height/2);u.restore();}A=u.getImageData(0,0,w,h).data;}
+    const t=BD.tex,z=X?100/(t.sc||100)/k:1,dp=X?Math.max(0,Math.min(1,(t.d==null?100:t.d)/100)):0,br=X?(t.br||0)/255:0,ct=X?1+(t.ct||0)/100:1;
+    for(let j=0,o=3;j<h;j++){const ty=X?((Math.floor((j+y0)*z)%X.h)+X.h)%X.h*X.w:0;for(let i=0;i<w;i++,o+=4){let a=d[o];if(!a)continue;a/=255;if(A)a=mixA(D.m,a,A[o]/255);if(X){let g=X.g[ty+Math.floor((i+x0)*z)%X.w]/255;g=(g-.5)*ct+.5+br;if(t.inv)g=1-g;g=g<0?0:g>1?1:g;a=mixA(t.m,a,1-dp*(1-g));}d[o]=a<=0?0:a>=1?255:a*255+.5;}}
+    x.putImageData(I,0,0);}
+  /* 第二個筆尖自己的落點 */
+  function gen2(st,k){const D=BD.dual,P=st.pts,s0=Math.max(1,S.brush.size*k*(D.s||100)/100),step=Math.max(.5,s0*(D.sp||25)/100);st.d2=st.d2||[];let j=st.dj2||0,acc=st.acc2==null?step:st.acc2;const emit=(x,y)=>{const i=st.d2.length;for(let c=0;c<(D.cnt||1);c++){const n=i*11+c*37+5000,q=(D.sc||0)/100*s0;const Z=s0*(1-(D.sj||0)/100*hsh(n,31));st.d2.push({x:x+q*(hsh(n,32)*2-1),y:y+q*(hsh(n,33)*2-1),D:Z,a:((D.ang||0)+(D.aj||0)*(hsh(n,34)*2-1))*Math.PI/180,r:Z*.71+2});}};
+    if(!j){emit(P[0].x,P[0].y);j=1;acc=0;}for(;j<P.length;j++){const A=P[j-1],B=P[j],dx=B.x-A.x,dy=B.y-A.y,L=Math.hypot(dx,dy);if(L<1e-6)continue;let t=step-acc;while(t<=L){emit(A.x+dx*t/L,A.y+dy*t/L);t+=step;}acc=L-(t-step);}st.dj2=j;st.acc2=acc;}
   const TIPS={round:'圓形',square:'方形',flat:'扁圓',chalk:'粉筆顆粒',spray:'噴點',star:'星星',leaf:'葉子',grass:'草葉',bristle:'毛刷'};
-  window.psBrushDyn={BD,PRE,TIPS,setPre:n=>setPre(n),syncUI:()=>syncUI(),save:()=>save()};
+  window.psBrushDyn={BD,PRE,TIPS,TEXN,MIX,putTex:(k,name,t)=>{TEXS.set(k,t);TEXN[k]='◆ '+name;},hasTex:k=>!!tex(k),setPre:n=>setPre(n),syncUI:()=>syncUI(),save:()=>save()};
   const hsh=(i,s)=>{let h=Math.imul(i^0x9e3779b9,0x85ebca6b)^Math.imul(s+1,0xc2b2ae35);h^=h>>>15;h=Math.imul(h,0x27d4eb2f);h^=h>>>13;return(h>>>0)/4294967296;};
   /* 筆尖（白色＋透明度），R×R */
   const TC=new Map();
@@ -3978,18 +4001,19 @@ var drawCrop;
     for(;j<P.length;j++){const A=P[j-1],B=P[j],dx=B.x-A.x,dy=B.y-A.y,L=Math.hypot(dx,dy),seg=Math.atan2(dy,dx);if(L<1e-6)continue;let t=step-acc;
       while(t<=L){const u=t/L;emit(A.x+dx*u,A.y+dy*u,A.pr+(B.pr-A.pr)*u,seg);t+=step;}acc=L-(t-step);}
     st.dj=j;st.dacc=acc;return hard;}
-  function dabStroke(st){const l=st.l,cv=l[st.key||'bmp'],c=cv.getContext('2d'),b=S.brush,W=cv.width,H=cv.height,first=st.dabs==null;const n0=st.dabs?st.dabs.length:0,hard=genDabs(st),ds=st.dabs;
+  function dabStroke(st){const l=st.l,cv=l[st.key||'bmp'],c=cv.getContext('2d'),b=S.brush,W=cv.width,H=cv.height,first=st.dabs==null;const n0=st.dabs?st.dabs.length:0,hard=genDabs(st),ds=st.dabs,kk=l.bmp.width/l.w;if(BD.dual)gen2(st,kk);
     if(ds.length===n0&&!first)return;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=n0;i<ds.length;i++){const d=ds[i];x0=Math.min(x0,d.x-d.r);y0=Math.min(y0,d.y-d.r);x1=Math.max(x1,d.x+d.r);y1=Math.max(y1,d.y+d.r);}
     x0=clamp(Math.floor(x0),0,W);y0=clamp(Math.floor(y0),0,H);x1=clamp(Math.ceil(x1),0,W);y1=clamp(Math.ceil(y1),0,H);if(x1<=x0||y1<=y0)return;
     if(!st.key||st.key==='bmp')markBox(cv,st.base,x0,y0,x1,y1);
     const w=x1-x0,h=y1-y0,T=mk(w,h),tx=T.getContext('2d');tx.translate(-x0,-y0);const tip=BD.tip;
     for(const d of ds){if(d.x+d.r<x0||d.x-d.r>x1||d.y+d.r<y0||d.y-d.r>y1)continue;const im=tinted(tip,hard,d.col);tx.save();tx.globalAlpha=Math.max(0,Math.min(1,d.al));tx.translate(d.x,d.y);tx.rotate(d.a);tx.scale(d.D/im.width,d.D/im.width*BD.rnd/100);tx.drawImage(im,-im.width/2,-im.height/2);tx.restore();}
+    if(BD.tex||BD.dual)post(T,x0,y0,st,kk);
     c.save();c.setTransform(1,0,0,1,0,0);c.beginPath();c.rect(x0,y0,w,h);c.clip();c.clearRect(x0,y0,w,h);c.drawImage(st.base,x0,y0,w,h,x0,y0,w,h);clipSel(c,l);
     c.globalCompositeOperation=st.erase?'destination-out':'source-over';c.globalAlpha=b.op;c.drawImage(T,x0,y0);c.restore();
     if(first&&((l.sf&&l.sf.some(f=>f.on!==false))||(l.ol&&l.ol.on)||fxSig(l).length))dirty();else layerDirty(l,x0,y0,x1,y1);}
   const _ps=paintStroke;paintStroke=function(st){if(BD.on&&(S.tool==='brush'||S.tool==='eraser'||st.dyn)){if(st.pen==null)st.pen=hasPen;return dabStroke(st);}return _ps(st);};
   function setPre(name){const p=PRE[name];if(!p)throw new Error('沒有這個筆刷樣式：'+name+'（可用：'+Object.keys(PRE).join('、')+'）');
-    Object.assign(BD,{on:false,tip:'round',sp:25,sj:0,aj:0,ang:0,dir:false,rnd:100,sc:0,cnt:1,oj:0,flow:100,cj:0,pr:'size',hard:undefined,name});if(p[1]){Object.assign(BD,p[1]);BD.on=true;if(p[1].hard!=null){S.brush.hard=p[1].hard;const h=$('#oHard');if(h){h.value=Math.round(S.brush.hard*100);$('#oHardV').textContent=h.value;}}}delete BD.hard;
+    Object.assign(BD,{on:false,tip:'round',sp:25,sj:0,aj:0,ang:0,dir:false,rnd:100,sc:0,cnt:1,oj:0,flow:100,cj:0,pr:'size',hard:undefined,tex:null,dual:null,name});if(p[1]){Object.assign(BD,p[1]);BD.on=true;if(p[1].hard!=null){S.brush.hard=p[1].hard;const h=$('#oHard');if(h){h.value=Math.round(S.brush.hard*100);$('#oHardV').textContent=h.value;}}}delete BD.hard;
     save();syncUI();}
   function save(){try{localStorage.setItem('raby_ps_brushdyn',JSON.stringify(BD));}catch(e){}}
   try{const s=JSON.parse(localStorage.getItem('raby_ps_brushdyn')||'null');if(s)Object.assign(BD,s);}catch(e){}
@@ -4002,28 +4026,35 @@ var drawCrop;
   const _st=setTool;setTool=function(t){_st(t);box.style.display=showFor(t)?'inline-flex':'none';if(!showFor(t)){const p=document.querySelector('.bdPan');if(p)p.remove();}};
   if(box.isConnected){$('#bdPre').onchange=e=>{setPre(e.target.value==='custom'?'round':e.target.value);e.target.blur();toast(BD.on?'筆刷樣式：'+PRE[BD.name][0]:'一般圓頭筆刷');};$('#bdMore').onclick=()=>panel();}
   const ROWS=[['sp','間距（筆刷大小的 %）',1,300],['sj','大小抖動 %',0,100],['ang','角度',-180,180],['aj','角度抖動 ±',0,180],['rnd','圓度 %',5,100],['sc','散佈 %',0,400],['cnt','每次幾個',1,8],['oj','透明抖動 %',0,100],['flow','流量（每一點的濃度）%',1,100],['cj','前景↔第二色 混色 %',0,100]];
-  function fill(p){p.querySelector('#bdTip').value=BD.tip;p.querySelector('#bdPr').value=BD.pr;p.querySelector('#bdDir').checked=!!BD.dir;p.querySelector('#bdOn').checked=!!BD.on;ROWS.forEach(([k])=>{const i=p.querySelector('[data-k="'+k+'"]');i.value=BD[k];i.nextElementSibling.textContent=BD[k];});prev(p);}
+  function fill(p){p.querySelector('#bdTip').value=BD.tip;p.querySelector('#bdPr').value=BD.pr;p.querySelector('#bdDir').checked=!!BD.dir;p.querySelector('#bdOn').checked=!!BD.on;ROWS.forEach(([k])=>{const i=p.querySelector('[data-k="'+k+'"]');i.value=BD[k];i.nextElementSibling.textContent=BD[k];});
+    const op=(e,L,v)=>{e.textContent='';L.forEach(([k,n])=>e.append(new Option(n,k)));e.value=v;};op(p.querySelector('#bdTex'),[['','不用'],...Object.entries(TEXN)],BD.tex?BD.tex.k:'');op(p.querySelector('#bdDu'),[['','不用'],...Object.entries(TIPS)],BD.dual?BD.dual.tip:'');for(const[i,g]of[['#bdTexM','tex'],['#bdDuM','dual']]){const e=p.querySelector(i);op(e,Object.entries(MIX),BD[g]?BD[g].m||'mul':'mul');e.style.visibility=BD[g]?'':'hidden';}
+    p.querySelectorAll('.bd2').forEach(e=>{const i=e.querySelector('input'),o=BD[i.dataset.g];e.style.display=o?'flex':'none';if(o){i.value=o[i.dataset.q]==null?100:o[i.dataset.q];i.nextElementSibling.textContent=Math.round(i.value);}});prev(p);}
   function prev(p){const cv=p.querySelector('canvas'),x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);x.fillStyle='#2a2a2e';x.fillRect(0,0,cv.width,cv.height);
     const fake={l:{bmp:{width:1},w:1},key:'bmp',pts:[],erase:false,pen:true};for(let i=0;i<=60;i++){const u=i/60;fake.pts.push({x:20+u*(cv.width-40),y:cv.height/2+Math.sin(u*Math.PI*2)*cv.height*.22,pr:Math.sin(u*Math.PI)*.9+.1});}
-    const sz=S.brush.size;S.brush.size=Math.min(28,Math.max(10,sz));try{genDabs(fake);}finally{S.brush.size=sz;}
+    const sz=S.brush.size;S.brush.size=Math.min(28,Math.max(10,sz));const T=mk(cv.width,cv.height);try{genDabs(fake);if(BD.dual)gen2(fake,1);}finally{S.brush.size=sz;}const X0=x;{const x=T.getContext('2d');
     for(const d of fake.dabs){const im=tinted(BD.tip,S.brush.hard,d.col);x.save();x.globalAlpha=Math.max(0,Math.min(1,d.al))*S.brush.op;x.translate(d.x,d.y);x.rotate(d.a);x.scale(d.D/im.width,d.D/im.width*BD.rnd/100);x.drawImage(im,-im.width/2,-im.height/2);x.restore();}}
+    post(T,0,0,fake,1);X0.drawImage(T,0,0);}
   function panel(){let p=document.querySelector('.bdPan');if(p){p.remove();return;}p=el('div','bdPan');p.style.cssText='position:fixed;right:330px;top:96px;z-index:60;width:300px;background:var(--panel,#222);border:1px solid var(--line,#444);border-radius:14px;padding:12px;box-shadow:0 10px 30px #0008;font-size:12px';
     p.innerHTML='<b>筆刷設定</b><label style="float:right"><input type="checkbox" id="bdOn"> 使用</label><canvas width="276" height="70" style="display:block;margin:8px 0;border-radius:8px"></canvas>'+
       '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center"><span>筆尖</span><select id="bdTip">'+Object.entries(TIPS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')+'</select>'+
       '<span>筆壓控制</span><select id="bdPr"><option value="size">粗細</option><option value="op">濃淡</option><option value="none">不用</option></select></div>'+
       ROWS.map(([k,n,a,b])=>`<label style="display:flex;gap:6px;align-items:center;margin-top:4px"><span style="flex:0 0 118px">${n}</span><input type="range" min="${a}" max="${b}" data-k="${k}" style="flex:1"><span style="width:30px;text-align:right"></span></label>`).join('')+
+      '<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px;display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center"><span style="white-space:nowrap">紋理</span><select id="bdTex"></select><select id="bdTexM"></select><span style="white-space:nowrap">第二筆尖</span><select id="bdDu"></select><select id="bdDuM"></select></div>'+
+      [['tex','sc','紋理大小 %',10,400],['tex','d','紋理深度 %',0,100],['dual','s','第二筆尖大小 %',5,300],['dual','sp','第二筆尖間距 %',1,300],['dual','sc','第二筆尖散佈 %',0,400]].map(([g,k,n,a,b])=>`<label class="bd2 bd2-${g}" style="display:flex;gap:6px;align-items:center;margin-top:4px"><span style="flex:0 0 118px">${n}</span><input type="range" min="${a}" max="${b}" data-g="${g}" data-q="${k}" style="flex:1"><span style="width:30px;text-align:right"></span></label>`).join('')+
       '<label style="display:block;margin-top:6px"><input type="checkbox" id="bdDir"> 角度跟著筆畫方向</label><div style="color:var(--mut);margin-top:6px">沒有繪圖板時「筆壓」不作用。</div><div style="text-align:right;margin-top:8px"><button id="bdClose">關閉</button></div>';
     document.body.append(p);const ch=()=>{BD.on=true;BD.name='custom';p.querySelector('#bdOn').checked=true;save();const s=$('#bdPre');if(s)s.value='custom';prev(p);};
     p.querySelector('#bdTip').onchange=e=>{BD.tip=e.target.value;ch();};p.querySelector('#bdPr').onchange=e=>{BD.pr=e.target.value;ch();};p.querySelector('#bdDir').onchange=e=>{BD.dir=e.target.checked;ch();};
     p.querySelector('#bdOn').onchange=e=>{BD.on=e.target.checked;save();syncUI();};
-    p.querySelectorAll('input[type=range]').forEach(i=>i.oninput=()=>{BD[i.dataset.k]=+i.value;i.nextElementSibling.textContent=i.value;ch();});
+    p.style.maxHeight='calc(100vh - 120px)';p.style.overflow='auto';p.querySelector('#bdTex').onchange=e=>{BD.tex=e.target.value?{sc:100,d:80,m:'mul',...(BD.tex||{}),k:e.target.value}:null;ch();fill(p);};p.querySelector('#bdDu').onchange=e=>{BD.dual=e.target.value?{s:80,sp:40,sc:30,cnt:1,aj:180,m:'mul',...(BD.dual||{}),tip:e.target.value}:null;ch();fill(p);};p.querySelector('#bdTexM').onchange=e=>{BD.tex={...BD.tex,m:e.target.value};ch();};p.querySelector('#bdDuM').onchange=e=>{BD.dual={...BD.dual,m:e.target.value};ch();};
+    p.querySelectorAll('input[data-q]').forEach(i=>i.oninput=()=>{const g=i.dataset.g;BD[g]={...BD[g],[i.dataset.q]:+i.value};i.nextElementSibling.textContent=i.value;ch();});
+    p.querySelectorAll('input[data-k]').forEach(i=>i.oninput=()=>{BD[i.dataset.k]=+i.value;i.nextElementSibling.textContent=i.value;ch();});
     p.querySelector('#bdClose').onclick=()=>p.remove();fill(p);}
   syncUI();
   /* 指令 */
-  reg('brush.style','筆刷樣式（筆尖、間距、散佈、抖動、筆壓）','preset（'+Object.keys(PRE).join('/')+'）或 tip（'+Object.keys(TIPS).join('/')+'）、spacing、sizeJitter、angle、angleJitter、roundness、scatter、count、opacityJitter、flow、colorJitter、follow、pressure size/op/none、off',a=>{
+  reg('brush.style','筆刷樣式（筆尖、間距、散佈、抖動、筆壓）','preset（'+Object.keys(PRE).join('/')+'）或 tip（'+Object.keys(TIPS).join('/')+'）、spacing、sizeJitter、angle、angleJitter、roundness、scatter、count、opacityJitter、flow、colorJitter、follow、pressure size/op/none、texture（'+Object.keys(TEXN).join('/')+' 或 {k,sc 大小%,d 深度%,m '+Object.keys(MIX).join('/')+',inv}；false＝不用）、dual（第二個筆尖 {tip,s,sp,sc,cnt,m}；false＝不用）、off',a=>{
     if(a.off){BD.on=false;save();syncUI();return{nocommit:true,result:{on:false}};}if(a.preset)setPre(a.preset);
     const M={tip:'tip',spacing:'sp',sizeJitter:'sj',angle:'ang',angleJitter:'aj',roundness:'rnd',scatter:'sc',count:'cnt',opacityJitter:'oj',flow:'flow',colorJitter:'cj',follow:'dir',pressure:'pr'};let any=false;
-    for(const[k,v]of Object.entries(M))if(a[k]!=null){BD[v]=v==='tip'||v==='pr'?String(a[k]):v==='dir'?!!a[k]:+a[k];any=true;}if(BD.tip&&!TIPS[BD.tip])throw new Error('沒有這種筆尖：'+BD.tip);
+    for(const[k,v]of Object.entries(M))if(a[k]!=null){BD[v]=v==='tip'||v==='pr'?String(a[k]):v==='dir'?!!a[k]:+a[k];any=true;}if(a.texture!=null){const t=a.texture===false?null:typeof a.texture==='string'?{k:a.texture}:a.texture;if(t&&!tex(t.k))throw new Error('沒有這種紋理：'+t.k);BD.tex=t?{sc:100,d:80,m:'mul',...t}:null;any=true;}if(a.dual!=null){if(a.dual&&!TIPS[a.dual.tip])throw new Error('沒有這種筆尖：'+a.dual.tip);BD.dual=a.dual?{s:80,sp:40,sc:30,cnt:1,aj:180,m:'mul',...a.dual}:null;any=true;}if(BD.tip&&!TIPS[BD.tip])throw new Error('沒有這種筆尖：'+BD.tip);
     if(any){BD.on=true;if(!a.preset)BD.name='custom';}save();syncUI();return{nocommit:true,result:{...BD}};});
   reg('brush.paint','用目前的筆刷在圖片圖層上畫一筆','layer, points:[[x,y]…] 或 [[x,y,筆壓]…]（畫布像素）, size, color, opacity（0-1）, erase',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('要是圖片圖層');if(l.locked)throw new Error('這層鎖住了');
     const pts=(a.points||[]).map(p=>Array.isArray(p)?{x:+p[0],y:+p[1],pr:p[2]}:{x:+p.x,y:+p.y,pr:p.pressure});if(!pts.length)throw new Error('要給 points');
@@ -6454,7 +6485,7 @@ const psAssets=(function(){
   const KIND=[['brush','筆刷'],['grad','漸層'],['pat','圖樣'],['shape','形狀'],['style','樣式'],['color','色票']],KN=Object.fromEntries(KIND);let SETS=[],ready=null,pan=null,tab='brush',q='';
   const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('raby-assets',1);r.onupgradeneeded=()=>r.result.createObjectStore('sets',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(new Error('這台電腦的瀏覽器不能存素材'));});
   const tx=async(m,f)=>{const d=await db();try{return await new Promise((ok,no)=>{const t=d.transaction('sets',m),r=f(t.objectStore('sets'));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>no(new Error('瀏覽器空間不夠，素材沒有存進去'));});}finally{d.close();}};
-  const load=()=>ready||(ready=tx('readonly',s=>s.getAll()).then(r=>{SETS=(r||[]).sort((a,b)=>a.ts-b.ts);const B=psBrushDyn.BD;if(String(B.tip).startsWith('a_')){const f=find('brush',B.tip);if(f)tipOf(f).then(()=>psBrushDyn.syncUI());}}).catch(()=>{}));
+  const load=()=>ready||(ready=tx('readonly',s=>s.getAll()).then(r=>{SETS=(r||[]).sort((a,b)=>a.ts-b.ts);const B=psBrushDyn.BD;if(String(B.tip).startsWith('a_')){const f=find('brush',B.tip);if(f)tipOf(f).then(()=>extra(f)).then(()=>psBrushDyn.syncUI());}}).catch(()=>{}));
   const all=k=>SETS.flatMap(s=>s.items.filter(i=>!k||i.t===k).map(i=>({s,i})));
   const find=(k,n)=>{const L=all(k).map(x=>x.i);return L.find(i=>i.key===n)||L.find(i=>i.n===n)||L.find(i=>i.n.includes(n));};
   const png=c=>new Promise(r=>c.toBlob(r,'image/png'));
@@ -6462,8 +6493,10 @@ const psAssets=(function(){
   function tipCanvas(b){const c=mk(b.w,b.h),x=c.getContext('2d'),I=x.createImageData(b.w,b.h),d=I.data;for(let i=0;i<b.a.length;i++){d[i*4]=d[i*4+1]=d[i*4+2]=255;d[i*4+3]=b.a[i];}x.putImageData(I,0,0);return c;}
   const dOf=s=>{const f=v=>+v.toFixed(2);return s.subs.map(z=>{const P=z.p,n=P.length;let o='M'+f(P[0].x)+' '+f(P[0].y);const g=(a,b)=>{const c=a.o||a,e=b.i||b;return a.o||b.i?'C'+[c.x,c.y,e.x,e.y,b.x,b.y].map(f).join(' '):'L'+f(b.x)+' '+f(b.y);};for(let i=1;i<n;i++)o+=g(P[i-1],P[i]);return o+(z.c?g(P[n-1],P[0])+'Z':'');}).join('');};
   async function add(files){await load();const sum={},notes=[],bad=[];for(const f of files){let r;try{r=await rabyAsset.parse(f);}catch(e){bad.push(f.name+'：'+e.message);continue;}
-      const items=[],id=Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36);let k=0;const key=()=>'a_'+id+'_'+(k++).toString(36);
-      for(const b of r.brushes){const{a,w,h,name,...o}=b,it={t:'brush',n:name,key:key(),...o};if(a){const c=tipCanvas(b);it.b=await png(sq(w,h,x=>x.drawImage(c,0,0),Math.min(1400,Math.max(w,h))));it.th=sq(w,h,x=>x.drawImage(c,0,0),56).toDataURL();if(k%12===0)await new Promise(z=>setTimeout(z,0));}items.push(it);}
+      const items=[],id=Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36);const TB=new Map();let k=0;const key=()=>'a_'+id+'_'+(k++).toString(36);
+      for(const b of r.brushes){const{a,w,h,name,...o}=b,it={t:'brush',n:name,key:key(),...o};if(a){const c=tipCanvas(b);it.b=await png(sq(w,h,x=>x.drawImage(c,0,0),Math.min(1400,Math.max(w,h))));it.th=sq(w,h,x=>x.drawImage(c,0,0),56).toDataURL();if(k%12===0)await new Promise(z=>setTimeout(z,0));}if(b.tex){const p=r.pats.find(p=>p.id===b.tex.id);if(p){const{id,...t}=b.tex;let q=TB.get(id);if(!q)TB.set(id,q={b:await png(p.cv),n:p.name,key:'x_'+f.name+'_'+id});it.tex={...t,...q};}else delete it.tex;}
+        if(b.dual){const{a:da,w:dw,h:dh,...z}=b.dual;it.dual={...z};if(da){const c=tipCanvas({a:da,w:dw,h:dh});it.dual.b=await png(sq(dw,dh,x=>x.drawImage(c,0,0),Math.min(700,Math.max(dw,dh))));it.dual.key=key();}}
+        items.push(it);}
       for(const g of r.grads)items.push({t:'grad',n:g.name,key:key(),st:g.st});
       const P=new Map();for(const p of r.pats){const o={id:p.id,name:p.name,b:await png(p.cv),w:p.w,h:p.h};P.set(p.id,o);if(!r.styles.length&&!r.brushes.length)items.push({t:'pat',n:p.name,key:key(),...o});}
       for(const s of r.shapes)items.push({t:'shape',n:s.name,key:key(),d:dOf(s),r:s.h/s.w});
@@ -6473,10 +6506,13 @@ const psAssets=(function(){
       const old=SETS.find(s=>s.name===r.name&&s.items[0].t===items[0].t),set={id,name:r.name,ts:Date.now(),items};try{await tx('readwrite',s=>s.put(set));}catch(e){bad.push(f.name+'：'+e.message);continue;}if(old)await drop(old.id);SETS.push(set);items.forEach(i=>sum[i.t]=(sum[i.t]||0)+1);notes.push(...r.skip.map(t=>r.name+'：'+t));}
     if(pan)draw();return{added:sum,notes,bad};}
   async function drop(id){await tx('readwrite',s=>s.delete(id));SETS=SETS.filter(s=>s.id!==id);}
+  /* 紋理、第二個筆尖 → psBrushDyn 的設定 */
+  async function extra(i){const o={tex:null,dual:null};if(i.tex){const t=i.tex;if(!psBrushDyn.hasTex(t.key)){const b=await createImageBitmap(t.b),k=Math.min(1,1024/Math.max(b.width,b.height)),c=mk(b.width*k,b.height*k),x=c.getContext('2d');x.drawImage(b,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height).data,g=new Uint8Array(c.width*c.height);for(let j=0;j<g.length;j++)g[j]=.3*d[j*4]+.59*d[j*4+1]+.11*d[j*4+2];psBrushDyn.putTex(t.key,t.n,{w:c.width,h:c.height,g});}o.tex={k:t.key,sc:t.sc,d:t.d,m:t.m,inv:t.inv,br:t.br,ct:t.ct};}
+    if(i.dual){const d=i.dual;if(d.b)await tipOf({b:d.b,key:d.key,n:i.n+'（第二筆尖）'});o.dual={tip:d.b?d.key:'round',hard:d.hard,s:d.s,sp:d.sp,sc:d.sc,cnt:d.cnt,aj:d.aj,ang:d.ang,rnd:d.rnd,m:d.m};}return o;}
   async function tipOf(i){if(!i.b||psBrushTips.cv(i.key))return;const b=await createImageBitmap(i.b),c=mk(b.width,b.height);c.getContext('2d').drawImage(b,0,0);psBrushTips.put(i.key,i.n,c);}
   const setSize=v=>{S.brush.size=clamp(v,1,3000);const e=$('#oSize');if(e){if(+e.max<S.brush.size)e.max=Math.ceil(S.brush.size);e.value=S.brush.size;}const t=$('#oSizeV');if(t)t.textContent=Math.round(S.brush.size);};
   async function docPat(o){const id='u'+o.id;if(!(S.doc.pats||[]).some(p=>p.id===id)){const c=mk(o.w,o.h),b=await createImageBitmap(o.b);c.getContext('2d').drawImage(b,0,0);S.doc={...S.doc,pats:[...(S.doc.pats||[]),{id,name:o.name.slice(0,40),url:c.toDataURL('image/png'),w:o.w,h:o.h}]};psPattern.refresh();}return id;}
-  async function use(i,o){o=o||{};if(i.t==='brush'){await tipOf(i);if(!['brush','eraser'].includes(S.tool))setTool('brush');const B=psBrushDyn.BD;Object.assign(B,{on:true,tip:i.b?i.key:'round',name:'custom',sp:i.sp||25,sj:i.sj||0,aj:i.aj||0,ang:((i.ang||0)+540)%360-180,dir:!!i.dir,rnd:clamp(i.rnd||100,5,100),sc:i.sc||0,cnt:i.cnt||1,oj:i.oj||0,flow:i.flow||100,cj:i.cj||0,pr:i.pr||'none'});if(i.hard!=null){S.brush.hard=i.hard;const h=$('#oHard');if(h){h.value=Math.round(i.hard*100);$('#oHardV').textContent=h.value;}}setSize(o.size||i.size||30);psBrushDyn.save();psBrushDyn.syncUI();return{tip:B.tip,size:S.brush.size};}
+  async function use(i,o){o=o||{};if(i.t==='brush'){await tipOf(i);const EX=await extra(i);if(!['brush','eraser'].includes(S.tool))setTool('brush');const B=psBrushDyn.BD;Object.assign(B,{on:true,tip:i.b?i.key:'round',name:'custom',sp:i.sp||25,sj:i.sj||0,aj:i.aj||0,ang:((i.ang||0)+540)%360-180,dir:!!i.dir,rnd:clamp(i.rnd||100,5,100),sc:i.sc||0,cnt:i.cnt||1,oj:i.oj||0,flow:i.flow||100,cj:i.cj||0,pr:i.pr||'none',...EX});if(i.hard!=null){S.brush.hard=i.hard;const h=$('#oHard');if(h){h.value=Math.round(i.hard*100);$('#oHardV').textContent=h.value;}}setSize(o.size||i.size||30);psBrushDyn.save();psBrushDyn.syncUI();return{tip:B.tip,size:S.brush.size};}
     if(i.t==='grad'){setTool('grad');CMDS['gradient.stops'].run({stops:i.st});return{stops:i.st.length};}
     if(i.t==='pat'){const n=(S.doc.pats||[]).length,id=await docPat(i);if((S.doc.pats||[]).length!==n){S._lbl='加入圖樣';commit();}if(!o.quiet){const st=JSON.parse(localStorage.getItem('raby_ps_pat')||'{}');st.pattern=id;localStorage.setItem('raby_ps_pat',JSON.stringify(st));psPattern.ui();}return{pattern:id};}
     if(i.t==='shape'){const D=psVector.D,n=i.n;D[n]=i.d;const s=$('#cshSel');if(s){if(![...s.options].some(x=>x.value===n))s.append(new Option(n,n));s.value=n;s.dispatchEvent(new Event('change'));}setTool('csh');return{shape:n};}
