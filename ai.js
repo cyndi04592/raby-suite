@@ -462,7 +462,9 @@ function arcToCubic(x1,y1,rx,ry,phi,fa,fs,x2,y2){const sp=Math.sin(phi),cp=Math.
   const n=Math.max(1,Math.ceil(Math.abs(dth)/(Math.PI/2)-1e-9)),dl=dth/n,t=4/3*Math.tan(dl/4),out=[];
   const P=a=>[cx+rx*Math.cos(a)*cp-ry*Math.sin(a)*sp,cy+rx*Math.cos(a)*sp+ry*Math.sin(a)*cp],D=a=>[-rx*Math.sin(a)*cp-ry*Math.cos(a)*sp,-rx*Math.sin(a)*sp+ry*Math.cos(a)*cp];
   for(let i=0;i<n;i++){const a1=th1+i*dl,a2=a1+dl,s=P(a1),e=P(a2),ds=D(a1),de=D(a2);out.push([s[0]+t*ds[0],s[1]+t*ds[1],e[0]-t*de[0],e[1]-t*de[1],e[0],e[1]]);}return out;}
-function parseD(d){const tk=d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)||[],subs=[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,lcx=null,lcy=null,lqx=null,lqy=null,cur=null;
+/* 弧線的兩個開關（0／1）後面常常不留空白（很多軟體存的精簡寫法 a.5.5 0 01.5-.5），先拆開再讀 */
+function arcSpace(d){if(!/[aA]/.test(d))return d;return d.replace(/([aA])([^a-df-zA-DF-Z]*)/g,(m,c,t)=>{const N=/[\s,]*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)/y,F=/[\s,]*([01])/y,o=[];let p=0;for(;;){const a=[];for(let k=0;k<7;k++){const r=k===3||k===4?F:N;r.lastIndex=p;const q=r.exec(t);if(!q)break;a.push(q[1]);p=r.lastIndex;}if(a.length<7)break;o.push(a.join(' '));}return c+' '+o.join(' ')+' ';});}
+function parseD(d){d=arcSpace(d);const tk=d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)||[],subs=[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,lcx=null,lcy=null,lqx=null,lqy=null,cur=null;
   const num=()=>parseFloat(tk[i++]),has=()=>i<tk.length&&!/^[a-zA-Z]$/.test(tk[i]);
   const cubic=(c1x,c1y,c2x,c2y,ex,ey)=>{const l=cur.nodes[cur.nodes.length-1];l.ox=c1x;l.oy=c1y;const n=N(ex,ey);n.ix=c2x;n.iy=c2y;cur.nodes.push(n);x=ex;y=ey;};
   const line=(ex,ey)=>{cur.nodes.push(N(ex,ey));x=ex;y=ey;};
@@ -483,8 +485,8 @@ function parseD(d){const tk=d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+
   return subs.filter(s=>s.nodes.length>0);}
 function cssHex(v){if(!v||v==='none')return null;const m=v.match(/rgba?\(([^)]+)\)/);if(!m)return/^#[0-9a-f]{6}$/i.test(v)?v:null;const a=m[1].split(/[, /]+/).map(parseFloat);if(a.length>3&&a[3]===0)return null;return'#'+a.slice(0,3).map(n=>clamp(Math.round(n),0,255).toString(16).padStart(2,'0')).join('');}
 function importSVG(txt,fitIn){const docu=new DOMParser().parseFromString(txt,'image/svg+xml'),root=docu.documentElement;if(root.nodeName!=='svg')return toast('這不是有效的 SVG');
-  const host=el('div');host.style.cssText='position:fixed;left:-99999px;top:0;opacity:0;pointer-events:none';const s=document.importNode(root,true);host.append(s);document.body.append(host);
-  const vb=s.viewBox&&s.viewBox.baseVal,W=parseFloat(s.getAttribute('width'))||(vb&&vb.width)||1000,H=parseFloat(s.getAttribute('height'))||(vb&&vb.height)||1000;s.setAttribute('width',W);s.setAttribute('height',H);
+  const host=el('div');/* 放在隔離的地方，不然會吃到我們網頁自己的樣式（沒寫顏色的形狀會變淡灰色） */host.style.cssText='all:initial;position:fixed;left:-99999px;top:0;opacity:0;pointer-events:none';const s=document.importNode(root,true);host.attachShadow({mode:'open'}).append(s);document.body.append(host);
+  const vb=s.viewBox&&s.viewBox.baseVal,px=k=>{/* 寬高可能寫公分、點、em；沒寫或寫 % 就照 viewBox */const a=(s.getAttribute(k)||'').trim();if(!a||/%$/.test(a)||/e[mx]$/i.test(a)&&vb&&vb.width)return 0;try{return s[k].baseVal.value||0;}catch(e){return parseFloat(a)||0;}};let W=px('width'),H=px('height');const as=vb&&vb.width>0&&vb.height>0?vb.width/vb.height:0;if(!W&&!H){W=as?vb.width:1000;H=as?vb.height:1000;if(!as)try{/* 什麼大小都沒寫：照裡面的東西 */const b=s.getBBox();if(b.width>0&&b.height>0){W=Math.ceil(Math.max(1,b.x+b.width));H=Math.ceil(Math.max(1,b.y+b.height));}}catch(e){}}else if(!W)W=as?H*as:H;else if(!H)H=as?W/as:W;s.setAttribute('width',W);s.setAttribute('height',H);s.style.width=W+'px';s.style.height=H+'px';
   /* v482：漸層、剪裁、群組透明度、虛線、文字的位置和角度都會帶進來，做法在 shared/vecin.js */
   let ids=[],notes=new Set();try{const g=rabyVecIn.svgPrims(s);notes=g.notes;ids=rabyVecIn.build(g.prims,{text:'edit'}).ids;}catch(e){console.warn(e);host.remove();return toast('SVG 讀取失敗：'+e.message);}
   host.remove();if(!ids.length)return toast('SVG 裡沒有可以匯入的圖形');
@@ -4730,7 +4732,7 @@ function aiMenus(C,before,A){
       const more=[row('線條顏色'),s2,P.querySelector('.dashBox'),...rows().filter(r=>/^(漸層到|端點|箭頭)$/.test(lab(r))),rows().find(r=>lab(r)==='對齊'&&/線在/.test(r.textContent))].filter(Boolean);more.forEach(m=>m.classList.add('cmpA','aS'));const os=find('線條轉成形狀');if(os)(os.closest('.row')||os).classList.add('cmpX');adv(P,s1,'advS','更多外框設定','收起外框設定');}
     /* 不透明＋混合模式＝透明度；陰影、模糊、光暈＝效果 */
     const oRow=row('不透明'),bRow=row('混合模式');if(oRow){const h=H('透明度'),h2=H('效果'),fxs=rows().filter(r=>/^(陰影|陰影模糊|陰影位移|陰影濃度|模糊|外光暈|光暈大小)$/.test(lab(r))),rg=oRow.querySelector('input[type=range]'),v=oRow.querySelector('.val');
-      const ap=hd('外觀')||hd('文件色票'),stroke=hd('外框'),after=stroke?until(stroke):null,at=after?after[after.length-1].nextSibling:(()=>{const p=hd('位置與大小');const a=until(p);return a[a.length-1].nextSibling;})();
+      const ap=hd('外觀')||hd('文件色票'),stroke=hd('外框'),after=stroke?until(stroke):null,at=after?after[after.length-1].nextSibling:(()=>{const p=hd('位置與大小');if(!p)return null;const a=until(p);return a[a.length-1].nextSibling;})();
       const F=document.createDocumentFragment();F.append(h,oRow);if(bRow){const s=bRow.querySelector('select');s.title='混合模式';oRow.append(s);bRow.remove();}F.append(h2,...fxs);P.insertBefore(F,at);if(rg)C.num(rg,v,{unit:'%'});}
     /* 對齊：圖示；翻轉搬到位置與大小 */
     const ar=hd('排列');if(ar){ar.textContent='對齊';const ic={靠左:'aL',水平置中:'aC',靠右:'aR',靠上:'aT',垂直置中:'aM',靠下:'aB',水平平均:'dH',垂直平均:'dV',水平翻轉:'fH',垂直翻轉:'fV'};until(ar).forEach(k=>{if(!k.querySelectorAll)return;k.querySelectorAll('button').forEach(b=>{const n=ic[b.textContent.trim()];if(n)C.icon(b,n);});const g=k.querySelector('.btns');if(g&&g.querySelector('.icB'))g.className='icons';if(lab(k)==='整組對齊畫板')k.firstElementChild.textContent='對齊畫板';if(/^提示/.test(k.textContent))k.classList.add('hint');});
