@@ -1244,3 +1244,9 @@
   - 指令 `print.shops/format/check/fix/export/panel`。
   - 限制：不會看照片裡面的人臉或字有沒有太靠邊；向量裡 JPG 是 RGB；白紗的數字等 RA 或業務確認；沒有真的送印過。
   - 測試 handoff/tests-v550（ai.mjs、ps.mjs、pdf.mjs、ph.mjs 手機、x.mjs；mk.py 做 PDF）。
+- v551 用真實的 Excel、Word、PDF 檔對答案（測試 handoff/tests-v551）：
+  - 試算表：跟檔案裡 Excel 自己存的 3,439 個公式答案比（x.mjs；素材 get.py 抓，xlcalculator 套件最多），修好進位換算位數、CEILING／FLOOR 正負號不同、超過 9999 年、VDB 不是整數期。剩 13 個不同是 LibreOffice 存的檔（1 和 TRUE），不是 Excel 的答案，不要改。
+  - PDF 補字（Type3）改成向量：`t3Outline()` 用 shared/trace.js 描外形，字是 d1（顏色跟著內容的 rg），所以轉四色時黑字是純黑墨；彩色圖案（表情符號）還是圖。描過的記在 T3C。
+  - 目錄（xref）指錯地方的物件，`findObj()` 在整份檔案裡找。
+  - 表單寫 NeedAppearances 的，外觀不可信：`pdfStaleField()` 決定要不要照值重畫；匯出時補外觀，值不動。
+  - 改 PDF 讀寫後要跑兩輪：tests-v549 的 sweep＋cmp（畫面跟 poppler 比）、tests-v551 的 ex＋exc（不改直接匯出，跟原檔比有沒有掉東西）。簽章外觀匯出後不見是故意的。
