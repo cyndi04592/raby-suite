@@ -1459,3 +1459,5 @@
   - 指令 `merge.open`、`layers.autoAlign/autoBlend/stack/pickBest`、`file.loadStack`。
   - 做不到：有視差（近的遠的一起動）對不準、沒有鏡頭變形校正、轉很大圈的全景要用調色的合併全景（圓柱）；不是 AI。
   - 測試 handoff/tests-v601（先跑 gen.py 做素材；dsp 算法跟已知答案比、a 滑鼠、c 旋轉翻轉遮罩鎖定和 2400 萬像素 7 張）。
+- v602 向量：摺頁、包裝盒刀模（`shared/aifold.js`，`window.aiFold`）：檔案選單「摺頁、包裝盒刀模…」。10 種在 `T`（half／tri／zig／gate 摺頁，tuck 插蓋盒、mail 飛機盒、tray 天地盒、bag 手提袋、folder 資料夾、tent 三角立牌），新增一種＝在 `T` 加一筆：`f` 是要填的欄位、`mk(p)` 回傳一片一片的板子 `ps`（用 `rect()`、`flap()`，`par` 接哪片、`hg` 摺線、`ang` 往背面摺幾度、`st` 先後）。刀模線自動由「每片的邊扣掉摺線」算出來，不用另外畫；`creases` 是額外的摺線（手提袋的菱形），`turn` ＝這片的字要倒著放。文件存 `S.doc.dl=[{b,k,p,face}]`，線是 `o.dl`＝畫板 id 的路徑、放在鎖住的「刀模／摺線」圖層、用 aiSpot 的特別色版。名稱和紅色出血帶（外緣＝出血 3mm）只畫在 overlay。`view()` 立體：WebGL，貼圖是畫板現在的畫面（刀模線先藏起來），`stand()` 決定盒子怎麼站。空白文件直接改成刀模大小，有東西時加成新畫板、不會蓋掉。還沒有：自動扣底、開窗、把手、紙的厚度沒有算進立體。指令 `dieline.add/set/list/preview/panel`。
+- v602 向量參考線（同一個檔，`window.aiGuide`）：Ctrl+5 選取的形狀變參考線（`S.doc.og` 存整個物件，Ctrl+Alt+5 原樣放開）、Ctrl+Alt+; 鎖定（`S.doc.gLock`；rulers.js 的 Ctrl+; 改成不接 Alt）、檢視 → 參考線 → 參考線版面。指令 `guide.fromObjects/release/lock/layout`。測試 handoff/tests-v602：g.mjs 幾何（摺好後的尺寸）、t3.mjs 每種輸出立體圖、a.mjs 滑鼠一輪。
