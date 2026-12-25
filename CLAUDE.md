@@ -972,3 +972,10 @@
   - 保護：`tx()` 做完由 `guard()` 看有沒有動到鎖住的格子，動到就整步退回；會改保護設定的步驟要先 `T.free()`。密碼存舊式 16 位元碼（每一版 Excel 都認得），讀得懂新的 SHA-512。
   - 圖表多 donut、scatter、radar，直條圖可把幾條畫成折線（`u.ln`，`u.r2`＝右邊的刻度）、趨勢線 `u.tr`、軸名稱 xt／yt、mn／mx。`rabyChart` 認得第二組座標軸。
   - 測試 handoff/tests-v495：t1.mjs（指令、存檔重開）、t2.mjs（滑鼠鍵盤）、t3.mjs（別人的保護檔）、mk.py（用 openpyxl、xlsxwriter 產生檔）。
+- v496 文件：數學公式、圖形、浮水印、分欄、頁面框線、段落和字型細項（`shared/mathx.js` 的 `rabyMath`＝公式的讀、寫、畫；`shared/docext.js` 的 `rabyDocX`＝其他全部，doc.js 用 DX 叫它）：
+  - 公式用簡單寫法（`a/b`、`x^2`、`sqrt(x)`、`sum_(i=1)^n`、矩陣），存成 Word 自己的 OMML，在 Word 裡可以再改；PDF 裡公式是圖。加新符號改 mathx.js 的表，parse／toOmml／fromOmml／draw 四個都要補。
+  - 圖形、文字方塊存成舊格式（VML），舊版 Word 才開得起來。`D.pg` 放目前這節的版面（cols、bd、wm、cont），改的時候換新物件；`T.setPg(n)`。只把選到的段落分欄＝前後各加一個分節（`colsSel()`，後面那節是「接續」）。
+  - 段落邊框、與下段同頁、段落不分頁、字距 `ls`、底線樣式 `us` 都走 read／ovr／setSt／writer 四處，新加的段落屬性要四處一起加。
+  - 指令 `doc.equation/shape/watermark/page/paragraph/font/caption`；Alt+=、Ctrl+D。
+  - 還沒有：交互參照、首字放大、群組圖形、SmartArt。
+  - 測試 handoff/tests-v496：m.mjs（公式）、t1.mjs（指令）、t2.mjs（滑鼠）、reg.mjs（49 個真的 docx，跟舊版比 PDF 位置和存檔內容）。
