@@ -297,6 +297,8 @@ function uiNum(get,set,o={}){if(o.u){const u=unitOf(o.u),i=el('input');i.type='n
 function uiRange(get,set,min,max,step){const w=el('span');w.style.cssText='display:flex;align-items:center;gap:6px';const i=el('input');i.type='range';i.min=min;i.max=max;i.step=step||1;const v=el('span','val');
   i.oninput=()=>{set(parseFloat(i.value));v.textContent=i.value;render();};i.onchange=()=>commit();upd.push(()=>{i.value=get();v.textContent=R(get());});w.append(i,v);return w;}
 function uiColor(get,set){const i=el('input');i.type='color';i.oninput=()=>{set(i.value);render();};i.onchange=()=>commit();upd.push(()=>{i.value=get();});return i;}
+/* 字型下拉：目前這個字型不在清單裡（別台電腦做的檔、自己選的）也要看得到名字（v574） */
+function fontOpts(cur,L){const o=L.map(([n,v])=>[v,n]);if(cur&&!L.some(f=>f[1]===cur)){const f=String(cur).split(',')[0].trim().replace(/^["']|["']$/g,'').replace(/^psf /,'');o.push([cur,f]);}return o;}
 function uiSelect(get,set,opts){const s=el('select');opts.forEach(([v,t])=>s.append(new Option(t,v)));s.onchange=()=>{set(s.value);commit();};upd.push(()=>{s.value=get();});return s;}
 function uiCheck(get,set,txt){const w=el('label');w.style.cssText='width:auto;color:var(--tx);display:flex;gap:4px;align-items:center';const i=el('input');i.type='checkbox';i.onchange=()=>{set(i.checked);commit();};upd.push(()=>{i.checked=!!get();});w.append(i,txt||'');return w;}
 function uiBtn(txt,fn,title){const b=el('button','',txt);b.onclick=fn;if(title)b.title=title;return b;}
@@ -306,8 +308,8 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
   const all=f=>list.forEach(f),paintable=list.filter(x=>x.type!=='image');
   if(list.length===1&&o.type==='text'){P.append(el('h4','','文字'));const ta=el('textarea');ta.id='pText';ta.value=o.text;ta.oninput=()=>{o.text=ta.value;render();};ta.onchange=()=>commit();P.append(ta);
     P.append(uiRow('',uiCheck(()=>!!o.bw,v=>setArea(o,v?1:0),'段落文字框（固定寬度、自動換行）')));if(o.bw)P.append(uiRow('框寬',uiNum(()=>o.bw,v=>{o.bw=Math.max(o.size,v);},{u:1})));
-    const fs=uiSelect(()=>o.font,v=>o.font=v,FONTS.map(([n,v])=>[v,n]));fs.style.flex='1';P.append(uiRow('字型',fs));
-    if('queryLocalFonts'in window)P.append(uiRow('',uiBtn('載入這台電腦的字型',async()=>{try{const fl=await queryLocalFonts();[...new Set(fl.map(f=>f.family))].forEach(n=>{if(!FONTS.some(f=>f[0]===n))FONTS.push([n,`"${n}"`]);});buildProps();toast('已載入本機字型');}catch(e){toast('瀏覽器沒有允許讀取字型');}})));
+    const fs=uiSelect(()=>o.font,v=>o.font=v,fontOpts(o.font,FONTS));fs.style.flex='1';P.append(uiRow('字型',fs));
+    if('queryLocalFonts'in window)P.append(uiRow('',uiBtn('載入這台電腦的字型',async()=>{try{const n=await rabyFont.scan();toast('讀到 '+n.length+' 種字型，點「字型」就能挑');}catch(e){toast('瀏覽器沒有允許讀取字型');}})));
     P.append(uiRow('大小',uiNum(()=>o.size,v=>o.size=clamp(v,2,5000),{u:'pt'}),uiSelect(()=>o.weight,v=>o.weight=v,[['400','一般'],['700','粗體'],['900','特粗']])));
     P.append(uiRow('對齊',uiSelect(()=>o.anchor,v=>o.anchor=v,[['start','靠左'],['middle','置中'],['end','靠右']])));
     P.append(uiRow('字距',uiRange(()=>o.ls||0,v=>o.ls=v,-200,1000,5)));P.append(uiRow('行距',uiRange(()=>o.lh||1.25,v=>o.lh=v,.6,3,.05)));
@@ -4706,7 +4708,7 @@ function aiMenus(C,before,A){
   const zm=E('span','optG');[['100%',()=>{S.zoom=1;render();}],['符合視窗',fit]].forEach(([t,f])=>{const b=E('button','',t);b.onclick=f;zm.append(b);});O.append(tx,op,av,zm);C.num(opr,opv,{unit:'%'});
   function syncOpt(){const t=S.tool,l=selObjs(),b=document.querySelector('#tools button[data-t="'+t+'"] span'),T=txt(),S1=/^(select|direct)$/.test(t);name.textContent=b?b.textContent:'';USE.forEach(([e,f])=>{if(e)e.classList.toggle('cHide',!f(t));});
     tx.classList.toggle('cHide',!(t==='text'||S1&&T));tx.classList.toggle('off',!T);op.classList.toggle('cHide',!(S1&&l.length));av.classList.toggle('cHide',!(t==='select'&&l.length));zm.classList.toggle('cHide',t!=='hand');tl.sync();
-    if(ff.options.length!==FONTS.length){ff.textContent='';FONTS.forEach(([n,v])=>ff.append(new Option(n,v)));}if(T){ff.value=T.font;fw.value=String(T.weight);if(document.activeElement!==fs)fs.value=unitShow(T.size,'pt');ta.forEach(x=>x.classList.toggle('on',x.dataset.v===T.anchor));}
+    {const o=fontOpts(T&&T.font,FONTS);if(ff.options.length!==o.length||T&&![...ff.options].some(q=>q.value===T.font)){ff.textContent='';o.forEach(([v,n])=>ff.append(new Option(n,v)));}}if(T){ff.value=T.font;fw.value=String(T.weight);if(document.activeElement!==fs)fs.value=unitShow(T.size,'pt');ta.forEach(x=>x.classList.toggle('on',x.dataset.v===T.anchor));}
     if(l.length){const v=Math.round(l[0].opacity*100);if(+opr.value!==v||opv.textContent!==String(v)){opr.value=v;opv.textContent=v;}}
     const p=l.find(o=>o.type!=='image'),sw=$('#swatch'),set=(i,v)=>{if(document.activeElement!==i&&/^#[0-9a-f]{6}$/i.test(v||''))i.value=v;};set($('#oFill'),p?p.fill.c:t==='text'?S.style.text||'#111111':S.style.fill);set($('#oStroke'),p?p.stroke.c:S.style.stroke);if(document.activeElement!==$('#oSw'))$('#oSw').value=unitShow(p?(p.stroke.on?p.stroke.w:0):S.style.sw,'pt');sw.classList.toggle('fNo',!!p&&p.fill.t==='none');sw.classList.toggle('sNo',!!p&&!p.stroke.on);}
   const _st=setTool;setTool=function(){const r=_st.apply(this,arguments);syncOpt();return r;};
@@ -4879,7 +4881,7 @@ var aiRich=(function(){
         if('size'in ch){const v=Math.round(ch.size/o.size*1e4)/1e4;if(Math.abs(v-1)<.001)delete t.s;else t.s=v;}
         out.push(t);if(y<e)out.push({...q,n:e-y});p=e;}put(o,out);}
   const one=()=>S.sel.length===1?byId(S.sel[0]):null,act=()=>{const o=one();return o&&R&&R.id===o.id&&R.b>R.a&&o.type==='text'&&!tpOf(o)&&!Lk(o)?o:null;};
-  const zone=t=>t&&t.closest&&t.closest('#props,#opt,#swatch,.cmpPop,.cmpNumP,#rabyColorPop')&&!t.closest('#pText');
+  const zone=t=>t&&t.closest&&t.closest('#props,#opt,#swatch,.cmpPop,.cmpNumP,#rabyColorPop,#rabyFontPop')&&!t.closest('#pText');
   const keep=e=>!!(e.target.closest&&(e.target.closest('#aiInlHit')||act()&&zone(e.target)));
   const view1=o=>{const q=at0(runsOf(o),R.a),s=styl(o,q);return{fill:q.c?{...o.fill,t:'solid',c:q.c,st:undefined}:{...o.fill},size:Math.round(s.size*100)/100,font:s.font,weight:s.weight,italic:s.italic,ls:s.lsk};};
   function swap(){const o=act();if(!o||SW)return;sync(o);const B={};KEYS.forEach(k=>B[k]=k==='fill'?{...o.fill}:o[k]);const V=view1(o);for(const k in V)o[k]=k==='fill'?{...V.fill}:V[k];SW={o,B,V,a:R.a,b:R.b};}
@@ -4889,7 +4891,7 @@ var aiRich=(function(){
   const _cm=commit;commit=function(){if(SW){settle();if(!S._lbl||/^改(字型|粗細|字級|填色)$/.test(S._lbl))S._lbl='改幾個字的樣式';}return _cm.apply(this,arguments);};
   const around=f=>function(){if(SW)return f.apply(this,arguments);swap();try{return f.apply(this,arguments);}finally{settle(true);}};
   refreshProps=around(refreshProps);
-  const _bp=around(buildProps);buildProps=function(){const r=_bp.apply(this,arguments),o=one(),ta=$('#pText');if(o&&ta&&o.type==='text'&&!tpOf(o)){ta.title='選幾個字，就能只改那幾個字的顏色、大小、字型';const row=el('div','btns');row.id='richRow';
+  const _bp=around(buildProps);buildProps=function(){const r=_bp.apply(this,arguments),o=one(),ta=$('#pText');if(o&&ta&&o.type==='text'&&!tpOf(o)){ta.title='選幾個字，就能只改那幾個字的顏色、大小、字型';const row=el('div','btns');row.id='richRow';row.style.order=ta.style.order;/* 面板用 order 排段落，不跟著給就會跑到最上面 */
       if(act()){const s=el('span','','正在改選到的 '+(R.b-R.a)+' 個字');s.style.cssText='font-size:12px;color:var(--acc);align-self:center';s.dataset.n=R.b-R.a;row.append(s);}
       if(o.rich){const b=uiBtn('整段變成同一種樣式',()=>{delete o.rich;S._lbl='整段同一種樣式';commit();buildProps();},'拿掉個別文字的顏色、大小、字型');row.append(b);}if(row.childNodes.length)ta.after(row);}return r;};
   let bt=0;const note=()=>{const s=document.querySelector('#richRow span'),o=act();if(!!o===!!s&&(!o||+s.dataset.n===R.b-R.a))return;clearTimeout(bt);bt=setTimeout(()=>{const a=document.activeElement;if(a&&a.id==='pText'){const x=[a.selectionStart,a.selectionEnd];buildProps();const n=$('#pText');if(n){n.focus();n.setSelectionRange(x[0],x[1]);}}else if(!a||!a.closest||!a.closest('#props'))buildProps();},180);};
@@ -5107,3 +5109,9 @@ function aiIntoShape(img,sh){if(!img){const p=aiPhotoPair(selObjs());if(!p)throw
   S.objs=S.objs.filter(o=>o!==img);S.objs.splice(S.objs.indexOf(sh),0,img);S.sel=[img.id,sh.id];S._lbl='照片放進形狀';commit();toast('照片裝進形狀了。點兩下可以單獨移動照片');return{image:img.id,shape:sh.id};}
 reg('image.intoShape','把照片裝進形狀（自動填滿、只露出形狀裡面；形狀裡原本有照片就換掉）','image（圖片 id）、shape（封閉形狀 id），不給＝選取的一張照片＋一個形狀',a=>{a=a||{};let i=null,h=null;if(a.image!=null||a.shape!=null){i=byId(+a.image);h=byId(+a.shape);if(!i||i.type!=='image')throw new Error('找不到這張照片');if(!aiShapeOk(h))throw new Error('要封閉的形狀');}return{nocommit:true,result:aiIntoShape(i,h)};});
 (function(){const m=MENUS.find(m=>m[0]==='物件');if(m){const i=m[1].findIndex(x=>x&&x[0]==='建立剪裁遮色片');m[1].splice(i<0?m[1].length:i,0,['照片放進形狀','',()=>{try{aiIntoShape();}catch(e){toast(e.message);}}]);}})();
+
+/* v574 選字型時先在畫面上看效果（shared/fontpick.js 滑過清單時呼叫） */
+(function(){let L=null;const back=()=>L.forEach(q=>{for(const k in q.o)if(!(k in q.c))delete q.o[k];Object.assign(q.o,q.c);});
+  window.RABY_FONT_LIVE={text:()=>{const o=selObjs().find(o=>o.type==='text');if(!o)return'';const r=aiRich.sel;return r?String(o.text).slice(r.a,r.b):o.text;},
+    begin(){const t=selObjs().filter(o=>o.type==='text'&&!Lk(o));if(!t.length||document.querySelector('.ffPan'))return false;L=t.map(o=>({o,c:{...o}}));L.r=t.length===1?aiRich.sel:null;},
+    set(v){if(!L)return;back();if(L.r)aiRich.apply(L[0].o,L.r.a,L.r.b,{font:v});else L.forEach(q=>{q.o.font=v;});render();},end(){if(!L)return;back();L=null;render();}};})();
