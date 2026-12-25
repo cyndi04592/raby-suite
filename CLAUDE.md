@@ -961,3 +961,4 @@
 - v492 直接打開瀏覽器不會開的圖片（`shared/imgin.js` 的 `rabyImgIn`，nav.js 自動載入；同一個檔也是 Worker）：TIFF（幾乎所有常見的寫法）、.jp2／.j2k、.tga、.ppm。跟 heic.js、vecfile.js 一樣在選檔、拖檔時先攔下，換成 PNG 再送一次；檔案裡的 RGB／灰階描述檔放進 PNG，顏色由瀏覽器換算。PDF 工具會拿到每一頁，其他工具只拿第一頁。
   - CMYK 用跟 PDF 一樣的對照表（不看檔案裡的 CMYK 描述檔）；一律變 8 位元。讀不了的：很舊的 JPEG 壓縮、CMYK 的 JPEG 壓縮、Zstandard。TIFF 裡的 Photoshop 圖層不會讀（只有合起來的樣子）。
   - 測試 handoff/tests-v492：gen.py（35 種檔）、t.mjs＋c.py（逐點比）、ui.mjs（六個工具選檔、拖檔）。
+- v493 存成 TIFF（`shared/tiffsave.js` 的 `rabyTiff.save(畫布,{ppi,cmyk,alpha})`，ZIP 壓縮、8 位元）：修圖匯出格式 tiff／tiff-cmyk（指令 `export.tiff`，大圖走 outCanvas 原尺寸）、向量「匯出圖片」tif／tif-cmyk、調色 image/tiff／image/tiff-cmyk。四色照一般銅版紙換算，沒有寫描述檔。測試 handoff/tests-v493。
