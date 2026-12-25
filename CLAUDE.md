@@ -1415,3 +1415,9 @@
 - v593 向量特別色版（燙金、刀模線、壓線、上光、白墨、PANTONE 色號各自一個印刷版）：`shared/aispot.js`（`window.aiSpot`，說明在檔頭）。資料是文件色票 `S.doc.gsw` 多 `spot`／`plate`（印刷廠看到的英文版名）／`ov`（疊印）；認版的方法是「剛好同色碼」，新版的色碼會自動避開已用過的。`shared/svg2pdf.js` 的 `make`／`eps` 收 `opt.spots`，沒給就問 `window.rabySpots()`，寫成 Separation 色版；`blob.spots`／`blob.spotLost`（漸層、變圖片的進不了特別色版，介面要講）；`raw:true`＝只印黑版（黑稿用）。打開 .ai、PDF、EPS 時 `doc.spotInks` → `aiSpot.fromFile()` 放回色票。指令 `spot.add/set/list/black/panel`。驗證方法：`gs -sDEVICE=tiffsep` 真的分版。限制：指定色號的畫面顏色自己打（Pantone 色庫有版權）；四色檔存了再打開，代表色會差一點點。測試 handoff/tests-v593（a.mjs、pr.mjs）。
 - v594 PDF 壓到指定大小以內：`shared/pdfsize.js`（`window.pdfSize`）。`#cmp` 多一項「指定大小」，值是 `mb:10`；它包在 `makeOutPDF` 最外面，先試不壓，再從 `LV`（長邊＋品質）二分搜尋放得下的最好畫質，量的是加了密碼、四色以後真正的大小；放不下就問要不要分成幾個檔。之後再包 `makeOutPDF` 的新功能要在 pdfsize.js 之前載入，不然量不準。`buildPDF` 的 `cmp` 也收 `{max,q}`。
   - `makeCopier` 會把一模一樣的圖片、字型只存一份（`sKey()`＋逐位元組比），不管有沒有壓縮都做；透明圖的遮罩也會跟著縮（`slimMask()`）；JPEG 2000 圖也壓得到。指令 `export.fitSize`（mb、over split／small）。測試 handoff/tests-v594（a.mjs 先跑 mk.py；real.mjs 拿 208 份真實 PDF 比前後畫面，不壓縮的一點都沒變）。
+- v595 剪輯：照字剪片（`shared/prtext.js`，在 pr.js 後面載入，說明在檔頭；字幕工作區上面的「字幕清單｜照字剪片」）：
+  - 字就是 T1 的字幕。選字 Delete＝剪掉那段影片，Ctrl+X／V＝搬動，停頓也列成一行可以剪；口頭禪（`FL`）只有確定的先標起來。`#txDoc` 是 contenteditable 但所有輸入都擋掉，這樣全域快捷鍵不會搶按鍵、游標和選取用瀏覽器內建的。
+  - 要一起切的看 `synced()`（音量起伏跟講話像不像）：外接麥克風、第二機會一起切；空景、圖片、標題、音樂只縮短，不從中間切。同一次操作的判斷存在 `OP`，因為切成小段後就量不準。
+  - `prScript.voice()`：影片 1 只有環境音、旁白在聲音軌時改用旁白（`steady()`＝幾乎沒有停頓）。面板「去掉沒講話的空白」改用 `prText.cut`，字幕和圖片會一起對齊；指令 `audio.removeSilence` 還是只動一條軌道。
+  - 自動聽打改成從時間軸取聲音（16k 單聲道 WAV，12 分鐘一段，切在安靜處），大檔、剪過的都能用；每個字的時間存在字幕的 `tw`（比字數多一個）、`twd`（長度變了就作廢）。沒有用真的金鑰測過。
+  - 重畫時間軸要用編號找片段時用 `clipAt(id)`，不要 `P.clips.find`：1500 句字幕時一次提交從 1.3 秒變 0.35 秒。測試 handoff/tests-v595（素材用 gen.py、mk.sh 產生）。
