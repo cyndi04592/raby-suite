@@ -14,7 +14,7 @@ const S={doc:{w:1080,h:1080,bg:'#ffffff',bgOn:true},layers:[],sel:null,tool:'mov
 let uid=1,hist=[],hi=-1,clip=null,spaceDown=false,mouse=null,guides=[];
 const view=$('#view'),vctx=view.getContext('2d');
 let comp=mk(S.doc.w,S.doc.h),dirtyComp=true,dirtyView=true,RS=1,viewK=0,lastK=0,kT=0,panT=0,waitT=0,REG=null;comp.__ox=comp.__oy=0;/* RS：文字和形狀畫成點陣時的倍率（跟著畫面縮放，放大看才清楚） */
-const FONTS=[['黑體','"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif'],['明體','"Noto Serif TC","PMingLiU","Songti TC",serif'],['標楷體','"DFKai-SB","BiauKai","Kaiti TC",serif'],['Arial','Arial,sans-serif'],['Arial Black','"Arial Black",sans-serif'],['Impact','Impact,sans-serif'],['Georgia','Georgia,serif'],['Courier New','"Courier New",monospace']];
+const FONTS=[['黑體','"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif'],['明體','"Noto Serif TC","PMingLiU","Songti TC",serif'],['標楷體','"DFKai-SB","BiauKai","Kaiti TC",serif'],['Arial','Arial,sans-serif'],['Arial Black','"Arial Black",sans-serif'],['Impact','Impact,sans-serif'],['Georgia','Georgia,serif'],['Courier New','"Courier New",monospace'],['雜誌襯線','Didot,"Bodoni MT","Bodoni 72","Playfair Display",Georgia,serif']];
 const BLENDS=[['source-over','正常'],['multiply','色彩增值'],['screen','濾色'],['overlay','覆蓋'],['darken','變暗'],['lighten','變亮'],['color-dodge','加亮顏色'],['color-burn','加深顏色'],['hard-light','實光'],['soft-light','柔光'],['difference','差異化'],['exclusion','排除'],['hue','色相'],['saturation','飽和度'],['color','顏色'],['luminosity','明度']];
 const PRESETS=[['IG 貼文 1080×1080',1080,1080],['IG 直式 1080×1350',1080,1350],['限動／Reels 1080×1920',1080,1920],['FB 廣告 1200×628',1200,628],['蝦皮主圖 1024×1024',1024,1024],['YouTube 縮圖 1280×720',1280,720],['官網橫幅 1920×800',1920,800],['A4 直式 2480×3508',2480,3508]];
 const ICON={"text": "<path d=\"M5 5.5V4h10v1.5M10 4v12M7.5 16h5\"/>", "rect": "<rect x=\"3.5\" y=\"5\" width=\"13\" height=\"10\" rx=\"1\"/>", "ellipse": "<ellipse cx=\"10\" cy=\"10\" rx=\"6.5\" ry=\"5.5\"/>", "pick": "<path d=\"M11 6l3 3M12.8 4.2a1.9 1.9 0 013 3L13.5 9.5l-3-3zM10.5 7.5L4.5 13.5 4 16l2.5-.5 6-6\"/>", "hand": "<path d=\"M6.5 10.5V5.2a1.1 1.1 0 012.2 0V9.5 4.2a1.1 1.1 0 012.2 0V9.5 5a1.1 1.1 0 012.2 0v5-2.3a1.1 1.1 0 012.2 0V13a5 5 0 01-5 5h-.8c-1.8 0-2.9-.8-3.8-2.2L3.3 12.3a1.05 1.05 0 011.7-1.2l1.5 1.9\"/>", "move": "<path d=\"M4.5 3l11 7.2-4.7.9 2.7 5.2-1.9 1-2.7-5.2-3.4 3.2z\" fill=\"currentColor\" stroke=\"none\"/>", "brush": "<path d=\"M16.5 3.5a1.4 1.4 0 00-2 0L8.5 9.8l1.8 1.8 6.2-6.1a1.4 1.4 0 000-2zM8 10.5c-1.8-.2-3 1-3.2 2.6-.1 1.1-.5 1.9-1.5 2.6 2.6.9 5.9.2 6.2-2.6.1-.7-.3-1.5-.7-1.9z\"/>", "eraser": "<path d=\"M8.5 16.5l-4.7-4.7a1 1 0 010-1.4l6.6-6.6a1 1 0 011.4 0l4.4 4.4a1 1 0 010 1.4l-6.9 6.9zM7.2 7.8l5.8 5.8M8.5 16.5h8\"/>", "crop": "<path d=\"M6 2v12h12M2 6h12v12\"/>", "marq": "<rect x=\"3.5\" y=\"4.5\" width=\"13\" height=\"11\" stroke-dasharray=\"2.6 2\"/>", "lasso": "<path d=\"M10 3.5c3.9 0 7 1.9 7 4.3s-3.1 4.3-7 4.3-7-1.9-7-4.3 3.1-4.3 7-4.3z\" stroke-dasharray=\"2.6 2\"/><path d=\"M6.3 11.6c-1.3 1.3-1.3 3.2 0 4.2 1.1.8 2.5.3 2.5-.9 0-1.1-1.3-1.6-2.3-.9\"/>", "bucket": "<path d=\"M3.8 10.8l6-6 5.6 5.6-5.3 5.3a1.5 1.5 0 01-2.1 0L3.8 11.5a.5.5 0 010-.7zM8.2 6.4L6.3 4.5M4 11h11\"/><path d=\"M16.8 12.8c.8 1.2 1.3 2.1 1.3 2.7a1.3 1.3 0 01-2.6 0c0-.6.5-1.5 1.3-2.7z\" fill=\"currentColor\" stroke=\"none\"/>", "grad": "<rect x=\"3.5\" y=\"5\" width=\"13\" height=\"10\" rx=\"1\"/><path d=\"M4 14.5V5.5h12z\" fill=\"currentColor\" stroke=\"none\" opacity=\".75\"/>", "wand": "<path d=\"M3.5 16.5l8.2-8.2M10.3 6.9l2.8 2.8\"/><path d=\"M14.5 2v3M13 3.5h3M17.2 8.2v2M16.2 9.2h2M8 2.8v2M7 3.8h2\"/>"};
@@ -735,7 +735,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
     P.append(uiRow('描邊',uiColor(l,()=>l.stroke,v=>l.stroke=v),uiRange(l,()=>l.strokeW,v=>l.strokeW=v,0,40,1)));
     P.append(uiRow('行高',uiRange(l,()=>l.lh,v=>l.lh=v,.8,3,.05)));
     P.append(uiRow('字距',uiRange(l,()=>l.ls,v=>l.ls=v,-10,80,1)));aiTextRow(P,l);}
-  if(l.type==='shape'&&l.ph){P.append(el('h4','','照片位置'));const b=el('div','btns');const pb=uiBtn('放入照片…',()=>$('#fImg').click(),'選一張照片，會自動裁進這個框');pb.className='pri';b.append(pb);P.append(b);}
+  if(l.type==='shape'&&l.ph){P.append(el('h4','','照片位置'));const b=el('div','btns');const pb=uiBtn('放入照片…',()=>{if(window.psTabs)psTabs.place=true;$('#fImg').click();},'選一張照片，會自動裁進這個框');pb.className='pri';b.append(pb);P.append(b);}
   if(l.type==='shape'){P.append(el('h4','','形狀'));
     P.append(uiRow('填色',uiColor(l,()=>l.fill,v=>l.fill=v),uiCheck(l,()=>l.fillOn,v=>l.fillOn=v,'啟用')));
     P.append(uiRow('外框',uiColor(l,()=>l.stroke,v=>l.stroke=v),uiRange(l,()=>l.strokeW,v=>l.strokeW=v,0,80,1)));
@@ -1048,7 +1048,7 @@ function inlineEnd(cancel){if(!inl)return;const{l,ta,orig,fresh}=inl;inl=null;ta
   if(fresh&&cancel===true&&l.text===orig&&S.layers.includes(l)){const p=hist[hi-1];if(hi===hist.length-1&&p&&!p.layers.some(x=>x.id===l.id)&&hist[hi].layers.some(x=>x.id===l.id)){hist.pop();hi--;S.layers.splice(S.layers.indexOf(l),1);cache.delete(l.id);S.sel=S.layers.some(x=>x.id===p.sel)?p.sel:null;S.multi=[];dirty();buildLayers();buildProps();scheduleSave();if(window.rabyHist)rabyHist.refresh();return;}}
   if(l.text!==orig){if(!l.text.trim()&&S.layers.includes(l)){S.layers.splice(S.layers.indexOf(l),1);if(S.sel===l.id)S.sel=null;}commit();buildLayers();buildProps();}dirty();}
 window.addEventListener('pointerdown',e=>{if(inl&&e.target!==inl.ta&&!psRich.keep(e))inlineEnd(e.target===view);},true);
-view.addEventListener('dblclick',e=>{const dp=toDoc(e),l0=hitLayer(dp),tl=textHit(dp),l=(l0&&l0.type==='text')?l0:(tl&&(!l0||S.sel===tl.id||idxOf(tl)>=idxOf(l0)))?tl:l0;if(l&&l.ph){select(l.id);$('#fImg').click();return;}if(l&&l.type==='text'){select(l.id);if(l.locked)return toast('這個文字圖層鎖住了，先解鎖才能改字');inlineEdit(l,true);}});
+view.addEventListener('dblclick',e=>{const dp=toDoc(e),l0=hitLayer(dp),tl=textHit(dp),l=(l0&&l0.type==='text')?l0:(tl&&(!l0||S.sel===tl.id||idxOf(tl)>=idxOf(l0)))?tl:l0;if(l&&l.ph){select(l.id);if(window.psTabs)psTabs.place=true;$('#fImg').click();return;}if(l&&l.type==='text'){select(l.id);if(l.locked)return toast('這個文字圖層鎖住了，先解鎖才能改字');inlineEdit(l,true);}});
 view.addEventListener('wheel',e=>{e.preventDefault();panT=performance.now();const k=e.deltaMode===1?16:e.deltaMode===2?400:1,dy=e.deltaY*k,dx=e.deltaX*k;
   if(e.ctrlKey||e.metaKey||e.altKey){const r=view.getBoundingClientRect();setZoom(S.zoom*Math.exp(-dy*.0015),e.clientX-r.left,e.clientY-r.top);}
   else if(e.shiftKey){S.panX-=dy||dx;dirtyView=true;}else{S.panX-=dx;S.panY-=dy;dirtyView=true;}},{passive:false});
@@ -1115,18 +1115,26 @@ function loadAuto(){return new Promise(res=>{if(!db)return res(null);try{const r
 /* ---------- 範本、AI 設計、起始畫面 ---------- */
 const hexOk=(v,d)=>/^#[0-9a-fA-F]{6}$/.test(v||'')?v:d;
 const pct=(v,b)=>(+v||0)/100*b;
-const SPEC_FONT={serif:1,kai:2,georgia:6,impact:5,black:4};
+const SPEC_FONT={serif:1,kai:2,georgia:6,impact:5,black:4,didot:8};
+/* v557：範本的示範畫面（shared/scenes/名稱_s 方形、_p 直式、_w 橫式、_t 縮圖；自己用程式打光算的 3D 靜物，產生器在 handoff/style2026）。
+   範本的 photo 加 scene:'名稱'：照片框裡預設放這張，使用者選框再匯入照片就換掉。圖要先 specScenes() 載好，specBuild 才放得進去（沒載到就只有框）。 */
+const SCN={},SCNP={};
+function scnKey(n,W,H,thumb){const a=W/H,v=a<.68?'p':a>1.35?'w':'s';return n+'_'+(thumb&&v==='s'?'t':v);}
+function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=557';}));}
+function specScenes(sp,W,H,thumb){return Promise.all((sp&&Array.isArray(sp.layers)?sp.layers:[]).filter(o=>o&&o.scene&&/^[a-z0-9]+$/.test(o.scene)).map(o=>scnLoad(scnKey(o.scene,W,H,thumb)).catch(()=>null)));}
+function applyTpl(sp){return specScenes(sp,S.doc.w,S.doc.h).then(()=>applySpec(sp,true));}
 /* 把範本／AI 的描述變成圖層（不動目前文件），縮圖和套用共用 */
-function specBuild(sp,W,H){const doc={w:W,h:H,bg:hexOk(sp.bg,'#ffffff'),bgOn:true},out=[];
+function specBuild(sp,W,H,thumb){const U=sp.u==='min'?Math.min(W,H):W,doc={w:W,h:H,bg:hexOk(sp.bg,'#ffffff'),bgOn:true},out=[];
   if(sp.bg2){const cv=mk(W,H),c=cv.getContext('2d'),g=c.createLinearGradient(0,0,sp.bgDir==='x'?W:0,sp.bgDir==='x'?0:H);g.addColorStop(0,doc.bg);g.addColorStop(1,hexOk(sp.bg2,'#ffffff'));c.fillStyle=g;c.fillRect(0,0,W,H);out.push(newLayer('image',{bmp:cv,w:W,h:H,x:W/2,y:H/2,name:'背景（已鎖定，點鎖可解開）',locked:true}));}
   for(const o of(Array.isArray(sp.layers)?sp.layers:[]).slice(0,40)){if(!o||typeof o!=='object')continue;const x=pct(o.x==null?50:o.x,W),y=pct(o.y==null?50:o.y,H);let l;
     if(o.type==='text'){const al=['left','center','right'].includes(o.align)?o.align:(o.ax==='l'?'left':o.ax==='r'?'right':'center');
-      l=newLayer('text',{text:String(o.text||'文字').slice(0,300),font:FONTS[SPEC_FONT[o.font]||0][1],size:Math.max(6,pct(o.size||6,W)),weight:+o.weight>=800?'900':+o.weight===300?'300':(+o.weight>=600||o.weight==null)?'700':'400',italic:!!o.italic,color:hexOk(o.color,'#111111'),stroke:hexOk(o.stroke,'#ffffff'),strokeW:Math.max(0,pct(o.strokeW||0,W)),align:al,lh:clamp(+o.lh||1.25,.8,3),ls:pct(o.ls||0,W),x,y});
+      l=newLayer('text',{text:String(o.text||'文字').slice(0,300),font:FONTS[SPEC_FONT[o.font]||0][1],size:Math.max(6,pct(o.size||6,U)),weight:+o.weight>=800?'900':+o.weight===300?'300':(+o.weight>=600||o.weight==null)?'700':'400',italic:!!o.italic,color:hexOk(o.color,'#111111'),stroke:hexOk(o.stroke,'#ffffff'),strokeW:Math.max(0,pct(o.strokeW||0,U)),align:al,lh:clamp(+o.lh||1.25,.8,3),ls:pct(o.ls||0,U),x,y});
       measureText(l);if(o.ax==='l')l.x=x+l.w/2;else if(o.ax==='r')l.x=x-l.w/2;if(o.name)l.name=o.name;
       {const m=W*.05,av=al==='left'?W-m-(l.x-l.w/2):al==='right'?(l.x+l.w/2)-m:2*Math.min(l.x-m,W-m-l.x);l.fitW=Math.max(l.w,Math.min(av,l.w*1.6));l.fitSize=l.size;l._fs=l.size;}}
-    else if(o.type==='rect'||o.type==='ellipse'||o.type==='photo'){const hollow=!!o.hollow;l=newLayer('shape',{kind:o.type==='ellipse'||o.round?'ellipse':'rect',fill:hexOk(o.fill,o.type==='photo'?'#d5d6dc':'#ff4d8d'),fillOn:!hollow,stroke:hexOk(o.stroke,'#000000'),strokeW:Math.max(hollow?1:0,pct(o.strokeW||0,W)),radius:pct(o.radius||0,W),x,y,w:Math.max(1,pct(o.w||20,W)),h:Math.max(1,pct(o.h||20,H))});if(o.type==='photo'){l.ph=true;l.name='照片位置（點這層再匯入照片）';}else if(o.name)l.name=o.name;}
+    else if(o.type==='rect'||o.type==='ellipse'||o.type==='photo'){const hollow=!!o.hollow;l=newLayer('shape',{kind:o.type==='ellipse'||o.round?'ellipse':'rect',fill:hexOk(o.fill,o.type==='photo'?'#d5d6dc':'#ff4d8d'),fillOn:!hollow,stroke:hexOk(o.stroke,'#000000'),strokeW:Math.max(hollow?1:0,pct(o.strokeW||0,W)),radius:pct(o.radius||0,o.sq?U:W),x,y,w:Math.max(1,pct(o.w||20,o.sq?U:W)),h:Math.max(1,pct(o.h||20,o.sq?U:H))});if(o.type==='photo'){l.ph=true;l.name='照片位置（點這層再匯入照片）';}else if(o.name)l.name=o.name;}
     else continue;
-    l.rot=(+o.rot||0)*Math.PI/180;l.opacity=clamp(o.opacity==null?1:+o.opacity,0,1);if(o.shadow){l.sh.on=true;if(o.shadow==='soft'){l.sh.alpha=.18;l.sh.blur=pct(4,W);l.sh.y=pct(1.2,W);}}out.push(l);}
+    l.rot=(+o.rot||0)*Math.PI/180;l.opacity=clamp(o.opacity==null?1:+o.opacity,0,1);if(o.shadow){l.sh.on=true;if(o.shadow==='soft'){l.sh.alpha=.18;l.sh.blur=pct(4,W);l.sh.y=pct(1.2,W);}}out.push(l);
+    if(o.type==='photo'&&o.scene){let c=SCN[scnKey(o.scene,W,H)];if(!c&&thumb)c=SCN[scnKey(o.scene,W,H,true)];if(c){if(!thumb){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);c=k;}const sc=Math.max(l.w/c.width,l.h/c.height);out.push(newLayer('image',{bmp:c,w:c.width*sc,h:c.height*sc,x:l.x,y:l.y,rot:l.rot,name:'示範畫面（點兩下換成你的照片）',clip:true,demo:true}));}}}
   for(const l of out)if(!l.name)l.name=l.type==='text'?l.text.replace(/\s+/g,' ').trim().slice(0,20):l.type==='shape'?(l.fillOn?(l.kind==='ellipse'?'圓形':'色塊'):'外框線')+' '+l.id:'圖片 '+l.id;
   return{doc,layers:out};}
 function applySpec(sp,keep){const W=keep?S.doc.w:clamp(Math.round(+sp.w||1080),100,8000),H=keep?S.doc.h:clamp(Math.round(+sp.h||1080),100,8000);
@@ -1134,11 +1142,11 @@ function applySpec(sp,keep){const W=keep?S.doc.w:clamp(Math.round(+sp.w||1080),1
   const r=specBuild(sp,W,H);S.doc=r.doc;r.layers.forEach(l=>addLayer(l));S._lbl=keep?'套用範本':'AI 設計';
   S.sel=null;S.noWelcome=true;setTool('move');commit();buildProps();fit();}
 /* 範本縮圖：暫時換掉文件畫一張小圖，再換回來 */
-function specThumb(sp,W,H,px){const d0=S.doc,L0=S.layers;const r=specBuild(sp,W,H);const k=px/Math.max(W,H),cv=mk(Math.round(W*k),Math.round(H*k));
+function specThumb(sp,W,H,px){const d0=S.doc,L0=S.layers;const r=specBuild(sp,W,H,true);const k=px/Math.max(W,H),cv=mk(Math.round(W*k),Math.round(H*k));
   try{S.doc=r.doc;S.layers=r.layers;renderDoc(cv,k,true);}finally{S.doc=d0;S.layers=L0;r.layers.forEach(l=>cache.delete(l.id));}return cv;}
 /* 範本（v29 重做，學高質感電商／雜誌版面的排法：大量留白、細線、襯線數字、英文小標加字距、一個主色＋一個點綴色）。
    x、y 是中心（%）；文字加 ax:'l' 時 x 是左邊緣；ls 字距（畫布寬 %）；hollow 只畫外框。 */
-const TPL=[
+const TPL_OLD=[
  ['質感特賣','#7a0f1d','#f3d9a4',{bg:'#86121f',bg2:'#4a0712',layers:[
    {type:'rect',w:90,h:90,hollow:true,stroke:'#d9b878',strokeW:.18},
    {type:'text',text:'YEAR-END SALE',y:15,size:2.6,font:'georgia',color:'#e6c88f',weight:400,ls:.9},
@@ -1234,6 +1242,80 @@ const TPL=[
    {type:'text',text:'Glow Up',y:79,size:8.5,font:'georgia',italic:true,color:'#b4485f',weight:400},
    {type:'text',text:'保養品　第二件 6 折',y:88,size:3.6,color:'#5b2b35',weight:700,ls:.3},
    {type:'text',text:'2026 SPRING BEAUTY',y:94,size:1.9,color:'#b4485f',weight:400,ls:.6}]}]];
+/* v557 範本重做（RA：要 2026 韓國、日本商業設計的等級）。四條風格線各 3 款：單色靜物、暗調單光、和風留白、糖果漂浮。
+   畫面是滿版的示範畫面（scene），字都排在上面 40% 的留白；u:'min' ＝字級照短邊算，直式橫式都不會爆。舊的 12 款留在 TPL_OLD 給 AI 當版面參考。 */
+const TPL=[
+ ['新品上市','#f0d684','#5d4208',{u:'min',bg:'#f0d684',layers:[
+   {type:'photo',scene:'mono1',w:100,h:100,fill:'#f0d684'},
+   {type:'text',text:'MAISON LUMI — SKIN CARE',x:7,y:7,ax:'l',size:1.5,color:'#6b4d0c',weight:700,ls:.6},
+   {type:'text',text:'N°01',x:93,y:7.6,ax:'r',size:4.4,font:'didot',color:'#6b4d0c',weight:400},
+   {type:'text',text:'Butter Glow',x:6.6,y:17.5,ax:'l',size:11.5,font:'didot',italic:true,color:'#5d4208',weight:400},
+   {type:'text',text:'奶油光修護精華',x:7,y:28,ax:'l',size:3.3,font:'serif',color:'#5d4208',weight:700,ls:1},
+   {type:'text',text:'30 ml　NT$ 1,280',x:7,y:33.4,ax:'l',size:1.8,color:'#6b4d0c',weight:400,ls:.3}]}],
+ ['保養美妝','#b0c4a8','#2f4a2c',{u:'min',bg:'#b0c4a8',layers:[
+   {type:'photo',scene:'mono2',w:100,h:100,fill:'#b0c4a8'},
+   {type:'text',text:'DAILY RITUAL',y:7,size:1.5,color:'#2f4a2c',weight:700,ls:.7},
+   {type:'text',text:'Calm Cream',y:16.5,size:10.5,font:'didot',italic:true,color:'#2a4227',weight:400},
+   {type:'rect',y:23.4,w:6,h:.14,sq:1,fill:'#2f4a2c'},
+   {type:'text',text:'舒緩保濕霜　全新上市',y:27.6,size:2.9,font:'serif',color:'#2a4227',weight:700,ls:.9}]}],
+ ['唇彩新色','#ecc4c0','#7a1f33',{u:'min',bg:'#ecc4c0',layers:[
+   {type:'photo',scene:'mono3',w:100,h:100,fill:'#ecc4c0'},
+   {type:'text',text:'NEW COLOR 2026',y:7,size:1.5,color:'#7a1f33',weight:700,ls:.7},
+   {type:'text',text:'Rosé N°07',y:16.5,size:10.5,font:'didot',italic:true,color:'#7a1f33',weight:400},
+   {type:'text',text:'霧面唇膏　七色新登場',y:26.4,size:2.9,font:'serif',color:'#6a1a2c',weight:700,ls:.9}]}],
+ ['限量香氛','#0c0a09','#e6c98f',{u:'min',bg:'#0c0a09',layers:[
+   {type:'photo',scene:'dark1',w:100,h:100,fill:'#0c0a09'},
+   {type:'rect',w:92,h:92,hollow:true,stroke:'#d9b97c',strokeW:.1,opacity:.4},
+   {type:'text',text:'EAU DE PARFUM · LIMITED EDITION',y:9.5,size:1.4,color:'#d9b97c',weight:400,ls:.6},
+   {type:'text',text:'NOIR',y:19.5,size:11,font:'didot',color:'#e6c98f',weight:400,ls:2.4},
+   {type:'text',text:'暗夜紅　限量香氛',y:29.4,size:2.5,font:'serif',color:'#cdb690',weight:400,ls:1.5}]}],
+ ['典藏酒款','#07100c','#e6c98f',{u:'min',bg:'#07100c',layers:[
+   {type:'photo',scene:'dark2',w:100,h:100,fill:'#07100c'},
+   {type:'text',text:'SINGLE CASK · 2026',y:8,size:1.4,color:'#d9b97c',weight:400,ls:.7},
+   {type:'text',text:'RESERVE',y:17.5,size:9,font:'didot',color:'#e6c98f',weight:400,ls:2.2},
+   {type:'rect',y:24.4,w:5,h:.12,sq:1,fill:'#d9b97c'},
+   {type:'text',text:'年度典藏　限量 300 瓶',y:28.4,size:2.4,font:'serif',color:'#cdb690',weight:400,ls:1.3}]}],
+ ['黑金會員','#0b0a09','#e6c98f',{u:'min',bg:'#0b0a09',layers:[
+   {type:'photo',scene:'dark3',w:100,h:100,fill:'#0b0a09'},
+   {type:'text',text:'MEMBERS ONLY',y:6.5,size:1.4,color:'#d9b97c',weight:400,ls:.8},
+   {type:'text',text:'BLACK GOLD',y:14.5,size:6.6,font:'didot',color:'#e6c98f',weight:400,ls:1.6},
+   {type:'text',text:'黑金會員　專屬禮遇',y:22,size:2.4,font:'serif',color:'#cdb690',weight:400,ls:1.3}]}],
+ ['冬季選物','#d9d5cd','#28231f',{u:'min',bg:'#d9d5cd',layers:[
+   {type:'photo',scene:'wa1',w:100,h:100,fill:'#d9d5cd'},
+   {type:'text',text:'歲\n末\n靜\n好',x:86,y:28,size:8.2,font:'serif',color:'#28231f',weight:700,lh:1.22},
+   {type:'text',text:'冬\n季\n選\n物\n展',x:75.5,y:19.6,size:2.1,font:'serif',color:'#28231f',weight:400,lh:1.9},
+   {type:'ellipse',x:86,y:53.5,w:5.4,h:5.4,sq:1,fill:'#bf2a1c'},
+   {type:'text',text:'選',x:86,y:53.4,size:2.8,font:'serif',color:'#f6efe6',weight:700},
+   {type:'text',text:'WINTER SELECT 2026',x:7,y:7,ax:'l',size:1.3,color:'#28231f',weight:700,ls:.7,opacity:.75}]}],
+ ['新年公告','#efede8','#c63a22',{u:'min',bg:'#efede8',layers:[
+   {type:'photo',scene:'wa2',w:100,h:100,fill:'#efede8'},
+   {type:'text',text:'NEW YEAR NOTICE',y:6.5,size:1.3,color:'#28231f',weight:700,ls:.8,opacity:.75},
+   {type:'text',text:'謹賀新年',y:14.5,size:7,font:'serif',color:'#28231f',weight:700,ls:2.4},
+   {type:'rect',y:21,w:5,h:.12,sq:1,fill:'#28231f'},
+   {type:'text',text:'1/25（六）— 2/2（日）暫停出貨　2/3 起依序寄出',y:25,size:1.9,color:'#3a342e',weight:400,ls:.3}]}],
+ ['靜心引言','#d6d2ca','#28231f',{u:'min',bg:'#d6d2ca',layers:[
+   {type:'photo',scene:'wa3',w:100,h:100,fill:'#d6d2ca'},
+   {type:'text',text:'慢\n慢\n來',x:20,y:22,size:7,font:'serif',color:'#28231f',weight:700,lh:1.25},
+   {type:'text',text:'比\n較\n快',x:10,y:30,size:7,font:'serif',color:'#28231f',weight:700,lh:1.25},
+   {type:'text',text:'你的品牌名稱',x:93,y:7,ax:'r',size:1.5,color:'#28231f',weight:400,ls:.6,opacity:.8}]}],
+ ['夏日新色','#f3d9d6','#d81f3a',{u:'min',bg:'#f3d9d6',layers:[
+   {type:'photo',scene:'candy1',w:100,h:100,fill:'#f3d9d6'},
+   {type:'text',text:'SUMMER COLLECTION 2026',y:5.5,size:1.4,color:'#b3364a',weight:700,ls:.7},
+   {type:'text',text:'SWEET\nDROP',y:20.5,size:13.5,font:'black',color:'#d81f3a',weight:900,lh:.92},
+   {type:'text',text:'夏日新色　六款上市　→',y:37,size:2.6,color:'#8f2233',weight:900,ls:.9}]}],
+ ['快閃活動','#b9e4d4','#c81e3c',{u:'min',bg:'#b9e4d4',layers:[
+   {type:'photo',scene:'candy2',w:100,h:100,fill:'#b9e4d4'},
+   {type:'text',text:'CHERRY SEASON',y:6,size:1.4,color:'#14503f',weight:700,ls:.7},
+   {type:'text',text:'POP-UP',y:16,size:13.5,font:'black',color:'#c81e3c',weight:900},
+   {type:'text',text:'櫻桃季快閃店',y:27.6,size:4.2,color:'#14503f',weight:900,ls:.6},
+   {type:'text',text:'6.14 — 6.30　台中勤美',y:33.6,size:2,color:'#14503f',weight:700,ls:.5}]}],
+ ['市集活動','#d2cbee','#4b2f8f',{u:'min',bg:'#d2cbee',layers:[
+   {type:'photo',scene:'candy3',w:100,h:100,fill:'#d2cbee'},
+   {type:'text',text:'WEEKEND MARKET',y:6,size:1.4,color:'#4b2f8f',weight:700,ls:.7},
+   {type:'text',text:'週末手作市集',y:15,size:8,color:'#4b2f8f',weight:900,ls:.5},
+   {type:'text',text:'12.24　14:00 – 20:00　草悟道',y:23.6,size:2.1,color:'#4b2f8f',weight:700,ls:.4},
+   {type:'rect',y:31,w:24,h:5.6,sq:1,fill:'#4b2f8f',radius:2.8},
+   {type:'text',text:'立即報名',y:31,size:2.2,color:'#ffffff',weight:700,ls:.5}]}]];
 const DESIGN_SYS='你是平面設計師。依使用者需求設計一張廣告圖，只輸出一個 JSON 物件，不要任何其他文字。格式：{"bg":"#RRGGBB","bg2":"#RRGGBB","layers":[...]}，bg2 可省略，有的話背景是由上到下的漸層。layers 由下層到上層，最多 12 個。所有元素的 x、y 是中心點，單位是畫布寬、高的百分比（0 到 100）；w 是畫布寬的百分比，h 是畫布高的百分比。元素種類：{"type":"rect" 或 "ellipse","x":,"y":,"w":,"h":,"fill":"#RRGGBB","radius":寬度百分比,"opacity":0到1,"rot":角度}；{"type":"photo","x":,"y":,"w":,"h":,"radius":} 代表留給使用者放商品照的位置，需要照片時才用；{"type":"text","text":"文字，可用\\n換行","x":,"y":,"size":字高佔畫布寬度的百分比（標題 8 到 14，內文 3 到 5）,"color":"#RRGGBB","weight":400 或 700 或 900,"align":"center"}。規則：文案用繁體中文，簡短有力；每一行的「字數 × size」不可超過 86，超過就換行或縮小；文字中心要離邊緣至少 8；文字和它下面的底色對比要明顯；主標題最大、只放一個重點；顏色一律用 #RRGGBB。';
 /* v461：AI 當面動手做（shared/ai-live.js）。bg、add 是只給 AI 用的兩個指令，版面寫法跟範本一樣 */
 const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個元素',art:'畫插圖'})[c]||(CMDS[c]&&CMDS[c].label)||'',extraIds:['bg','add'],
@@ -1265,7 +1347,7 @@ const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個�
   brief:{sys:()=>rabyLayout.sys,ask:q=>rabyLayout.ask(q),plan(t,q){const b=rabyLayout.parse(t);if(!b)return null;const d=rabyLayout.vary(rabyLayout.clean(b,q)),c=mk(1,1).getContext('2d');
     return{extra:d.extra,steps:rabyLayout.compose(d,S.doc.w,S.doc.h,(x,f)=>{c.font=fontStr({italic:false,weight:f.weight>=800?'900':f.weight>=600?'700':'400',size:f.size,font:FONTS[SPEC_FONT[f.font]||0][1]});return c.measureText(x).width;})};}},
   /* 從頭設計時附一個我們自己的範本當底，留白和大小比例會好很多。只給一個：給兩個的話比較弱的模型會混在一起 */
-  fresh(q){const K={美妝:11,保養:11,雜誌:9,封面:9,公告:5,通知:5,會員:6,金:7,精品:7,最後:8,倒數:8,活動:10,課程:10,展:10,新品:1,上市:1,折:2,特賣:0,週年:0,引言:3,語錄:3},i=Object.keys(K).filter(k=>q.includes(k)).map(k=>K[k]),num=/[0-9０-９]/.test(q),k0=i.length?i[0]:[4,1,10][q.length%3],p=[!num&&[0,2,6,8].includes(k0)?7:k0],/* 沒給折扣就不要用折扣版面；範本裡的假日期、假數字先換掉，不然 AI 會照抄 */fake=x=>JSON.stringify({...x,layers:x.layers.map(l=>l.text&&/\d/.test(l.text)&&!(num&&+l.size>12)?{...l,text:'活動說明'}:l)});return'\n專業版面（拿它當底：元素的位置、大小、字距、字型直接沿用，文案和配色換成這次的，用不到的元素拿掉，需要的再加，它沒有照片位置就不要放照片；裡面的日期、數字、品牌名是假的，不可以留下來；寫法跟 add 一樣）：\n'+p.map(k=>fake(TPL[k][3])).join('\n')+'\n';},
+  fresh(q){const K={美妝:11,保養:11,雜誌:9,封面:9,公告:5,通知:5,會員:6,金:7,精品:7,最後:8,倒數:8,活動:10,課程:10,展:10,新品:1,上市:1,折:2,特賣:0,週年:0,引言:3,語錄:3},i=Object.keys(K).filter(k=>q.includes(k)).map(k=>K[k]),num=/[0-9０-９]/.test(q),k0=i.length?i[0]:[4,1,10][q.length%3],p=[!num&&[0,2,6,8].includes(k0)?7:k0],/* 沒給折扣就不要用折扣版面；範本裡的假日期、假數字先換掉，不然 AI 會照抄 */fake=x=>JSON.stringify({...x,layers:x.layers.map(l=>l.text&&/\d/.test(l.text)&&!(num&&+l.size>12)?{...l,text:'活動說明'}:l)});return'\n專業版面（拿它當底：元素的位置、大小、字距、字型直接沿用，文案和配色換成這次的，用不到的元素拿掉，需要的再加，它沒有照片位置就不要放照片；裡面的日期、數字、品牌名是假的，不可以留下來；寫法跟 add 一樣）：\n'+p.map(k=>fake(TPL_OLD[k][3])).join('\n')+'\n';},
   refresh(){dirty();buildLayers();buildProps();showWelcome();},commit(n){S.aiHold=false;S.noWelcome=true;S._lbl=n;commit();buildProps();},doc:()=>{const c=CMDS['document.list'];return c?(c.run({}).result.find(x=>x.current)||{}).id:0;}};
 async function aiDesign(prompt,W,H){if(!aiReady())throw aiNeed();const had=S.layers.length;S.doc={w:W,h:H,bg:'#ffffff',bgOn:true};S.layers=[];S.sel=null;S.selA=null;S.crop=null;S.noWelcome=true;setTool('move');AI_TOOL.refresh();fit();
   const back=()=>{if(!S.layers.length&&S.doc.bg==='#ffffff'){S.noWelcome=!!had;restore(hi);fit();}};let r;try{r=await rabyLive.run(AI_TOOL,prompt,{fresh:true,retry:()=>aiDesign(prompt,W,H).catch(e=>{if(!e.quiet)toast(e.message);})});}catch(e){back();throw e;}if(!r.ok)back();return r;}
@@ -1326,8 +1408,8 @@ async function exportMulti(){const list=SIZES.slice(0,4),nm=$('#eName').value||'
   toast('已匯出 4 種尺寸，每種都重新排過版（瀏覽器若詢問，請允許下載多個檔案）');}
 (function initAIUI(){
   const ws=$('#wSize');ws.append(new Option('目前畫布',''));PRESETS.forEach(([n,w,h])=>ws.append(new Option(n,w+'x'+h)));
-  const g=$('#wTpl');TPL.forEach(([n,bg,fg,sp],i)=>{const b=el('button','tplB');b.title='套用「'+n+'」範本';const th=el('span','tth');th.style.background=bg;b.append(th,el('span','tn',n));b.onclick=()=>{if(S.layers.length){confirmReplace().then(y=>{if(y)applySpec(sp,true);});return;}applySpec(sp,true);toast('已套用範本。點兩下文字就能直接改字；照片位置點兩下放入照片');};g.append(b);
-    setTimeout(()=>{try{const W=S.doc.w||1080,H=S.doc.h||1080;th.append(specThumb(sp,W,H,220));}catch(e){}},30+i*15);});
+  const g=$('#wTpl');TPL.forEach(([n,bg,fg,sp],i)=>{const b=el('button','tplB');b.title='套用「'+n+'」範本';const th=el('span','tth');th.style.background=bg;b.append(th,el('span','tn',n));const go=()=>applyTpl(sp).then(()=>toast('已套用範本。點兩下文字就能直接改字；點兩下畫面可以換成自己的照片'));b.onclick=()=>{if(S.layers.length){confirmReplace().then(y=>{if(y)go();});return;}go();};g.append(b);
+    setTimeout(()=>{const W=S.doc.w||1080,H=S.doc.h||1080,draw=()=>{try{th.replaceChildren(specThumb(sp,W,H,220));}catch(e){}};draw();specScenes(sp,W,H,true).then(draw);},30+i*15);});
   const go=async()=>{const p=$('#wPrompt').value.trim();if(!p)return toast('請先用一句話描述你要的圖');if(S.layers.length&&!await confirmReplace())return;let W=S.doc.w,H=S.doc.h;if(ws.value){[W,H]=ws.value.split('x').map(Number);}aiRun($('#wGo'),()=>aiDesign(p,W,H));};
   $('#wGo').onclick=go;$('#wPrompt').addEventListener('keydown',e=>{if(e.key==='Enter')go();});
   $('#wOpen').onclick=()=>{S.noWelcome=true;showWelcome();$('#fImg').click();};$('#wBlank').onclick=()=>{S.noWelcome=true;showWelcome();openNew(false);newBlank=true;};$('#wClose').onclick=()=>{S.noWelcome=true;showWelcome();};
@@ -1375,7 +1457,7 @@ const CMDS={};
 function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
 function cmdLayer(a){const v=a&&a.layer;if(v==null||v==='selected'){const l=sel();if(!l)throw new Error('沒有選取圖層');return l;}const l=S.layers.find(x=>x.id===+v)||S.layers.find(x=>x.name===v);if(!l)throw new Error('找不到圖層 '+v);return l;}
 const num=(v,lo,hi,d)=>{v=+v;return isFinite(v)?clamp(v,lo,hi):d;};
-reg('template.apply','套用範本（會取代目前畫面，可復原）','name：範本名稱（'+TPL.map(t=>t[0]).join('／')+'）',a=>{const t=TPL.find(x=>x[0]===a.name);if(!t)throw new Error('沒有這個範本：'+a.name);applySpec(t[3],true);return{layers:S.layers.length};});
+reg('template.apply','套用範本（會取代目前畫面，可復原）','name：範本名稱（'+TPL.map(t=>t[0]).join('／')+'）',a=>{const t=TPL.find(x=>x[0]===a.name);if(!t)throw new Error('沒有這個範本：'+a.name);return applyTpl(t[3]).then(()=>({nocommit:true,result:{layers:S.layers.length}}));});
 reg('template.list','列出所有範本名稱','',()=>TPL.map(t=>t[0]));
 reg('file.openPsd','打開 PSD 檔（會取代目前畫面，可復原）','file（檔案物件）或 url（網址）',a=>openPsd(a.file||a.url));
 reg('select.modify','修改目前的選取範圍：擴大、縮小、羽化、平滑','op（grow、shrink、feather、smooth）, px（1到300）',a=>{selModify(String(a.op||''),a.px);});
@@ -4311,7 +4393,16 @@ var drawCrop;
   view.addEventListener('pointerdown',e=>{if(S.tool!=='move'||!drag||drag.mode!=='move')return;const l=sel();if(!l)return;let f=isFrame(l)?l:null;
     if(!f){const ff=frameOf(l);if(ff&&before!==l.id&&!ff.locked){f=ff;S.sel=f.id;S.multi=[];buildLayers();buildProps();}}if(!f)return;
     const have=new Set((drag.others||[]).map(r=>r.o));drag.l0={x:f.x,y:f.y};drag.others=(drag.others||[]).concat(contents(f).filter(c=>!have.has(c)&&!c.locked).map(o=>({o,x:o.x,y:o.y})));drag.dup=false;});
-  view.addEventListener('dblclick',e=>{if(S.tool!=='move')return;const s=sel();const f=frameAt(toDoc(e));if(!f)return;const c=contents(f).filter(x=>x.type==='image');if(!c.length)return;e.stopImmediatePropagation();select(c[c.length-1].id);toast('現在拖曳只會移動框裡的照片（調整裁切位置），點框外面回到整個框');},true);
+  /* 示範畫面點兩下＝選檔。瀏覽器有時不送 dblclick（第一下點擊會重畫面板），所以按下時自己也算一次 */
+  let demoT=0,lastDn=null;function demoPick(f){demoT=performance.now();select(f.id);if(window.psTabs)psTabs.place=true;$('#fImg').click();}
+  view.addEventListener('pointerdown',e=>{if(S.tool!=='move'||e.button)return;const now=performance.now(),p=lastDn;lastDn={t:now,x:e.clientX,y:e.clientY};if(!p||now-p.t>450||Math.hypot(e.clientX-p.x,e.clientY-p.y)>6)return;lastDn=null;
+    const dp=toDoc(e),f=frameAt(dp);if(!f)return;const c=contents(f).filter(x=>x.type==='image');if(!c.length||!c[c.length-1].demo)return;const top=hitLayer(dp);if(textHit(dp)||(top&&top!==f&&!contents(f).includes(top)))return;
+    e.preventDefault();e.stopImmediatePropagation();demoT=performance.now();addEventListener('pointerup',()=>demoPick(f),{capture:true,once:true});},true);
+  view.addEventListener('dblclick',e=>{if(S.tool!=='move')return;const s=sel();const dp=toDoc(e),f=frameAt(dp);if(!f)return;const c=contents(f).filter(x=>x.type==='image');if(!c.length)return;
+    /* v557：框上面疊著字（滿版照片的範本）時，點兩下字要能改字；框裡是範本的示範畫面時，點兩下＝換成自己的照片 */
+    const top=hitLayer(dp),tl=textHit(dp);if(tl||(top&&top!==f&&!contents(f).includes(top)))return;e.stopImmediatePropagation();
+    if(c[c.length-1].demo){if(performance.now()-demoT>700)demoPick(f);return;}
+    select(c[c.length-1].id);toast('現在拖曳只會移動框裡的照片（調整裁切位置），點框外面回到整個框');},true);
   /* 把照片檔拖到框上 */
   addEventListener('drop',e=>{const fs=e.dataTransfer&&[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name));if(!fs||!fs.length)return;const r=view.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return;
     const f=frameAt(toDoc(e));if(!f)return;e.preventDefault();e.stopImmediatePropagation();if(typeof dragN!=='undefined')dragN=0;const d=$('#drop');if(d)d.style.display='none';S.sel=f.id;S.multi=[];loadImageFile(fs[0]);},true);
@@ -4320,7 +4411,7 @@ var drawCrop;
       const h=el('h4','','照片框');const b=el('div','btns');const go=(m,lab)=>{fitIn(f,m);S._lbl=lab;commit();};
       if(c.length){b.append(uiBtn('填滿框',()=>go('fill','照片填滿框'),'照片放大到蓋滿框，多的裁掉'),uiBtn('整張放進框',()=>go('fit','照片整張放進框'),'整張照片都看得到，旁邊可能留空'),uiBtn('置中',()=>go('center','照片置中'),'照片大小不變，移到框的中間'));
         b.append(uiBtn(isFrame(l)?'只移照片':'選整個框',()=>{select(isFrame(l)?c[c.length-1].id:f.id);},'切換：拖曳時只移照片，或框和照片一起移'),uiBtn('拿掉照片',()=>{clear(f);S.sel=f.id;S._lbl='拿掉框裡的照片';commit();buildProps();},'框留著，照片拿掉'));}
-      if(!isFrame(l)){const pb=uiBtn('換照片…',()=>$('#fImg').click(),'選一張照片換掉框裡這張');b.prepend(pb);}
+      if(!isFrame(l)){const pb=uiBtn('換照片…',()=>{if(window.psTabs)psTabs.place=true;$('#fImg').click();},'選一張照片換掉框裡這張');b.prepend(pb);}
       const hint=el('div','hint',c.length?'拖曳＝框和照片一起移；點兩下照片＝只移照片。':'把照片檔拖到框上，或點兩下框選照片。');hint.style.cssText='font-size:12px;opacity:.7;margin:4px 0';
       const first=P.querySelector('h4');if(isFrame(l)){const old=[...P.querySelectorAll('h4')].find(x=>x.textContent==='照片位置');if(old){old.after(b,hint);old.textContent='照片框';}else P.prepend(h,b,hint);}else{first?first.before(h,b,hint):P.append(h,b,hint);}}catch(e){console.warn(e);}return r;};
   reg('frame.add','新增照片框','x, y, w, h（畫布像素，x y 是中心；不給＝畫面中間 30%）, shape（rect／ellipse）, url（順便放照片）, fit（fill／fit）',async a=>{const W=S.doc.w,H=S.doc.h,w=+a.w||Math.min(W,H)*.3,h=+a.h||w;const f=makeFrame(a.x!=null?+a.x:W/2,a.y!=null?+a.y:H/2,w,h,a.shape);S.sel=f.id;S.multi=[];
