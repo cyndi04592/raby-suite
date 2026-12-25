@@ -1032,3 +1032,9 @@
   - 效果選單的彎曲、扭曲改成這一套；`object.warp`、`object.distort` 指令還是直接改錨點。路徑轉的角度記在 `o.leR`，效果才會跟著轉。好幾個物件一起加＝當成一整塊（grp）。形狀運算、對齊看的還是原本的形狀（要用效果後的先「變成一般路徑」）。
   - `traceSoft()`／`softSubs()`：照透明度描外形，比舊的 traceMask 準約 3 倍、錨點更少；文字轉外框、位移、線條轉形狀都用它。位移遇到矩形、正圓直接算。
   - 限制：圖片、沿路徑的文字不能加；效果不能套在單一外觀層上。
+- v508 Office 圖形：群組、SmartArt、156 種現成圖形：
+  - `shared/shapes.js` 的 `rabyShape(名稱,w,h,av)`：Office 現成圖形的外形照規格的比例和調整點自己算，`paint()` 畫、`text()` 放字的範圍；簡報轉 PDF（`rasterShape`）、試算表和文件的圖形（sheetext.js 的 `paintSp`）都用它。調整點存在 `u.av`，寫回檔案會帶著。加新圖形＝在 `D` 加一筆，要出現在「更多圖形」再加進 sheetext.js 的 `MORE`。
+  - `shared/oxdraw.js` 的 `rabyDrawing(元素,c)`：Word 的群組、繪圖畫布、SmartArt、舊格式（VML）群組換成一張投影片交給 `pptxPages` 畫，回傳記號（字還是真的字）；docxPages 用 `{dw:記號}` 這種項目，文件編輯畫面用 `.at.im.grp`（圖用 CSS content 換上去，不改網頁內容，復原和「沒動過的段落」比對才不受影響）。原本的 XML 不動，縮放只改最外層。
+  - 修好：簡報轉 PDF 時轉過角度的圖和形狀以前轉反方向、裡面的字沒跟著轉、群組自己的旋轉翻轉沒作用；佈景主題的變暗變淡改在線性光下算（`ooTS`）；形狀樣式指到主題漸層、線粗、線的箭頭和虛線；頁面縮圖和轉圖片時字會被後面的圖蓋住（`renderItem` 改照順序畫）。
+  - 還沒有：群組裡的東西不能一個一個改（只能整組搬、縮放）、群組裡的圖表、SmartArt 不能改字、試算表裡的群組圖形。
+  - 測試 handoff/tests-v508（mk.py／rot.py／sh.py 產生檔，跟 LibreOffice 並排比）。
