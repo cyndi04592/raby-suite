@@ -47,7 +47,7 @@ body.ph.ph-ps[data-ph] #side,body.ph.ph-ai[data-ph] #side{display:flex!important
 body.ph[data-ph=props].ph-ps #layersWrap,body.ph[data-ph=props].ph-ai #layersWrap,body.ph[data-ph=lay].ph-ps #props,body.ph[data-ph=lay].ph-ai #props{display:none!important}body.ph.ph-ps #props,body.ph.ph-ai #props,body.ph.ph-ps #layersWrap,body.ph.ph-ai #layersWrap{flex:1 1 0!important}
 body.ph .layer{min-height:46px}
 /* 調色 */
-body.ph.ph-lr #stripWrap{order:4;max-height:none}body.ph.ph-lr #sBar{height:38px;overflow-x:auto;scrollbar-width:none}body.ph.ph-lr #strip{height:66px!important}body.ph.ph-lr #strip:empty{display:none}body.ph.ph-lr #strip>*{height:58px!important;width:74px!important}
+body.ph.ph-lr #stripWrap{order:4;max-height:none}body.ph.ph-lr #sBar{height:42px;overflow-x:auto;scrollbar-width:none}body.ph.ph-lr #sBar>*{flex:none}body.ph.ph-lr #sBar .icB{width:36px;height:38px}body.ph.ph-lr #sBar button:not(.icB){min-width:32px;height:38px}body.ph.ph-lr #strip{height:66px!important}body.ph.ph-lr #strip:empty{display:none}body.ph.ph-lr #strip>*{height:58px!important;width:74px!important}
 body.ph.ph-lr #side{order:5;height:36dvh;display:flex!important;flex-direction:column;overflow:hidden}body.ph.ph-lr :is(#hist,.exifBox){display:none!important}body.ph.ph-lr #panel{flex:1;overflow:auto!important;min-height:0}body.ph.ph-lr #pHead{height:42px;flex:none}
 body.ph.ph-lr #rail{order:6;height:50px;padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box;display:flex;align-items:center}body.ph.ph-lr #rail button{width:42px;height:42px}body.ph.ph-lr.phShut #side{display:none!important}
 /* 動態 */
@@ -61,7 +61,7 @@ body.ph .clip.on :is(.hl,.hr){width:18px}body.ph #tracks .bar :is(.hl,.hr){width
 body.ph.ph-pdf #edTools{order:1;display:block!important}body.ph.ph-pdf #tools.cmp{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;height:48px!important;padding:0 6px!important;align-items:center}body.ph.ph-pdf #tools button{flex:none;width:42px;height:42px}
 body.ph.ph-pdf #main{display:flex!important;flex-direction:column;overflow:hidden}body.ph.ph-pdf #gridWrap{flex:1 1 0;min-height:0;overflow:auto}body.ph.ph-pdf #side{order:3;display:none!important;flex:1 1 0!important;height:auto;overflow:auto}body.ph.ph-pdf #prevWrap{display:none!important}body.ph.ph-pdf[data-ph=props] #side{display:flex!important}body.ph.ph-pdf[data-ph=props] :is(#main,#edTools,#offHost){display:none!important}
 body.ph.ph-pdf :is(#bar2,#edBar){overflow-x:auto;flex-wrap:nowrap!important;scrollbar-width:none}body.ph.ph-pdf :is(#bar2,#edBar)>*{flex:none}
-body.ph.ph-pdf.offOn :is(#main,#edTools,#side,#phTabs){display:none!important}body.ph.ph-pdf #offTabs{order:2;overflow-x:auto}body.ph.ph-pdf #offHost{order:3;flex:1 1 0!important;min-height:0}
+body.ph.ph-pdf.offOn :is(#main,#edTools,#side,#phTabs){display:none!important}body.ph.ph-pdf #offTabs{order:2;overflow-x:auto}body.ph.ph-pdf #offTabs button{min-width:30px}body.ph.ph-pdf #offHost{order:3;flex:1 1 0!important;min-height:0}
 `;document.head.append(css);document.body.classList.add('ph-'+T);
   const $=s=>document.querySelector(s),B=document.body,app=$('#app'),top=$('#top');if(!app||!top)return;
   /* 版面變了：通知工具重新量大小，修圖和向量把整張畫布放回看得到的地方 */
