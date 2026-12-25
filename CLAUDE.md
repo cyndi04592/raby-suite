@@ -1364,3 +1364,8 @@
   - `shared/psselect.js`（`window.psPick`，ps.js 前面載入，`psPick.init()` 在快速選取後面叫）：物件選取 `osel`（W，拖框或點一下；Shift 加選會把原本的選取當「主角長這樣」去補漏掉的，Alt 相反）、魔術棒 `wand` 改成「選取」（以前點一下就把圖擦掉）、擦掉的那個搬成魔術橡皮擦 `mager`、`removeBg(l)` 移除背景＝加 `l.mask`，原圖不動（單色背景從四邊往內找，其他用 `auto()`）。Shift+W 輪流換三個。
   - `RABY_KEYHID`（nav.js）：修圖、向量的「開啟、新增」按鈕 v420 收進選單後 offsetParent 是 null，Ctrl+O、Ctrl+Alt+O、Ctrl+Alt+N（向量還有兩個匯出鍵）按了都沒反應；有這個旗標就算按鈕藏著也會按。`keys.mjs` 會列出各工具哪些快捷鍵的按鈕是藏著的。
   - Ctrl+J 從選取範圍做的新圖層會剛好包住東西（`trimmed()`），以前跟整張畫布一樣大。群組從「群組 1」開始編號。
+- v578 影像描圖重寫（拿客戶一張 900×600 的 JPG LOGO 描成向量）：以前黃三角變咖啡色、每塊外面一圈雜色、圓是多邊形，按「影像描圖」只是展開一段看不到的面板。測試 handoff/tests-v578（`t.mjs` 真的操作；`mk.mjs` 自己畫測試圖；`tr.mjs 圖 '{"colors":3}' 輸出.png x,y,w,h` 原圖和結果並排放大看）。
+  - `rabyTrace.image(像素,w,h,{colors 0自動/1黑白/2-32,threshold,detail,minArea,dropBg})`（shared/trace.js）回傳 `{items:[{c,subs}],colors,bg,photo}`，做法寫在函式前面的註解。JPG 會讓邊緣的深色更深（超出兩色連線），`ext()` 允許超出三成半，不然會多一個「更深的藍」。指定的顏色比實際少時留面積大的，其他換成最像的，不混新顏色。漸層、照片（`photo`）先糊再分群。
+  - `shape()`：接近正圓／橢圓直接給 4 個錨點；轉角用三種窗找（大窗先，細筆畫再用小窗，小窗要求折得更明顯）再用兩邊的交點補尖；`lines()` 把 24 點以上的直線找出來，點上的 `L.t` 讓接著的弧線照直線方向走（`fitNodes` 會讀 `p.L`，第 4 個參數 `tw`＝看遠幾點決定方向）。
+  - 向量：描出來每塊有 `trOf`＝原圖 id，原圖藏起來帶 `tr={設定,mark}`；選到整組時面板最上面是「描圖設定」，`traceAgain()` 重描，`trMove()` 用 mark 三個錨點算群組移動、縮放、旋轉過多少，所以還在原位。複製出去的那份是一般形狀（`trKids()`）。超過 400 塊同色合一。指令 `image.trace`、`image.traceSet`。
+  - 限制：10 點以下的小字會糊（原圖就沒有那個細節）；自己改過錨點或顏色後再拉設定會重描蓋掉。
