@@ -194,6 +194,7 @@ async function parse(buf){
           const sg=str4(u8,p);if(sg!=='8BIM'&&sg!=='8B64')break;
           const key=str4(u8,p+4);let bl=d.getUint32(p+8);let q=p+12;
           if(key==='luni'&&bl>=4){const n=d.getUint32(q);if(n>0&&n<=bl/2)r.name=utf16(d,q+4,n);}
+          else if((key==='artb'||key==='artd')&&bl>30){try{const o=descOf(u8.subarray(q,q+bl)),R=o.artboardRect;if(R){const t=o.artboardBackgroundType,c=o['Clr '];r.ab={x:Math.round(R.Left),y:Math.round(R['Top ']),w:Math.round(R.Rght-R.Left),h:Math.round(R.Btom-R['Top ']),bg:t===3?null:t===2?'#000000':t===4&&c?X.color(c):'#ffffff'};if(!(r.ab.w>0&&r.ab.h>0))r.ab=null;}}catch(e){}}
           else if(key==='lsct'&&bl>=4){r.sect=d.getUint32(q);if(bl>=12&&str4(u8,q+4)==='8BIM')r.sectBlend=str4(u8,q+8);}
           else if(key==='iOpa'&&bl>=1)r.fill=u8[q];
           else if(key==='lfx2'||key==='lmfx'){try{const o=descOf(u8.subarray(q,q+bl),8);if(key==='lmfx'||!r.fx)r.fx=o;}catch(e){r.fxBad=true;}}
@@ -274,7 +275,7 @@ async function parse(buf){
         if(r.header){/* 群組照原本的層次（v460 起小群組也留著） */
           const g=groups.find(x=>x.hdr===r);if(!g)continue;
           const bm=g.blend==='pass'?'source-over':(BM[g.blend]||'source-over');if(g.blend!=='pass'&&!BM[g.blend])blendLost++;
-          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',clip:r.clipping===1,amask:maskCanvas(r,0,0,W,H,true),maskOff:isOff(r)});continue;}
+          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',clip:r.clipping===1,...(r.ab?{ab:r.ab}:{}),amask:maskCanvas(r,0,0,W,H,true),maskOff:isOff(r)});continue;}
         const nm=r.name||('圖層 '+(r.idx+1)),base={name:nm,opacity:r.opacity/255,fill:r.fill==null?1:r.fill/255,lock:r.lock||0,visible:!(r.flags&2),clip:r.clipping===1,sep:r.clbl===0,gid:keyOf(r.group)};
         if(r.adj){
           let a=null;try{a=r.adjKey==='SoCo'?{fill:X.color(descOf(r.adjRaw)['Clr '])}:mode===3?readAdj(r.adjKey,r.adjRaw,r.cged):null;}catch(e){a=null;}
@@ -301,7 +302,7 @@ async function parse(buf){
         if(r.smart){const q=r.sold,f=q&&linked[q.Idnt];if(f&&q.Trnf&&q.Trnf.length===8){const s=q['Sz  ']||{},n=v=>v&&typeof v==='object'?v.value:v;L.smart={name:f.name,bytes:f.bytes,quad:q.Trnf.slice(),w:n(s.Wdth),h:n(s.Hght),ppi:n(q.Rslt)};}else smartN++;}
       }
       /* 沒有成員的群組不要留 */
-      for(let more=true;more;){more=false;const used=new Set(layers.map(l=>l.gid));for(let i=layers.length-1;i>=0;i--)if(layers[i].kind==='group'&&!used.has(layers[i].key)){layers.splice(i,1);more=true;}}
+      for(let more=true;more;){more=false;const used=new Set(layers.map(l=>l.gid));for(let i=layers.length-1;i>=0;i--)if(layers[i].kind==='group'&&!layers[i].ab&&!used.has(layers[i].key)){layers.splice(i,1);more=true;}}
       if(adjN)notes.push(adjN+' 個調整圖層沒有讀進來（'+(mode!==3?'目前只有 RGB 檔能讀調整圖層：':'')+Object.entries(adjLost).map(([k,v])=>k+(v>1?' ×'+v:'')).join('、')+'），顏色會跟 Photoshop 不一樣');
       adjPart.slice(0,4).forEach(x=>notes.push(x));if(adjPart.length>4)notes.push('還有 '+(adjPart.length-4)+' 個調整圖層只讀到一部分設定');
       if(about.length)notes.push('「'+[...new Set(about)].join('、')+'」有讀進來，但算法跟 Photoshop 不同，顏色只是接近');

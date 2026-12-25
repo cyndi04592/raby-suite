@@ -78,5 +78,7 @@ function smart(o){const un=v=>['#Pxl',v],w=['warp',[['warpStyle','enum',['warpSt
   return[['PlLd',pl.pad(4).out()],['SoLd',so.pad(4).out()]];}
 /* 原檔資料：list=[{id,name,type,bytes}] → 一塊一塊的位元組（lnk2 的內容） */
 function links(list){const out=[];for(const f of list){const h=B();h.s('liFD').u32(2).u8(f.id.length).s(f.id).uni(f.name+'\0').s((f.type+'    ').slice(0,4)).s('8BIM').u32(Math.floor(f.bytes.length/4294967296)).u32(f.bytes.length).u8(0);const n=h.len()+f.bytes.length;out.push(B().u32(0).u32(n).out(),h.out(),f.bytes,new Uint8Array((4-n%4)%4));}return out;}
-window.rabyPsd=Object.assign(window.rabyPsd||{},{live:{smart,links,text,effects,patterns,shape,path,guides}});
+/* 畫板（v568，Photoshop CC 2015 起看得懂；更舊的當一般群組，會略過這塊）：b={x,y,w,h,bg}，單位＝輸出像素，bg 空的＝透明 */
+function artb(b){const q=B(),d=(k,v)=>[k,'doub',v];q.u32(16);put(q,'artboard',[['artboardRect','Objc',['classFloatRect',[d('Top ',b.y),d('Left',b.x),d('Btom',b.y+b.h),d('Rght',b.x+b.w)]]],['guideIndeces','VlLs',[]],['artboardPresetName','TEXT',''],['Clr ','Objc',RGB(b.bg||'#ffffff')],['artboardBackgroundType','long',!b.bg?3:/^#f{3,6}$/i.test(b.bg)?1:/^#0{3,6}$/.test(b.bg)?2:4]]);return['artb',q.pad(4).out()];}
+window.rabyPsd=Object.assign(window.rabyPsd||{},{live:{artb,smart,links,text,effects,patterns,shape,path,guides}});
 })();

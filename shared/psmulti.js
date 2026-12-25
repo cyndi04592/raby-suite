@@ -10,17 +10,17 @@ window.psMT=(function(){
   function tops(ids){let ls=(ids?ids.map(i=>byId(+i)):selLayers()).filter(Boolean);const lk=new Set(ls.map(l=>l.lk).filter(Boolean));if(lk.size)ls=ls.concat(S.layers.filter(l=>l.lk&&lk.has(l.lk)&&!ls.includes(l)));
     return S.layers.filter(l=>ls.includes(l)&&!ls.some(g=>g!==l&&g.type==='group'&&isAncestor(g,l)));}
   const stuck=l=>{for(let q=l,n=0;q&&n++<20;q=q.parent&&byId(q.parent))if(q.locked)return true;return !!l.lockPos;};
-  function parts(T){const all=[...new Set(T.flatMap(blockOf))].filter(l=>!stuck(l));return{leaf:all.filter(boxy),masks:all.filter(l=>l.amask)};}
+  function parts(T){const all=[...new Set(T.flatMap(blockOf))].filter(l=>!stuck(l));return{leaf:all.filter(l=>boxy(l)||l.ab),masks:all.filter(l=>l.amask)};}
   function union(ls,f){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const l of ls){const b=f(l);if(!b)continue;x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.h);}return x1<x0?null:{x:x0,y:y0,w:Math.max(1,x1-x0),h:Math.max(1,y1-y0)};}
   const box=ls=>{const v=ls.filter(l=>l.visible&&!hiddenByGroup(l));return union(v.length?v:ls,lBox);};
-  const cbox=ls=>{const b=union(ls.filter(l=>l.visible&&!hiddenByGroup(l)),l=>{const c=contentBox(l);return{x:c.x0,y:c.y0,w:c.x1-c.x0,h:c.y1-c.y0};});return b&&{x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h};};
+  const cbox=ls=>{if(ls.some(l=>l.ab))ls=ls.filter(l=>l.ab);const b=union(ls.filter(l=>l.visible&&!hiddenByGroup(l)),l=>{const c=contentBox(l);return{x:c.x0,y:c.y0,w:c.x1-c.x0,h:c.y1-c.y0};});return b&&{x0:b.x,y0:b.y,x1:b.x+b.w,y1:b.y+b.h};};
   /* 現在是不是「整組」狀態（選了好幾層、群組、或連結的圖層）；是就回傳要動的東西和外框 */
-  function on(){if(busy()||S.sel==null)return null;const T=tops();if(!T.length||T.length===1&&boxy(T[0]))return null;const P=parts(T);if(!P.leaf.length)return null;const b=box(P.leaf);return b?{T,...P,b}:null;}
+  function on(){if(busy()||S.sel==null)return null;const T=tops();if(!T.length||T.length===1&&(boxy(T[0])||T[0].ab))return null;const P=parts(T);if(!P.leaf.length)return null;const b=box(P.leaf);return b?{T,...P,b}:null;}
   const free=ls=>ls.every(l=>l.type!=='text'&&Math.abs(Math.sin(2*(l.rot||0)))<1e-6);
   function scaleText(l,o,k){Object.assign(l,{size:o.size*k,strokeW:(o.strokeW||0)*k,ls:(o.ls||0)*k});if(o.bw>0)l.bw=o.bw*k;if(o.bh>0)l.bh=o.bh*k;if(o.fitW>0){l.fitW=o.fitW*k;if(o.fitSize)l.fitSize=o.fitSize*k;l._fs=l.size;}
     if(o.tp){l.tp={...o.tp};if(o.tp.r)l.tp.r=o.tp.r*k;if(o.tp.pts)l.tp.pts=JSON.parse(JSON.stringify(o.tp.pts),(q,v)=>typeof v==='number'?v*k:v);}measureText(l);}
   function xf(l,o,M){const c=M.transformPoint({x:o.x,y:o.y}),C=Math.cos(o.rot||0),s=Math.sin(o.rot||0),ux=M.a*C+M.c*s,uy=M.b*C+M.d*s,lu=Math.hypot(ux,uy)||1e-6,lv=Math.abs(M.a*M.d-M.b*M.c)/lu,k=Math.sqrt(lu*lv);l.rot=Math.atan2(uy,ux);
-    if(Math.abs(l.rot-(o.rot||0))<1e-9)l.rot=o.rot||0;
+    if(Math.abs(l.rot-(o.rot||0))<1e-9||l.ab)l.rot=o.rot||0;/* 畫板不能斜 */
     if(l.type==='text')scaleText(l,o,k);else{l.w=Math.max(1,o.w*lu);l.h=Math.max(1,o.h*lv);if(l.type==='shape'&&Math.abs(k-1)>1e-9){l.strokeW=(o.strokeW||0)*k;l.radius=Array.isArray(o.radius)?o.radius.map(v=>v*k):(o.radius||0)*k;if(o.lw){l.lw=o.lw*k;if(o.kind==='line')l.h=lineBoxH(l);}}}
     l.x=c.x;l.y=c.y;}
   const snap=P=>({leaf:P.leaf.map(l=>[l,cp(l)]),masks:P.masks.map(l=>[l,l.amask])});
@@ -46,14 +46,14 @@ window.psMT=(function(){
     const main=mine?hit:G.leaf.find(l=>l.visible&&!hiddenByGroup(l))||G.leaf[0];drag={mode:'move',p0:p,main,l0:{x:main.x,y:main.y},moved:false,dup:e.altKey,last:{x:0,y:0}};own(drag,G);return true;}
   function own(d,P){d.ls=P.leaf;d.masks=P.masks;d.others=P.leaf.filter(o=>o!==d.main).map(o=>({o,x:o.x,y:o.y}));}
   function move(d,p,e){const b=d.b,cx=b.x+b.w/2,cy=b.y+b.h/2;let say;
-    if(d.h.rot){let a=Math.atan2(p.y-cy,p.x-cx)-d.a0;if(e.shiftKey)a=Math.round(a/(Math.PI/12))*(Math.PI/12);d.M=about(cx,cy,m=>m.rotate(a*DEG));say='旋轉 '+Math.round(((a*DEG+540)%360-180)*10)/10+'°';}
+    if(d.h.rot&&d.sn.leaf.some(q=>q[0].ab)){$('#sHint').textContent='畫板不能斜放，請進去轉裡面的東西';return;}if(d.h.rot){let a=Math.atan2(p.y-cy,p.x-cx)-d.a0;if(e.shiftKey)a=Math.round(a/(Math.PI/12))*(Math.PI/12);d.M=about(cx,cy,m=>m.rotate(a*DEG));say='旋轉 '+Math.round(((a*DEG+540)%360-180)*10)/10+'°';}
     else{const{hx,hy}=d.h,ax=e.altKey||!hx?cx:b.x+b.w*(1-hx)/2,ay=e.altKey||!hy?cy:b.y+b.h*(1-hy)/2,q=e.altKey?2:1;let sx=hx?Math.max(.01,(p.x-ax)*hx*q/b.w):1,sy=hy?Math.max(.01,(p.y-ay)*hy*q/b.h):1;
       if(!(e.shiftKey&&d.free)){const s=hx&&hy?Math.max(sx,sy):hx?sx:sy;sx=sy=s;}d.M=about(ax,ay,m=>m.scale(sx,sy));say='寬 '+Math.round(sx*1000)/10+'%　高 '+Math.round(sy*1000)/10+'%'+(e.shiftKey&&!d.free?'（有文字或轉過角度的圖層，只能照比例）':'');}
     apply(d.sn,d.M);d.moved=true;$('#sHint').textContent=say;dirty();}
 
   /* ---- 複製（整組、裡面的圖層一起）：放在每一塊的正上方 ---- */
   function dup(ids,off){const T=tops(ids),map=new Map(),out=[],lks=new Map();for(const t of T){const B=blockOf(t),at=Math.max(...B.map(idxOf))+1,N=B.map(l=>{const n=cp(l);n.id=uid++;map.set(l.id,n);return n;});
-      N.forEach((n,i)=>{const pn=map.get(B[i].parent);if(pn)n.parent=pn.id;if(n.lk){if(!lks.has(n.lk))lks.set(n.lk,n.id);n.lk=lks.get(n.lk);}});map.get(t.id).name=t.name+' 複本';if(off)N.forEach(n=>{if(boxy(n)){n.x+=off;n.y+=off;}shiftAmask(n,off,off);});S.layers.splice(at,0,...N);out.push(map.get(t.id));}
+      N.forEach((n,i)=>{const pn=map.get(B[i].parent);if(pn)n.parent=pn.id;if(n.lk){if(!lks.has(n.lk))lks.set(n.lk,n.id);n.lk=lks.get(n.lk);}});map.get(t.id).name=t.name+' 複本';if(off)N.forEach(n=>{if(boxy(n)||n.ab){n.x+=off;n.y+=off;}shiftAmask(n,off,off);});S.layers.splice(at,0,...N);out.push(map.get(t.id));}
     out.of=map;return out;}
   function pickTop(ls){const m=ls[ls.length-1];S.sel=m?m.id:null;S.multi=ls.slice(0,-1).map(l=>l.id);}
   function dupDrag(d){const N=dup(d.ls?tops().map(l=>l.id):[S.sel]),m=N.of;d.dup=false;pickTop(N);if(d.main)d.main=m.get(d.main.id)||d.main;if(d.ls)own(d,parts(tops()));buildLayers();return N;}
