@@ -30,8 +30,8 @@
   const chans=b=>Array.from({length:Math.min(2,b.numberOfChannels)},(_,c)=>b.getChannelData(c).slice()),dB=v=>20*Math.log10(Math.max(1e-7,v));
   const CEIL=Math.pow(10,-1/20);
   /* 把一段混音調到目標響度；限幅會讓它小聲一點點，所以量完再補一次 */
-  async function toLufs(buf,target){const L0=await prAudioExport.lufs(buf);if(L0<=-69)return{buf,lufs:L0,gain:0,out:L0,tp:-99,red:0};let g=Math.min(30,target-L0),R=null,o=null,l=0;
-    for(let k=0;k<6;k++){const C=chans(buf);R=await ask({C,sr:buf.sampleRate,k:Math.pow(10,g/20),ceil:CEIL},C.map(c=>c.buffer));o=new AudioBuffer({length:buf.length,numberOfChannels:R.C.length,sampleRate:buf.sampleRate});R.C.forEach((c,i)=>o.copyToChannel(c,i));if(!R.red){l=target;break;}l=await prAudioExport.lufs(o);if(target-l<.2||R.red>14)break;g+=(target-l)*1.6;/* 加的一部分會被壓掉，所以多加一點 */}
+  async function toLufs(buf,target){const L0=await prAudioExport.lufs(buf);if(L0<=-69)return{buf,lufs:L0,gain:0,out:L0,tp:-99,red:0};let g=Math.min(30,target-L0),R=null,o=null,l=0,lo=null,hi=null;
+    for(let k=0;k<6;k++){const C=chans(buf);R=await ask({C,sr:buf.sampleRate,k:Math.pow(10,g/20),ceil:CEIL},C.map(c=>c.buffer));o=new AudioBuffer({length:buf.length,numberOfChannels:R.C.length,sampleRate:buf.sampleRate});R.C.forEach((c,i)=>o.copyToChannel(c,i));if(!R.red){l=target;break;}l=await prAudioExport.lufs(o);if(Math.abs(target-l)<.2||R.red>14&&l<target)break;if(l<target)lo=[g,l];else hi=[g,l];/* 加的一部分會被壓掉，所以多加一點；過頭了就在兩次中間找 */g=lo&&hi?lo[0]+(hi[0]-lo[0])*(target-lo[1])/(hi[1]-lo[1]):g+(target-l)*(l<target?1.6:1);}
     return{buf:o,lufs:L0,gain:g,out:l,tp:dB(R.tp),red:R.red,limited:target-l>1};}
 
   /* ================= 整片音量 ================= */
