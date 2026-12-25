@@ -1429,3 +1429,7 @@
   - 填色可以是花紋（`{t:'pat',pid,sc,rot,ox,oy,pm}`，`pm`＝歪斜或左右不同比例時的矩陣，花紋存進 `S.doc.patterns`），有反光點 `gl.fx/fy`，spreadMethod 來回／重複展開成色標（最多 900 個）。線條的完整漸層存在 `stroke.gl`＋`stroke.st`，只有跟面板上的 `c/c2/a/t` 還對得上時才用（使用者改了顏色就退回面板的兩色漸層）；`stroke.ml`＝尖角限制、`stroke.doff`＝虛線起點（單位是線粗）、`stroke.top`＝文字的外框畫在填色上面。
   - 巢狀 svg 的 `getCTM()` 只算到最近的 svg，矩陣一律用 `MX` 往上乘。`<use>` 展開最多 20000 個元素，超過要在提示裡講。單一形狀的遮罩變成透明遮罩物件；剪裁範圍自己的位移、`<switch>`、marker 剪裁都有算。
   - 還不一樣：打光類濾鏡、好幾個形狀組成的遮罩、花紋線條、被壓扁的線條（改成一樣粗，有提示）。測試 handoff/tests-v597（a：自做 SVG 逐點比＋滑鼠；bench.mjs 清單檔 結果.json [圖資料夾]：整批比，樣本要自己從 Ubuntu 的 openclipart-svg、librsvg2-tests 套件拿，不可放進 repo；foreignObject 的檔會報 taint，是測試的限制）。
+- v598 PDF（看合約、改報價單的卡手處）：
+  - 選字可以跨頁（`shared/pdfview.js` 選字那一區，做法寫在區塊開頭）：`sel={a,b,parts,text}`，位置是 `{i 第幾頁,li,gi}`；別頁的行用到才讀（`linesOf`，快取 `LC`）。夾在中間的頁首頁尾、頁碼由 `furn()` 判斷不算進去（上下一成內、隔壁頁同高度同樣的字；長得很像的內文靠「跟旁邊內文一樣大又靠在一起」排除）。拖到畫面上下緣會捲，越靠邊越快。Shift 點別頁、Ctrl+A 兩次選整份（300 頁約 2 秒）、螢光筆工具（H）也能一筆畫過好幾頁。有選取時捲動一樣會換可編輯的那頁，選取留著。指令 `text.copy` 多了 to。
+  - 改字變長：`roomOf(m,lines,畫布,base,ext)` 找左右放得下多寬（同一行別段字、表格直線或換底色、頁邊），超過就在小視窗提醒，「縮到放得下」＝`fitPatch()`：先壓窄到 85%，不夠再縮字級；原本的值記在 `th0/size0/tc0`，隨時可以按「不要縮」還原。不會自己偷偷縮。遮底色的框（`cover`）照原本字級 `size0`。指令 `text.edit` 的 fit。段落（pdfPara）、直排不用這個。
+  - 測試 handoff/tests-v598（mk.mjs 做 6 頁合約、a 跨頁選字、b 改報價單；quote.pdf 用 tests-v585 的 mk.py 做）。
