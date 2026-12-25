@@ -793,7 +793,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
 (function(){
   const EXP=['x','y','scale','rot','op','rx','ry','z','ls','tpo'];
   function lex(s){const T=[];let i=0;while(i<s.length){const c=s[i];if(/\s/.test(c)){i++;continue;}
-    if(/[0-9.]/.test(c)){let j=i;while(j<s.length&&/[0-9.eE]/.test(s[j])){if((s[j]==='e'||s[j]==='E')&&/[+-]/.test(s[j+1]))j++;j++;}const v=+s.slice(i,j);if(!isFinite(v))throw new Error('數字看不懂：'+s.slice(i,j));T.push({k:'n',v});i=j;continue;}
+    if(c==='.'&&!/[0-9]/.test(s[i+1]||'')){T.push({k:'op',v:'.'});i++;continue;}if(/[0-9.]/.test(c)){let j=i;while(j<s.length&&/[0-9.eE]/.test(s[j])){if((s[j]==='e'||s[j]==='E')&&/[+-]/.test(s[j+1]))j++;j++;}const v=+s.slice(i,j);if(!isFinite(v))throw new Error('數字看不懂：'+s.slice(i,j));T.push({k:'n',v});i=j;continue;}
     if(/[A-Za-z_\u4e00-\u9fff]/.test(c)){let j=i;while(j<s.length&&/[A-Za-z0-9_\u4e00-\u9fff]/.test(s[j]))j++;T.push({k:'id',v:s.slice(i,j)});i=j;continue;}
     if(c==='"'||c==="'"){const j=s.indexOf(c,i+1);if(j<0)throw new Error('字串少了結尾引號');T.push({k:'s',v:s.slice(i+1,j)});i=j+1;continue;}
     const two=s.slice(i,i+2);if(['<=','>=','==','!=','**','&&','||'].includes(two)){T.push({k:'op',v:two==='**'?'^':two});i+=2;continue;}
@@ -801,7 +801,8 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
   const VARS=['time','t','value','inPoint','outPoint','dur','index','width','height','fps','PI','E'];
   const FN={sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,atan2:Math.atan2,abs:Math.abs,floor:Math.floor,ceil:Math.ceil,round:Math.round,sqrt:Math.sqrt,pow:Math.pow,min:Math.min,max:Math.max,exp:Math.exp,log:Math.log,sign:Math.sign,
     clamp:(v,a,b)=>Math.min(Math.max(v,Math.min(a,b)),Math.max(a,b)),mod:(a,b)=>((a%b)+b)%b,degrees:r=>r*180/Math.PI,radians:d=>d*Math.PI/180};
-  function exParse(src){const T=lex(String(src));let p=0;const peek=()=>T[p],eat=v=>{const t=T[p];if(!t||t.v!==v)throw new Error('這裡應該是「'+v+'」');p++;};
+  const PN={x:'x',y:'y',scale:'scale',rot:'rot',op:'op',rx:'rx',ry:'ry',z:'z',ls:'ls',tpo:'tpo',rotation:'rot',opacity:'op',左右位置:'x',上下位置:'y',大小:'scale',旋轉:'rot',不透明:'op'};
+  function exParse(src){const T=lex(String(src));let p=0;const refs=[];const peek=()=>T[p],eat=v=>{const t=T[p];if(!t||t.v!==v)throw new Error('這裡應該是「'+v+'」');p++;};
     const isOp=v=>T[p]&&T[p].k==='op'&&T[p].v===v;
     function expr(){return tern();}
     function tern(){const c=or();if(isOp('?')){p++;const a=expr();eat(':');const b=expr();return e=>c(e)?a(e):b(e);}return c;}
@@ -815,31 +816,35 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     function prim(){const t=T[p++];if(!t)throw new Error('公式沒寫完');if(t.k==='n'){const v=t.v;return()=>v;}if(t.k==='s'){const v=t.v;return()=>v;}
       if(t.k==='op'&&t.v==='('){const a=expr();eat(')');return a;}
       if(t.k==='id'){if(isOp('(')){p++;const args=[];if(!isOp(')')){args.push(expr());while(isOp(',')){p++;args.push(expr());}}eat(')');const n=t.v;
-          if(FN[n]){const f=FN[n];return e=>f(...args.map(a=>a(e)));}
+          if(n==='layer'){if(!args.length)throw new Error('layer() 裡要寫圖層名字，例：layer("標題").x');eat('.');const q=T[p++],k=q&&Object.hasOwn(PN,q.v)&&PN[q.v];if(!k)throw new Error('layer("名字") 後面要接 '+Object.keys(PN).slice(0,10).join('、'));const g=args[0],d=args[1]||(()=>0);refs.push(g);return e=>e.other(g(e),k,d(e));}
+          if(Object.hasOwn(FN,n)){const f=FN[n];return e=>f(...args.map(a=>a(e)));}
           if(['linear','ease','wiggle','noise','random','loop','loopOut'].includes(n))return e=>e.fn[n==='loopOut'?'loop':n](...args.map(a=>a(e)));
           throw new Error('沒有這個函式：'+n);}
         const n=t.v==='t'?'time':t.v;if(n==='PI')return()=>Math.PI;if(n==='E')return()=>Math.E;if(!VARS.includes(t.v))throw new Error('沒有這個名稱：'+t.v);return e=>e[n];}
       throw new Error('這裡看不懂：'+t.v);}
-    const f=expr();if(p<T.length)throw new Error('多了：'+T[p].v);return f;}
+    const f=expr();if(p<T.length)throw new Error('多了：'+T[p].v);f.refs=refs;return f;}
   window.exParse=exParse;
   // 平滑雜訊（固定亂數）
   const hash=(n)=>{n|=0;n=(n<<13)^n;return 1-((Math.imul(n,(Math.imul(Math.imul(n,n),15731)+789221)|0)+1376312589)&0x7fffffff)/1073741824;};
   const vnoise=(x,seed)=>{const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return hash(i+seed*7919)*(1-u)+hash(i+1+seed*7919)*u;};
   const seedOf=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))|0;return Math.abs(h)%100000;};
   const CACHE=new Map();function comp(src){let c=CACHE.get(src);if(!c){try{c={f:exParse(src)};}catch(e){c={err:e.message};}CACHE.set(src,c);if(CACHE.size>500)CACHE.delete(CACHE.keys().next().value);}return c;}
-  const _val=val;let depth=0;
-  val=function(l,k,t){if(!l.ex||!l.ex[k]||depth>2)return _val(l,k,t);const c=comp(l.ex[k]);const v=_val(l,k,t);if(c.err)return v;
+  const _val=val;let depth=0;const busy=new Set(),find=n=>typeof n==='number'?C.layers[C.layers.length-n]:C.layers.find(q=>q.name===n);
+  val=function(l,k,t){const bk=l.id+'|'+k;/* 自己又繞回自己（甲跟乙、乙跟甲）就用原本的數值 */if(!l.ex||!l.ex[k]||busy.has(bk)||depth>24)return _val(l,k,t);const c=comp(l.ex[k]);const v=_val(l,k,t);if(c.err)return v;
     const seed=seedOf(l.id+'|'+k),kfs=l.kf[k]||[];
     const lin=(sm)=>(...a)=>{let [x,t0,t1,v0,v1]=a.length>=5?a:[a[0],0,1,a[1],a[2]];if(t1===t0)return x<t0?v0:v1;let q=Math.min(1,Math.max(0,(x-t0)/(t1-t0)));if(sm)q=q*q*(3-2*q);return v0+(v1-v0)*q;};
-    const env={time:t,value:v,inPoint:l.in,outPoint:l.out,dur:C.dur,index:C.layers.length-C.layers.indexOf(l),width:C.w,height:C.h,fps:C.fps,
+    const env={other:(n,kk,d)=>{const o=find(n);if(!o)return NaN;return val(o,kk,t-(+d||0));},time:t,value:v,inPoint:l.in,outPoint:l.out,dur:C.dur,index:C.layers.length-C.layers.indexOf(l),width:C.w,height:C.h,fps:C.fps,
       fn:{linear:lin(false),ease:lin(true),
         wiggle:(f,a,sp)=>{const x=t*(+f||1)*(sp||1);return v+(a||0)*(vnoise(x,seed)*.7+vnoise(x*2.1+13,seed+1)*.3);},
         noise:x=>vnoise(+x||0,seed),random:(a,b)=>{const r=(hash(Math.floor(t*C.fps)+seed*131)+1)/2;if(b==null){b=a==null?1:a;a=0;}return a+(b-a)*r;},
         loop:(type)=>{if(kfs.length<2)return v;const t0=kfs[0].t,t1=kfs[kfs.length-1].t,L=t1-t0;if(t<=t1||L<=0)return v;let tt;
           if(type==='pingpong'){const n=Math.floor((t-t0)/L),f=(t-t0)%L;tt=n%2?t1-f:t0+f;}else if(type==='continue'){const a=kfs[kfs.length-2],z=kfs[kfs.length-1],sl=(z.v-a.v)/((z.t-a.t)||1);return z.v+sl*(t-t1);}else tt=t0+((t-t0)%L);
           depth++;try{return _val(l,k,tt);}finally{depth--;}}}};
-    let r;depth++;try{r=c.f(env);}catch(e){r=v;}finally{depth--;}return typeof r==='number'&&isFinite(r)?r:v;};
-  function exErr(src){return comp(src).err||'';}
+    let r;depth++;busy.add(bk);try{r=c.f(env);}catch(e){r=v;}finally{depth--;busy.delete(bk);}return typeof r==='number'&&isFinite(r)?r:v;};
+  function exErr(src){const c=comp(src);if(c.err)return c.err;for(const g of c.f.refs||[]){let n;try{n=g({});}catch(e){continue;}if(!find(n))return'找不到叫「'+n+'」的圖層';}return'';}
+  /* 圖層改名：公式裡的名字一起改（還有別層叫舊名字就不動） */let NM=new Map();const reName=()=>{const now=new Map(C.layers.map(l=>[l.id,l.name]));for(const[id,o]of NM){const n=now.get(id);if(n==null||n===o||[...now.values()].includes(o))continue;for(const l of C.layers)if(l.ex)for(const k in l.ex){const s=l.ex[k].replace(/layer\(\s*("|')(.*?)\1/g,(m,q,x)=>x===o?'layer("'+n.replace(/"/g,'')+'"':m);if(s!==l.ex[k])l.ex={...l.ex,[k]:s};}}NM=now;};
+  const _cm=commit;commit=function(){try{reName();}catch(e){}return _cm.apply(this,arguments);};
+  reg('layer.link','讓一個數值跟著別的圖層（可晚幾秒、可乘倍數）','layer, prop, to（圖層）, toProp（不給＝同一個）, delay 秒, mul 倍數, add 加多少',a=>{const l=cmdLayer(a),o=cmdLayer({layer:a.to}),k=String(a.prop||'x'),kk=String(a.toProp||k);if(o===l&&k===kk)throw new Error('不能跟著自己');if(!Object.hasOwn(PN,kk))throw new Error('toProp 可用：x y scale rot op rx ry z');const s='layer("'+String(o.name).replace(/"/g,'')+'"'+(+a.delay?', '+ +a.delay:'')+').'+kk+(a.mul!=null&&+a.mul!==1?' * '+ +a.mul:'')+(+a.add?' + '+ +a.add:'');return runCmd('layer.expression',{layer:l.id,prop:k,expr:s});});
   reg('layer.expression','用公式讓屬性自己動（表達式）','layer, prop（x y scale rot op rx ry z ls tpo）, expr（公式；空白＝拿掉）。例：wiggle(2,3)、value+time*90、loop("cycle")',a=>{
     const l=cmdLayer(a),k=String(a.prop||'');if(!EXP.includes(k))throw new Error('prop 可用：'+EXP.join('、'));const s=String(a.expr==null?'':a.expr).trim().slice(0,400);
     if(!s){if(l.ex){const e={...l.ex};delete e[k];l.ex=Object.keys(e).length?e:undefined;if(!l.ex)delete l.ex;}return{removed:k};}
@@ -856,9 +861,10 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     const ok=el('button','pri','套用');ok.onclick=()=>{try{const r=runCmd('layer.expression',{layer:l.id,prop:ps.value,expr:inp.value});commit();const k=ps.value;buildProps();}catch(e){msg.textContent=e.message;msg.style.color='#ff6b6b';}};
     inp.addEventListener('keydown',e=>{if(e.key==='Enter'){ok.click();}e.stopPropagation();});
     const rm=el('button','','拿掉');rm.onclick=()=>{runCmd('layer.expression',{layer:l.id,prop:ps.value,expr:''});commit();buildProps();};
-    box.append(row('屬性',ps),inp,msg);const bt=el('div','btns');bt.append(ok,rm);box.append(bt);
+    box.append(row('屬性',ps),inp,msg);const lk=el('button','','跟著別的圖層…');lk.title='例：陰影跟著標題動、第二個字晚 0.2 秒跟上';lk.onclick=async()=>{const L=C.layers.filter(q=>q!==l&&q.type!=='audio').reverse();if(!L.length)return toast('還沒有別的圖層');const v=await(window.rabyChoose)('「'+NAMES[ps.value]+'」要跟著哪一層？',L.map(q=>[String(q.id),q.name]));if(v==null)return;const d=await rabyAsk('晚幾秒跟上？（0＝同時，0.2＝慢一點點）','0');if(d==null)return;try{runCmd('layer.link',{layer:l.id,prop:ps.value,to:+v,delay:+d||0});commit();buildProps();}catch(e){toast(e.message);}};
+    const bt=el('div','btns');bt.append(ok,lk,rm);box.append(bt);
     const list=el('div','');list.style.cssText='font-size:11px;color:var(--mut,#999)';if(l.ex)for(const[k,v]of Object.entries(l.ex)){const d=el('div','',NAMES[k]+'：'+v);if(exErr(v)){d.style.color='#ff6b6b';}list.append(d);}
-    const help=el('div','');help.style.cssText='font-size:11px;color:var(--mut,#999)';help.textContent='可用：time、value、wiggle(次數,幅度)、sin、cos、linear、ease、loop("cycle")、random。位置的單位是畫面 %，旋轉是度。';box.append(list,help);P.append(box);};
+    const help=el('div','');help.style.cssText='font-size:11px;color:var(--mut,#999)';help.textContent='可用：time、value、wiggle(次數,幅度)、sin、cos、linear、ease、loop("cycle")、random、layer("圖層名字",晚幾秒).x。位置的單位是畫面 %，旋轉是度。';box.append(list,help);P.append(box);};
 })();
 /* v167 影片圖層的速度、倒著播、定格、時間重新對應：l.spd（0.1-8）、l.rev、l.tr=[{t（合成秒數）,v（素材秒數）}]（2 點以上，點之間直線、前後停住）。
    v154 的 vt()／syncMedia／mix 透過 window.aeVT／aeSpd／aeMixBuf 掛進來。預覽：一般速度用 playbackRate；倒著播、時間重新對應每格跳到那一格（會比較不順）。
@@ -1398,13 +1404,13 @@ var aePcReset;
   const row=document.createElement('div');row.className='row';row.id='eAlphaRow';row.innerHTML='<label>背景</label><label style="flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="eAlpha" checked> 透明背景（只留圖層，給疊在影片上用）</label>';
   const row2=document.createElement('div');row2.className='row';row2.id='eSeqRow';row2.innerHTML='<label>每秒張數</label><select id="eSeqFps"><option value="24">24</option><option value="25">25</option><option value="30" selected>30</option><option value="60">60</option></select><label style="margin-left:8px">大小</label><select id="eSeqSc"><option value="1">原尺寸</option><option value="0.5">一半</option></select>';
   const bitRow=$('#eBit').closest('.row');bitRow.after(row,row2);
-  const vis=()=>{const v=ef.value,p=v==='pngseq'||v==='png1';row.style.display=p?'':'none';row2.style.display=v==='pngseq'?'':'none';bitRow.style.display=p?'none':'';};ef.addEventListener('change',vis);vis();
+  const vis=()=>{const v=ef.value,m=v==='amov'||v==='awebm',p=v==='pngseq'||v==='png1'||m;row.style.display=p&&!m?'':'none';row2.style.display=v==='pngseq'||m?'':'none';bitRow.style.display=p?'none':'';};ef.addEventListener('change',vis);vis();
   const _se=startExport;startExport=async function(){const v=ef.value;if(v!=='pngseq'&&v!=='png1')return _se.apply(this,arguments);$('#dExp').close();
     try{if(v==='pngseq')await seq({alpha:$('#eAlpha').checked,fps:+$('#eSeqFps').value,scale:+$('#eSeqSc').value});else await still({alpha:$('#eAlpha').checked});}catch(e){toast(e.message==='cancel'?'已取消匯出':e.message);}};
   $('#eOk').onclick=()=>startExport();
   reg('export.pngSequence','匯出 PNG 序列（ZIP，可透明背景）','alpha（預設 true）, fps, from, to（秒，不給＝工作區域或整段）, scale（0.1-1）, name, noDownload',a=>seq(a));
   reg('export.frame','目前這一格（或 at 秒）存成 PNG','at, alpha（預設 true）, scale, name, noDownload',a=>still(a));
-  window.aeAlphaExport={seq,still};
+  window.aeAlphaExport={seq,still,frame:frameCanvas,clean};
 })();
 /* v241 動態草圖（像動畫軟體的「用滑鼠錄位置」）：按「用滑鼠畫路徑」後，在畫面上按住拖曳，從目前時間開始照真實時間（可調錄製速度）記下滑鼠位置，放開就停。
    記下的每格位置用「照時間的道格拉斯-普克」精簡成關鍵影格（誤差＝平滑程度），取代錄製時間範圍內原本的位置關鍵影格，變化方式等速，3 格以上自動開「路徑變平滑曲線」。
@@ -3434,3 +3440,21 @@ reg('layer.clearEffects','拿掉這個圖層的所有效果（動畫、遮罩不
 
 /* v448 面板浮動、拉大小、存工作區（shared/dock.js） */
 if(window.rabyDock)rabyDock.init({tool:'ae',flex:0,col:1,panels:[['props','#props','屬性',{h:560}]],cls:[['body','noPanels']],toast,reg});
+/* v476 帶透明背景的影片（shared/alphavid.js）：MOV（每格 PNG，給剪輯軟體）、WebM（VP9 透明，給網頁和本套剪輯）。
+   範圍＝工作區域或整段；聲音照 __aeMix。視窗共用 v235 的「每秒張數、大小」那列。 */
+(function(){
+  const A=window.aeAlphaExport,ef=$('#eFmt');if(!A||!window.rabyAlpha)return;
+  const b4=ef.querySelector('option[value=pngseq]'),add=(t,v)=>ef.insertBefore(new Option(t,v),b4);add('透明背景影片 MOV（給剪輯軟體，畫質最好）','amov');add('透明背景影片 WebM（檔案小，網頁和本套剪輯能用）','awebm');
+  async function run(o){o=o||{};if(!C.layers.length)throw new Error('畫面上還沒有東西');const kind=o.format==='webm'?'webm':'mov',fps=Math.max(1,Math.min(60,+o.fps||C.fps||30)),scale=Math.max(.1,Math.min(1,+o.scale||1));
+    const a=Math.max(0,o.from!=null?+o.from:(C.wa?C.wa.a:0)),b=Math.min(C.dur,o.to!=null?+o.to:(C.wa?C.wa.b:C.dur));if(!(b>a))throw new Error('範圍不對');const n=Math.max(1,Math.round((b-a)*fps));
+    if(typeof pause==='function')pause();const sel0=C.sel,t0=C.t;let audio=null;if(window.__aeMix&&C.layers.some(l=>l.aud||l.vid)){const m=await window.__aeMix(b);if(m){const f=Math.round(a*m.sampleRate),L=Math.max(1,m.length-f);audio=new AudioBuffer({length:L,numberOfChannels:m.numberOfChannels,sampleRate:m.sampleRate});for(let c=0;c<m.numberOfChannels;c++)audio.copyToChannel(m.getChannelData(c).subarray(f,f+L),c);}}
+    C.sel=null;refresh();const ex={cancel:false,fast:true,seq:true};exporting=ex;$('#expMask').style.display='grid';const bar=$('#expBar').firstElementChild;let blob;const name=A.clean(o.name);
+    try{const p={w:Math.round(C.w*scale/2)*2,h:Math.round(C.h*scale/2)*2,fps,n,audio,onP:k=>bar.style.width=k*100+'%'};
+      p.frame=async i=>{if(ex.cancel)throw new Error('cancel');if(i%8===7)await new Promise(r=>setTimeout(r,0));const t=a+i/fps;if(window.__aePrep)await window.__aePrep(t);const c=A.frame(t,true,1);if(c.width===p.w&&c.height===p.h)return c;const q=run.c||(run.c=document.createElement('canvas'));q.width=p.w;q.height=p.h;const x=q.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,p.w,p.h);return q;};
+      blob=await rabyAlpha[kind](p);}
+    finally{exporting=null;$('#expMask').style.display='none';C.t=t0;C.sel=sel0;draw();refresh();}
+    const fn=name+'-透明.'+kind;window.__aeLast={blob,name:fn};if(!o.noDownload)download(blob,name+'-透明-'+stamp()+'.'+kind);toast('已匯出透明背景的影片（'+(blob.size/1048576).toFixed(1)+' MB）。放到剪輯軟體上面那條軌道，就會疊在影片上');return{format:kind,frames:n,fps,seconds:+(n/fps).toFixed(3),bytes:blob.size,audio:!!audio};}
+  const _se=startExport;startExport=async function(){const v=ef.value;if(v!=='amov'&&v!=='awebm')return _se.apply(this,arguments);$('#dExp').close();try{await run({format:v.slice(1),fps:+$('#eSeqFps').value,scale:+$('#eSeqSc').value});}catch(e){toast(e.message==='cancel'?'已取消匯出':e.message);}};
+  reg('export.alphaVideo','匯出透明背景的影片','format（mov／webm）, fps, from, to, scale, name, noDownload',a=>run(a));
+  window.aeAlphaVideo=run;
+})();

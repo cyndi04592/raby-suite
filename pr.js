@@ -31,7 +31,7 @@ const SIZES=[['直式 9:16（1080×1920）',1080,1920],['橫式 16:9（1920×108
 const FONTS=[['黑體','"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif'],['明體','"Noto Serif TC","PMingLiU","Songti TC",serif'],['標楷體','"DFKai-SB","BiauKai","Kaiti TC",serif'],['Arial Black','"Arial Black",sans-serif'],['Impact','Impact,sans-serif']];
 const P={w:1080,h:1920,fps:30,media:[],clips:[],t:0,playing:false,pps:60,sel:null,sizeTouched:false};
 let uid=1,hist=[],hi=-1,exporting=null,lastNow=0;
-const cv=$('#cv'),ctx=cv.getContext('2d'),elMap=new Map();
+/* v476：不是 const：畫巢狀時會暫時換成離屏畫布（nestDraw） */let cv=$('#cv'),ctx=cv.getContext('2d');const elMap=new Map();
 let actx=null,master=null;
 let masterAn=null;const BUS=new Map();
 try{actx=new (window.AudioContext||window.webkitAudioContext)();master=actx.createGain();masterAn=actx.createAnalyser();masterAn.fftSize=512;master.connect(masterAn);masterAn.connect(actx.destination);}catch(e){}
@@ -71,17 +71,17 @@ function probe(file,kind,url){return new Promise(res=>{
     const go=()=>{clearTimeout(tm);v.onseeked=()=>{v.onseeked=null;clearTimeout(tm);tm=setTimeout(grab,k?160:60);};tm=setTimeout(grab,1500);v.currentTime=at[k];};go();};
   v.onloadedmetadata=()=>{if(isFinite(v.duration)&&v.duration>0)return ready();v.ontimeupdate=()=>{if(isFinite(v.duration)){v.ontimeupdate=null;v.currentTime=0;ready();}};v.currentTime=1e7;};
   v.onerror=()=>fin(null);setTimeout(()=>fin(null),15000);v.src=url;});}
-async function importMedia(files){let added=0,bigN=0;const skip=[];
+async function importMedia(files){let added=0,bigN=0;const skip=[],bad=[];
   for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase(),kind=f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':f.type.startsWith('image/')?'image':
       /^(mp4|mov|m4v|webm|mkv|avi)$/.test(ext)?'video':/^(mp3|wav|m4a|aac|ogg|flac|opus)$/.test(ext)?'audio':/^(jpe?g|png|webp|gif|bmp|avif)$/.test(ext)?'image':null;if(!kind){skip.push(f.name);continue;}
-    const url=URL.createObjectURL(f),info=await probe(f,kind,url);if(!info||!info.dur){toast('這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
+    const url=URL.createObjectURL(f),info=await probe(f,kind,url);if(!info||!info.dur||(kind==='video'&&!info.w)){bad.push(info&&info.dur?'「'+f.name+'」的畫面這個瀏覽器解不開，沒有放進來。透明影片請用 WebM，其他的先轉成 MP4（H.264）':'這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
     const miss=P.media.find(m=>m.missing&&m.name===f.name);
     if(miss){Object.assign(miss,info,{url,missing:false,kind,file:f});delete miss.proxy;delete miss.proxyState;delete miss.px;delete miss.parts;delete miss.pxOld;added++;if(kind!=='image')peaksOf(f,miss);if(proxyOn&&needProxy(miss))queueProxy(miss);continue;}
     const m={id:uid++,name:f.name,kind,url,file:f,...info};P.media.push(m);added++;if(kind!=='image')peaksOf(f,m);if(proxyOn&&needProxy(m)){queueProxy(m);bigN=(bigN||0)+1;}
     if(!P.clips.length&&!P.sizeTouched&&curWs!=='vertical'&&kind==='video'&&P.media.filter(x=>x.kind==='video').length===1){const w0=P.w,h0=P.h;if(m.w>m.h)setSize(1920,1080,true);else if(m.w===m.h)setSize(1080,1080,true);else setSize(1080,1920,true);if(P.w!==w0||P.h!==h0){buildProps();setTimeout(()=>{if(!P.sizeTouched&&!(P.w===1080&&P.h===1920))toast('畫面比例照第一支影片改成「'+($('#sSize').selectedOptions[0]||{text:P.w+'×'+P.h}).text+'」，要做直式短影音請到「序列 → 畫面大小」改回 9:16');},4200);}}}
   if(bigN)setTimeout(()=>toast('大影片可以直接開始剪，正在背景把它變順。輸出一定是原檔畫質'),2600);
-  if(skip.length)toast('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));
-  if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}}
+  if(added){buildBin();buildTL();if(!P.clips.length&&!P.noWelcome){P.noWelcome=true;showWelcome();toast('已加入 '+added+' 個素材。按上面的「一鍵成片」自動排好，或把左邊的素材拖到下面的時間軸');}}
+  /* v476：放在最後，才不會被「已加入 N 個素材」蓋掉 */if(skip.length)bad.push('這些不是影片、聲音或圖片，沒有加入：'+skip.slice(0,3).join('、')+(skip.length>3?' 等 '+skip.length+' 個':''));if(bad.length)toast(bad.slice(0,2).join('；')+(bad.length>2?' 等 '+bad.length+' 個':''));}
 let peakN=0;/* 正在讀大檔聲音的數目：先把波形做完再做預覽小檔，兩個一起搶會都很慢 */
 async function peaksOf(f,m){if(!actx)return;if(f.size>rabyAud.BIG||m.dur>1500){/* v440：大檔只讀聲音那幾塊，一段一段算 */try{peakN++;const r=await rabyAud.peaks(f).finally(()=>peakN--);m.peaks=r.pk;m.rms=r.rm;buildTL();return;}catch(e){if(f.size>150e6||m.dur>1500)return;}}try{const buf=await actx.decodeAudioData(await f.arrayBuffer()),ch=buf.getChannelData(0),step=Math.max(1,Math.floor(buf.sampleRate/40)),n=Math.floor(ch.length/step),pk=new Float32Array(n);
     const rm=new Float32Array(n);for(let i=0;i<n;i++){let mx=0,sq=0,c=0;for(let j=i*step,e=j+step;j<e;j+=6){const v=Math.abs(ch[j]);if(v>mx)mx=v;sq+=v*v;c++;}pk[i]=mx;rm[i]=Math.sqrt(sq/(c||1));}m.peaks=pk;m.rms=rm;buildTL();}catch(e){}}
@@ -227,7 +227,7 @@ function glitchPost(x,amt,k){if(amt<=.02)return;const cv0=x.canvas,w=cv0.width,h
   x.globalCompositeOperation='screen';x.globalAlpha=.5*amt;x.fillStyle=rnd(f)>.5?'#ff0050':'#00e0ff';x.fillRect(0,rnd(f+.5)*h,w,h*.015);x.restore();}
 const TRN=Object.keys(TRX).map(id=>[id,TRX[id].n]);
 function applySpec(x,sp,W,H){if(!sp)return;x.translate(sp.dx||0,sp.dy||0);if(sp.sc!=null||sp.rot||sp.sx!=null||sp.sy!=null){x.translate(W/2,H/2);if(sp.rot)x.rotate(sp.rot);const q=sp.sc==null?1:sp.sc;x.scale(q*(sp.sx==null?1:sp.sx),q*(sp.sy==null?1:sp.sy));x.translate(-W/2,-H/2);}x.beginPath();if(sp.clip)sp.clip(x,W,H);else x.rect(0,0,W,H);x.clip();}
-function adjPrev(c){if(!c||c.kind==='text'||trackKind(c.track)!=='v')return null;const m=mediaOf(c);if(!m||m.kind==='audio')return null;return P.clips.find(k=>k!==c&&k.track===c.track&&k.kind!=='text'&&Math.abs(k.start+k.dur-c.start)<.06&&mediaOf(k)&&mediaOf(k).kind!=='audio')||null;}
+function adjPrev(c){if(!c||c.kind==='text'||trackKind(c.track)!=='v')return null;const m=mediaOf(c);if(!m||m.kind==='audio')return null;return P.clips.find(k=>k!==c&&k.track===c.track&&(k.nest||0)===(c.nest||0)&&k.kind!=='text'&&Math.abs(k.start+k.dur-c.start)<.06&&mediaOf(k)&&mediaOf(k).kind!=='audio')||null;}
 const trD=c=>Math.min(c.tr.d,c.dur*.9);
 function trK(c){if(!c||!c.tr||!(c.tr.d>0))return null;if(P.t<c.start||P.t>=c.start+trD(c))return null;if(!adjPrev(c))return null;return ease(clamp((P.t-c.start)/trD(c),0,1));}
 function ghostPairs(){const o=[];for(const c of P.clips)if(c.tr&&trK(c)!=null)o.push([adjPrev(c),c]);return o;}
@@ -414,7 +414,7 @@ function draw(){if(P.playing&&!exporting&&!fullDraw.on&&window.pvc&&pvc.paint())
   /* v437：很多層一起播時，以前只要有一層還沒跟上，整個預覽就停住；現在播放中只等 0.12 秒，跟不上的那層先用它的上一張 */
   const late=!exporting&&draw.ok?act.filter(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||Math.abs(r.el.currentTime-(c.rev?c.in+(c.start+c.dur-P.t)*c.speed:c.in+(P.t-c.start)*c.speed))>.45;}):[];
   if(late.length){const now=performance.now();if(!draw.fz)draw.fz=now;const up=vTracksUp().map(t=>t.id),low=act.filter(c=>c.kind!=='text'&&up.includes(c.track)).sort((a,b)=>up.indexOf(a.track)-up.indexOf(b.track))[0];
-    if(!P.playing||now-draw.fz<120||late.some(c=>{const e=(elMap.get(c.id)||{}).el;return c===low&&!(e&&(e._snap||e.readyState>=2&&!e.seeking));}))return;}else draw.fz=0;
+    if(!P.playing||now-draw.fz<120||late.some(c=>{const e=(elMap.get(c.id)||{}).el;return c===low&&!(e&&(e._snap||e.readyState>=2&&!e.seeking));})){lastDrawKey='';/* v476：這次沒畫成，下一格要再試，不然停著時會一直留著舊畫面 */return;}}else draw.fz=0;
   const t0=P.playing&&!exporting?performance.now():0;
   draw.ok=true;RK=renderK();const cw=Math.max(2,Math.round(P.w*RK)),ch=Math.max(2,Math.round(P.h*RK));if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch;}
   ctx.setTransform(RK,0,0,RK,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,P.w,P.h);
@@ -949,9 +949,11 @@ reg('bin.view','素材庫顯示方式','mode（grid＝大縮圖、list＝清單�
   nestDraw=(n,sp)=>{const ms=members(n);if(!ms.length)return;const cw=Math.max(2,Math.round(P.w*RK)),ch=Math.max(2,Math.round(P.h*RK));if(N.width!==cw||N.height!==ch){N.width=cw;N.height=ch;}
     const x=N.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,cw,ch);x.setTransform(RK,0,0,RK,0,0);
     const s0=Math.min(...ms.map(m=>m.start)),t=P.t-(n.start-(n._s!=null&&Math.abs(n.dur-(n._d||n.dur))<1e-6?s0+(n.trimL||0):n.start));/* 拖曳中還沒存檔時，裡面跟著位移 */
-    for(const tr of vTracksUp().filter(q=>!q.hide).map(q=>q.id))for(const m of ms){if(m.track!==tr||m.kind==='text'||t<m.start||t>=m.start+m.dur)continue;const md=mediaOf(m);if(!md||md.missing)continue;let src,sw,sh;
-      if(md.kind==='image'){src=pvImg(md,m);sw=md.w;sh=md.h;}else{const r=elMap.get(m.id);if(!r||r.el.readyState<2)continue;src=r.el;sw=r.el.videoWidth;sh=r.el.videoHeight;}if(sw&&sh)renderClip(x,P.w,P.h,m,src,sw,sh,t);}
-    for(const m of ms)if(m.kind==='text'&&t>=m.start&&t<m.start+m.dur)drawText(m,x,t);
+    /* v476：暫時把主畫布換成離屏畫布，走跟主畫面一樣的 drawPair／drawVisual，所以裡面的轉場、調整圖層、圖卡、圖形都會畫 */
+    const cv0=cv,ctx0=ctx,t0=P.t;cv=N;ctx=x;P.t=t;try{const gl=ghostPairs().filter(g=>g[1].nest===n.id),gA=new Set(gl.map(g=>g[0].id));
+      for(const tr of vTracksUp().filter(q=>!q.hide).map(q=>q.id))for(const m of ms){if(m.track!==tr||m.kind==='text'||t<m.start||t>=m.start+m.dur)continue;const g=gl.find(q=>q[1]===m);if(g)drawPair(g[0],m);else if(!gA.has(m.id))drawVisual(m);}
+      for(const m of ms)if(m.kind==='text'&&t>=m.start&&t<m.start+m.dur)drawText(m,x,t);
+    }finally{cv=cv0;ctx=ctx0;P.t=t0;}
     renderClip(ctx,P.w,P.h,n,N,cw,ch,P.t,sp);};
   function fix(){let dead=false;{const ids=new Set(P.clips.filter(c=>c.kind==='nest').map(c=>c.id)),n0=P.clips.length;P.clips=P.clips.filter(c=>!c.nest||ids.has(c.nest));if(P.clips.length!==n0&&P.sel&&!P.clips.some(c=>c.id===P.sel))P.sel=null;}for(const n of P.clips.filter(c=>c.kind==='nest')){const ms=members(n);if(!ms.length){n._dead=dead=true;continue;}let s0=Math.min(...ms.map(m=>m.start));
       let tl=n.trimL||0,tr=n.trimR||0;const e00=Math.max(...ms.map(m=>m.start+m.dur));
@@ -1531,7 +1533,7 @@ const ADJ_NAME='調整圖層.png';
 const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name===ADJ_NAME;
 (function(){
   let snap=null;
-  const _dv=drawVisual;drawVisual=function(c,sp){if(!isAdjClip(c))return _dv.apply(this,arguments);if(c.nest)return;
+  const _dv=drawVisual;drawVisual=function(c,sp){if(!isAdjClip(c))return _dv.apply(this,arguments);
     const W=cv.width,H=cv.height;if(!snap)snap=document.createElement('canvas');if(snap.width!==W||snap.height!==H){snap.width=W;snap.height=H;}
     const s=snap.getContext('2d');s.clearRect(0,0,W,H);s.drawImage(cv,0,0);
     const keep={fit:c.fit};c.fit='cover';try{renderClip(ctx,P.w,P.h,c,snap,W,H,P.t,sp);}finally{c.fit=keep.fit;}};
@@ -1800,6 +1802,38 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
         const np=patch(g,w,h,px,py,r);for(let i=0;i<T.length;i++)T[i]=T[i]*.8+np[i]*.2;/* 樣板慢慢更新，也拉回一點最原本的樣子，不容易越跟越偏 */for(let i=0;i<T.length;i++)T[i]=T[i]*.95+T0[i]*.05;
         out.push({t,u:px/w,v:py/h,ok:true});done++;if(o.onProgress)o.onProgress(Math.min(1,done/total));}}
     v.removeAttribute('src');v.load();out.sort((a,b)=>a.t-b.t);return{pts:out,lost};}
+  /* v476：連大小、旋轉一起追（s 倍數、a 弧度）。中心附近挑最多 12 個有花紋的小方塊，每一格用上一格的位置大小角度去預測，
+     樣板直接從「參考格」照預測的大小角度取樣（所以轉了也對得上），各自找到新位置後用最小平方配一組「移動＋大小＋旋轉」，跟大家不一樣的點（背景、被擋住的）丟掉。
+     越來越不像時把現在這格當新的參考格。剩不到 3 個點＝跟丟。 */
+  async function trackArea(B,o){const m=mediaOf(B);if(!m||m.kind!=='video')throw new Error('下面要是一段影片');const v=await openVid(m);
+    const w=GW,h=Math.max(16,Math.round(GW*v.videoHeight/v.videoWidth)),k=document.createElement('canvas');k.width=w;k.height=h;const x=k.getContext('2d',{willReadFrequently:true}),dt=1/30,sp=B.speed||1,md=(m.dur||1e9)-.001,PR=6,NP=2*PR+1;
+    const grab=async t=>{await seek(v,Math.min(md,clamp(B.in+(t-B.start)*sp,0,md)+dt*sp/2));x.drawImage(v,0,0,w,h);return gray(x,w,h);};
+    const bil=(g,X,Y)=>{X=clamp(X,0,w-1.001);Y=clamp(Y,0,h-1.001);const i=X|0,j=Y|0,f=X-i,e=Y-j,p=j*w+i;return(g[p]*(1-f)+g[p+1]*f)*(1-e)+(g[p+w]*(1-f)+g[p+w+1]*f)*e;};
+    const R0=Math.max(14,o.size*w/2);
+    const pick=(g,cx,cy,R)=>{const C=[];const st=Math.max(3,R/6);for(let dy=-R;dy<=R;dy+=st)for(let dx=-R;dx<=R;dx+=st){const X=Math.round(cx+dx),Y=Math.round(cy+dy);if(X<PR+2||Y<PR+2||X>w-PR-3||Y>h-PR-3)continue;let a=0,b=0,c=0;for(let j=-PR;j<=PR;j++)for(let i=-PR;i<=PR;i++){const p=(Y+j)*w+X+i,gx=(g[p+1]-g[p-1])/2,gy=(g[p+w]-g[p-w])/2;a+=gx*gx;b+=gx*gy;c+=gy*gy;}
+        C.push([(a+c)/2-Math.sqrt((a-c)*(a-c)/4+b*b),X,Y]);}C.sort((p,q)=>q[0]-p[0]);const out=[],mx=C.length?C[0][0]:0;for(const c of C){if(c[0]<Math.max(NP*NP*6,mx*.04))break;if(out.every(q=>Math.hypot(q[0]-c[1],q[1]-c[2])>=PR*1.4))out.push([c[1],c[2]]);if(out.length>=12)break;}return out;};
+    const g0=await grab(o.t0),c0=[o.u*w,o.v*h],q0=pick(g0,c0[0],c0[1],R0);if(q0.length<3){v.removeAttribute('src');v.load();throw new Error('選的地方花紋太少，量不出大小和旋轉。把要跟的東西放到比較有圖案的位置，或取消「也跟著變大變小、轉動」');}
+    const out=[{t:o.t0,u:o.u,v:o.v,s:1,a:0}];let lost=null,done=0;const total=Math.max(1,Math.round((o.tb-o.ta)/dt));
+    /* M＝[p,q,tx,ty]：x'=p·x−q·y+tx、y'=q·x+p·y+ty（座標相對參考格的中心） */
+    const fit=L=>{let n=L.length,mx=0,my=0,mX=0,mY=0;for(const l of L){mx+=l[0];my+=l[1];mX+=l[2];mY+=l[3];}mx/=n;my/=n;mX/=n;mY/=n;let A=0,Bq=0,D=0;for(const l of L){const a=l[0]-mx,b=l[1]-my,c=l[2]-mX,d=l[3]-mY;A+=a*c+b*d;Bq+=a*d-b*c;D+=a*a+b*b;}if(D<1e-6)return null;const p=A/D,q=Bq/D;return[p,q,mX-p*mx+q*my,mY-q*mx-p*my];};
+    const ap=(M,X,Y)=>[M[0]*X-M[1]*Y+M[2],M[1]*X+M[0]*Y+M[3]];
+    for(const dir of[1,-1]){let G=g0,rc=c0.slice(),Q=q0.map(q=>[q[0]-c0[0],q[1]-c0[1]]),bs=1,ba=0,M=[1,0,c0[0],c0[1]],V=[0,0],e0=null,bad=0;
+      for(let t=o.t0+dir*dt;dir>0?t<=o.tb+1e-6:t>=o.ta-1e-6;t+=dir*dt){const g=await grab(t);let P1=[M[0],M[1],M[2]+V[0],M[3]+V[1]],res=null;
+        for(const Rg of[12,5]){const L=[];for(const q of Q){const c=ap(P1,q[0],q[1]);if(c[0]<PR+1||c[1]<PR+1||c[0]>w-PR-2||c[1]>h-PR-2)continue;const d=P1[0]*P1[0]+P1[1]*P1[1],T=new Float32Array(NP*NP),cx=Math.round(c[0]),cy=Math.round(c[1]);
+              for(let j=-PR;j<=PR;j++)for(let i=-PR;i<=PR;i++){const X=cx+i-c[0],Y=cy+j-c[1];T[(j+PR)*NP+i+PR]=bil(G,rc[0]+q[0]+(P1[0]*X+P1[1]*Y)/d,rc[1]+q[1]+(-P1[1]*X+P1[0]*Y)/d);}
+              const s=search(T,PR,g,w,h,cx,cy,Rg,1);if(s)L.push([q[0],q[1],s[0]+c[0]-cx,s[1]+c[1]-cy,s[2]]);}
+            /* 先用「大家移動多少」的中位數找出一致的點，再配、再丟 */
+            let S=L;if(L.length>=3){const mv=L.map(l=>{const c=ap(P1,l[0],l[1]);return[l[2]-c[0],l[3]-c[1]];}),md1=i=>mv.map(q=>q[i]).sort((a,b)=>a-b)[mv.length>>1],mx=md1(0),my=md1(1);S=L.filter((l,i)=>Math.hypot(mv[i][0]-mx,mv[i][1]-my)<(Rg>5?4:3));}
+            let F=null;for(let it=0;it<3&&S.length>=3;it++){F=fit(S);if(!F)break;const r=S.map(l=>{const c=ap(F,l[0],l[1]);return Math.hypot(c[0]-l[2],c[1]-l[3]);}),me=r.slice().sort((a,b)=>a-b)[r.length>>1],lim=Math.max(.8,me*2.5),K=S.filter((l,i)=>r[i]<=lim);if(K.length===S.length)break;S=K;}
+            if(!F||S.length<3){res=null;break;}res={F,S};P1=F;}
+        const err=res?res.S.reduce((a,l)=>a+l[4],0)/res.S.length:1e9;if(e0==null&&res)e0=Math.max(2,err);
+        const k1=res?Math.hypot(res.F[0],res.F[1])/Math.hypot(M[0],M[1]):0;
+        if(!res||err>Math.max(34,e0*6)||k1<.8||k1>1.25||res.S.length<Math.max(3,Q.length*.34)){if(++bad>2){lost=lost==null?t:lost;break;}M=[M[0],M[1],M[2]+V[0],M[3]+V[1]];continue;}bad=0;
+        V=[(res.F[2]-M[2])*.7+V[0]*.3,(res.F[3]-M[3])*.7+V[1]*.3];M=res.F;const s=bs*Math.hypot(M[0],M[1]),a=ba+Math.atan2(M[1],M[0]);
+        if(M[2]<0||M[3]<0||M[2]>w||M[3]>h){lost=lost==null?t:lost;break;}
+        out.push({t,u:M[2]/w,v:M[3]/h,s,a});done++;if(o.onProgress)o.onProgress(Math.min(1,done/total));
+        const zs=Math.hypot(M[0],M[1]);if(err>Math.max(9,e0*2.2)||res.S.length<Q.length*.6||zs>1.6||zs<.62){const nq=pick(g,M[2],M[3],R0*s);if(nq.length>=4){G=g;rc=[M[2],M[3]];Q=nq.map(q=>[q[0]-rc[0],q[1]-rc[1]]);bs=s;ba=a;M=[1,0,rc[0],rc[1]];e0=null;}}}}
+    v.removeAttribute('src');v.load();out.sort((a,b)=>a.t-b.t);/* 大小、角度前後三格平均，去掉小抖動 */const sm=out.map((p,i)=>{const L=out.slice(Math.max(0,i-1),i+2);return[L.reduce((a,q)=>a+q.s,0)/L.length,L.reduce((a,q)=>a+q.a,0)/L.length];});out.forEach((p,i)=>{p.s=sm[i][0];p.a=sm[i][1];});return{pts:out,lost};}
   /* 影片片段 B 的素材座標 ↔ 畫面像素（用片段固定的位置、縮放、旋轉、翻轉） */
   function mapOf(B){const m=mediaOf(B),sw=m.w||1920,sh=m.h||1080,W=P.w,H=P.h,base=B.fit==='cover'?Math.max(W/sw,H/sh):Math.min(W/sw,H/sh),s=base*(B.scale||1),r=(B.rot||0)*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r),fl=B.flipH?-1:1,cx=W/2+(B.x||0)*W/100,cy=H/2+(B.y||0)*H/100;
     return{toScr:(u,v)=>{const lx=(u-.5)*sw*s*fl,ly=(v-.5)*sh*s;return[cx+lx*cs-ly*sn,cy+lx*sn+ly*cs];},
@@ -1813,23 +1847,23 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const mp=mapOf(B),W=P.w,H=P.h;const [cx,cy]=o.x!=null&&o.y!=null?[+o.x/100*W,+o.y/100*H]:centerOf(O);const [u,v]=mp.toSrc(cx,cy);
     if(u<0||v<0||u>1||v>1)throw new Error('要跟的位置不在下面那段影片的畫面裡');
     const ta=Math.max(O.start,B.start),tb=Math.min(O.start+O.dur,B.start+B.dur)-1/60;
-    const r=await trackPoint(B,{u,v,t0,ta,tb,size:o.size?clamp(+o.size/100,.02,.3):.06,onProgress:o.onProgress});
+    const full=!!(o.full||o.scale||o.rotate),r=await(full?trackArea:trackPoint)(B,{u,v,t0,ta,tb,size:o.size?clamp(+o.size/100,.02,.6):full?.16:.06,onProgress:o.onProgress});
     const base=r.pts.find(p=>Math.abs(p.t-t0)<1e-6)||r.pts[0],[bx,by]=mp.toScr(base.u,base.v);
     const props=O.kind==='text'?['x','y','size']:['x','y','scale','rot','op'],keys=[];let last=-1;
-    r.pts.forEach((p,i)=>{if(i!==r.pts.length-1&&p.t-last<.099)return;last=p.t;const [X,Y]=mp.toScr(p.u,p.v),k={t:+(p.t-O.start).toFixed(3)};
-      props.forEach(q=>k[q]=q==='x'?+((O.x||0)+(X-bx)/W*100).toFixed(2):q==='y'?+((O.y||0)+(Y-by)/H*100).toFixed(2):q==='op'?(O.op??1):q==='scale'?(O.scale||1):(O[q]||0));keys.push(k);});
+    r.pts.forEach((p,i)=>{if(i!==r.pts.length-1&&p.t-last<.099)return;last=p.t;const [X,Y]=mp.toScr(p.u,p.v),k={t:+(p.t-O.start).toFixed(3)};const s1=full?p.s/(base.s||1):1,a1=full?(p.a-base.a)*(B.flipH?-1:1):0;let ox=0,oy=0;if(full){const c0=centerOf(O),vx=c0[0]-bx,vy=c0[1]-by;ox=s1*(vx*Math.cos(a1)-vy*Math.sin(a1))-vx;oy=s1*(vx*Math.sin(a1)+vy*Math.cos(a1))-vy;}
+      props.forEach(q=>k[q]=q==='x'?+((O.x||0)+(X-bx+ox)/W*100).toFixed(2):q==='y'?+((O.y||0)+(Y-by+oy)/H*100).toFixed(2):q==='op'?(O.op??1):q==='scale'?+((O.scale||1)*s1).toFixed(4):q==='rot'?+((O.rot||0)+a1*180/Math.PI).toFixed(2):q==='size'?+(O.size*s1).toFixed(1):(O[q]||0));keys.push(k);});
     if(keys.length<2)throw new Error('追蹤的時間太短');O.kf=keys;O.kfE='linear';O.track_=B.id;
     return{keys:keys.length,from:+r.pts[0].t.toFixed(2),to:+r.pts[r.pts.length-1].t.toFixed(2),lost:r.lost!=null?+r.lost.toFixed(2):null,target:B.id};}
   window.prMotionTrack=motionTrack;window.__trackPoint=trackPoint;window.prTrackTools={mapOf,videoUnder};
-  reg('clip.track','動態追蹤：讓選取的貼圖／文字／圖片跟著下面影片裡的某個東西移動（會加位置關鍵影格）','clip（不給＝選取的）, target（要看的影片片段 id，不給＝正下方的影片）, at（從哪個時間的位置開始，不給＝播放頭）, x, y（要跟的地方，畫面寬高 %，不給＝片段現在的中心）, size（找的方塊大小，畫面寬 %，預設 6）',
+  reg('clip.track','動態追蹤：讓選取的貼圖／文字／圖片跟著下面影片裡的某個東西移動（會加位置關鍵影格）','clip（不給＝選取的）, target（要看的影片片段 id，不給＝正下方的影片）, at（從哪個時間的位置開始，不給＝播放頭）, x, y（要跟的地方，畫面寬高 %，不給＝片段現在的中心）, size（找的方塊大小，畫面寬 %，預設 6；full 時 16）, full（true＝大小和旋轉也一起跟）',
     async a=>{const O=a&&a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();const r=await motionTrack(O,a||{});buildProps&&buildProps();return r;});
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const c=sel();if(!c||c.kind==='nest'||isAdjClip(c))return;if(!videoUnder(c,clamp(P.t,c.start,c.start+c.dur-.001))&&!videoUnder(c,c.start))return;
     const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面'||s.dataset.sec==='文字')||$('#props');const b=el('button','','跟著影片裡的東西動（追蹤）');b.id='bTrack';
     b.title='先把這個片段放在影片裡要跟的東西上面（播放頭停在那一格），再按這裡：會一格一格找那個東西在哪，自動加位置關鍵影格（不是 AI）';
-    b.onclick=async()=>{b.disabled=true;const t=b.textContent;try{const r=await motionTrack(c,{onProgress:p=>{b.textContent='追蹤中 '+Math.round(p*100)+'%';}});commit();buildProps();
+    b.onclick=async()=>{b.disabled=true;const t=b.textContent;try{const r=await motionTrack(c,{full:!!localStorage.getItem('raby_pr_trkfull'),onProgress:p=>{b.textContent='追蹤中 '+Math.round(p*100)+'%';}});commit();buildProps();
         toast('已追蹤 '+r.from+'～'+r.to+' 秒，加了 '+r.keys+' 個位置關鍵影格'+(r.lost!=null?'；在 '+r.lost+' 秒跟丟了（被擋住或變化太大），之後停在最後的位置，可以手動修':''));}
       catch(e){toast(e.message);}finally{b.disabled=false;b.textContent=t;}};
-    const body=sec.querySelector('.pbody')||sec;body.append(b);}catch(e){}};
+    const body=sec.querySelector('.pbody')||sec,ck=el('input'),lb=el('label','');ck.type='checkbox';ck.id='trkFull';ck.checked=!!localStorage.getItem('raby_pr_trkfull');ck.onchange=()=>{localStorage.setItem('raby_pr_trkfull',ck.checked?'1':'');};lb.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0';lb.append(ck,c.kind==='text'?'也跟著變大變小（文字不會跟著轉）':'也跟著變大變小、轉動');body.append(b,lb);}catch(e){}};
 })();
 
 /* v141 綠幕／藍幕去背（像專業剪輯軟體的「超級鍵」做法，自己寫）：片段 c.key={col 背景色,tol 範圍,soft 邊緣柔和,spill 去掉色邊,choke 收邊,view 'mask' 看黑白遮罩}（換新物件）。
@@ -2017,11 +2051,12 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   function switchAngle(c,a){if(!c||!c.mc)throw new Error('先選多機位軌道上的一段');const A=c.mc.ang;if(!(a>=0&&a<A.length))throw new Error('只有 '+A.length+' 台');const g=A[a];c.mid=g.mid;c.speed=g.sp;c.in=(c.start-g.off)*g.sp;c.fit=g.fit;c.mc={...c.mc,a};
     const m=mediaOf(c);if(m&&(c.in<0||c.in+c.dur*c.speed>m.dur+.05))toast('這台在這段時間沒有拍到完整的畫面，前後可能是黑的');window.__tlForce=true;}
   // 即時切換
-  function bar(){const b=document.createElement('div');b.id='mcBar';b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:350px;z-index:70;display:flex;gap:6px;align-items:center;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:14px;padding:8px 10px;box-shadow:0 12px 40px #0008;font-size:13px;color:var(--tx,#eee)';
+  function bar(){const b=document.createElement('div');b.id='mcBar';b.style.cssText='position:fixed;width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap;box-sizing:border-box;left:50%;transform:translateX(-50%);bottom:350px;z-index:70;display:flex;gap:6px;align-items:center;background:var(--panel2,#26272c);border:1px solid var(--line,#333);border-radius:14px;padding:8px 10px;box-shadow:0 12px 40px #0008;font-size:13px;color:var(--tx,#eee)';
     const lab=document.createElement('b');lab.textContent='多機位';b.append(lab);
     MC.angles.forEach((c,i)=>{const x=document.createElement('button');x.dataset.a=i;x.textContent=angName(c,i);x.title='按 '+(i+1)+' 切到這台';x.onclick=()=>pick(i);b.append(x);});
     const au=document.createElement('select');au.title='整支用哪一台的聲音';MC.angles.forEach((c,i)=>au.append(new Option('聲音：'+angName(c,i),i)));au.value=MC.audio;au.onchange=()=>{MC.audio=+au.value;au.blur();};
     const go=document.createElement('button');go.className='pri';go.textContent='▶ 播放並切換';go.onclick=()=>{if(P.playing)pause();else{MC.rec=true;play();}};
+    const gb=document.createElement('button');gb.id='mcGridB';gb.textContent='全部一起看';gb.title='預覽區排成格子，每一台同時播；點一格就切過去';if(gOn)gb.classList.add('pri');gb.onclick=()=>gridSet(!gOn);b.append(gb);
     const done=document.createElement('button');done.textContent='完成';done.title='照記下來的切換剪好（Enter）';done.onclick=()=>finish();
     const no=document.createElement('button');no.textContent='取消';no.onclick=()=>end(false);
     const tip=document.createElement('span');tip.style.cssText='color:var(--mut,#999);font-size:11px';tip.textContent='播放時按 1～'+MC.angles.length+' 切換';
@@ -2029,11 +2064,23 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   function show(a){MC.cur=a;MC.angles.forEach((c,i)=>{const t=trackOf(c.track);if(t)t.hide=i!==a;});MC.bar.querySelectorAll('button[data-a]').forEach(x=>{x.classList.toggle('pri',+x.dataset.a===a);});}
   function pick(a){if(!MC||a>=MC.angles.length)return;show(a);const t=P.t;MC.cuts=MC.cuts.filter(([x])=>!(P.playing?false:Math.abs(x-t)<.04));MC.cuts.push([t,a]);}
   function start(ids){if(MC)return;const angles=pickAngles(ids);if(angles.length<2)return toast('要兩台以上：把各台相機的影片放在不同影片軌、時間對齊（可以用「用聲音對齊」），播放頭停在它們都有畫面的地方再按');
-    MC={angles,cuts:[],audio:0,saved:TRACKS.map(t=>({id:t.id,hide:!!t.hide})),cur:0};MC.bar=bar();const t0=Math.min(...angles.map(c=>c.start));seek(t0);MC.cuts.push([t0,0]);show(0);
+    MC={angles,cuts:[],audio:0,saved:TRACKS.map(t=>({id:t.id,hide:!!t.hide})),cur:0};MC.bar=bar();const t0=Math.min(...angles.map(c=>c.start));seek(t0);MC.cuts.push([t0,0]);show(0);if(gOn)gridOn();
     toast('多機位：按播放，看到想換的時候按 1～'+angles.length+'；按完成就會剪好');}
-  function end(keep){if(!MC)return;if(P.playing)pause();MC.saved.forEach(s=>{const t=trackOf(s.id);if(t)t.hide=s.hide;});MC.bar.remove();const m=MC;MC=null;if(!keep){window.__tlForce=true;afterChangeSafe();}return m;}
+  function end(keep){if(!MC)return;if(P.playing)pause();MC.saved.forEach(s=>{const t=trackOf(s.id);if(t)t.hide=s.hide;});gridOff();MC.bar.remove();const m=MC;MC=null;if(!keep){window.__tlForce=true;afterChangeSafe();}return m;}
   const afterChangeSafe=()=>{try{buildTL();}catch(e){}};
   function finish(){const m=end(true);if(!m)return;try{const r=build(m.angles,m.cuts,m.audio);commit();toast('已剪好 '+r.clips+' 段在「多機位」軌道。選一段按 Ctrl+數字可以換成別台，也可以用滾動修剪 N 微調切點');}catch(e){toast(e.message);}}
+  /* v476 全部一起看：預覽區排成格子，每台一格同時播（自己的靜音影片元件，用預覽小檔），亮框＝現在用的那台，點一格＝切過去 */
+  let GR=null,gOn=localStorage.getItem('raby_pr_mcgrid')!=='0';
+  function gridOff(){if(!GR)return;cancelAnimationFrame(GR.raf);GR.t.forEach(q=>{q.v.pause();q.v.removeAttribute('src');q.v.load();});GR.box.remove();GR=null;}
+  function gridOn(){gridOff();if(!MC)return;const n=MC.angles.length,box=document.createElement('div');box.id='mcGrid';const wide=P.w>P.h,col=n<=2?(wide?1:2):n<=4?(wide?2:n):n<=6?3:wide?3:5;box.style.cssText='position:absolute;inset:0;z-index:6;background:#0b0c0e;display:grid;gap:6px;padding:8px;grid-template-columns:repeat('+col+',1fr);grid-auto-rows:1fr';
+    const pv=document.getElementById('pv');if(getComputedStyle(pv).position==='static')pv.style.position='relative';
+    const t=MC.angles.map((c,i)=>{const d=document.createElement('div'),v=document.createElement('video'),m=mediaOf(c),s=document.createElement('span');d.dataset.a=i;d.style.cssText='position:relative;min-height:0;min-width:0;border-radius:8px;overflow:hidden;background:#000;cursor:pointer;outline:3px solid transparent;outline-offset:-3px';v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.proxy||m.url;v.style.cssText='width:100%;height:100%;object-fit:contain;display:block;pointer-events:none';
+      s.textContent=angName(c,i);s.style.cssText='position:absolute;left:6px;top:6px;background:#000a;color:#fff;font-size:12px;padding:2px 7px;border-radius:6px;pointer-events:none';d.append(v,s);d.onclick=()=>pick(i);box.append(d);return{d,v,c};});
+    pv.append(box);{const a=pv.getBoundingClientRect(),b=MC.bar.getBoundingClientRect(),o=a.bottom-b.top;if(o>0&&o<a.height*.5)box.style.paddingBottom=(o+8)+'px';}MC.bar.querySelectorAll('button').forEach(b=>b.style.whiteSpace='nowrap');GR={box,t,raf:0};const tick=()=>{if(!GR||!MC)return;for(const q of GR.t){const c=q.c,sp=c.speed||1,w=(c.in||0)+(P.t-c.start)*sp,ok=P.t>=c.start-1e-3&&P.t<c.start+c.dur;q.v.style.visibility=ok?'visible':'hidden';q.d.style.outlineColor=+q.d.dataset.a===MC.cur?'var(--acc,#9b6cff)':'transparent';
+          if(!ok){if(!q.v.paused)q.v.pause();continue;}const df=Math.abs(q.v.currentTime-w);if(P.playing&&(P.rate||1)>0){q.v.playbackRate=Math.min(16,sp*(P.rate||1));if(q.v.paused)q.v.play().catch(()=>{});if(df>.25&&!q.v.seeking)q.v.currentTime=w+.05;}else{if(!q.v.paused)q.v.pause();if(df>.02&&!q.v.seeking)q.v.currentTime=w;}}
+        GR.raf=requestAnimationFrame(tick);};tick();}
+  function gridSet(v){gOn=!!v;localStorage.setItem('raby_pr_mcgrid',gOn?'1':'0');if(gOn)gridOn();else gridOff();const b=MC&&MC.bar.querySelector('#mcGridB');if(b)b.classList.toggle('pri',gOn);}
+  reg('multicam.grid','多機位切換時，要不要把每一台排成格子一起看','on',a=>{gridSet(a.on!==false);return{nocommit:true,result:{on:gOn,showing:!!GR}};});
   window.prMulticam={start,end,finish,build,switchAngle,get:()=>MC};
   // 從中間重新播放＝後面的切換重錄
   const _play=play;play=function(){if(MC&&!P.playing){const t=P.t;MC.cuts=MC.cuts.filter(c=>c[0]<=t+1e-3);const last=MC.cuts[MC.cuts.length-1];show(last?last[1]:0);}return _play.apply(this,arguments);};
@@ -2211,6 +2258,11 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const v=n>1?(r&&r.value):r;if(!v)return;let m=v==='__file'?null:P.media.find(x=>x.id===+v);if(!m){const f=await pickFile(om.kind);if(!f)return;m=await addFile(f);}
     const cs=n>1&&r.checked?P.clips.filter(k=>k.mid===om.id):[c];replace(cs,m);}
   window.prReplaceMedia=replace;
+  /* v476 從素材庫按住 Alt 拖到時間軸的片段上＝換素材（位置、長度、效果都留著） */
+  {const R=document.getElementById('rows'),has=e=>e.altKey&&e.dataTransfer&&[...e.dataTransfer.types].includes('text/raby-media');let hot=null;const mark=d=>{if(hot===d)return;if(hot)hot.classList.remove('swapHot');hot=d;if(d)d.classList.add('swapHot');};
+    const st=document.createElement('style');st.textContent='.clip.swapHot{outline:3px solid var(--acc,#9b6cff);outline-offset:-1px;filter:brightness(1.35)}';document.head.append(st);
+    R.addEventListener('dragover',e=>{const d=has(e)&&e.target.closest('.clip');mark(d||null);if(d){e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='copy';}},true);R.addEventListener('dragleave',e=>{if(!R.contains(e.relatedTarget))mark(null);});
+    R.addEventListener('drop',e=>{const d=has(e)&&e.target.closest('.clip');mark(null);if(!d)return;e.preventDefault();e.stopPropagation();const c=P.clips.find(k=>k.id===+d.dataset.id),m=P.media.find(x=>x.id===+e.dataTransfer.getData('text/raby-media'));if(!c||!m||c.kind==='text'||c.kind==='nest')return toast('這段不能換素材');try{P.sel=c.id;replace([c],m);}catch(er){toast(er.message);}},true);}
   reg('clip.replaceMedia','替換素材：把片段換成別的素材，位置長度效果都留著','clip（不給＝選取的）, media（素材 id 或檔名）或 url（新檔案）, all（true＝專案裡用到同一個素材的片段全部換）',async a=>{const c=a.clip!=null?P.clips.find(k=>k.id===+a.clip):sel();if(!c)throw new Error('先點選要換的片段');
     let m=null;if(a.url){const b=await (await fetch(a.url)).blob();const nm=a.name||decodeURIComponent(a.url.split('/').pop().split('?')[0])||'素材';m=await addFile(new File([b],nm,{type:b.type}));}
     else m=P.media.find(x=>x.id===+a.media)||P.media.find(x=>x.name===a.media);if(!m||m.missing)throw new Error('找不到要換成的素材');
@@ -2388,12 +2440,12 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
 (function(){
   const pool={};const get=(k,w,h)=>{let c=pool[k];if(!c)c=pool[k]=document.createElement('canvas');if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return c;};
   const on=c=>c&&c.tmk&&c.tmk.src&&c.tmk.src!=='none'&&c.kind!=='text'&&c.kind!=='nest';
-  const act=(k,T)=>T>=k.start&&T<k.start+k.dur&&!k.nest;
-  function matteOf(c,T){if(c.tmk.src==='text')return P.clips.filter(k=>k.kind==='text'&&act(k,T)&&!(TRACKS.find(t=>t.id===k.track)||{}).hide);
-    const up=vTracksUp(),i=up.findIndex(t=>t.id===c.track);for(const t of up.slice(i+1)){if(t.hide)continue;const k=P.clips.find(q=>q.track===t.id&&q.kind!=='text'&&q.kind!=='nest'&&act(q,T)&&!(q.tmk&&q.tmk.src&&q.tmk.src!=='none'));if(k)return[k];}return[];}
+  const act=(k,T,n)=>T>=k.start&&T<k.start+k.dur&&(k.nest||0)===(n||0);
+  function matteOf(c,T){if(c.tmk.src==='text')return P.clips.filter(k=>k.kind==='text'&&act(k,T,c.nest)&&!(TRACKS.find(t=>t.id===k.track)||{}).hide);
+    const up=vTracksUp(),i=up.findIndex(t=>t.id===c.track);for(const t of up.slice(i+1)){if(t.hide)continue;const k=P.clips.find(q=>q.track===t.id&&q.kind!=='text'&&q.kind!=='nest'&&act(q,T,c.nest)&&!(q.tmk&&q.tmk.src&&q.tmk.src!=='none'));if(k)return[k];}return[];}
   let MS=new Set();
   function srcOf(k){const m=mediaOf(k);if(!m||m.missing)return null;if(m.kind==='image')return[pvImg(m,k),m.w,m.h];if(m.kind!=='video')return null;const r=elMap.get(k.id);if(!r||r.el.readyState<2||!r.el.videoWidth)return null;return[r.el,r.el.videoWidth,r.el.videoHeight];}
-  const _d=draw;draw=function(){MS=new Set();const T=P.t;for(const c of P.clips)if(on(c)&&act(c,T)&&!(TRACKS.find(t=>t.id===c.track)||{}).hide)for(const k of matteOf(c,T))MS.add(k.id);return _d.apply(this,arguments);};
+  const _d=draw;draw=function(){MS=new Set();const T=P.t;for(const c of P.clips)if(on(c)&&act(c,T,c.nest)&&!(TRACKS.find(t=>t.id===c.track)||{}).hide)for(const k of matteOf(c,T))MS.add(k.id);return _d.apply(this,arguments);};
   const _dt=drawText;drawText=function(c,X,TT){if((!X||!X.save||X===ctx)&&MS.has(c.id))return;return _dt.apply(this,arguments);};
   const _dv=drawVisual;drawVisual=function(c,sp){if(c&&MS.has(c.id))return;if(!on(c))return _dv.apply(this,arguments);const s=srcOf(c);if(!s)return;
     const cw=cv.width,ch=cv.height,T=ctx.getTransform(),M=get('m',cw,ch),mg=M.getContext('2d'),O=get('o',cw,ch),og=O.getContext('2d');

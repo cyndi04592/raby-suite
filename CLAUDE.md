@@ -885,3 +885,12 @@
   - 小計 `subtotal({by,cols,fn,sort,g})`：先拿掉舊的，排序，每組下面插一列 SUBTOTAL，最後總計，列設成 2 層群組；`unSubtotal()` 認得 SUBTOTAL＋「合計／總計／Total…」字樣的列才刪。對話框 `subtotalUI()`。指令 `sheet.group`、`sheet.subtotal`。
   - 3D 參照：`一月:三月!A1`、`'甲:乙'!A1`，lex 的 sh 帶冒號，ev 用 `span3()` 展成好幾張的 union。改名、刪工作表走 `Z.reSheet()`（刪掉端點會往內縮一張，跟 Excel 一樣）。
   - 還沒做到：3D 參照沒有用滑鼠點選好幾張工作表的方式（要自己打）；篩選中不能做小計；一張表只能有一層小計（再做一次會取代）。
+- v476 動態：公式跟著別的圖層、匯出透明背景影片；剪輯：追蹤跟大小旋轉、多機位同時看、Alt 拖曳換素材、巢狀裡的轉場（av1、av2、av4、pv1～pv3.py）
+  - `shared/alphavid.js`：`rabyAlpha.mov()`（QuickTime，每格 PNG、聲音 sowt）、`rabyAlpha.webm()`（VP9，顏色和透明度兩條編碼、BlockAdditions、Opus、Cues）。AE 匯出視窗格式 `amov`／`awebm`，指令 `export.alphaVideo`。
+  - AE 表達式多 `layer("名字"[,晚幾秒]).屬性`（也可用數字＝第幾層），循環參考用 busy 擋、圖層改名時公式自動改。屬性面板「跟著別的圖層…」、指令 `layer.link`。屬性名一律 Object.hasOwn 查表。
+  - PR 追蹤 `trackArea()`：中心附近挑最多 12 個有花紋的小方塊，樣板照預測的大小角度從參考格取樣，配「移動＋大小＋旋轉」、丟掉離群點。勾「也跟著變大變小、轉動」或 `clip.track` 的 full:true。文字只跟大小（字幕沒有旋轉）。
+  - 多機位格子 `#mcGrid`（每台一個靜音影片元件），點格子＝切過去，「全部一起看」記在 localStorage `raby_pr_mcgrid`，指令 `multicam.grid`。
+  - 素材庫按住 Alt 拖到片段上＝`prReplaceMedia`。解不開畫面的檔案不再放進素材庫（以前是黑畫面），提示放在最後才不會被蓋掉。
+  - PR 的 `cv`／`ctx` 不再是 const：`nestDraw` 暫時換成離屏畫布，走主畫面同一套 drawPair／drawVisual，所以巢狀裡的轉場、調整圖層、圖卡、軌道遮罩都會畫。`adjPrev` 要同一個 nest 才算相鄰。
+  - 修：停著跳時間時 draw() 因影片還沒好而提早返回，之後畫面鍵沒變就不再重畫，會停在舊畫面；提早返回時清掉 lastDrawKey。
+  - 限制：MOV 只用位元組檢查過，沒有在真的剪輯軟體開過；Chrome 自己不能播 PNG 編碼的 MOV；追蹤沒有透視；巢狀片段本身的軌道遮罩仍不支援。
