@@ -1440,3 +1440,12 @@
   - `guess()`：SUMIF(S)／AVERAGEIF(S)／XLOOKUP／VLOOKUP 的答案跟著「被加總／被查出來」那一欄的數字格式（以前看條件欄，錢變成沒有 NT$）。
   - 限制：打字當下不會先顯示灰色預覽，要按 Ctrl+E；一欄裡規則不只一種時要多給例子。
   - 測試 handoff/tests-v599（u 23 種樣子、a 從貼名單到存 xlsx）。v495 t2「刪圖片」是測試點太快又打開視窗，舊版也一樣。
+- v600 剪輯：聲音清乾淨、色相曲線、我的效果：
+  - 聲音清理算法搬到 `shared/prclean.js`（`rabyClean.run(AudioBuffer,{dn,rev,ess,hum})`，Worker 算，畫面不卡；降噪結果跟 v136 完全一樣）。片段多了 `c.ac={rev 回音,ess 齒音,hum 1 自動／50／60}`，`c.dn` 不變；**要不要用清理過的聲音一律看 `prCl(c)`**（設定變成一串字，沒設定＝空字串），不要再看 `c.dn>0`，快取的 key 也用它。暫時換素材的地方（變速、倒轉、混音）要一起存回 `dn`、`ac`。指令 `audio.clean`（preset:"voice"）、`audio.denoise`。
+    - 回音只扣後面拖的尾巴（早期反射動不了）；電源聲要一直都在、比旁邊頻率明顯突出才算，找不到就說沒有、不動。
+  - 色相曲線 `c.hc={hs,hh,hl,ls,ss}`（`shared/prlook.js` 的 `prHC`），在 LUT 之後算（v74 那層呼叫），S-Log 先轉色彩再細調。編輯器 `prHC.editor(c)` 由 v228 的調色區塊呼叫。指令 `clip.hueCurves`。
+  - 我的效果 `prLook`（localStorage `raby_pr_looks`、檔案 .rabylook 連 LUT 一起包）：套用走 `prPasteAttr.paste({from,groups,clips,stretch})`。指令 `look.save/apply/list/delete/open`。
+  - 貼上屬性：以前漏了顏色比對、滴管選色、自然飽和度和字幕樣式，補齊；選好幾段會一起貼。**片段多了新的調色／聲音欄位時，要加進 `prPasteAttr.G`、`strip()` 的 `CK`、`looks()`**。
+  - 時間軸波形跟著音量和音量點變高變矮（靜音時照原樣）。
+  - 晚載入的模組不要自己包 buildProps 加進「調色」這種會被收合整理的區塊（`tidy()` 已經跑完，會露在外面），要由 pr.js 裡的區塊呼叫。
+  - 測試 handoff/tests-v600（dsp 算法、a 滑鼠操作、long 20 分鐘立體聲：53 秒、畫面最長停 0.07 秒）。
