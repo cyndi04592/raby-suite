@@ -218,7 +218,7 @@ function buildLayersOld(){const box=$('#layers');box.textContent='';$('#lcount')
   for(let i=S.objs.length-1;i>=0;i--){const o=S.objs[i],r=el('div','layer'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.draggable=true;
     const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
     const tp=el('span','tp',o.isMask?'遮':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-    const nm=el('span','nm',o.type==='text'&&/^文字 \d+$/.test(o.name)&&(o.text||'').trim()?o.text.trim().split('\n')[0].slice(0,24):o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
+    const nm=el('span','nm',o.type==='text'&&/^(段落)?文字 \d+( 複本)*$/.test(o.name)&&(o.text||'').trim()?o.text.trim().split('\n')[0].slice(0,24):o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
     const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
     r.append(eye,lazyThumb(o,tp),nm,lk);r.onclick=e=>setSel(e.shiftKey?(S.sel.includes(o.id)?S.sel.filter(x=>x!==o.id):[...S.sel,o.id]):[o.id]);
     r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
@@ -395,7 +395,7 @@ svg.addEventListener('pointerdown',e=>{
   if(t==='ellipse'){const o=newObj('ellipse',{cx:p.x,cy:p.y,rx:0,ry:0});S.objs.push(o);drag={mode:'create',o,p0:p};return;}
   if(t==='line'){const o=newObj('path',{subs:[{closed:false,nodes:[N(p.x,p.y),N(p.x,p.y)]}]});o.fill.t='none';o.stroke.on=true;o.name='線段 '+o.id;S.objs.push(o);drag={mode:'create',o,p0:p};return;}
   if(t==='poly'){const o=newObj('path',{subs:[{closed:true,nodes:polyNodes(p.x,p.y,1,-Math.PI/2)}]});o.name=(S.star?'星形 ':'多邊形 ')+o.id;S.objs.push(o);drag={mode:'create',o,p0:p};return;}
-  if(t==='text'){const o=newObj('text',{x:p.x,y:p.y,text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/14),weight:'700',anchor:'start'});o.stroke.on=false;S.objs.push(o);S.sel=[o.id];setTool('select');commit();setTimeout(()=>window.__ai.inlineEdit(o,true),0);return;}
+  if(t==='text'){const o=newObj('text',{x:p.x,y:p.y,text:'輸入文字',font:FONTS[0][1],size:Math.round(S.doc.w/14),weight:'700',anchor:'start'});o.stroke.on=false;textInk(o);S.objs.push(o);S.sel=[o.id];setTool('select');commit();setTimeout(()=>window.__ai.inlineEdit(o,true),0);return;}
   if(t==='pick'){const o=hitObj(e,raw);if(!o||o.type==='image')return;S.style.fill=o.fill.c;S.style.stroke=o.stroke.c;S.style.sw=o.stroke.on?o.stroke.w:0;$('#oFill').value=o.fill.c;$('#oStroke').value=o.stroke.c;$('#oSw').value=unitShow(S.style.sw,'pt');
     const list=selObjs().filter(x=>x!==o&&x.type!=='image');if(list.length){list.forEach(x=>{x.fill={...o.fill};x.stroke={...o.stroke};});commit();toast('已套用樣式');}else toast('已吸取樣式');return;}
 });
@@ -443,7 +443,7 @@ function endDrag(){const d=drag;drag=null;guides=[];if(!d)return;
   if(d.mode==='pencil'){if(d.pts.length>2){const pts=simplify(d.pts,2/S.zoom),o=newObj('path',{subs:[{closed:false,nodes:smoothNodes(pts)}]});o.fill.t='none';o.stroke.on=true;if(!S.style.sw)o.stroke.w=2;S.objs.push(o);S.sel=[o.id];}commit();return;}
   if(d.mode==='create'){const o=d.o,b=boxOf(o);if(b.w<2&&b.h<2){const s=Math.round(S.doc.w/6);if(o.type==='rect'){o.w=o.h=s;}else if(o.type==='ellipse'){o.rx=o.ry=s/2;o.cx+=s/2;o.cy+=s/2;}else if(S.tool==='line'){o.subs[0].nodes[1]=N(d.p0.x+s,d.p0.y);}else o.subs[0].nodes=polyNodes(d.p0.x,d.p0.y,s/2,-Math.PI/2);}
     S.sel=[o.id];commit();return;}
-  if(d.mode==='move'&&d.moved&&d.copied&&d.orig[0]){const o=byId(d.orig[0].id);if(o){const a=aabb([o]),b=aabb([d.orig[0]]);S.lastTf={dx:a.x-b.x,dy:a.y-b.y};}}
+  if(d.mode==='move'&&d.moved&&d.orig[0]){const o=byId(d.orig[0].id),q=d.orig[0];if(o){/* 文字的外框是照 id 記的，複本會查到同一個，所以直接看位置 */if(o.type==='text')S.lastTf={dx:o.x-q.x,dy:o.y-q.y};else{const a=aabb([o]),b=aabb([q]);S.lastTf={dx:a.x-b.x,dy:a.y-b.y};}if(!d.copied)S.lastTf.mv=1;}}
   if(d.moved)commit();}
 svg.addEventListener('pointerup',endDrag);svg.addEventListener('pointercancel',endDrag);
 svg.addEventListener('dblclick',e=>{const raw=toDoc(e),ds=e.target.dataset||{};
@@ -683,6 +683,7 @@ function releaseClip(){const list=selObjs(),ms=new Set(list.filter(o=>o.isMask).
 
 /* --- 再次變形（Ctrl+D）：重複上一次 Alt 拖曳複製的位移 --- */
 function transformAgain(){const list=selObjs();if(!list.length)return toast('先選物件；Alt＋拖曳複製一次後，Ctrl+D 會照同樣距離一直複製');const t=S.lastTf||{dx:20,dy:20};
+  if(t.mv){/* 上一次只是移動（沒有複製）＝再移一次 */list.forEach(o=>translate(o,clone(o),t.dx,t.dy));S._lbl='再次變形';commit();return;}
   const ns=list.map(o=>{const n=clone(o);n.id=uid++;n.name=o.name.replace(/( 複本)+$/,'')+' 複本';translate(n,clone(n),t.dx,t.dy);return n;});fixClips(list,ns);regroup(ns);S.objs.push(...ns);S.sel=ns.map(n=>n.id);commit();}
 
 /* --- 外框檢視（Ctrl+Y） --- */
@@ -811,7 +812,7 @@ const runM=f=>()=>{try{const r=f();if(r&&r.catch)r.catch(e=>toast(e.message));}c
 const doC=f=>()=>{f();commit();};
 const txtSel=()=>selObjs().filter(o=>o.type==='text');
 function txtAdj(f){const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(f);commit();}
-const MENUS=[['物件',[['群組','Ctrl+G',groupSel],['解散群組','Ctrl+Shift+G',ungroupSel],['再次變形（照上次距離再複製一份）','Ctrl+D',transformAgain],null,
+const MENUS=[['物件',[['群組','Ctrl+G',groupSel],['解散群組','Ctrl+Shift+G',ungroupSel],['再次變形（照上次再移動或複製一次）','Ctrl+D',transformAgain],null,
     ['建立剪裁遮色片','Ctrl+7',makeClip],['釋放剪裁遮色片','Ctrl+Alt+7',releaseClip],['合併成複合路徑','Ctrl+8',compound],['拆開複合路徑','Ctrl+Alt+8',release],null,
     ['形狀：聯集','',doC(()=>pathfinder('or'))],['形狀：減去上層','',doC(()=>pathfinder('sub'))],['形狀：減去下層','',doC(()=>pathfinder('back'))],['形狀：交集','',doC(()=>pathfinder('and'))],['形狀：差集','',doC(()=>pathfinder('xor'))],['形狀：分割','',doC(()=>pathfinder('divide'))],null,
     ['混合（補中間形狀）','Ctrl+Alt+B',blendSel],['重複：排一圈','',doC(()=>repeatObjs('radial',{count:(S.rep&&S.rep.count)||8}))],['重複：排格子','',doC(()=>repeatObjs('grid',S.rep||{}))],['重複：左右鏡像','',doC(()=>repeatObjs('mirror',{gap:(S.rep&&S.rep.gap)||0}))],null,
@@ -894,7 +895,7 @@ function buildLayers(){normLayers();const box=$('#layers');box.textContent='';$(
   const objRow=(o,L,pad)=>{const r=el('div','layer sub'+(S.sel.includes(o.id)?' on':'')+(o.visible?'':' off'));r.dataset.oid=o.id;r.draggable=true;r.style.paddingLeft=pad+'px';
     const eye=el('span','eye',o.visible?'●':'○');eye.onclick=e=>{e.stopPropagation();o.visible=!o.visible;commit();};
     const tp=el('span','tp',o.isMask?'遮':o.tp?'沿':({rect:'矩',ellipse:'圓',path:'徑',text:'字',image:'圖'})[o.type]);
-    const nm=el('span','nm',o.type==='text'&&/^文字 \d+$/.test(o.name)&&(o.text||'').trim()?o.text.trim().split('\n')[0].slice(0,24):o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
+    const nm=el('span','nm',o.type==='text'&&/^(段落)?文字 \d+( 複本)*$/.test(o.name)&&(o.text||'').trim()?o.text.trim().split('\n')[0].slice(0,24):o.name);nm.title='點兩下改名';nm.dataset.rid='o'+o.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,o.name,v=>{o.name=v.slice(0,60);commit();}),0);};
     const lk=el('span','lock',o.locked?'鎖':'·');lk.onclick=e=>{e.stopPropagation();o.locked=!o.locked;commit();};
     r.append(eye,lazyThumb(o,tp),nm,lk);r.onclick=e=>{if(llock(L))return toast('這個圖層鎖住了');S.curL=L.id;rowPick(e,[o.id]);};
     r.ondragstart=e=>e.dataTransfer.setData('text/plain',String(o.id));r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
@@ -1135,7 +1136,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),`raby-ai-${stamp()}.json`);toast('專案已下載');};
   $('#bSvg').onclick=exportSVG;$('#bPng').onclick=exportPNG;if($('#bPdf'))$('#bPdf').onclick=()=>exportPDF();$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
   $('#lTop').onclick=()=>order('top');$('#lUp').onclick=()=>order('up');$('#lDown').onclick=()=>order('down');$('#lBot').onclick=()=>order('bot');$('#lDup').onclick=()=>duplicate(selObjs());$('#lDel').onclick=delSel;
-  $('#oFill').oninput=()=>S.style.fill=$('#oFill').value;$('#oStroke').oninput=()=>S.style.stroke=$('#oStroke').value;$('#oSw').oninput=()=>S.style.sw=Math.max(0,unitRead($('#oSw').value,'pt')||0);unitTyping($('#oSw'));
+  $('#oFill').oninput=()=>{if(S.tool==='text'&&!S.sel.length)S.style.text=$('#oFill').value;else S.style.fill=$('#oFill').value;};$('#oStroke').oninput=()=>S.style.stroke=$('#oStroke').value;$('#oSw').oninput=()=>S.style.sw=Math.max(0,unitRead($('#oSw').value,'pt')||0);unitTyping($('#oSw'));
   $('#oSides').oninput=()=>S.sides=clamp(parseInt($('#oSides').value)||5,3,40);$('#oStar').onchange=()=>S.star=$('#oStar').checked;
   $('#oGrid').onchange=()=>{S.grid=$('#oGrid').checked;render();};$('#oSnap').onchange=()=>S.snap=$('#oSnap').checked;$('#oGs').oninput=()=>{S.gs=clamp(parseInt($('#oGs').value)||20,2,500);render();};
 })();
@@ -1391,7 +1392,7 @@ reg('text.area','段落文字框：固定寬度自動換行（width 給 0＝改�
   svg.addEventListener('pointerup',e=>{if(!st)return;e.stopImmediatePropagation();const p=toDoc(e),p0=st.p;st=null;if(pv){pv.remove();pv=null;}
     const w=Math.abs(p.x-p0.x),size=Math.round(S.doc.w/14),big=w*S.zoom>14&&Math.abs(p.y-p0.y)*S.zoom>8;const fs=big?Math.max(12,Math.round(S.doc.w/40)):size;
     const o=newObj('text',{x:big?Math.min(p0.x,p.x):p0.x,y:(big?Math.min(p0.y,p.y):p0.y)+(big?fs*.9:0),text:big?'':'輸入文字',font:FONTS[0][1],size:fs,weight:big?'400':'700',anchor:'start'});
-    if(big){o.bw=Math.round(w);o.name='段落文字 '+o.id;}o.stroke.on=false;S.objs.push(o);S.sel=[o.id];setTool('select');commit();setTimeout(()=>window.__ai.inlineEdit(o,true),0);},true);})();
+    if(big){o.bw=Math.round(w);o.name='段落文字 '+o.id;}o.stroke.on=false;textInk(o);S.objs.push(o);S.sel=[o.id];setTool('select');commit();setTimeout(()=>window.__ai.inlineEdit(o,true),0);},true);})();
 
 /* v41：畫板直接拖曳：拖畫板上方的名字就能移動畫板，畫板上的東西一起跟著走（按住 Alt＝只移畫板）。
    第一個畫板固定在 (0,0)，拖它時改成把其他畫板和東西反方向移動，看起來一樣。 */
@@ -1604,6 +1605,8 @@ function unitRead(t,k){const u=unitOf(k),A=String(t).toLowerCase().replace(/公�
 function unitTyping(i){i.addEventListener('focus',()=>{i._dig=false;});i.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&rabyKey(e)==='a')i._dig=false;else if(/^\d$/.test(e.key))setTimeout(()=>i._dig=true);/* 剛選到整欄就打負號＝負數；打過數字之後的負號＝減 */if(i.type==='number'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(/^[a-z"*\/+]$/i.test(e.key)||e.key==='-'&&i._dig)&&e.key!=='e'){i.type='text';try{i.setSelectionRange(i.value.length,i.value.length);}catch(_){}}else if(e.key==='Enter'&&i.type==='text'){e.preventDefault();i.blur();}});
   i.addEventListener('blur',()=>{if(i.type==='text'){i.type='number';refreshProps();}});}
 function setUnit(u){if(!UNITS.some(x=>x[0]===u))throw new Error('單位要是 px、mm、cm、in、pt');S.doc={...S.doc,unit:u};S._lbl='單位';commit();render();buildProps();return u;}
+/* v540 文字工具打出來的字預設黑色（不跟著形狀的填色）；選文字工具、沒選東西時改填色＝改之後打的字的顏色 */
+function textInk(o){o.fill={...o.fill,t:'solid',c:S.style.text||'#111111'};}
 function docPpi(){return +S.doc.ppi||96;}
 function boardPpi(b){if(!b||!b.id)return docPpi();const r=(S.doc.boards||[]).find(x=>x.id===b.id);return +(r&&r.ppi)||docPpi();}
 function setPpi(b,v){if(!b||!b.id){S.doc.ppi=v;return;}const r=S.doc.boards.find(x=>x.id===b.id);if(r)r.ppi=v;}
@@ -3045,10 +3048,10 @@ var aiInShape=(function(){
   /* 形狀被移動、改大小時：文字也要重畫（render 只更新被改的物件） */
   const _r=render;render=function(only){if(Array.isArray(only)&&only.length){const ids=new Set(only.map(o=>o&&o.id!=null?o.id:o));const wr=only.some(o=>o&&typeof o==='object'&&(o.wrap||o._wrapWas));const add=S.objs.filter(t=>t.type==='text'&&!ids.has(t.id)&&((t.ish!=null&&(ids.has(t.ish)||(t.ithr||[]).some(i=>ids.has(i))))||(wr&&(t.ish!=null||t.bw>0))));if(add.length)only=only.concat(add);}return _r.call(this,only);};
   /* 轉外框：一行一行轉再合併（段落文字框也一起修好，以前只照換行符號） */
-  const _ot=outlineText;outlineText=function(o){if(!o||o.type!=='text'||o.vt||tpOf(o)||!(o.ish!=null||o.bw>0))return _ot.apply(this,arguments);
+  const _ot=outlineText;outlineText=function(o){if(!o||o.type!=='text'||o.vt||tpOf(o)||!(o.ish!=null||o.bw>0||window.aiTab&&aiTab.has(o)))return _ot.apply(this,arguments);
     const sp=tSpanList(o);let y=o.y;const parts=[];sp.forEach(q=>{if(q.a.y!=null)y=q.a.y;else y+=q.a.dy||0;if(q.s&&q.s.trim())parts.push({s:q.s,x:q.a.x,y});});if(!parts.length)throw new Error('這段文字沒有可以轉的筆畫');
     const idx=S.objs.indexOf(o),subs=[];for(const pt of parts){const t={...clone(o),id:uid++,text:pt.s,x:pt.x,y:pt.y,bw:0,ish:null,pi:0,pl:0,pr:0,rot:0};delete t.ish;S.objs.push(t);try{const n=_ot(t);subs.push(...n.subs);S.objs.splice(S.objs.indexOf(n),1);}catch(e){const i=S.objs.indexOf(t);if(i>=0)S.objs.splice(i,1);}}
-    if(!subs.length)throw new Error('這段文字沒有可以轉的筆畫');const n={...clone(o),type:'path',subs,name:'外框 '+String(o.text).slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot','ish','isi','bw','pi','pl','pr','ps','jus','_ovf'].forEach(k=>delete n[k]);n.rot=0;
+    if(!subs.length)throw new Error('這段文字沒有可以轉的筆畫');const n={...clone(o),type:'path',subs,name:'外框 '+String(o.text).slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot','ish','isi','bw','pi','pl','pr','ps','jus','tab','_ovf'].forEach(k=>delete n[k]);n.rot=0;
     S.objs[idx]=n;S.sel=[n.id];return n;};
   function closedShape(o){if(!o||o.type==='text'||o.type==='image'||o.isMask)return false;try{const p=flat(o);return!!(p&&p.length>2);}catch(e){return false;}}
   function put(a){a=a||{};let t=a.text!=null?byId(+a.text):null,sh=a.shape!=null?byId(+a.shape):null;const L=selObjs();if(!t)t=L.find(o=>o.type==='text');if(!sh)sh=L.find(o=>o!==t&&closedShape(o));
@@ -4676,7 +4679,7 @@ function aiMenus(C,before,A){
     tx.classList.toggle('cHide',!(t==='text'||S1&&T));tx.classList.toggle('off',!T);op.classList.toggle('cHide',!(S1&&l.length));av.classList.toggle('cHide',!(t==='select'&&l.length));zm.classList.toggle('cHide',t!=='hand');tl.sync();
     if(ff.options.length!==FONTS.length){ff.textContent='';FONTS.forEach(([n,v])=>ff.append(new Option(n,v)));}if(T){ff.value=T.font;fw.value=String(T.weight);if(document.activeElement!==fs)fs.value=unitShow(T.size,'pt');ta.forEach(x=>x.classList.toggle('on',x.dataset.v===T.anchor));}
     if(l.length){const v=Math.round(l[0].opacity*100);if(+opr.value!==v||opv.textContent!==String(v)){opr.value=v;opv.textContent=v;}}
-    const p=l.find(o=>o.type!=='image'),sw=$('#swatch'),set=(i,v)=>{if(document.activeElement!==i&&/^#[0-9a-f]{6}$/i.test(v||''))i.value=v;};set($('#oFill'),p?p.fill.c:S.style.fill);set($('#oStroke'),p?p.stroke.c:S.style.stroke);if(document.activeElement!==$('#oSw'))$('#oSw').value=unitShow(p?(p.stroke.on?p.stroke.w:0):S.style.sw,'pt');sw.classList.toggle('fNo',!!p&&p.fill.t==='none');sw.classList.toggle('sNo',!!p&&!p.stroke.on);}
+    const p=l.find(o=>o.type!=='image'),sw=$('#swatch'),set=(i,v)=>{if(document.activeElement!==i&&/^#[0-9a-f]{6}$/i.test(v||''))i.value=v;};set($('#oFill'),p?p.fill.c:t==='text'?S.style.text||'#111111':S.style.fill);set($('#oStroke'),p?p.stroke.c:S.style.stroke);if(document.activeElement!==$('#oSw'))$('#oSw').value=unitShow(p?(p.stroke.on?p.stroke.w:0):S.style.sw,'pt');sw.classList.toggle('fNo',!!p&&p.fill.t==='none');sw.classList.toggle('sNo',!!p&&!p.stroke.on);}
   const _st=setTool;setTool=function(){const r=_st.apply(this,arguments);syncOpt();return r;};
   /* 上方：選單、復原重做、匯出 */
   const top=$('#top');
@@ -4832,12 +4835,12 @@ var aiRich=(function(){
   const _ot=outlineText;outlineText=function(o){if(!o||o.type!=='text'||!o.rich)return _ot.apply(this,arguments);sync(o);if(!o.rich||!S.objs.includes(o))return _ot.apply(this,arguments);
     if(window.rabyFonts&&rabyFonts.on){const n=_ot.apply(this,arguments);if(n._ex)return n;S.objs[S.objs.indexOf(n)]=o;}
     render();const e=els.get(o.id),subs=[],rc=[],L=tSpanList(o),objs=S.objs,sel=S.sel,bo=tboxes.get(o.id),todo=[];let d=0;/* 位置先全部問好，描的時候畫面會重畫 */
-    for(const q of L){const T=q.s||' ',P=segs(o,q.at||0,(q.at||0)+q.s.length),one=q.a.textLength!=null||q.a.rotate;
-      for(const[x,y,r]of P){const st=styl(o,r),s=o.text.slice(x,y);for(const[k,u]of one?[...s].reduce((a,c)=>(a.push([a.n||0,c]),a.n=(a.n||0)+c.length,a),[]):[[0,s]]){if(!u.trim())continue;const c=d+x-q.at+k,p=e.getStartPositionOfChar(c),t={...clone(o),id:uid++,text:u,x:p.x,y:p.y,size:st.size,font:st.font,weight:st.weight,italic:st.italic,ls:st.lsk,anchor:'start',rot:0};['rich','vt','bw','bh','tcy','ish','isi','ithr','pi','pl','pr','ps','pb','jus','le'].forEach(k=>delete t[k]);
+    for(const q of L){const T=q.s||' ',P=q.lead?[[0,q.s.length,{}]]:segs(o,q.at||0,(q.at||0)+q.s.length),one=q.a.textLength!=null||q.a.rotate;
+      for(const[x,y,r]of P){const st=styl(o,r),s=(q.lead?q.s:o.text).slice(x,y);for(const[k,u]of one?[...s].reduce((a,c)=>(a.push([a.n||0,c]),a.n=(a.n||0)+c.length,a),[]):[[0,s]]){if(!u.trim())continue;const c=d+x-(q.lead?0:q.at)+k,p=e.getStartPositionOfChar(c),t={...clone(o),id:uid++,text:u,x:p.x,y:p.y,size:st.size,font:st.font,weight:st.weight,italic:st.italic,ls:st.lsk,anchor:'start',rot:0};['rich','vt','bw','bh','tcy','ish','isi','ithr','pi','pl','pr','ps','pb','jus','le'].forEach(k=>delete t[k]);
           todo.push([t,p.x,p.y,+q.a.rotate||0,r.c||'']);}}
       d+=T.length;}
     for(const[t,px,py,ro,c]of todo){S.objs=[...objs,t];try{const n=_ot(t);if(ro)mapSubs(n,n,(a,b)=>rotP(a,b,px,py,rad(ro)));n.subs.forEach(z=>{subs.push(z);rc.push(c);});}catch(_){}finally{S.objs=objs;S.sel=sel;}}
-    if(!subs.length)throw new Error('這段文字沒有可以轉的筆畫');const n={...clone(o),type:'path',subs,name:'外框 '+String(o.text).replace(/\n/g,' ').slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot','vt','bw','bh','tcy','ish','isi','ithr','_thr','_ovf','pi','pl','pr','ps','pb','jus','ts'].forEach(k=>delete n[k]);n.rot=0;if(o.rot&&bo)mapSubs(n,n,(a,b)=>rotP(a,b,bo.x+bo.width/2,bo.y+bo.height/2,rad(o.rot)));
+    if(!subs.length)throw new Error('這段文字沒有可以轉的筆畫');const n={...clone(o),type:'path',subs,name:'外框 '+String(o.text).replace(/\n/g,' ').slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','rot','vt','bw','bh','tcy','ish','isi','ithr','_thr','_ovf','pi','pl','pr','ps','pb','jus','tab','ts'].forEach(k=>delete n[k]);n.rot=0;if(o.rot&&bo)mapSubs(n,n,(a,b)=>rotP(a,b,bo.x+bo.width/2,bo.y+bo.height/2,rad(o.rot)));
     tag(n,rc);S.objs[S.objs.indexOf(o)]=n;S.sel=[n.id];return n;};
   /* ---- 只改幾個字 ---- */
   function apply(o,a,b,ch){const n=String(o.text||'').length;a=clamp(a,0,n);b=clamp(b,0,n);if(b<=a)return;const r=runsOf(o);
@@ -4867,12 +4870,12 @@ var aiRich=(function(){
   addEventListener('pointerdown',e=>{if(!R)return;const t=e.target;if(t.id==='inlText'||t.id==='pText'||zone(t)||t.closest&&t.closest('#aiInlHit'))return;R=null;setTimeout(()=>{draw();note();},0);},true);
   const _r=render;render=function(){const r=_r.apply(this,arguments);if(R||I)draw();return r;};
   /* ---- 每一行（直排＝每一欄）從第幾個字到第幾個字、每個字的邊在哪裡（文字自己的座標） ---- */
-  const own=o=>!!(o&&!tpOf(o)&&(o.rich||o.vt||o.bw>0||o.ish!=null||o.pi||o.pl||o.pr||o.ps||o.pb));
+  const own=o=>!!(o&&!tpOf(o)&&(o.rich||o.vt||o.bw>0||o.ish!=null||String(o.text||'').includes('\t')||o.pi||o.pl||o.pr||o.ps||o.pb));
   function lines(o){if(o.vt){return aiVertical.vLayout(o).C.map(c=>({v:1,a:c.a,b:c.b,x:c.cx-c.w/2,w:c.w,z:c.z,pos:i=>{for(const g of c.g)if(i<g.at+g.ch.length)return g.y+(i>g.at?(g.adv)*(i-g.at)/g.ch.length:0);const l=c.g[c.g.length-1];return l?l.y+l.adv:c.y;}}));}
-    const e=els.get(o.id),out=[];if(!e)return out;let d=0;for(const q of tSpanList(o)){if(q.at==null)break;const n=q.s.length,k=d;d+=n||1;const p0=e.getStartPositionOfChar(k),z=o.rich?maxZ(o,q.at,q.at+n):o.size;out.push({a:q.at,b:q.at+n,y:p0.y-z*.95,h:z*1.22,z,pos:i=>i<=q.at||!n?p0.x:(i>=q.at+n?e.getEndPositionOfChar(k+n-1):e.getStartPositionOfChar(k+i-q.at)).x});}return out;}
+    const e=els.get(o.id),out=[];if(!e)return out;let d=0;let row=-1,ly=null;for(const q of tSpanList(o)){const n=q.s.length,k=d;d+=n||1;if(q.lead)continue;if(q.at==null)break;const p0=e.getStartPositionOfChar(k),z=o.rich?maxZ(o,q.at,q.at+n):o.size;if(ly==null||Math.abs(p0.y-ly)>.5){row++;ly=p0.y;}out.push({a:q.at,b:q.at+n,row,x0:p0.x,y:p0.y-z*.95,h:z*1.22,z,pos:i=>i<=q.at||!n?p0.x:(i>=q.at+n?e.getEndPositionOfChar(k+n-1):e.getStartPositionOfChar(k+i-q.at)).x});}return out;}
   const find=(L,i)=>{let q=L[0];for(const z of L)if(i>=z.a)q=z;return q;},lim=(q,i)=>Math.min(i,q.b);
   function near(o,q,v){let best=q.a,bd=1e9;const T=o.text;for(let i=q.a;i<=q.b;i++){if(i>q.a&&i<q.b&&/[\uDC00-\uDFFF]/.test(T[i]))continue;const d=Math.abs(q.pos(i)-v);if(d<bd){bd=d;best=i;}}return best;}
-  function hit(o,x,y){const L=lines(o);let q=L[0];if(!q)return 0;if(q.v){let bd=1e9;for(const z of L){const d=Math.abs(z.x+z.w/2-x);if(d<bd){bd=d;q=z;}}return near(o,q,y);}for(const z of L)if(y>=z.y)q=z;return near(o,q,x);}
+  function hit(o,x,y){const L=lines(o);let q=L[0];if(!q)return 0;if(q.v){let bd=1e9;for(const z of L){const d=Math.abs(z.x+z.w/2-x);if(d<bd){bd=d;q=z;}}return near(o,q,y);}for(const z of L)if(y>=z.y)q=z;const row=L.filter(z=>z.row===q.row);if(row.length>1){let bd=1e9;for(const z of row){const a=z.pos(z.a),b=z.pos(z.b),d=x<a?a-x:x>b?x-b:0;if(d<bd){bd=d;q=z;}}}return near(o,q,x);}
   /* ---- 自己畫的游標和反白 ---- */
   let I=null,O=null,H=null,ok='',gx=null;const stage=$('#stage');
   {const c=el('style');c.textContent='#aiInlOv,#aiInlHit{position:absolute;left:0;top:0;transform-origin:0 0}#aiInlOv{z-index:6;pointer-events:none}#aiInlOv i{position:absolute;background:#3b82f670}#aiInlOv b{position:absolute;background:#3b82f6;animation:aiInlB 1.06s steps(1) infinite}@keyframes aiInlB{50%{opacity:0}}#aiInlHit{z-index:7;cursor:text;touch-action:none}#aiInlHit u{position:absolute;outline:1px dashed rgba(80,160,255,.9)}';document.head.append(c);}
@@ -4898,9 +4901,9 @@ var aiRich=(function(){
       if(c&&!e.altKey&&(/^[bi]$/.test(k)||e.shiftKey&&/^(Comma|Period)$/.test(e.code))&&b>a&&!tpOf(o)){e.preventDefault();e.stopImmediatePropagation();R={id:o.id,a,b};const v=view1(o);apply(o,a,b,k==='b'?{weight:+v.weight>=700?'400':'700'}:k==='i'?{italic:!v.italic}:{size:Math.max(2,v.size+(e.code==='Period'?2:-2))});S._lbl='改幾個字的樣式';commit();buildProps();ta.focus();ta.setSelectionRange(a,b);return;}
       if(!own(o)||c&&!/^(Home|End)$/.test(e.key)||!/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key))return;const v=!!o.vt;if(!v&&/^Arrow(Left|Right)$/.test(e.key)){gx=null;return;}
       const L=lines(o),bk=ta.selectionDirection==='backward',f=bk?a:b,an=bk?b:a,q=find(L,f),j=L.indexOf(q),N=o.text.length;let t;if(!q)return;
-      if(e.key==='Home'){t=c?0:q.a;gx=null;}else if(e.key==='End'){t=c?N:q.b;gx=null;}
+      const same=v?[q]:L.filter(z=>z.row===q.row);if(e.key==='Home'){t=c?0:same[0].a;gx=null;}else if(e.key==='End'){t=c?N:same[same.length-1].b;gx=null;}
       else if(v&&/^Arrow(Up|Down)$/.test(e.key)){const d=e.key==='ArrowDown'?1:-1;t=clamp(f+d,0,N);if(/[\uDC00-\uDFFF]/.test(o.text[t]||''))t+=d;if(!e.shiftKey&&a!==b)t=d>0?b:a;gx=null;}
-      else{const d=/^Arrow(Down|Left)$/.test(e.key)?1:-1,n=L[j+d];if(gx==null)gx=q.pos(lim(q,f));t=n?near(o,n,gx):d>0?N:0;}
+      else{const d=/^Arrow(Down|Left)$/.test(e.key)?1:-1;let n=L[j+d];if(gx==null)gx=q.pos(lim(q,f));if(!v){const rw=L.filter(z=>z.row===q.row+d);n=rw[0];let bd=1e9;for(const z of rw){const a=z.pos(z.a),b=z.pos(z.b),k=gx<a?a-gx:gx>b?gx-b:0;if(k<bd){bd=k;n=z;}}}t=n?near(o,n,gx):d>0?N:0;}
       e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey)ta.setSelectionRange(Math.min(an,t),Math.max(an,t),t<an?'backward':'forward');else ta.setSelectionRange(t,t);draw();},true);}
   /* 改完樣式把焦點還給畫面上的字，可以接著打 */
   addEventListener('change',e=>{if(!I||!zone(e.target))return;setTimeout(()=>{const d=document.activeElement;if(I&&act()&&(!d||d===document.body||d.tagName==='SELECT')){const a=R.a,b=R.b;I.ta.focus();I.ta.setSelectionRange(a,b);}},30);});
@@ -4912,4 +4915,39 @@ var aiRich=(function(){
     const rg=[];if(a.match!=null){const m=String(a.match);if(!m)throw new Error('match 是空的');for(let i=o.text.indexOf(m);i>=0;i=o.text.indexOf(m,i+m.length)){rg.push([i,i+m.length]);if(!a.all)break;}if(!rg.length)throw new Error('文字裡找不到「'+m+'」');}else{const s=+a.start,e=+a.end;if(!(s>=0&&e>s))throw new Error('要給 match，或 start、end');rg.push([s,e]);}
     rg.forEach(q=>apply(o,q[0],q[1],ch));S._lbl='改幾個字的樣式';return{ranges:rg.length,runs:runsOf(o).length};});
   return{fill,str,key,width,maxZ,style,css,sync,apply,runsOf,rebase,colors,fonts,colorOf,tag,split,keep,place,bind,done,lines,hit,put,get sel(){return act()?{...R}:null;}};
+})();
+
+/* ===== v540 文字的 Tab（菜單、價目表、名片的電話欄） =====
+   文字裡直接打 Tab。o.tab={m,p,ld}（換新物件，沒有＝自動）：m 'r' 自動（段落文字框：最後一欄靠右邊、其他欄一起對齊；一般文字：每欄照最寬的那行對齊）、
+   m 'p' 固定位置 p=[{x 離文字框左邊多遠,r 1＝靠右}]（畫布單位）；ld＝中間填什麼（''、'. ' 點點、'·'、'_'）。
+   做法：tSpanList 把一行拆成好幾個 tspan，各自有絕對 x（at＝從第幾個字開始）；填滿用的那段 lead:1、沒有 at。讀 tSpanList 的地方要跳過 lead（字數照樣要算）。
+   只有靠左的橫排文字作用；置中、靠右、直排、沿路徑的 Tab 當空白。 */
+var aiTab=(function(){
+  const has=o=>!!(o&&o.type==='text'&&!o.vt&&!tpOf(o)&&(o.anchor||'start')==='start'&&String(o.text||'').includes('\t'));
+  const R2=v=>Math.round(v*100)/100,css=o=>`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;
+  const _ts=tSpanList;tSpanList=function(o){const L=_ts.apply(this,arguments);if(!has(o))return L;const T=String(o.text),lay=o.bw>0||o.ish!=null?tLinesP(o):null,cfg=o.tab||{},area=!!lay,gap=o.size*1.2,rows=[];
+    L.forEach((q,i)=>{let s=q.s,e=q.at+s.length;/* 行尾的 Tab 會被當空白拿掉，要補回來 */const m=/^[ \t]*\t/.exec(T.slice(e));if(m)s+=m[0];const cells=[];let p=q.at;for(const c of s.split('\t')){cells.push({s:c,at:p,w:c?aiRich.width(o,p,p+c.length):0});p+=c.length+1;}
+      const l=lay&&lay[i],x0=q.a.x,w=!l?0:l.w!=null?l.w:o.bw-(+o.pl||0)-(+o.pr||0)-(l.first?+o.pi||0:0);rows.push({q,cells,x0,x1:x0+w});});
+    /* 每一欄從哪裡開始（離 o.x）：前一欄最寬的那行再空一點 */const n=Math.max(...rows.map(r=>r.cells.length)),col=[0];for(let k=1;k<n;k++){let x=0;for(const r of rows)if(r.cells.length>k)x=Math.max(x,(k===1?r.x0-o.x:col[k-1])+r.cells[k-1].w);col[k]=x+gap;}
+    const out=[];tMeasure.font=css(o);const ld=cfg.ld||'',sp=(o.ls||0)/1000*o.size,lw=ld?tMeasure.measureText(ld.repeat(10)).width/10+sp*ld.length:0;
+    for(const r of rows){const{q,cells}=r,a0={...q.a};if(cells.length>1){delete a0.textLength;delete a0.lengthAdjust;}let end=r.x0;
+      cells.forEach((c,k)=>{let x=r.x0;if(k){const P=cfg.m==='p'&&(cfg.p||[])[k-1];if(P)x=o.x+P.x-(P.r?c.w:0);else if(area&&cfg.m!=='p'&&k===cells.length-1)x=r.x1-c.w;else x=o.x+col[k];x=Math.max(x,end+o.size*.25);
+          if(ld&&(k===cells.length-1||cfg.m==='p')){/* 點點對齊同一組格子，每一行的點才會上下對齊 */const a=end+o.size*.3,b=x-o.size*.3,g=Math.ceil((a-o.x)/lw)*lw+o.x,m=Math.floor((b-g)/lw+.001);if(m>0)out.push({s:ld.repeat(m).replace(/ $/,''),a:{x:R2(g),dy:0},lead:1});}}
+        out.push({s:c.s,a:k?{x:R2(x),dy:0}:a0,at:c.at});end=x+c.w;});}
+    return out;};
+  const _pk=tParaKey;tParaKey=function(o){const k=_pk.apply(this,arguments);return String(o.text||'').includes('\t')?k+'|tab'+JSON.stringify([o.tab||0,o.font,o.weight,o.italic?1:0,o.ls||0,o.bw||0]):k;};
+  /* 打字時按 Tab＝打出 Tab，不是跳到下一個欄位 */
+  document.addEventListener('keydown',e=>{const t=e.target;if(e.key!=='Tab'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||!t||t.id!=='inlText'&&t.id!=='pText')return;e.preventDefault();e.stopImmediatePropagation();if(e.shiftKey)return;if(!document.execCommand('insertText',false,'\t')){t.setRangeText('\t',t.selectionStart,t.selectionEnd,'end');t.dispatchEvent(new Event('input',{bubbles:true}));}},true);
+  const LD=[['','不填'],['. ','點點 . . .'],['·','中點 ···'],['_','底線 ___']],show=o=>((o.tab&&o.tab.p)||[]).map(p=>unitShow(p.x)+(p.r?'右':'')).join(', ');
+  function readP(t){return String(t).split(/[,，、\s]+/).filter(Boolean).map(s=>{const m=/^(.+?)(右|r)?$/i.exec(s),x=unitRead(m[1]);if(!(x>=0))throw new Error('看不懂「'+s+'」。例如：30, 80右');return{x,...(m[2]?{r:1}:{})};}).sort((a,b)=>a.x-b.x);}
+  function set(l,ch){for(const o of l){const t={...(o.tab||{}),...ch};if(!t.ld)delete t.ld;if(t.m!=='p'){delete t.m;delete t.p;}if(Object.keys(t).length)o.tab=t;else delete o.tab;}S._lbl='Tab 對齊';}
+  const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments),P=$('#props'),l=selObjs().filter(o=>o.type==='text'&&String(o.text||'').includes('\t')),o=l[0];if(!o||!P)return r;const ta=$('#pText'),host=P.querySelector('.paraBox')||P.lastElementChild,box=el('div','tabBox');
+    if(!has(o))box.append(uiRow('Tab',el('span','uLab','靠左的橫排文字才能用')));else{const t=o.tab||{},m=el('select');m.append(new Option(o.bw>0||o.ish!=null?'自動（最後一欄靠右）':'自動對齊',''),new Option('固定位置','p'));m.value=t.m==='p'?'p':'';m.id='tabM';m.onchange=()=>{set(l,m.value==='p'?{m:'p',p:t.p||[{x:Math.round((o.bw||o.size*12)*.6)}]}:{m:''});commit();buildProps();};
+      const d=el('select');LD.forEach(([v,n])=>d.append(new Option(n,v)));d.value=t.ld||'';d.id='tabL';d.title='Tab 空出來的地方填什麼';d.onchange=()=>{set(l,{ld:d.value});commit();};box.append(uiRow('Tab',m,d));
+      if(t.m==='p'){const i=el('input');i.type='text';i.id='tabP';i.value=show(o);i.style.flex='1';i.title='每一欄離左邊多遠，用逗號隔開；後面加「右」＝靠右對齊。例如 30, 80右';i.onchange=()=>{try{set(l,{p:readP(i.value)});commit();}catch(e){toast(e.message);}i.value=show(o);};i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')i.blur();};box.append(uiRow('位置 '+unitOf(),i));}}
+    if(ta){const a=ta.nextElementSibling&&ta.nextElementSibling.id==='richRow'?ta.nextElementSibling:ta;a.after(box);}else if(host)host.after(box);return r;};
+  OKEYS.push([o=>o.tab?JSON.stringify(o.tab):'','Tab 對齊']);
+  reg('text.tabs','文字裡 Tab 怎麼對齊（菜單、價目表）','mode（auto 自動／fixed 固定位置）, positions（[{x 離左邊多遠（畫布單位）,right}]）, leader（none、dots、middots、line）, objects',a=>{const l=(a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs()).filter(o=>o.type==='text');if(!l.length)throw new Error('先選文字');const ch={};if(a.leader!=null){const M={none:'',dots:'. ',middots:'·',line:'_'};if(!(a.leader in M))throw new Error('leader 要是 none、dots、middots、line');ch.ld=M[a.leader];}
+    if(a.positions){ch.m='p';ch.p=a.positions.map(p=>typeof p==='number'?{x:p}:{x:+p.x||0,...(p.right?{r:1}:{})}).sort((x,y)=>x.x-y.x);}else if(a.mode==='fixed')throw new Error('固定位置要給 positions');else if(a.mode==='auto')ch.m='';set(l,ch);return{objects:l.length};});
+  return{has,set};
 })();
