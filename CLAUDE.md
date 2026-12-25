@@ -1262,3 +1262,9 @@
   - 試算表轉 PDF：最後一欄的長文字會延伸到後面空的欄（以前切掉），最多縮到 65%；有設列印範圍的照範圍切。嵌入的檔案 `rabyXlsx.oleAt()` 找位置和預覽圖，試算表畫面只能看不能搬，存檔原封保留。
   - 限制：只有 EMF+ 指令、沒附舊指令的檔畫不出來；在向量工具裡是圖片，不是可以改的形狀。
   - 測試 handoff/tests-v554：get.py 抓真的檔、r.mjs（畫圖，跟 LibreOffice 並排比）、of.mjs（Office 轉 PDF）、ui.mjs（八個工具）、old.mjs（舊格式）、rt.mjs（存檔重開）。
+- v555 修圖拿 94 份真實 PSD 跟檔案裡 Photoshop 自己的合成圖逐點比（測試 handoff/tests-v555：get.py 抓檔、cmp.mjs 0/3 分批比、rt.mjs 存了再讀、ui.mjs 滑鼠）：
+  - 27 種混合模式齊了：畫布沒有的 10 種在 `XB`（ps.js 前面），一點一點算 `xbMix()`；要用混合模式疊東西一律走 `putSub()` 或 `blendOn()`，不要直接設 globalCompositeOperation。圖層樣式裡線性加亮這類模式，強度是把顏色淡化（`fadeTo`），跟 Photoshop 一樣。
+  - 調整圖層的混合模式以前沒有作用，現在有（舊檔如果設過，樣子會變）。
+  - 陰影多 `sh.sp` 展開、`sh.mode`、`sh.raw`（從 PSD 來的，陰影不算描邊）；外光暈多 `sp`、`mode`，墊在圖層下面跟畫面混（`underFx`）；描邊 `ol.g`＝漸層。`l.sepClip`＝沒有「將剪裁圖層混合成群組」（`clipApart`）。
+  - 讀 PSD：32 位元檔的顏色是線性的（`X.LIN`）、真正的遮罩在 -3 色版、遮罩的濃度和羽化、沒封閉的形狀照樣填滿、圖層區壞掉時打開合併圖。
+  - 還沒有：光暈的漸層顏色和等高線、描邊的圖樣。

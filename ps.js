@@ -101,22 +101,44 @@ function source(l){
 function filterStr(l,k){const f=l.f,a=[];if(f.br!==100)a.push(`brightness(${f.br}%)`);if(f.ct!==100)a.push(`contrast(${f.ct}%)`);if(f.sa!==100)a.push(`saturate(${f.sa}%)`);if(f.hue)a.push(`hue-rotate(${f.hue}deg)`);if(f.gray)a.push(`grayscale(${f.gray}%)`);if(f.sep)a.push(`sepia(${f.sep}%)`);if(f.inv)a.push(`invert(${f.inv}%)`);if(f.blur)a.push(`blur(${f.blur*k}px)`);return a.length?a.join(' '):'none';}
 function hexA(hex,a){const n=parseInt(hex.slice(1),16);return`rgba(${n>>16&255},${n>>8&255},${n&255},${a})`;}
 function hexRgb(hex){const n=parseInt(String(hex||"#000").slice(1),16);return[n>>16&255,n>>8&255,n&255];}
+/* ---------- v555 畫布沒有的混合模式：一點一點算（圖層、群組、剪裁、圖層樣式、調整圖層都走這裡） ----------
+   xbMix(x,t,dx,dy,op,mode)：把畫布 t 用 mode 疊到 x 的 (dx,dy)；blendOn＝不管是不是畫布內建的模式都能用。 */
+const XB=(()=>{const c=v=>v<0?0:v>255?255:v,burn=(b,s)=>s<=0?(b>=255?255:0):c(255-(255-b)*255/s),dodge=(b,s)=>s>=255?(b<=0?0:255):c(b*255/(255-s));return{'linear-light':(b,s)=>c(b+2*s-255),'linear-burn':(b,s)=>c(b+s-255),'vivid-light':(b,s)=>s<128?burn(b,2*s):dodge(b,2*(s-128)+1),'pin-light':(b,s)=>s<128?Math.min(b,2*s):Math.max(b,2*s-255),'hard-mix':(b,s)=>b+s>=255?255:0,subtract:(b,s)=>c(b-s),divide:(b,s)=>s<=0?255:c(b*255/s),'darker-color':1,'lighter-color':2,dissolve:3};})();
+function xbMix(x,t,dx,dy,op,mode){const cv=x.canvas,X0=Math.max(0,dx),Y0=Math.max(0,dy),X1=Math.min(cv.width,dx+t.width),Y1=Math.min(cv.height,dy+t.height),W=X1-X0,H=Y1-Y0;if(W<1||H<1)return;const td=t.getContext('2d').getImageData(X0-dx,Y0-dy,W,H).data,im=x.getImageData(X0,Y0,W,H),d=im.data,f=XB[mode],[ox,oy]=cvO(cv);
+  for(let i=0,p=0;i<d.length;i+=4,p++){let sa=td[i+3]*op/255;if(sa<=0)continue;if(f===3){/* 溶解：照位置固定的亂數，有或沒有 */const a=(p%W)+X0+ox,b=(p/W|0)+Y0+oy;let h=Math.imul(a,374761393)^Math.imul(b,668265263);h=Math.imul(h^h>>>13,1274126177);if(((h^h>>>16)>>>0)/4294967296>=sa)continue;d[i]=td[i];d[i+1]=td[i+1];d[i+2]=td[i+2];d[i+3]=255;continue;}
+    const ba=d[i+3]/255;let r=td[i],g=td[i+1],u=td[i+2];if(ba>0){let R,G,B;const br=d[i],bg=d[i+1],bb=d[i+2];if(f===1||f===2){const q=(r*.3+g*.59+u*.11)<(br*.3+bg*.59+bb*.11)===(f===1);R=q?r:br;G=q?g:bg;B=q?u:bb;}else{R=f(br,r);G=f(bg,g);B=f(bb,u);}
+      if(ba===1){d[i]=br+(R-br)*sa;d[i+1]=bg+(G-bg)*sa;d[i+2]=bb+(B-bb)*sa;continue;}
+      const ao=sa+ba-sa*ba,k1=sa*(1-ba)/ao,k2=ba*(1-sa)/ao,k3=sa*ba/ao;r=r*k1+br*k2+R*k3;g=g*k1+bg*k2+G*k3;u=u*k1+bb*k2+B*k3;d[i+3]=Math.round(ao*255);}else d[i+3]=Math.round(sa*255);d[i]=r;d[i+1]=g;d[i+2]=u;}
+  x.putImageData(im,X0,Y0);}
+/* paint＝畫布或顏色，蓋滿整張 x */
+/* 圖層樣式的強度：線性加亮這類模式，Photoshop 是把「顏色」往沒作用的那個值淡化，不是把結果淡化 */
+const XN={lighter:0,'color-dodge':0,difference:0,'linear-burn':255,'color-burn':255,'linear-light':128,'vivid-light':128,'hard-mix':128};
+function fadeTo(cv,mode,al){const n=XN[mode],o=mk(cv.width,cv.height),x=o.getContext('2d'),W=o.width,H=o.height;x.drawImage(cv,0,0);const im=x.getImageData(0,0,W,H),d=im.data;for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const k=al*d[i+3]/255;d[i]=n+(d[i]-n)*k;d[i+1]=n+(d[i+1]-n)*k;d[i+2]=n+(d[i+2]-n)*k;d[i+3]=255;}x.putImageData(im,0,0);return o;}
+function blendOn(x,paint,mode,al){const W=x.canvas.width,H=x.canvas.height;if(XB[mode]){let t=paint;if(!paint.getContext){t=mk(W,H);const y=t.getContext('2d');y.fillStyle=paint;y.fillRect(0,0,W,H);}xbMix(x,t,0,0,al==null?1:al,mode);return;}x.save();x.setTransform(1,0,0,1,0,0);x.globalAlpha=al==null?1:al;x.globalCompositeOperation=mode||'source-over';if(paint.getContext)x.drawImage(paint,0,0);else{x.fillStyle=paint;x.fillRect(0,0,W,H);}x.restore();}
 const olCache=new WeakMap();
 /* 描邊：l.ol={on,color,w,pos 沒有＝外面／'in' 裡面／'mid' 一半一半,op 不透明 0-1} */
-function outlined(l,s){const q=l.ol,pos=q.pos||'out',w0=q.w,r=Math.min(3,Math.max(1,s.cv.width/s.dw)),op=q.op==null?1:q.op,key=[q.color,w0,s.dw,s.dh,pos,op].join(),painting=drag&&drag.mode==='paint'&&drag.st&&drag.st.l===l;/* v56：只有正在畫的那一層要重算（以前畫任何一層，所有有描邊／樣式的圖層每格都重算） */let c=olCache.get(s.cv);
+function outlined(l,s){const q=l.ol,pos=q.pos||'out',w0=q.w,r=Math.min(3,Math.max(1,s.cv.width/s.dw)),op=q.op==null?1:q.op,gr=q.g&&q.g.on?q.g:null,key=[q.color,w0,s.dw,s.dh,pos,op,gr?JSON.stringify(gr):''].join(),painting=drag&&drag.mode==='paint'&&drag.st&&drag.st.l===l;/* v56：只有正在畫的那一層要重算（以前畫任何一層，所有有描邊／樣式的圖層每格都重算） */let c=olCache.get(s.cv);
   if(c&&c.key===key&&!painting)return c.out;
   const w=pos==='mid'?w0/2:w0,p=pos==='in'?0:w,W=(s.dw+2*p)*r,H=(s.dh+2*p)*r,n=Math.min(48,Math.max(12,Math.ceil(w*r*1.5))),
-    spread=(src,x,o)=>{for(let i=0;i<n;i++){const a=i/n*Math.PI*2;x.drawImage(src,(o+Math.cos(a)*w)*r,(o+Math.sin(a)*w)*r,s.dw*r,s.dh*r);}},tint=x=>{x.globalCompositeOperation='source-in';x.fillStyle=q.color;x.fillRect(0,0,x.canvas.width,x.canvas.height);x.globalCompositeOperation='source-over';};
+    spread=(src,x,o)=>{for(let i=0;i<n;i++){const a=i/n*Math.PI*2;x.drawImage(src,(o+Math.cos(a)*w)*r,(o+Math.sin(a)*w)*r,s.dw*r,s.dh*r);}},tint=(x,o)=>{const cw=x.canvas.width,ch=x.canvas.height;x.globalCompositeOperation='source-in';if(gr){/* 漸層描邊：範圍＝連描邊一起的外框 */const e=(pos==='in'?0:w)*r;x.fillStyle=psGradFill(x,gr,{x:o*r-e,y:o*r-e,w:s.dw*r+2*e,h:s.dh*r+2*e},cw,ch);x.fillRect(0,0,cw,ch);}else{x.fillStyle=q.color;x.fillRect(0,0,cw,ch);}x.globalCompositeOperation='source-over';};
   const t=mk(W,H),x=t.getContext('2d');
-  if(pos!=='in'){spread(s.cv,x,w);tint(x);if(op<1){const u=mk(W,H),y=u.getContext('2d');y.globalAlpha=op;y.drawImage(t,0,0);y.globalAlpha=1;y.globalCompositeOperation='destination-out';y.drawImage(s.cv,w*r,w*r,s.dw*r,s.dh*r);x.clearRect(0,0,W,H);x.drawImage(u,0,0);}}
+  if(pos!=='in'){spread(s.cv,x,w);tint(x,w);if(op<1){const u=mk(W,H),y=u.getContext('2d');y.globalAlpha=op;y.drawImage(t,0,0);y.globalAlpha=1;y.globalCompositeOperation='destination-out';y.drawImage(s.cv,w*r,w*r,s.dw*r,s.dh*r);x.clearRect(0,0,W,H);x.drawImage(u,0,0);}}
   x.drawImage(s.cv,p*r,p*r,s.dw*r,s.dh*r);
   if(pos!=='out'){/* 裡面：把「形狀以外」往裡面擴，再只留形狀裡的部分 */
     const m=Math.ceil(w)+1,iv=mk((s.dw+2*m)*r,(s.dh+2*m)*r),y=iv.getContext('2d');y.fillRect(0,0,iv.width,iv.height);y.globalCompositeOperation='destination-out';y.drawImage(s.cv,m*r,m*r,s.dw*r,s.dh*r);
-    const g=mk(s.dw*r,s.dh*r),z=g.getContext('2d');for(let i=0;i<n;i++){const a=i/n*Math.PI*2;z.drawImage(iv,(Math.cos(a)*w-m)*r,(Math.sin(a)*w-m)*r);}z.globalCompositeOperation='destination-in';z.drawImage(s.cv,0,0,g.width,g.height);tint(z);x.globalAlpha=op;x.drawImage(g,p*r,p*r);x.globalAlpha=1;}
+    const g=mk(s.dw*r,s.dh*r),z=g.getContext('2d');for(let i=0;i<n;i++){const a=i/n*Math.PI*2;z.drawImage(iv,(Math.cos(a)*w-m)*r,(Math.sin(a)*w-m)*r);}z.globalCompositeOperation='destination-in';z.drawImage(s.cv,0,0,g.width,g.height);tint(z,0);x.globalAlpha=op;x.drawImage(g,p*r,p*r);x.globalAlpha=1;}
   c={key,out:{cv:t,dw:s.dw+2*p,dh:s.dh+2*p}};olCache.set(s.cv,c);return c.out;}
+/* 陰影的「展開」：先把形狀往外擴，再用比較小的模糊（畫布的 shadowBlur 做不到） */
+const shCache=new WeakMap(),ogCache=new WeakMap();
+function spreadShadow(q,s,shCache,twice){const sp=Math.min(100,+q.sp||0)/100,r=Math.min(2,Math.max(1,s.cv.width/s.dw)),key=[q.color,q.blur,q.sp,s.dw,s.dh].join();let c=shCache.get(s.cv);if(c&&c.key===key&&!(drag&&drag.mode==='paint'))return c;const g=q.blur*sp,b=q.blur*(1-sp),p=Math.ceil(g+b*1.6+2),W=(s.dw+2*p)*r,H=(s.dh+2*p)*r,t=mk(W,H),x=t.getContext('2d'),n=Math.min(48,Math.max(12,Math.ceil(g*r*1.5)));
+  if(g>0)for(let i=0;i<n;i++){const a=i/n*Math.PI*2;x.drawImage(s.cv,(p+Math.cos(a)*g)*r,(p+Math.sin(a)*g)*r,s.dw*r,s.dh*r);}x.drawImage(s.cv,p*r,p*r,s.dw*r,s.dh*r);x.globalCompositeOperation='source-in';x.fillStyle=q.color;x.fillRect(0,0,W,H);c={key,cv:blurSoft(t,b*r/2),dw:s.dw+2*p,dh:s.dh+2*p};if(twice){const u=mk(W,H),y=u.getContext('2d');y.drawImage(c.cv,0,0);y.drawImage(c.cv,0,0);c.cv=u;}shCache.set(s.cv,c);return c;}
+/* 陰影、外光暈墊在圖層下面，用自己的混合模式跟下面的畫面混 */
+function underFx(c,l,k,q,al,mode,dx,dy){const go=x=>{x.translate(l.x+dx,l.y+dy);x.rotate(l.rot);x.scale(l.flipX?-1:1,l.flipY?-1:1);x.drawImage(q.cv,-q.dw/2,-q.dh/2,q.dw,q.dh);};if(XB[mode]){const[t,x]=subCv(c.canvas,k);go(x);putSub(c,t,al,mode);return;}c.save();c.globalAlpha=al;c.globalCompositeOperation=mode||'source-over';go(c);c.restore();}
 function drawLayer(c,l,k){
-  let s=source(l);if(l.ol&&l.ol.on&&l.ol.w>0)s=outlined(l,s);if(fxOn(l))s=styled(l,s);s=mipPick(c,l,s);c.save();c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend;c.filter=filterStr(l,k);
-  if(l.sh.on){c.shadowColor=hexA(l.sh.color,l.sh.alpha);c.shadowBlur=l.sh.blur*k;c.shadowOffsetX=l.sh.x*k;c.shadowOffsetY=l.sh.y*k;}
+  let s=source(l),sS=s;if(l.ol&&l.ol.on&&l.ol.w>0){s=outlined(l,s);if(!l.sh.raw)sS=s;}const sepS=l.sh&&l.sh.on&&(l.sh.sp>0&&l.sh.blur>0||sS!==s||l.sh.mode||fxOn(l)&&l.fx.og&&l.fx.og.on);const og=fxOn(l)&&l.fx.og&&l.fx.og.on&&l.fx.og.mode&&l.fx.og.mode!=='source-over'?Object.assign({},FXD.og,l.fx.og):null,sO=s;if(og){const f={...l.fx,og:{...l.fx.og,on:false}};if(fxOn({...l,fx:f}))s=styled({...l,fx:f},s);}else if(fxOn(l))s=styled(l,s);s=mipPick(c,l,s);c.save();c.globalAlpha=l.opacity;c.globalCompositeOperation=l.blend;c.filter=filterStr(l,k);
+  /* 陰影只照這一層自己的形狀（外光暈不會再投影一次）；raw＝從 PSD 來的，連描邊也不算，跟 Photoshop 一樣 */if(sepS){c.save();c.filter='none';c.globalAlpha=1;underFx(c,l,k,spreadShadow(l.sh,sS,shCache),l.opacity*l.sh.alpha,l.sh.mode||(l.blend==='source-atop'?l.blend:''),l.sh.x,l.sh.y);c.restore();}
+  if(og){c.save();c.filter='none';c.globalAlpha=1;underFx(c,l,k,spreadShadow({color:og.color,blur:og.size,sp:og.sp},sO,ogCache,true),l.opacity*Math.min(1,og.alpha),l.blend==='source-atop'?l.blend:og.mode,0,0);c.restore();}
+  if(l.sh.on&&!sepS){c.shadowColor=hexA(l.sh.color,l.sh.alpha);c.shadowBlur=l.sh.blur*k;c.shadowOffsetX=l.sh.x*k;c.shadowOffsetY=l.sh.y*k;}
   c.translate(l.x,l.y);c.rotate(l.rot);c.scale(l.flipX?-1:1,l.flipY?-1:1);
   /* v56：只重畫一小塊時，只拿來源圖對應的那一塊來畫（大圖改過以後，整張縮小很慢） */
   const sub=REG&&!l.rot&&!(l.sh&&l.sh.on)&&!(l.f&&l.f.blur)&&subRect(c,l,s);if(sub)c.drawImage(s.cv,sub[0],sub[1],sub[2],sub[3],sub[4],sub[5],sub[6],sub[7]);else c.drawImage(s.cv,-s.dw/2,-s.dh/2,s.dw,s.dh);c.restore();
@@ -129,7 +151,7 @@ function subRect(c,l,s){const[ox,oy]=cvO(c.canvas),m=c.getTransform(),kx=m.a,ky=
   return[X0,Y0,X1-X0,Y1-Y0,X0/sx-s.dw/2,Y0/sy-s.dh/2,(X1-X0)/sx,(Y1-Y0)/sy];}
 
 /* ---------- 圖層樣式：疊加、光暈、內陰影、浮雕（陰影和描邊在 sh、ol） ---------- */
-const FXD={co:{on:false,color:'#ff4d8d',alpha:1,mode:'source-over'},go:{on:false,c1:'#ff4d8d',c2:'#ffd166',angle:90,alpha:1,mode:'source-over',type:'lin',rev:'0',scale:100},og:{on:false,color:'#ffe066',alpha:.9,size:20},ig:{on:false,color:'#ffffff',alpha:.8,blur:12,mode:'screen'},is:{on:false,color:'#000000',alpha:.6,blur:10,x:3,y:4,mode:'multiply'},
+const FXD={co:{on:false,color:'#ff4d8d',alpha:1,mode:'source-over'},go:{on:false,c1:'#ff4d8d',c2:'#ffd166',angle:90,alpha:1,mode:'source-over',type:'lin',rev:'0',scale:100},og:{on:false,color:'#ffe066',alpha:.9,size:20,sp:0,mode:'source-over'},ig:{on:false,color:'#ffffff',alpha:.8,blur:12,mode:'screen'},is:{on:false,color:'#000000',alpha:.6,blur:10,x:3,y:4,mode:'multiply'},
   bv:{on:false,style:'inner',tech:'smooth',dir:'up',depth:100,size:6,soften:0,angle:120,alt:30,hc:'#ffffff',hm:'screen',ho:.75,sc:'#000000',sm:'multiply',so:.75},
   sa:{on:false,color:'#000000',mode:'multiply',alpha:.5,angle:19,dist:11,size:14,inv:true}};
 const fxOn=l=>!!l.fx&&Object.keys(FXD).some(k=>l.fx[k]&&l.fx[k].on);
@@ -195,30 +217,31 @@ function styled(l,s){const f=l.fx,r=Math.min(3,Math.max(1,s.cv.width/s.dw)),key=
   const P=Math.round(pad*r),W=Math.ceil(s.dw*r+2*P),H=Math.ceil(s.dh*r+2*P),body=mk(W,H),b=body.getContext('2d');b.drawImage(s.cv,P,P,s.dw*r,s.dh*r);
   const shape=cloneCv(body);
   /* 疊一層顏色（或漸層）上去，用指定的混合模式，只留在圖層形狀裡 */
-  const overlay=(paint,mode,alpha)=>{const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(body,0,0);tc.globalCompositeOperation=mode||'source-over';if(paint.getContext)tc.drawImage(paint,0,0);else{tc.fillStyle=paint;tc.fillRect(0,0,W,H);}tc.globalCompositeOperation='destination-in';tc.drawImage(shape,0,0);
+  const solid=p=>{if(p.getContext)return p;const t=mk(W,H),x=t.getContext('2d');x.fillStyle=p;x.fillRect(0,0,W,H);return t;};
+  const overlay=(paint,mode,alpha)=>{if(mode in XN&&alpha<1){paint=fadeTo(solid(paint),mode,alpha);alpha=1;}const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(body,0,0);blendOn(tc,paint,mode);tc.globalCompositeOperation='destination-in';tc.drawImage(shape,0,0);
     b.save();b.globalCompositeOperation='source-atop';b.globalAlpha=alpha;b.drawImage(t,0,0);b.restore();};
   if(on('co')){const q=F('co');overlay(q.color,q.mode,q.alpha);}
   const tight=()=>{if(tight.b)return tight.b;const d=new Uint32Array(shape.getContext('2d').getImageData(0,0,W,H).data.buffer);let x0=W,y0=H,x1=-1,y1=-1;for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++)if(d[i]>>>24>7){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;y1=y;}return tight.b=x1<0?{x:P,y:P,w:s.dw*r,h:s.dh*r}:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};},frame=q=>q.tight?tight():{x:P,y:P,w:s.dw*r,h:s.dh*r};
   if(on('go')){const q=F('go');overlay(psGradFill(b,q,frame(q),W,H),q.mode,q.alpha);}
   if(on('po')&&window.psPatPaint){const q=F('po'),a=frame(q),pp=psPatPaint(b,q,r,q.tight?[a.x+(q.ox||0)*r,a.y+(q.oy||0)*r]:null);if(pp)overlay(pp,q.mode,q.alpha);}
   const inner=(color,alpha,blur,ox,oy,mode)=>{const inv=mk(W,H),i=inv.getContext('2d');i.fillStyle=color;i.fillRect(0,0,W,H);i.globalCompositeOperation='destination-out';i.drawImage(shape,0,0);
-    const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(blurSoft(inv,blur*r),ox*r,oy*r);tc.globalCompositeOperation='destination-in';tc.drawImage(shape,0,0);b.save();b.globalAlpha=alpha;b.globalCompositeOperation=mode||'source-over';b.drawImage(t,0,0);b.restore();};
+    const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(blurSoft(inv,blur*r),ox*r,oy*r);tc.globalCompositeOperation='destination-in';tc.drawImage(shape,0,0);blendOn(b,t,mode,alpha);};
   if(on('is')){const q=F('is');inner(q.color,q.alpha,q.blur/2,q.x,q.y,q.mode);}
   if(on('ig')){const q=F('ig');inner(q.color,q.alpha,q.blur/2,0,0,q.mode);}
   if(on('sa')&&window.psSatin){const q=F('sa');psSatin(b,shape,W,H,q,r);}
   if(on('bv')){const q=F('bv'),{hcv,lcv}=bevelLayers(shape,W,H,q,r);
-    const put=(cv,mode,alpha)=>{const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(body,0,0);tc.globalCompositeOperation=mode;tc.drawImage(cv,0,0);
+    const put=(cv,mode,alpha)=>{const fade=mode in XN&&q.style==='inner';if(fade){cv=fadeTo(cv,mode,alpha);alpha=1;}const t=mk(W,H),tc=t.getContext('2d');tc.drawImage(body,0,0);blendOn(tc,cv,mode);
       /* 只換掉斜角有畫到的地方 */const m=mk(W,H),mc=m.getContext('2d');mc.drawImage(cv,0,0);mc.globalCompositeOperation='source-in';mc.drawImage(t,0,0);
-      b.save();b.globalAlpha=alpha;b.drawImage(m,0,0);b.restore();};
+      b.save();if(fade)b.globalCompositeOperation='source-atop';b.globalAlpha=alpha;b.drawImage(m,0,0);b.restore();};
     if(q.ho>0)put(hcv,q.hm,q.ho);if(q.so>0)put(lcv,q.sm,q.so);}
   let out=body;
-  if(on('og')){const q=F('og');out=mk(W,H);const o=out.getContext('2d'),t=mk(W,H),tc=t.getContext('2d');tc.drawImage(shape,0,0);tc.globalCompositeOperation='source-in';tc.fillStyle=q.color;tc.fillRect(0,0,W,H);
-    const g=blurSoft(t,q.size*r/2);o.globalAlpha=Math.min(1,q.alpha);o.drawImage(g,0,0);o.drawImage(g,0,0);o.globalAlpha=1;o.drawImage(body,0,0);}
+  if(on('og')){const q=F('og'),sp=Math.min(100,+q.sp||0)/100;out=mk(W,H);const o=out.getContext('2d'),t=mk(W,H),tc=t.getContext('2d');if(sp>0){const e=q.size*sp*r,n=Math.min(48,Math.max(12,Math.ceil(e*1.5)));for(let i=0;i<n;i++){const a=i/n*Math.PI*2;tc.drawImage(shape,Math.cos(a)*e,Math.sin(a)*e);}}tc.drawImage(shape,0,0);tc.globalCompositeOperation='source-in';tc.fillStyle=q.color;tc.fillRect(0,0,W,H);
+    const g=blurSoft(t,q.size*(1-sp)*r/2);o.globalAlpha=Math.min(1,q.alpha);o.drawImage(g,0,0);o.drawImage(g,0,0);o.globalAlpha=1;o.drawImage(body,0,0);}
   const res={cv:out,dw:W/r,dh:H/r};fxCache.set(s.cv,{key,out:res});return res;}
 const FXUI=[
  ['co','色彩疊加',[['color','顏色'],['mode','混合模式',BLENDS],['alpha','強度',0,100,100]]],
  ['go','漸層疊加',[['c1','起點色'],['c2','終點色'],['mode','混合模式',BLENDS],['type','形式',[['lin','直線'],['rad','放射（從中間往外）'],['ref','對稱（中間往兩邊）'],['ang','角度（繞一圈）'],['dia','菱形']]],['rev','方向',[['0','照原本'],['1','反過來']]],['angle','角度（90＝由上到下）',0,360,1],['scale','大小（%）',10,150,1],['alpha','強度',0,100,100]]],
- ['og','外光暈',[['color','顏色'],['alpha','強度',0,100,100],['size','大小',1,80,1]]],
+ ['og','外光暈',[['color','顏色'],['alpha','強度',0,100,100],['size','大小',1,80,1],['sp','展開 %',0,100,1],['mode','混合模式',BLENDS]]],
  ['ig','內光暈',[['color','顏色'],['mode','混合模式',BLENDS],['alpha','強度',0,100,100],['blur','大小',1,60,1]]],
  ['is','內陰影',[['color','顏色'],['mode','混合模式',BLENDS],['alpha','強度',0,100,100],['blur','模糊',0,60,1],['x','位移 X',-40,40,1],['y','位移 Y',-40,40,1]]],
  ['bv','斜角和浮雕',[['style','樣式',[['inner','內斜角（往內鼓起）'],['outer','外斜角（往外長出）'],['emboss','浮雕（邊緣兩邊都有）'],['pillow','枕狀浮雕（邊緣壓下去）']]],
@@ -389,7 +412,7 @@ const cvO=cv=>[cv.__ox||0,cv.__oy||0];
 function regOf(cv){const[ox,oy]=cvO(cv);if(!REG)return{x:0,y:0,w:cv.width,h:cv.height};const x=Math.max(ox,REG.x),y=Math.max(oy,REG.y),x1=Math.min(ox+cv.width,REG.x+REG.w),y1=Math.min(oy+cv.height,REG.y+REG.h);return{x:x-ox,y:y-oy,w:Math.max(1,x1-x),h:Math.max(1,y1-y)};}
 /* 群組、剪裁用的暫存畫布：只開「這次要畫的範圍」那麼大 */
 function subCv(cv,k){const[ox,oy]=cvO(cv),r=regOf(cv),t=mk(r.w,r.h);t.__ox=ox+r.x;t.__oy=oy+r.y;t.__fw=cv.__fw||cv.width;t.__fh=cv.__fh||cv.height;const tc=t.getContext('2d');tc.setTransform(k,0,0,k,-t.__ox,-t.__oy);return[t,tc];}
-function putSub(c,t,alpha,blend){const[ox,oy]=cvO(c.canvas);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=alpha;c.globalCompositeOperation=blend;c.drawImage(t,t.__ox-ox,t.__oy-oy);c.restore();}
+function putSub(c,t,alpha,blend){const[ox,oy]=cvO(c.canvas);if(XB[blend])return xbMix(c,t,t.__ox-ox,t.__oy-oy,alpha==null?1:alpha,blend);c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=alpha;c.globalCompositeOperation=blend;c.drawImage(t,t.__ox-ox,t.__oy-oy);c.restore();}
 /* v57：拖曳移動／縮放中，大範圍的調整圖層先用一半解析度算（快 4 倍），放開滑鼠後馬上用完整解析度重畫 */
 /* v64：拖屬性面板的滑桿時也一樣（例如拖調整圖層的數值，每一格都要重算整張） */
 let sliderDown=false,sliderTok=null;addEventListener('pointerdown',e=>{if(e.target&&e.target.type==='range'&&e.target.closest&&e.target.closest('#props')){sliderDown=true;sliderTok={};}},true);addEventListener('pointerup',()=>{if(sliderDown){sliderDown=false;if(typeof dirty==='function')dirty();}},true);
@@ -397,6 +420,7 @@ const dragLite=()=>sliderDown||!!(drag&&/^(move|resize|rotate|gmove)$/.test(drag
 function applyAdjust(c,l){if(!l.adj||!ADJ[l.adj.k])return;const cvs=c.canvas,r=regOf(cvs),[ox,oy]=cvO(cvs),half=dragLite()&&r.w*r.h>5e5&&(liteUsed=true),snap=half?mk(Math.ceil(r.w/2),Math.ceil(r.h/2)):mk(r.w,r.h);
   {const sc=snap.getContext('2d');if(half){sc.imageSmoothingQuality='medium';sc.drawImage(cvs,r.x,r.y,r.w,r.h,0,0,snap.width,snap.height);}else sc.drawImage(cvs,-r.x,-r.y);}
   let out=adjustCanvas(snap,l.adj);if(half){const o2=mk(r.w,r.h),x2=o2.getContext('2d');x2.imageSmoothingQuality='medium';x2.drawImage(out,0,0,r.w,r.h);out=o2;}if(amOn(l)){const o=out.getContext('2d');o.globalCompositeOperation='destination-in';const am_=amAt(l),ak_=(cvs.__fw||cvs.width)/S.doc.w;o.drawImage(l.amask,am_[0]*ak_-(r.x+ox),am_[1]*ak_-(r.y+oy),cvs.__fw||cvs.width,cvs.__fh||cvs.height);}
+  if(l.blend&&l.blend!=='source-over'){/* v555：調整後的樣子用這層的混合模式疊回去（以前一律當「正常」） */const o=mk(r.w,r.h),x=o.getContext('2d');x.drawImage(cvs,-r.x,-r.y);x.save();blendOn(x,out,l.blend);x.restore();out=o;}
   c.save();c.setTransform(1,0,0,1,0,0);c.filter='none';c.globalAlpha=l.opacity;c.globalCompositeOperation='source-atop';c.drawImage(out,r.x,r.y);c.restore();}
 const kidsOf=g=>S.layers.filter(x=>x.parent===g.id);
 const amOn=l=>l.amask&&!l.maskOff;
@@ -409,7 +433,9 @@ function renderList(c,cv,k,L){
       const[tmp,tc]=subCv(c.canvas,k);renderList(tc,tmp,k,mem);if(amOn(l)){tc.globalCompositeOperation='destination-in';tc.drawImage(l.amask,...amAt(l),S.doc.w,S.doc.h);tc.globalCompositeOperation='source-over';}putSub(c,tmp,l.opacity,l.blend);continue;}
     if(l.type==='adjust'){if(l.visible)applyAdjust(c,l);continue;}
     const grp=clipOn(L,i);if(!grp.length){if(l.visible)drawLayer(c,l,k);continue;}
-    if(l.visible)clipStack(c,k,l,grp);i+=grp.length;}}
+    if(l.visible)(l.sepClip&&l.type!=='group'?clipApart:clipStack)(c,k,l,grp);i+=grp.length;}}
+/* v555 沒有「將剪裁圖層混合成群組」：上面的每一層直接跟整個畫面混合，只是照底層的形狀剪掉 */
+function clipApart(c,k,l,grp){const[tm,tx]=subCv(c.canvas,k);drawLayer(tx,{...l,blend:'source-over'},k);drawLayer(c,l,k);for(const g of grp){if(!g.visible)continue;if(g.type==='adjust'){applyAdjust(c,g);continue;}const[t,x]=subCv(c.canvas,k);if(g.type==='group')renderList(x,t,k,kidsOf(g));else drawLayer(x,{...g,opacity:1,blend:'source-over'},k);x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='destination-in';x.drawImage(tm,0,0);putSub(c,t,g.opacity,g.blend||'source-over');}}
 /* 剪裁在第 i 層上面的那些圖層（v509：群組也可以剪裁、也可以當底） */
 function clipOn(L,i){const g=[];while(i+1+g.length<L.length&&L[i+1+g.length].clip)g.push(L[i+1+g.length]);return g;}
 /* v509 剪裁遮色片裡的圖層也照自己的混合模式：先把底的顏色填到不透明，上面的一層一層混上去，最後照底原本的透明度剪掉（跟專業軟體的「將剪裁圖層混合成群組」一樣）。
@@ -586,9 +612,9 @@ async function openPsd(src){
   if(r.layers.length){const gids={},pend=[];
     for(const L of r.layers){let l;
       if(L.kind==='group'){l=newLayer('group',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,iso:!!L.iso,clip:!!L.clip});if(L.amask)l.amask=L.amask;if(L.maskOff)l.maskOff=true;gids[L.key]=l.id;}
-      else if(L.kind==='adjust'){l=newLayer('adjust',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,visible:L.visible,clip:L.clip,adj:{k:L.adj.k,p:Object.assign(adjDefaults(L.adj.k),L.adj.p)}});if(L.amask)l.amask=L.amask;if(L.maskOff)l.maskOff=true;}
+      else if(L.kind==='adjust'){l=newLayer('adjust',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend||'source-over',visible:L.visible,clip:L.clip,adj:{k:L.adj.k,p:Object.assign(adjDefaults(L.adj.k),L.adj.p)}});if(L.amask)l.amask=L.amask;if(L.maskOff)l.maskOff=true;}
       else if(L.kind==='shape'||L.text)l=psPsdIn.layer(L,r);
-      else{l=newLayer('image',{bmp:L.canvas,w:L.w,h:L.h,x:L.left+L.w/2,y:L.top+L.h/2,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});if(L.mask){l.mask=L.mask;if(L.maskOff)l.maskOff=true;}if(L.bif)l.bif=L.bif;if(L.smart)l._smart=L.smart;}
+      else{l=newLayer('image',{bmp:L.canvas,w:L.w,h:L.h,x:L.left+L.w/2,y:L.top+L.h/2,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});if(L.sep)l.sepClip=true;if(L.mask){l.mask=L.mask;if(L.maskOff)l.maskOff=true;}if(L.bif)l.bif=L.bif;if(L.smart)l._smart=L.smart;}
       psPsdIn.look(l,L);if(L.gid)pend.push([l,L.gid]);S.layers.push(l);}
     pend.forEach(([l,g])=>{l.parent=gids[g]||null;});}
   else{S.layers.push(newLayer('image',{bmp:r.merged,w:r.w,h:r.h,name:name}));}
@@ -649,6 +675,7 @@ function adjSection(P,l){const A=ADJ[l.adj.k];P.append(el('h4','',A.n+'（調整
   A.p.forEach(a=>{if(a.length===3)P.append(uiRow(a[1],uiColor(l,()=>l.adj.p[a[0]],v=>l.adj.p[a[0]]=v)));else if(a[2]==='chk')P.append(uiRow('',uiCheck(l,()=>l.adj.p[a[0]],v=>l.adj.p[a[0]]=v,a[1])));else P.append(uiRow(a[1],uiRange(l,()=>l.adj.p[a[0]]??adjDef(a),v=>l.adj.p[a[0]]=v,a[2],a[3],a[5]||1)));});
   const b=el('div','btns');b.append(uiBtn('重設',()=>{l.adj.p=adjDefaults(l.adj.k);commit();buildProps();}),uiBtn(l.amask?'換成目前的選取範圍':'只套用在選取範圍',()=>adjMaskFromSel(l),'先選出範圍；範圍外保持原樣'));
   if(l.amask)b.append(uiBtn('移除範圍限制',()=>{l.amask=null;commit();buildProps();}));P.append(b);
+  if(!l.tmpAdj){const bs=uiSelect(l,()=>l.blend||'source-over',v=>l.blend=v,BLENDS);bs.style.flex='1';P.append(uiRow('混合模式',bs));}
   P.append(uiRow('強度',uiRange(l,()=>Math.round(l.opacity*100),v=>l.opacity=v/100,0,100,1)));
   P.append(uiRow('',uiCheck(l,()=>l.clip,v=>l.clip=v,'只調整正下方那一層（剪裁）')));
   refreshProps();}
@@ -742,9 +769,12 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
   P.append(uiRow('陰影',uiCheck(l,()=>l.sh.on,v=>l.sh.on=v,'啟用'),uiColor(l,()=>l.sh.color,v=>l.sh.color=v)));
   P.append(uiRow('濃度',uiRange(l,()=>Math.round(l.sh.alpha*100),v=>l.sh.alpha=v/100,0,100,1)));
   P.append(uiRow('模糊',uiRange(l,()=>l.sh.blur,v=>l.sh.blur=v,0,120,1)));
+  P.append(uiRow('展開 %',uiRange(l,()=>l.sh.sp||0,v=>l.sh.sp=v,0,100,1)));
   P.append(uiRow('位移 X/Y',uiNum(l,()=>l.sh.x,v=>l.sh.x=v),uiNum(l,()=>l.sh.y,v=>l.sh.y=v)));
   P.append(el('h4','','外框描邊'));
   P.append(uiRow('描邊',uiCheck(l,()=>l.ol.on,v=>l.ol.on=v,'啟用'),uiColor(l,()=>l.ol.color,v=>l.ol.color=v)));
+  P.append(uiRow('描邊顏色',uiSelect(l,()=>l.ol.g&&l.ol.g.on?'g':'c',v=>{l.ol.g=v==='g'?{c1:l.ol.color,c2:'#ffd166',type:'lin',angle:90,scale:100,...(l.ol.g||{}),on:true}:{...(l.ol.g||{}),on:false};setTimeout(buildProps);},[['c','單一顏色'],['g','漸層']])));
+  if(l.ol.g&&l.ol.g.on){P.append(uiStops(l,()=>{const g=l.ol.g;return g.st&&g.st.length>1?g.st:[[0,g.c1,1],[1,g.c2,1]];},st=>{l.ol.g={...l.ol.g,st,c1:st[0][1],c2:st[st.length-1][1]};}));P.append(uiRow('漸層角度',uiRange(l,()=>l.ol.g.angle||0,v=>l.ol.g={...l.ol.g,angle:v},0,360,1)));P.append(uiRow('漸層形式',uiSelect(l,()=>l.ol.g.type||'lin',v=>l.ol.g={...l.ol.g,type:v},[['lin','直線'],['rad','放射'],['ref','對稱'],['ang','角度'],['dia','菱形']])));}
   P.append(uiRow('粗細',uiRange(l,()=>l.ol.w,v=>l.ol.w=v,1,60,1)));
   P.append(uiRow('位置',uiSelect(l,()=>l.ol.pos||'out',v=>l.ol.pos=v,[['out','外面'],['mid','中間（一半一半）'],['in','裡面']])));
   P.append(uiRow('不透明',uiRange(l,()=>Math.round((l.ol.op==null?1:l.ol.op)*100),v=>l.ol.op=v/100,0,100,1)));
@@ -3695,14 +3725,9 @@ var drawCrop;
    線性光源（canvas 沒有）：drawLayer 包一層，這層畫到暫存，跟畫好的下面逐點算 下面＋2×上面−255，再照這層透明度和不透明混回去。
    加亮加深圖層：滿版 50% 灰、覆蓋模式（灰色＝沒變化），用白色／黑色低不透明筆刷畫＝局部加亮／加深，不破壞原圖，可以隨時擦掉。 */
 (function(){
-  if(!BLENDS.some(b=>b[0]==='linear-light'))BLENDS.splice(BLENDS.findIndex(b=>b[0]==='soft-light')+1,0,['linear-light','線性光源'],['lighter','線性加亮（增加）']);
-  const _dl=drawLayer;drawLayer=function(c,l,k){if(!l||l.blend!=='linear-light'||l.type==='adjust'||l.type==='group')return _dl.apply(this,arguments);
-    const[t,tc]=subCv(c.canvas,k);_dl.call(this,tc,{...l,opacity:1,blend:'source-over'},k);const W=t.width,H=t.height;if(!W||!H)return;
-    const[ox,oy]=cvO(c.canvas),dx=t.__ox-ox,dy=t.__oy-oy,td=tc.getImageData(0,0,W,H).data;let bi;try{bi=c.getImageData(dx,dy,W,H);}catch(e){return putSub(c,t,l.opacity,'overlay');}
-    const bd=bi.data,op=l.opacity==null?1:l.opacity;
-    for(let i=0;i<td.length;i+=4){const ta=td[i+3];if(!ta)continue;const a=ta/255*op;if(!bd[i+3]){bd[i]=td[i];bd[i+1]=td[i+1];bd[i+2]=td[i+2];bd[i+3]=Math.round(ta*op);continue;}
-      for(let j=0;j<3;j++){let v=bd[i+j]+2*td[i+j]-255;v=v<0?0:v>255?255:v;bd[i+j]=Math.round(bd[i+j]+(v-bd[i+j])*a);}}
-    c.putImageData(bi,dx,dy);};
+  if(!BLENDS.some(b=>b[0]==='linear-light')){const at=(k,...a)=>BLENDS.splice(BLENDS.findIndex(b=>b[0]===k)+1,0,...a);at('source-over',['dissolve','溶解（變成顆粒）']);at('darken',['darker-color','顏色變暗']);at('color-burn',['linear-burn','線性加深']);at('lighten',['lighter-color','顏色變亮']);at('hard-light',['vivid-light','強烈光源'],['pin-light','小光源'],['hard-mix','實色疊印']);at('soft-light',['linear-light','線性光源'],['lighter','線性加亮（增加）']);at('exclusion',['subtract','減去'],['divide','分割（除）']);}
+  const _dl=drawLayer;drawLayer=function(c,l,k){if(!l||!XB[l.blend]||l.type==='adjust'||l.type==='group')return _dl.apply(this,arguments);
+    const[t,tc]=subCv(c.canvas,k);_dl.call(this,tc,{...l,opacity:1,blend:'source-over'},k);putSub(c,t,l.opacity,l.blend);};
   function freqSep(l,o){o=o||{};if(!l||l.type!=='image')throw new Error('先選一個圖片圖層（照片）');const src=(l.sf&&l.sf.length&&typeof filtered==='function')?filtered(l):l.bmp,W=src.width,H=src.height;
     const res=W/Math.max(1,l.w),r=Math.max(.5,(o.radius!=null?+o.radius:Math.max(2,Math.round(Math.min(S.doc.w,S.doc.h)/300)))*res),pad=Math.ceil(r*3)+2;
     const p=padEdge(src,pad),b=mk(p.width,p.height),bx=b.getContext('2d');bx.filter=`blur(${r}px)`;bx.drawImage(p,0,0);bx.filter='none';
@@ -6259,11 +6284,10 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
     const upToClip=(l,base,mem)=>{const cv=on([0,0,W,H],K,c=>clipStack(c,K,{...base,opacity:1,blend:'source-over'},mem.slice(0,mem.indexOf(l)+1).map(q=>q===l?{...q,visible:true}:q)));
       const x=cv.getContext('2d'),im=x.getImageData(0,0,W,H),d=im.data;for(let i=3;i<d.length;i+=4)if(d[i])d[i]=255;x.putImageData(im,0,0);return cv;};
     const maskCv=m=>{const c=mk(W,H);c.getContext('2d').drawImage(m,0,0,W,H);return c;};
-    async function one(l,base,mem){const r={name:l.name,opacity:l.opacity,visible:l.visible!==false,blend:l.blend,clip:!!base};
+    async function one(l,base,mem){const r={sep:!!l.sepClip,name:l.name,opacity:l.opacity,visible:l.visible!==false,blend:l.blend,clip:!!base};
       if(isAdj(l)){let a=null;try{a=rabyPsd.adj(l.adj.k,Object.assign(ADJ[l.adj.k]?adjDefaults(l.adj.k):{},l.adj.p),l.adj.k==='cv'?adjLut(l):null);}catch(e){}
-        r.blend='source-over';
         if(a){r.kind='adjust';r.adj=a;if(l.amask)r.mask={left:0,top:0,canvas:maskCv(l.amask),def:0,flags:l.maskOff?2:0};return r;}
-        const v=trim(base?upToClip(l,base,mem):upTo(l));baked.push(l.name);r.kind='pixel';r.opacity=1;if(v){r.canvas=v;r.left=v.__x;r.top=v.__y;}return r;}
+        r.blend='source-over';const v=trim(base?upToClip(l,base,mem):upTo(l));baked.push(l.name);r.kind='pixel';r.opacity=1;if(v){r.canvas=v;r.left=v.__x;r.top=v.__y;}return r;}
       r.kind='pixel';const hasFx=fxOn(l)||(l.sh&&l.sh.on)||(l.ol&&l.ol.on),Q=psLive.of(l,K,W,H,LV),bare=Q?{...l,fillO:null,fx:{},sh:{...l.sh,on:false},ol:{...(l.ol||{}),on:false},...(Q.kind==='image'?{}:{strokeW:0,fillOn:true})}:l;
       if(Q){r.tags=Q.tags;if(l.fillO!=null)r.fill=l.fillO;if(l.type==='shape'&&!l.fillOn)r.fill=0;if(Q.kind==='text')live++;else if(Q.kind==='shape')liveS++;}
       else{if(l.type==='text')TYPE.text++;else if(l.type==='shape')TYPE.shape++;if(hasFx)TYPE.fx++;}if(l.type==='image'&&(l.so||l.vec)&&!(Q&&Q.smart))TYPE.vec++;
@@ -6333,7 +6357,7 @@ const psPsdIn=(function(){
   const nice=n=>n.replace(/-/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/ (Regular|Roman)$/,'');
   const cssOf=n=>'"psf '+n.replace(/["\\]/g,'')+'",'+fallback(n);
   function addFont(n){const css=cssOf(n);if(!FONTS.some(f=>f[1]===css))FONTS.push([nice(n)+(faces[n]?'':'（這台電腦沒有）'),css]);return css;}
-  const common=L=>({name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});
+  const common=L=>({name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip,...(L.sep?{sepClip:true}:{})});
   function shape(L){const q=L.shape,b=rabyPsdX.basic(q.subs),st=q.stroke&&q.stroke.w>0?q.stroke:null,o={...common(L),fill:q.fill,fillOn:q.fillOn,stroke:st?st.color:'#000000',strokeW:st?st.w:0,radius:0,rot:0};
     if(b){/* 我們的外框線畫在邊上（一半裡一半外），裡面／外面的線把形狀縮或放半條線就一樣 */
       const g=!st||st.al==='strokeStyleAlignCenter'?0:st.al==='strokeStyleAlignOutside'?st.w/2:-st.w/2;return newLayer('shape',{...o,kind:b.k,x:b.x+b.w/2,y:b.y+b.h/2,w:Math.max(1,b.w+g*2),h:Math.max(1,b.h+g*2),radius:b.r?Math.max(0,b.r+g):0});}

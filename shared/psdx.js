@@ -19,7 +19,8 @@ function engine(u){let p=0;const n=u.length,ws=c=>c===32||c===10||c===13||c===9|
   return val(0)||{};}
 const hx=v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0'),rgb=(r,g,b)=>'#'+hx(r)+hx(g)+hx(b);
 /* 描述裡的顏色（RGB、HSB、CMYK、灰階）→ #rrggbb */
-function color(c){if(!c)return'#000000';if(c['Rd  ']!=null)return rgb(c['Rd  '],c['Grn '],c['Bl  ']);if(c.redFloat!=null)return rgb(c.redFloat*255,c.greenFloat*255,c.blueFloat*255);
+/* 32 位元檔的顏色是線性的（LIN.on 由 psd.js 設） */const LIN={on:false},lg=v=>{if(!LIN.on)return v;v/=255;return 255*(v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055);};
+function color(c){if(!c)return'#000000';if(c['Rd  ']!=null)return rgb(lg(c['Rd  ']),lg(c['Grn ']),lg(c['Bl  ']));if(c.redFloat!=null)return rgb(c.redFloat*255,c.greenFloat*255,c.blueFloat*255);
   if(c['Gry ']!=null){const v=255*(1-c['Gry ']/100);return rgb(v,v,v);}
   if(c['Cyn ']!=null){const k=1-(c['Blck']||0)/100;return rgb(255*(1-c['Cyn ']/100)*k,255*(1-c['Mgnt']/100)*k,255*(1-c['Ylw ']/100)*k);}
   if(c['Strt']!=null){const h=((c['H   ']||0)%360+360)%360/60,s=c['Strt']/100,v=(c['Brgh']||0)/100,f=k=>{const q=(k+h)%6;return 255*(v-v*s*Math.max(0,Math.min(q,4-q,1)));};return rgb(f(5),f(3),f(1));}
@@ -64,7 +65,7 @@ function basic(subs){if(subs.length!==1||!subs[0].c)return null;const P=subs[0].
   if(n===8&&P.every(q=>eq(q.x,x0)||eq(q.x,x1)||eq(q.y,y0)||eq(q.y,y1))){const a=P.filter(q=>eq(q.y,y0)).map(q=>q.x).sort((a,b)=>a-b),b=P.filter(q=>eq(q.x,x0)).map(q=>q.y).sort((a,b)=>a-b);if(a.length===2&&b.length===2){const r=a[0]-x0;if(eq(x1-a[1],r)&&eq(b[0]-y0,r)&&eq(y1-b[1],r))return{k:'rect',...o,r};}}
   return null;}
 /* ---------- 圖層樣式 ---------- */
-const MD={Nrml:'source-over',Mltp:'multiply',Scrn:'screen',Ovrl:'overlay',Drkn:'darken',Lghn:'lighten',CDdg:'color-dodge',CBrn:'color-burn',HrdL:'hard-light',SftL:'soft-light',Dfrn:'difference',Xclu:'exclusion','H   ':'hue',Strt:'saturation','Clr ':'color',Lmns:'luminosity',linearDodge:'lighter'};
+const MD={Nrml:'source-over',Mltp:'multiply',Scrn:'screen',Ovrl:'overlay',Drkn:'darken',Lghn:'lighten',CDdg:'color-dodge',CBrn:'color-burn',HrdL:'hard-light',SftL:'soft-light',Dfrn:'difference',Xclu:'exclusion','H   ':'hue',Strt:'saturation','Clr ':'color',Lmns:'luminosity',linearDodge:'lighter',linearBurn:'linear-burn',linearLight:'linear-light',vividLight:'vivid-light',pinLight:'pin-light',hardMix:'hard-mix',darkerColor:'darker-color',lighterColor:'lighter-color',Dslv:'dissolve',blendSubtraction:'subtract',blendDivide:'divide'};
 const NAME={DrSh:'陰影',IrSh:'內陰影',OrGl:'外光暈',IrGl:'內光暈',ebbl:'斜角和浮雕',ChFX:'緞面',SoFi:'顏色覆蓋',GrFl:'漸層覆蓋',patternFill:'圖樣覆蓋',FrFX:'描邊'};
 /* 漸層的色標：[[位置 0-1,#色碼,不透明 0-1]…]，中點也算進去（多放一個色標） */
 function stops(G,rv){const cs=(G.Clrs||[]).slice().sort((a,b)=>(a.Lctn||0)-(b.Lctn||0)),ts=(G.Trns||[]).slice().sort((a,b)=>(a.Lctn||0)-(b.Lctn||0));if(!cs.length)return null;const C=[],O=[];
@@ -89,9 +90,9 @@ function effects(d,light,Q){Q=Q||{};const out={sh:null,ol:null,fx:{},lost:[]};if
   /* 新版可以有好幾個同種效果：只帶第一個打開的 */
   const first=(key,multi)=>{const L=[];if(d[multi]&&d[multi].length)L.push(...d[multi]);else if(d[key])L.push(d[key]);const on=L.filter(e=>e&&e.enab!==false&&e.present!==false);if(on.length>1)lost('第二個以上的'+NAME[key]);return on[0];};
   const md=(e,q)=>MD[e[q||'Md  ']]||'source-over',op=(e,q)=>(e[q||'Opct']==null?100:e[q||'Opct'])/100,ang=e=>e.uglg?light.a:(e.lagl||0),off=e=>{const a=ang(e)*Math.PI/180,r=(e.Dstn||0)*k;return{x:+(-Math.cos(a)*r).toFixed(2),y:+(Math.sin(a)*r).toFixed(2)};};
-  let e=first('DrSh','dropShadowMulti');if(e){const q=off(e);out.sh={on:true,color:color(e['Clr ']),alpha:op(e),blur:(e.blur||0)*k*(1-Math.min(95,e.Ckmt||0)/100),x:q.x,y:q.y};if((e.Ckmt||0)>5)lost('陰影的「展開」');}
+  let e=first('DrSh','dropShadowMulti');if(e){const q=off(e);out.sh={on:true,raw:true,color:color(e['Clr ']),alpha:op(e),blur:(e.blur||0)*k,x:q.x,y:q.y};if(e.Ckmt>0)out.sh.sp=Math.round(Math.min(100,e.Ckmt));const m=md(e);if(m!=='source-over'&&!(m==='multiply'&&out.sh.color==='#000000'))out.sh.mode=m;}
   if((e=first('IrSh','innerShadowMulti'))){const q=off(e);out.fx.is={on:true,color:color(e['Clr ']),alpha:op(e),blur:(e.blur||0)*k/2,x:q.x,y:q.y,mode:md(e)};}
-  if((e=first('OrGl'))){out.fx.og={on:true,color:color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr '])),alpha:op(e),size:(e.blur||0)*k};if(e.Grad)lost('光暈的漸層顏色');}
+  if((e=first('OrGl'))){out.fx.og={on:true,color:color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr '])),alpha:op(e),size:(e.blur||0)*k,mode:md(e)};if(e.Ckmt>0)out.fx.og.sp=Math.round(Math.min(100,e.Ckmt));if(e.Grad)lost('光暈的漸層顏色');}
   if((e=first('IrGl'))){out.fx.ig={on:true,color:color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr '])),alpha:op(e),blur:(e.blur||0)*k/2,mode:md(e)};if(e.glwS==='SrcC')lost('從中間發光的內光暈');}
   if((e=first('SoFi','solidFillMulti')))out.fx.co={on:true,color:color(e['Clr ']),alpha:op(e),mode:md(e)};
   if((e=first('GrFl','gradientFillMulti'))){const G=e.Grad||{},st=stops(G,e.Rvrs),ty=GT[e.Type];if(!st)lost('雜訊漸層');else{const z=st.length-1;
@@ -99,7 +100,8 @@ function effects(d,light,Q){Q=Q||{};const out={sh:null,ol:null,fx:{},lost:[]};if
       if(e.Algn!==false)out.fx.go.tight=true;if(z>1||st[0][0]>0||st[z][0]<1||st.some(q=>q[2]<1))out.fx.go.st=st;}}
   if((e=first('FrFX','frameFXMulti'))){const w=(e['Sz  ']||0)*k,c=color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr ']));
     out.ol={on:true,color:c,w,pos:{InsF:'in',CtrF:'mid'}[e.Styl]||'out',op:op(e)};
-    if(e.PntT&&e.PntT!=='SClr'){lost('描邊的漸層或圖樣');out.ol.odd=1;}}
+    if(e.PntT==='GrFl'&&GT[e.Type]&&stops(e.Grad||{},e.Rvrs)){const st=stops(e.Grad,e.Rvrs);out.ol.g={on:true,c1:st[0][1],c2:st[st.length-1][1],st,type:GT[e.Type],angle:((360-(e.Angl==null?90:+e.Angl))%360+360)%360,scale:e['Scl ']==null?100:e['Scl ']};}
+    else if(e.PntT&&e.PntT!=='SClr'){lost('描邊的圖樣');out.ol.odd=1;}}
   if((e=first('ebbl'))){const st={InrB:'inner',OtrB:'outer',Embs:'emboss',PlEb:'pillow'}[e.bvlS];if(!st)lost('描邊浮雕');else out.fx.bv={on:true,style:st,tech:e.bvlT==='SfBL'?'smooth':'hard',dir:e.bvlD==='Out '?'down':'up',depth:Math.min(300,e.srgR||100),size:(e.blur||0)*k,soften:(e.Sftn||0)*k,angle:e.uglg?light.a:(e.lagl||0),alt:e.uglg?light.h:(e.Lald||30),hc:color(e.hglC),hm:md(e,'hglM'),ho:op(e,'hglO'),sc:color(e.sdwC),sm:md(e,'sdwM'),so:op(e,'sdwO')};if(e.useTexture)lost('浮雕的紋理');}
   if((e=first('ChFX')))out.fx.sa={on:true,color:color(e['Clr ']),mode:md(e),alpha:op(e),angle:+(e.lagl||0),dist:(e.Dstn||0)*k,size:(e.blur||0)*k,inv:!!e.Invr};
   if((e=first('patternFill'))){const id=e.Ptrn&&String(e.Ptrn.Idnt||'').replace(/\0/g,''),p=id&&Q.pat&&Q.pat(id);if(!p)lost('圖樣覆蓋');else{p.used=true;const f=e.phase||{},al=e.Algn!==false;
@@ -108,12 +110,12 @@ function effects(d,light,Q){Q=Q||{};const out={sh:null,ol:null,fx:{},lost:[]};if
 /* 漸層（填滿圖層用）：照 Photoshop 的角度、縮放畫成整張 */
 function gradient(o,W,H,b){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d'),G=o.Grad||{},cs=(G.Clrs||[]).slice().sort((a,b)=>a.Lctn-b.Lctn),ts=(G.Trns||[]).slice().sort((a,b)=>a.Lctn-b.Lctn);if(!cs.length)return null;
   const N=4096,at=(L,t,f)=>{if(t<=L[0].Lctn)return f(L[0]);for(let i=1;i<L.length;i++)if(t<=L[i].Lctn){const p=L[i-1],q=L[i];let k=(t-p.Lctn)/Math.max(1,q.Lctn-p.Lctn);const m=(q.Mdpn==null?50:q.Mdpn)/100;k=k<m?k/m*.5:.5+(k-m)/(1-m)*.5;const u=f(p),v=f(q);return u.map((z,j)=>z+(v[j]-z)*k);}return f(L[L.length-1]);};
-  const cc=s=>{const h=parseInt(color(s['Clr ']).slice(1),16);return[h>>16,h>>8&255,h&255];},ca=s=>[s.Opct==null?100:s.Opct],st=[];for(let i=0;i<=32;i++){let t=i/32;const q=o.Rvrs?1-t:t,r=at(cs,q*N,cc),a=ts.length?at(ts,q*N,ca)[0]/100:1;st.push([t,`rgba(${r.map(Math.round).join()},${a})`]);}
+  const li=LIN.on,cc=s=>{LIN.on=false;const h=parseInt(color(s['Clr ']).slice(1),16);LIN.on=li;return[h>>16,h>>8&255,h&255];},ca=s=>[s.Opct==null?100:s.Opct],st=[];for(let i=0;i<=32;i++){let t=i/32;const q=o.Rvrs?1-t:t,r=at(cs,q*N,cc),a=ts.length?at(ts,q*N,ca)[0]/100:1;st.push([t,`rgba(${r.map(v=>Math.round(lg(v))).join()},${a})`]);}
   b=b||{x:0,y:0,w:W,h:H};const off=o.Ofst||{},cx=b.x+b.w/2+b.w*(off.Hrzn||0)/100,cy=b.y+b.h/2+b.h*(off.Vrtc||0)/100,a=(o.Angl==null?90:o.Angl)*Math.PI/180,sc=(o['Scl ']==null?100:o['Scl '])/100,co=Math.cos(a),si=Math.sin(a),half=Math.min(Math.abs(b.w/2/(co||1e-9)),Math.abs(b.h/2/(si||1e-9)))*sc,ty=o.Type;let g;
   if(ty==='Rdl ')g=x.createRadialGradient(cx,cy,0,cx,cy,Math.max(1,half));else if(ty==='Angl')g=x.createConicGradient(-a,cx,cy);else g=x.createLinearGradient(cx-co*half,cy+si*half,cx+co*half,cy-si*half);
   if(ty==='Rflc'){for(const[t,s]of st){g.addColorStop(.5+t/2,s);g.addColorStop(.5-t/2,s);}}else for(const[t,s]of ty==='Angl'?st.map(([t,s])=>[1-t,s]).reverse():st)g.addColorStop(t,s);
   if(ty==='Dmnd')return null;x.fillStyle=g;x.fillRect(0,0,W,H);return c;}
 const lab=(L,a,b)=>{const fy=(L+16)/116,fx=fy+a/500,fz=fy-b/200,f=t=>t>6/29?t*t*t:(t-4/29)*108/841,X=.9642*f(fx),Y=f(fy),Z=.8249*f(fz),g=v=>255*(v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055);
   return[g(3.1338561*X-1.6168667*Y-.4906146*Z),g(-.9787684*X+1.9161415*Y+.033454*Z),g(.0719453*X-.2289914*Y+1.4052427*Z)].map(v=>v>0?Math.min(255,v):0);};
-window.rabyPsdX={stops,patterns,tile,WP,basic,engine,text,path,trace,mask,simple,effects,gradient,color,lab};
+window.rabyPsdX={LIN,stops,patterns,tile,WP,basic,engine,text,path,trace,mask,simple,effects,gradient,color,lab};
 })();
