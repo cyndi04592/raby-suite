@@ -18,7 +18,7 @@
     addEventListener('pointermove',move);addEventListener('pointerup',up);
     addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;const mod=e.ctrlKey||e.metaKey;
       if(mod&&!e.shiftKey&&!e.altKey&&(e.key==='r'||e.key==='R')){e.preventDefault();toggleRulers();}
-      if(mod&&(e.key===';'||e.code==='Semicolon')){e.preventDefault();toggleGuides();}},true);
+      if(mod&&!e.altKey&&(e.key===';'||e.code==='Semicolon')){e.preventDefault();toggleGuides();}},true);
     apply();loop();}
   const gl=()=>(C&&C.guides()||[]);
   function off(){const a=C.coordEl().getBoundingClientRect(),b=C.stage.getBoundingClientRect();return{x:a.left-b.left,y:a.top-b.top,sr:b};}
