@@ -947,3 +947,8 @@
   - 剪輯素材 `m.alpha`＝有透明的 WebM，不做預覽小檔（小檔沒有透明）。
   - 限制：轉成 8 位元 4:2:0；沒有 DNxHD、Cineform、MXF、相機的 REDCODE／BRAW；交錯掃描不會去交錯。
   - 測試 handoff/tests-v487：dec.mjs（跟 ffmpeg 解出來的逐點比，差 1～4／1023）、ui.mjs pr|ae、ex.mjs（疊透明片再匯出）。素材用 ffmpeg 的 prores_ks、qtrle、png、mjpeg 產生。
+- v488 剪輯慢動作補格（`shared/flow.js` 的 `rabyFlow` 算動向和畫中間格，pr.js 的 `prFlow` 管什麼時候做）：片段 `c.slow='flow'`，速度下面的勾選（放慢才出現）、剪輯選單、指令 `clip.smoothSlow`。
+  - 背景把用到的那段做成格數變多的影片（時間跟原檔一樣），`srcOf()` 換成它，預覽、匯出都用；匯出前包在 `rabyFast.encode` 裡等全部做完。不存檔，重開會自己再做。會換影片來源的新功能要記得 `prFlow.own(url)`。
+  - 動向在長邊 448 的小圖上算（Worker，兩個方向），原尺寸用 WebGL2 搬。跟正確答案比：鏡頭移動 51 dB、物件邊轉邊移 35～41 dB（直接疊兩格只有 25～30）。
+  - 限制：不是 AI；很快、互相遮住的邊緣會有一點糊；WebM 這類不能依序解的影片不能補（會說）；動態（AE）還沒接。
+  - 測試 handoff/tests-v488：gen.py、t.mjs（跟答案比）、pr.mjs、pr3.mjs（操作、60 格匯出、切開、復原）、an.py（看每格移動平不平均）。
