@@ -242,10 +242,10 @@ async function parse(buf){
       let blendLost=0,textN=0,adjN=0,smartN=0,maskOff=0,empty=0,big=0,about=[],shapeN=0;const adjLost={},adjPart=[],fxLost={};
       let gseq=0;const keyOf=g=>g?(g.key||(g.key='g'+(++gseq))):null;
       /* 遮罩：回傳跟畫布同尺寸（或圖層同尺寸）的畫布，不透明＝顯示 */
-      const maskCanvas=(r,ox,oy,w,h)=>{let k=pixMask(r,ox,oy,w,h);
+      const maskCanvas=(r,ox,oy,w,h,off)=>{let k=pixMask(r,ox,oy,w,h,off);
         /* 向量遮色片：照路徑畫成一般遮罩，跟圖層遮罩一起作用 */
         const v=!(k&&r.mask.flags&8)&&r.vm;if(v&&!v.off&&(v.subs.length||v.inv)){const m=X.mask(v,W,H,ox,oy,w,h);if(!k)return m;const x=k.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='destination-in';x.drawImage(m,0,0);}return k;};
-      const pixMask=(r,ox,oy,w,h)=>{if(!r.data||!r.data.m||!r.mask)return null;if(r.mask.flags&2){maskOff++;return null;}
+      const isOff=r=>!!(r.mask&&r.mask.flags&2&&r.data&&r.data.m&&!(r.vm&&!r.vm.off)),pixMask=(r,ox,oy,w,h,off)=>{if(!r.data||!r.data.m||!r.mask)return null;if(r.mask.flags&2&&!(off&&isOff(r))){maskOff++;return null;}
         const m=r.mask,mw=m.right-m.left,mh=m.bottom-m.top,mask=cv(w,h),mx=mask.getContext('2d');
         mx.fillStyle='rgba(255,255,255,'+((r.mask.flags&4?255-m.def:m.def)/255)+')';mx.fillRect(0,0,w,h);
         const iv=r.mask.flags&4?255:0,mr=new Uint8ClampedArray(mw*mh*4);for(let i=0,j=0;i<mw*mh;i++,j+=4){mr[j]=mr[j+1]=mr[j+2]=255;mr[j+3]=r.data.m[i]^iv;}
@@ -254,7 +254,7 @@ async function parse(buf){
       /* 填滿圖層和形狀：能用一個顏色＋一條路徑表示的變成可以改的形狀，其他畫成圖片 */
       const fillLayer=(r,a,base,maskOf)=>{const v=r.vm&&!r.vm.off?r.vm:null,bm=BM[r.key]||'source-over';let col=a&&a.fill||null,fillOn=true,st=null;
         if(r.stk){const q=r.stk;if(q.fillEnabled===false)fillOn=false;if(q.strokeEnabled){const c=q.strokeStyleContent||{};st={w:q.strokeStyleLineWidth||0,color:X.color(c['Clr ']),op:(q.strokeStyleOpacity==null?100:q.strokeStyleOpacity)/100,al:q.strokeStyleLineAlignment,dash:(q.strokeStyleLineDashSet||[]).length>0,solid:!!c['Clr ']};}}
-        if(col&&v&&v.subs.length&&!v.fill0&&!v.off&&!v.inv&&(X.simple(v,W,H)||(v.ops=true)&&!(st&&st.w))&&!(r.mask&&r.data&&r.data.m&&!(r.mask.flags&10))&&!(st&&st.w&&(!st.solid||st.op<.99||st.dash||st.w>2&&st.al!=='strokeStyleAlignCenter'&&!X.basic(v.subs))))return{kind:'shape',...base,blend:bm,shape:{subs:v.subs,ops:!!v.ops,fill:col,fillOn,stroke:st,org:r.org}};
+        if(col&&v&&v.subs.length&&!v.fill0&&!v.off&&!v.inv&&(X.simple(v,W,H)||(v.ops=true)&&!(st&&st.w))&&!(st&&st.w&&(!st.solid||st.op<.99||st.dash||st.w>2&&st.al!=='strokeStyleAlignCenter'&&!X.basic(v.subs))))return{kind:'shape',...base,blend:bm,maskOff:!!(r.mask&&r.mask.flags&2),umask:r.mask&&r.data&&r.data.m&&!(r.mask.flags&8)?pixMask({...r,vm:null},0,0,W,H,true):null,shape:{subs:v.subs,ops:!!v.ops,fill:col,fillOn,stroke:st,org:r.org}};
         let c=null;if(col){c=cv(W,H);const x=c.getContext('2d');x.fillStyle=col;x.fillRect(0,0,W,H);}
         else if(r.adjKey==='GdFl'){let o=null;try{o=descOf(r.adjRaw);}catch(e){}if(!o)return null;let b=null;if(v&&v.subs.length&&o.Algn!==false){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.subs.forEach(s=>s.p.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}));b={x:x0,y:y0,w:x1-x0,h:y1-y0};}c=X.gradient(o,W,H,b);}
         else if(r.adjKey==='PtFl'){let o=null;try{o=descOf(r.adjRaw);}catch(e){}const q=o&&o.Ptrn&&pat(String(o.Ptrn.Idnt||'').replace(/\0/g,'')),f=o&&o.phase||{};if(q)c=X.tile(q,(o['Scl ']==null?100:o['Scl '])/100,W,H,f.Hrzn||0,f.Vrtc||0,+o.Angl||0);}
@@ -268,7 +268,7 @@ async function parse(buf){
         if(r.header){/* 群組照原本的層次（v460 起小群組也留著） */
           const g=groups.find(x=>x.hdr===r);if(!g)continue;
           const bm=g.blend==='pass'?'source-over':(BM[g.blend]||'source-over');if(g.blend!=='pass'&&!BM[g.blend])blendLost++;
-          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',clip:r.clipping===1,amask:maskCanvas(r,0,0,W,H)});continue;}
+          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',clip:r.clipping===1,amask:maskCanvas(r,0,0,W,H,true),maskOff:isOff(r)});continue;}
         const nm=r.name||('圖層 '+(r.idx+1)),base={name:nm,opacity:r.opacity/255,fill:r.fill==null?1:r.fill/255,lock:r.lock||0,visible:!(r.flags&2),clip:r.clipping===1,gid:keyOf(r.group)};
         if(r.adj){
           let a=null;try{a=r.adjKey==='SoCo'?{fill:X.color(descOf(r.adjRaw)['Clr '])}:mode===3?readAdj(r.adjKey,r.adjRaw,r.cged):null;}catch(e){a=null;}
@@ -278,20 +278,20 @@ async function parse(buf){
           else if(!a){adjN++;const n=ADJNAME[r.adjKey]||r.adjKey;adjLost[n]=(adjLost[n]||0)+1;continue;}}
         if(r.adj){let a=null;try{a=readAdj(r.adjKey,r.adjRaw,r.cged);}catch(e){}
           if(a.part)adjPart.push('「'+nm+'」'+a.part);if(a.about)about.push(ADJNAME[r.adjKey]);
-          const amask=maskCanvas(r,0,0,W,H);base.opacity*=base.fill;
+          const amask=maskCanvas(r,0,0,W,H,true);base.opacity*=base.fill;
           if(r.key!=='norm'&&r.key!=='pass')blendLost++;
-          layers.push({kind:'adjust',...base,adj:{k:a.k,p:a.p},amask});continue;}
+          layers.push({kind:'adjust',...base,adj:{k:a.k,p:a.p},amask,maskOff:isOff(r)});continue;}
         const w=r.right-r.left,h=r.bottom-r.top;
         if((w<=0||h<=0)&&r.ty&&r.ty.text){layers.push({kind:'pixel',...base,blend:BM[r.key]||'source-over',text:r.ty});fxFor(r,layers[layers.length-1]);continue;}
         if(w<=0||h<=0){empty++;continue;}
         if(!r.data){big++;continue;}
         const canvas=canvasOf(toRGBA(r.data,w,h,mode,pal),w,h);
-        const mask=maskCanvas(r,r.left,r.top,w,h);
+        const mask=maskCanvas(r,r.left,r.top,w,h,true);
         const bm=BM[r.key];if(!bm)blendLost++;
         /* 混合範圍（如果混合）：拆開的滑桿取中間，寬度當柔和 */
         const g=r.rng,bif=g?{tl:(g[0]+g[1])/2,th:(g[2]+g[3])/2,ul:(g[4]+g[5])/2,uh:(g[6]+g[7])/2,soft:Math.max(g[1]-g[0],g[3]-g[2],g[5]-g[4],g[7]-g[6])/2.55}:null;
-        layers.push({kind:'pixel',...base,left:r.left,top:r.top,w,h,blend:bm||'source-over',canvas,mask,bif});
-        const L=layers[layers.length-1];fxFor(r,L);if(r.ty)L.text=r.ty;else if(r.text)textN++;
+        layers.push({kind:'pixel',...base,left:r.left,top:r.top,w,h,blend:bm||'source-over',canvas,mask,maskOff:isOff(r),bif});
+        const L=layers[layers.length-1];fxFor(r,L);if(r.ty){L.text=r.ty;if(mask)L.umask=maskCanvas(r,0,0,W,H,true);}else if(r.text)textN++;
         if(r.smart){const q=r.sold,f=q&&linked[q.Idnt];if(f&&q.Trnf&&q.Trnf.length===8){const s=q['Sz  ']||{},n=v=>v&&typeof v==='object'?v.value:v;L.smart={name:f.name,bytes:f.bytes,quad:q.Trnf.slice(),w:n(s.Wdth),h:n(s.Hght),ppi:n(q.Rslt)};}else smartN++;}
       }
       /* 沒有成員的群組不要留 */
