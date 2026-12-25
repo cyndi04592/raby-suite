@@ -124,3 +124,5 @@ button:disabled{opacity:.6;cursor:wait}
 .leH{display:flex;align-items:center;gap:6px;font-size:12px}.leH b{flex:1;font-weight:600}.leH span{font-size:11px;color:var(--mut)}
 .leH button{min-width:24px;height:24px;padding:0;border:0;background:none;color:var(--mut)}.leH button:hover{color:var(--tx)}
 .leIt .row{margin:3px 0}.leIt .row label{width:64px;flex:none}.leIt input[type=range]{flex:1;min-width:0}
+
+#props input[type=number]::-webkit-inner-spin-button,#opt input[type=number]::-webkit-inner-spin-button{display:none}.uLab{color:var(--mut);font-size:11px;margin-left:2px}#nW,#nH{width:76px}#nUnit{width:auto}
