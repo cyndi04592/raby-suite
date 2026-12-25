@@ -1010,3 +1010,9 @@
   - 筆尖用到才解開，登記成 `a_…`；角度跟 Photoshop 正負相反。樣式套到選取的圖層，圖樣會放進 S.doc.pats。色票：六個工具的選色面板多「匯入色票檔」（`rabyColor.importFiles`）。
   - 限制：筆刷的紋理、雙重筆刷、毛刷和噴槍筆尖帶不進來（會說）；.grd 只讀第 5 版；雜訊漸層不行。
   - 指令 `asset.import/list/use/delete`。測試 handoff/tests-v502：gen.cjs 做檔、agc.cjs 用 ag-psd 核對、t.mjs。沒有拿到真的 Photoshop 存的 .abr／.grd／.asl 試過，只有 .ase、GIMP 的是真的檔。
+- v503 向量：筆刷跟著路徑、圖樣筆刷、即時圓角：
+  - 沿路徑的筆刷不再產生物件：路徑照樣可以改，`o.abr={b,name,kind,o,live:1}`，畫面在 syncAp、匯出在 `aiBrushSVG`，圖形由 `pieces(o)` 現算（有快取）。有漸層、陰影的自製筆刷還是舊做法（產生物件、`abrOf`）；舊檔照舊能開，再套一次就變即時。
+  - 圖樣筆刷 kind 'pattern'：BUILT 第 3 項是邊、第 4 項是那一格的框、第 5 項是轉角；自己做時選兩組＝左邊當邊、右邊當轉角。`patt()` 在方向差 25 度以上的地方切開放轉角。
+  - 即時圓角：錨點 `r`（半徑）、`rt`（i 內凹、c 斜切），原本的尖角留著；讀路徑外形一律經過 `lcSub()`（pathD、samplePath、flatSub、toPath 已經有），新功能直接讀 `o.subs` 畫圖時要記得。控制點在直接選取工具，矩形在選取工具也有。
+  - OKEYS 要包含新欄位，不然 commit 會當成沒改到、復原會不見。
+  - 指令 `path.roundCorners`（預設即時，bake:true 才變錨點）、`path.expandCorners`、`path.cornerStyle`。測試 handoff/tests-v503/t.mjs。
