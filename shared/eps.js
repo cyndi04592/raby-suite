@@ -179,12 +179,12 @@ function make(E,rec,base,size){const{mapp,mmul}=E,minv=m=>{const d=m[0]*m[3]-m[1
   const clip=r=>{const subs=gs.tr.out(true);gs.clips=[...gs.clips,{subs:subs.length?subs:[{closed:true,nodes:[{x:-9,y:-9,ix:-9,iy:-9,ox:-9,oy:-9,t:'c'},{x:-9,y:-8,ix:-9,iy:-8,ox:-9,oy:-8,t:'c'},{x:-8,y:-8,ix:-8,iy:-8,ox:-8,oy:-8,t:'c'}]}],rule:r}];};def('clip',()=>clip('nonzero'));def('eoclip',()=>clip('evenodd'));def('initclip',()=>{gs.clips=[];});
   /* ---------- 顏色 ---------- */
   const c1=v=>Math.max(0,Math.min(1,v)),devRgb=(k,c)=>k==='G'?[c1(c[0]),c1(c[0]),c1(c[0])]:k==='RGB'?c.map(c1):E.CSCMYK.rgb(c.map(c1));
-  const setc=(cs,c)=>{gs.cs=cs;gs.col=c;gs.pat=null;gs.rgb=toRgb(cs,c);};
+  const setc=(cs,c)=>{gs.cs=cs;gs.col=c;gs.pat=null;gs.rgb=toRgb(cs,c);if(cs.spot&&c[0]===1&&gs.rgb)(notes.inks||(notes.inks=new Map())).set(cs.spot,gs.rgb);};
   function toRgb(cs,c){if(cs.k==='G'||cs.k==='RGB'||cs.k==='CMYK')return devRgb(cs.k,c);if(cs.k==='I'){const i=Math.max(0,Math.min(cs.hi,Math.round(c[0]))),b=cs.base,m=b.n;let v=[];if(cs.tab instanceof Sr)for(let k=0;k<m;k++)v.push((cs.tab.b[cs.tab.o+i*m+k]||0)/255);else{const s=n;push(i);ex(cs.tab);v=S.slice(s,n);n=s;}return toRgb(b,v);}
     if(cs.k==='S'){if(cs.none)return null;const s=n;c.forEach(push);try{ex(cs.fn);}catch(e){if(!(e instanceof Err))throw e;}const v=S.slice(s,n).filter(q=>typeof q==='number');n=s;while(v.length<cs.alt.n)v.push(0);return toRgb(cs.alt,v.slice(-cs.alt.n));}
     if(cs.k==='LAB')return E.lab(c);return[0,0,0];}
   function space(v){if(v instanceof Nm){const s=v.s;if(/^(DeviceGray|CIEBasedA)$/.test(s))return{k:'G',n:1,o:v};if(/^(DeviceRGB|CIEBasedABC|CIEBasedDEF)$/.test(s))return{k:'RGB',n:3,o:v};if(/^(DeviceCMYK|CIEBasedDEFG)$/.test(s))return{k:'CMYK',n:4,o:v};if(s==='Pattern')return{k:'P',n:0,o:v};const r=cat('ColorSpace').get(s);if(r)return space(r);throw new Err('undefined',s);}
-    if(!(v instanceof Ar)||!v.l)throw new Err('typecheck');const g=i=>v.a[v.o+i],s=KY(g(0));if(s==='Indexed'){return{k:'I',n:1,base:space(g(1)),hi:g(2),tab:g(3),o:v};}if(s==='Separation'||s==='DeviceN'){const nn=s==='DeviceN'?g(1).l:1,names=s==='DeviceN'?Array.from({length:nn},(_,i)=>KY(g(1).a[g(1).o+i])):[KY(g(1))];return{k:'S',n:nn,alt:space(g(2)),fn:g(3),none:names.every(q=>q==='None'),o:v};}if(s==='Pattern')return{k:'P',n:0,under:v.l>1?space(g(1)):null,o:v};
+    if(!(v instanceof Ar)||!v.l)throw new Err('typecheck');const g=i=>v.a[v.o+i],s=KY(g(0));if(s==='Indexed'){return{k:'I',n:1,base:space(g(1)),hi:g(2),tab:g(3),o:v};}if(s==='Separation'||s==='DeviceN'){const nn=s==='DeviceN'?g(1).l:1,names=s==='DeviceN'?Array.from({length:nn},(_,i)=>KY(g(1).a[g(1).o+i])):[KY(g(1))];return{k:'S',n:nn,alt:space(g(2)),fn:g(3),none:names.every(q=>q==='None'),spot:nn===1?names[0]:null,o:v};}if(s==='Pattern')return{k:'P',n:0,under:v.l>1?space(g(1)):null,o:v};
     if(s==='CIEBasedABC'){const d=g(1),r=d instanceof Dc&&d.m.get('RangeABC');if(r instanceof Ar&&nums(r)[1]>1.5)return{k:'LAB',n:3,o:v};}return space(g(0));}
   def('setgray',()=>setc({k:'G',n:1},[num()]));def('setrgbcolor',()=>{const b=num(),g=num(),r=num();setc({k:'RGB',n:3},[r,g,b]);});def('setcmykcolor',()=>{const k=num(),y=num(),m=num(),c=num();setc({k:'CMYK',n:4},[c,m,y,k]);});const hsb=(h,s,v)=>{const f=q=>{const k=(q+h*6)%6;return v-v*s*Math.max(0,Math.min(k,4-k,1));};return[f(5),f(3),f(1)];};def('sethsbcolor',()=>{const b=num(),s=num(),h=num();setc({k:'RGB',n:3},hsb(h,s,b));});
   def('setcolorspace',()=>{const cs=space(pop());if(cs.k==='P'){gs.cs=cs;gs.pat=null;return;}setc(cs,cs.k==='CMYK'?[0,0,0,1]:new Array(cs.n).fill(cs.k==='S'?1:0));});def('currentcolorspace',()=>{const o=gs.cs.o;push(o instanceof Ar?o:new Ar([o||lit({G:'DeviceGray',RGB:'DeviceRGB',CMYK:'DeviceCMYK'}[gs.cs.k]||'DeviceGray')]));});
@@ -282,7 +282,7 @@ async function prims(buf){const E=await rabyVecIn.engine();let b=new Uint8Array(
   if(e0){console.warn('EPS 停在',e0.n,e0.i||'',e0.op||'');if(!rec.prims.length)throw new Error('這個 EPS 檔讀不下去（'+e0.n+(e0.i?'：'+e0.i:'')+'）。可以在 Illustrator 另存成 .ai、.pdf 或 .svg 再打開');I.notes.add('檔案後面有一小段看不懂，前面的都打開了');}
   /* JPG 圖片：瀏覽器解碼要等，畫完再換 */
   for(const p of rec.prims)if(p.k==='img'&&p.cv.jpg){try{p.cv=await jpeg(p.cv);}catch(e){p.cv=null;}}
-  const out=rec.prims.filter(p=>p.k!=='img'||p.cv);I.notes.delete('');return{rec,prims:out,w,h:H,k,notes:[...I.notes],err:e0&&e0.n};}
+  const out=rec.prims.filter(p=>p.k!=='img'||p.cv);I.notes.delete('');return{spotInks:I.notes.inks,rec,prims:out,w,h:H,k,notes:[...I.notes],err:e0&&e0.n};}
 async function jpeg(j){const bm=await createImageBitmap(new Blob([j.jpg],{type:'image/jpeg'}));const c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);return c;}
 window.rabyEps={prims,make};
 })();

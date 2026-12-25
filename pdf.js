@@ -241,7 +241,7 @@ async function getCS(doc,v,res,depth=0){v=doc.res(v);if(depth>6)return CSG;
   if(nm==='Separation'||nm==='DeviceN'){const names=nm==='Separation'?[doc.res(v[1])]:(doc.res(v[1])||[]).map(x=>doc.res(x)),alt=await getCS(doc,v[2],res,depth+1),fn=await getFn(doc,v[3]);
     if(nm==='Separation'&&names[0]instanceof Name&&names[0].s==='None')return{n:1,none:true,rgb:()=>null};
     if(nm==='Separation'&&names[0]instanceof Name&&names[0].s==='All')return{n:1,rgb:c=>[1-c[0],1-c[0],1-c[0]]};
-    return{n:names.length||1,rgb:c=>{let o=fn(c);if(alt.lab)o=[o[0],o[1],o[2]];return alt.rgb(o);}};}
+    const sp={n:names.length||1,rgb:c=>{let o=fn(c);if(alt.lab)o=[o[0],o[1],o[2]];return alt.rgb(o);}};if(nm==='Separation'&&names[0]instanceof Name)try{/* v593：向量工具打開檔案時把特別色放回色票 */(doc.spotInks||(doc.spotInks=new Map())).set(names[0].s.replace(/#([0-9a-f]{2})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))),sp.rgb([1]));}catch(e){}return sp;}
   if(nm==='Pattern')return{n:v[1]?(await getCS(doc,v[1],res,depth+1)).n:1,pat:true,under:v[1]?await getCS(doc,v[1],res,depth+1):null,rgb:()=>[0,0,0]};
   return getCS(doc,t,res,depth+1);}
 function psCompile(src){const toks=src.match(/[{}]|[^\s{}]+/g)||[];let i=0;const blk=()=>{const out=[];while(i<toks.length){const t=toks[i++];if(t==='{')out.push(blk());else if(t==='}')return out;else out.push(isNaN(+t)?t:+t);}return out;};
