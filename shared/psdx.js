@@ -66,7 +66,26 @@ function basic(subs){if(subs.length!==1||!subs[0].c)return null;const P=subs[0].
 /* ---------- 圖層樣式 ---------- */
 const MD={Nrml:'source-over',Mltp:'multiply',Scrn:'screen',Ovrl:'overlay',Drkn:'darken',Lghn:'lighten',CDdg:'color-dodge',CBrn:'color-burn',HrdL:'hard-light',SftL:'soft-light',Dfrn:'difference',Xclu:'exclusion','H   ':'hue',Strt:'saturation','Clr ':'color',Lmns:'luminosity',linearDodge:'lighter'};
 const NAME={DrSh:'陰影',IrSh:'內陰影',OrGl:'外光暈',IrGl:'內光暈',ebbl:'斜角和浮雕',ChFX:'緞面',SoFi:'顏色覆蓋',GrFl:'漸層覆蓋',patternFill:'圖樣覆蓋',FrFX:'描邊'};
-function effects(d,light){const out={sh:null,ol:null,fx:{},lost:[]};if(!d||d.masterFXSwitch===false)return out;const k=(d['Scl ']==null?100:d['Scl '])/100||1,lost=(n)=>{if(!out.lost.includes(n))out.lost.push(n);};
+/* 漸層的色標：[[位置 0-1,#色碼,不透明 0-1]…]，中點也算進去（多放一個色標） */
+function stops(G,rv){const cs=(G.Clrs||[]).slice().sort((a,b)=>(a.Lctn||0)-(b.Lctn||0)),ts=(G.Trns||[]).slice().sort((a,b)=>(a.Lctn||0)-(b.Lctn||0));if(!cs.length)return null;const C=[],O=[];
+  const mid=(L,f,o,mix)=>L.forEach((q,i)=>{const t=(q.Lctn||0)/4096,v=f(q);if(i){const p=o[o.length-1],m=(q.Mdpn==null?50:q.Mdpn)/100;if(Math.abs(m-.5)>.02&&t>p[0])o.push([p[0]+(t-p[0])*m,mix(p[1],v)]);}o.push([t,v]);});
+  const h=c=>{const n=parseInt(c.slice(1),16);return[n>>16,n>>8&255,n&255];};mid(cs,q=>h(color(q['Clr '])),C,(a,b)=>a.map((v,i)=>(v+b[i])/2));mid(ts,q=>(q.Opct==null?100:q.Opct)/100,O,(a,b)=>(a+b)/2);
+  const at=(L,t,mx)=>{if(!L.length)return null;if(t<=L[0][0])return L[0][1];for(let i=1;i<L.length;i++)if(t<=L[i][0]){const a=L[i-1],b=L[i];return mx(a[1],b[1],(t-a[0])/Math.max(1e-6,b[0]-a[0]));}return L[L.length-1][1];};
+  const T=[...new Set([...C.map(q=>q[0]),...O.map(q=>q[0])].map(v=>Math.round(v*1e4)/1e4))].sort((a,b)=>a-b),r=T.map(t=>{const c=at(C,t,(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k)),o=at(O,t,(a,b,k)=>a+(b-a)*k);return[t,rgb(...c),o==null?1:Math.round(o*1000)/1000];});
+  if(r.length===1)r.push([1,r[0][1],r[0][2]]);return rv?r.map(q=>[Math.round((1-q[0])*1e4)/1e4,q[1],q[2]]).reverse():r;}
+/* 圖樣（Patt／Pat2／Pat3）：u＝整塊資料 → [{id,name,w,h,cv}]。pal＝索引色的色票在圖樣裡自己帶 */
+function patterns(u){const d=new DataView(u.buffer,u.byteOffset,u.byteLength),out=[];let p=0;while(p+20<u.length){const n=d.getUint32(p),e=p+4+n;let q=p+4;p=e+(4-n%4)%4;if(!n||e>u.length)break;try{
+    if(d.getUint32(q)!==1)continue;const mode=d.getUint32(q+4);q+=12;let c=d.getUint32(q),nm='';q+=4;for(let i=0;i<c;i++){const k=d.getUint16(q+i*2);if(k)nm+=String.fromCharCode(k);}q+=c*2;c=u[q++];let id='';for(let i=0;i<c;i++)id+=String.fromCharCode(u[q+i]);q+=c;id=id.replace(/\0/g,'');
+    let pal=null;if(mode===2){pal=u.subarray(q,q+768);q+=768;if(d.getUint32(q)!==3)q+=4;}if(d.getUint32(q)!==3)continue;q+=8;const T=d.getUint32(q),F=d.getUint32(q+4),H=d.getUint32(q+8)-T,W=d.getUint32(q+12)-F,nc=d.getUint32(q+16);q+=20;if(!(W>0&&H>0)||W*H>36e6||nc>64)continue;
+    const need=mode===3||mode===9?3:mode===4?4:1,ch=[];for(let i=0;i<nc+2&&q+4<=e;i++){const has=d.getUint32(q);q+=4;if(!has)continue;const len=d.getUint32(q);q+=4;if(!len)continue;const z=q+len,t=d.getUint32(q+4)-T,l=d.getUint32(q+8)-F,b=d.getUint32(q+12)-T,r=d.getUint32(q+16)-F,dep=d.getUint16(q+20),cp=u[q+22],w=r-l,h=b-t,bp=dep/8,rb=w*bp,o=new Uint8Array(W*H);let a=q+23;q=z;let raw;
+      if(cp===0)raw=u.subarray(a,a+rb*h);else{raw=new Uint8Array(rb*h);let s=a+h*2;for(let y=0;y<h;y++){const m=d.getUint16(a+y*2);let i=s,j=y*rb;const J=j+rb;s+=m;while(i<s&&j<J){const v=u[i++];if(v<128)for(let k=0;k<=v&&j<J;k++)raw[j++]=u[i++];else if(v>128){const g=u[i++];for(let k=257-v;k>0&&j<J;k--)raw[j++]=g;}}}}
+      if(raw.length<rb*h)continue;const f=dep===32?new DataView(raw.buffer,raw.byteOffset,raw.byteLength):null;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=(y*w+x);let v;if(f){v=f.getFloat32(k*4);v=ch.length<need?255*(v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055):v*255;v=v<0?0:v>255?255:v;}else v=raw[k*bp];o[(y+t)*W+x+l]=v;}ch.push(o);}
+    if(ch.length<need)continue;const c2=document.createElement('canvas');c2.width=W;c2.height=H;const x=c2.getContext('2d'),I=x.createImageData(W,H),D=I.data,A=ch[need];for(let i=0,j=0;i<W*H;i++,j+=4){let r,g,b;if(mode===3){r=ch[0][i];g=ch[1][i];b=ch[2][i];}else if(mode===2){const k=ch[0][i];r=pal[k*3];g=pal[k*3+1];b=pal[k*3+2];}else if(mode===4){const k=ch[3][i]/255;r=ch[0][i]*k;g=ch[1][i]*k;b=ch[2][i]*k;}else if(mode===9)[r,g,b]=lab(ch[0][i]/2.55,ch[1][i]-128,ch[2][i]-128);else r=g=b=ch[0][i];D[j]=r;D[j+1]=g;D[j+2]=b;D[j+3]=A?A[i]:255;}x.putImageData(I,0,0);out.push({id,name:nm||'圖樣',w:W,h:H,cv:c2});}catch(x){}}return out;}
+/* 把圖樣鋪滿 w×h：(ox,oy)＝第一格的左上角 */
+function tile(P,sc,w,h,ox,oy,ang){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),q=x.createPattern(P.cv,'repeat');q.setTransform(new DOMMatrix().translate(ox,oy).rotate(-(ang||0)).scale(sc));x.fillStyle=q;x.fillRect(0,0,w,h);return c;}
+const GT={'Lnr ':'lin','Rdl ':'rad','Angl':'ang','Rflc':'ref','Dmnd':'dia'},WP={warpArc:'arc',warpArcLower:'arcL',warpArcUpper:'arcU',warpArch:'arch',warpBulge:'bulge',warpShellLower:'shellL',warpShellUpper:'shellU',warpFlag:'flag',warpWave:'wave',warpFish:'fish',warpRise:'rise',warpFisheye:'eye',warpInflate:'inflate',warpSqueeze:'squeeze',warpTwist:'twist'};
+/* P＝{pat(id) → 圖樣,left,top 這層的位置} */
+function effects(d,light,Q){Q=Q||{};const out={sh:null,ol:null,fx:{},lost:[]};if(!d||d.masterFXSwitch===false)return out;const k=(d['Scl ']==null?100:d['Scl '])/100||1,lost=(n)=>{if(!out.lost.includes(n))out.lost.push(n);};
   /* 新版可以有好幾個同種效果：只帶第一個打開的 */
   const first=(key,multi)=>{const L=[];if(d[multi]&&d[multi].length)L.push(...d[multi]);else if(d[key])L.push(d[key]);const on=L.filter(e=>e&&e.enab!==false&&e.present!==false);if(on.length>1)lost('第二個以上的'+NAME[key]);return on[0];};
   const md=(e,q)=>MD[e[q||'Md  ']]||'source-over',op=(e,q)=>(e[q||'Opct']==null?100:e[q||'Opct'])/100,ang=e=>e.uglg?light.a:(e.lagl||0),off=e=>{const a=ang(e)*Math.PI/180,r=(e.Dstn||0)*k;return{x:+(-Math.cos(a)*r).toFixed(2),y:+(Math.sin(a)*r).toFixed(2)};};
@@ -75,14 +94,16 @@ function effects(d,light){const out={sh:null,ol:null,fx:{},lost:[]};if(!d||d.mas
   if((e=first('OrGl'))){out.fx.og={on:true,color:color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr '])),alpha:op(e),size:(e.blur||0)*k};if(e.Grad)lost('光暈的漸層顏色');}
   if((e=first('IrGl'))){out.fx.ig={on:true,color:color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr '])),alpha:op(e),blur:(e.blur||0)*k/2,mode:md(e)};if(e.glwS==='SrcC')lost('從中間發光的內光暈');}
   if((e=first('SoFi','solidFillMulti')))out.fx.co={on:true,color:color(e['Clr ']),alpha:op(e),mode:md(e)};
-  if((e=first('GrFl','gradientFillMulti'))){const G=e.Grad||{},c=(G.Clrs||[]).slice().sort((a,b)=>(a.Lctn||0)-(b.Lctn||0));let a=color(c.length&&c[0]['Clr ']),b=color(c.length&&c[c.length-1]['Clr ']);if(e.Rvrs)[a,b]=[b,a];
-    out.fx.go={on:true,c1:a,c2:b,angle:+(e.Angl||90),alpha:op(e),mode:md(e)};if(c.length>2)lost('漸層覆蓋中間的顏色');if(e.Type&&e.Type!=='Lnr ')lost('不是直線的漸層覆蓋');if((G.Trns||[]).some(t=>(t.Opct==null?100:t.Opct)<99))lost('漸層覆蓋的透明');}
+  if((e=first('GrFl','gradientFillMulti'))){const G=e.Grad||{},st=stops(G,e.Rvrs),ty=GT[e.Type];if(!st)lost('雜訊漸層');else{const z=st.length-1;
+      out.fx.go={on:true,c1:st[0][1],c2:st[z][1],angle:((360-(e.Angl==null?90:+e.Angl))%360+360)%360,alpha:op(e),mode:md(e),type:ty||'lin',scale:e['Scl ']==null?100:e['Scl ']};const o=e.Ofst;if(o&&(o.Hrzn||o.Vrtc))Object.assign(out.fx.go,{ox:o.Hrzn||0,oy:o.Vrtc||0});
+      if(e.Algn!==false)out.fx.go.tight=true;if(z>1||st[0][0]>0||st[z][0]<1||st.some(q=>q[2]<1))out.fx.go.st=st;}}
   if((e=first('FrFX','frameFXMulti'))){const w=(e['Sz  ']||0)*k,c=color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr ']));
     out.ol={on:true,color:c,w,pos:{InsF:'in',CtrF:'mid'}[e.Styl]||'out',op:op(e)};
     if(e.PntT&&e.PntT!=='SClr'){lost('描邊的漸層或圖樣');out.ol.odd=1;}}
   if((e=first('ebbl'))){const st={InrB:'inner',OtrB:'outer',Embs:'emboss',PlEb:'pillow'}[e.bvlS];if(!st)lost('描邊浮雕');else out.fx.bv={on:true,style:st,tech:e.bvlT==='SfBL'?'smooth':'hard',dir:e.bvlD==='Out '?'down':'up',depth:Math.min(300,e.srgR||100),size:(e.blur||0)*k,soften:(e.Sftn||0)*k,angle:e.uglg?light.a:(e.lagl||0),alt:e.uglg?light.h:(e.Lald||30),hc:color(e.hglC),hm:md(e,'hglM'),ho:op(e,'hglO'),sc:color(e.sdwC),sm:md(e,'sdwM'),so:op(e,'sdwO')};if(e.useTexture)lost('浮雕的紋理');}
   if((e=first('ChFX')))out.fx.sa={on:true,color:color(e['Clr ']),mode:md(e),alpha:op(e),angle:+(e.lagl||0),dist:(e.Dstn||0)*k,size:(e.blur||0)*k,inv:!!e.Invr};
-  if(first('patternFill'))lost('圖樣覆蓋');
+  if((e=first('patternFill'))){const id=e.Ptrn&&String(e.Ptrn.Idnt||'').replace(/\0/g,''),p=id&&Q.pat&&Q.pat(id);if(!p)lost('圖樣覆蓋');else{p.used=true;const f=e.phase||{},al=e.Algn!==false;
+      out.fx.po={on:true,pat:'u'+id,scale:(e['Scl ']==null?100:e['Scl '])*k,angle:((360-(+e.Angl||0))%360+360)%360,alpha:op(e),mode:md(e),tight:true,ox:(f.Hrzn||0)-(al?0:Q.left||0),oy:(f.Vrtc||0)-(al?0:Q.top||0)};}}
   return out;}
 /* 漸層（填滿圖層用）：照 Photoshop 的角度、縮放畫成整張 */
 function gradient(o,W,H,b){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d'),G=o.Grad||{},cs=(G.Clrs||[]).slice().sort((a,b)=>a.Lctn-b.Lctn),ts=(G.Trns||[]).slice().sort((a,b)=>a.Lctn-b.Lctn);if(!cs.length)return null;
@@ -94,5 +115,5 @@ function gradient(o,W,H,b){const c=document.createElement('canvas');c.width=W;c.
   if(ty==='Dmnd')return null;x.fillStyle=g;x.fillRect(0,0,W,H);return c;}
 const lab=(L,a,b)=>{const fy=(L+16)/116,fx=fy+a/500,fz=fy-b/200,f=t=>t>6/29?t*t*t:(t-4/29)*108/841,X=.9642*f(fx),Y=f(fy),Z=.8249*f(fz),g=v=>255*(v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055);
   return[g(3.1338561*X-1.6168667*Y-.4906146*Z),g(-.9787684*X+1.9161415*Y+.033454*Z),g(.0719453*X-.2289914*Y+1.4052427*Z)].map(v=>v>0?Math.min(255,v):0);};
-window.rabyPsdX={basic,engine,text,path,trace,mask,simple,effects,gradient,color,lab};
+window.rabyPsdX={stops,patterns,tile,WP,basic,engine,text,path,trace,mask,simple,effects,gradient,color,lab};
 })();
