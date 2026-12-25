@@ -1120,7 +1120,7 @@ const SPEC_FONT={serif:1,kai:2,georgia:6,impact:5,black:4,didot:8};
    範本的 photo 加 scene:'名稱'：照片框裡預設放這張，使用者選框再匯入照片就換掉。圖要先 specScenes() 載好，specBuild 才放得進去（沒載到就只有框）。 */
 const SCN={},SCNP={};
 function scnKey(n,W,H,thumb){const a=W/H,v=a<.68?'p':a>1.35?'w':'s';return n+'_'+(thumb&&v==='s'?'t':v);}
-function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=561';}));}
+function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=564';}));}
 function specScenes(sp,W,H,thumb){return Promise.all((sp&&Array.isArray(sp.layers)?sp.layers:[]).filter(o=>o&&o.scene&&/^[a-z0-9]+$/.test(o.scene)).map(o=>scnLoad(scnKey(o.scene,W,H,thumb)).catch(()=>null)));}
 function applyTpl(sp){return specScenes(sp,S.doc.w,S.doc.h).then(()=>applySpec(sp,true));}
 /* 把範本／AI 的描述變成圖層（不動目前文件），縮圖和套用共用 */

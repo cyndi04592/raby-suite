@@ -1278,6 +1278,7 @@
   - 資料：`S.cells[i]={src,text}`，src 放進去就不再改（換新畫布，復原才不會壞）。`removeBg()` 從四邊往裡挖；`smartPieces()` 切大圖（圖案超出格線不會被切斷）；`check()` 不過就不給打包；字是程式畫的。
   - 已上架作品（RA：用自己的作品當範例順便廣告）：`shared/lineworks.js`＋`shared/lineworks/*.webp`，用到才載入；畫面上不寫創作者名字、不可以寫成「客人的作品」；連結一律是 LINE STORE 用名稱搜尋（後台編號不是商店編號）。主色是綠色，但不放 LINE 的標誌、不做成像官方，頁尾註明不是 LINE 官方。
   - AI 幫我畫漂亮（`aiMake()`，指令 `ai.make`）：後端網址放 `window.RABY_LINE_AI={url}`，POST {kind,count,desc,image} → {sheets:[{url|data,cols,rows}],texts}。沒設＝模擬（拿 `aidemo.webp` 示範圖，畫面寫明是模擬）。**畫圖服務是哪一家不可以出現在這個網站的任何檔案、畫面、網路要求裡，只寫在後端。** 正式後端、每日上限、金流都還沒做。
+  - 版面（RA 12/25：上面一排按鈕看不懂）：開始的四張卡片在 `#intro`（`#stDraw` 自己畫、`#bAI` 隨手畫 AI 變漂亮、`#bAddMany` 很多張圖、`#bSheet` 一張很多格的大圖），「全部去背」在格子上面的 `#gridBar`；AI 的入口另外在畫板（`#edAI`）和右邊「這一格」。AI 還沒正式開放（等金流），畫面一律寫「試玩」。
   - 指令：`mode.set`、`count.set`、`cell.*`、`bg.removeAll`、`set.main/tab`、`text.style`、`sheet.split`、`theme.set`、`works.open`、`ai.make`、`doc.new`、`check.run`、`export.zip`（download:false 只做不下載，結果在 `window.__lineZip`）。沒載 phone.js／compact.js，手機版面在 line.css。壓縮檔檔名用英數。測試 40 項（無頭 Chrome），成品用 Pillow 驗尺寸。
 
 - v557 修圖範本重做（RA：要 2026 韓國、日本商業設計的等級，連 3D 圖也可以）：
@@ -1306,11 +1307,30 @@
   - `uxs()`／`exs()`：Excel 的 _x000D_ 寫法；`isoN()`：日期格直接寫 ISO 日期。序號 0＝1900/1/0、60＝1900/2/29、星期照序號算。
   - 轉 PDF：只走有資料的列（`nextR`），最後一列有一格也不會當掉；`hidden="true"` 也算隱藏。
   - 還差：ACCRINT 少數日期基準、BINOM 不合理引數的錯誤種類、CONVERT 少見單位、XLOOKUP 空白格找空白格。
-- v561 AI 從頭設計的版面重做（RA 要用範本那套 2026 質感；舊的平面插圖版像幾年前的免費範本）：
+- v561 PDF 改字：239 份真實 PDF，每份改三行（同一行兩個字對調）再匯出，跟原檔逐點比（測試 handoff/tests-v561：get.py 抓檔、ed.mjs 改字匯出、edc.py 比畫面、left.py 查舊字有沒有留在檔裡、nw.mjs 打原文沒有的字）：
+  - 改掉的字一定要從檔案裡真的拿掉，不能只蓋住（以前包在表單物件裡的字、掃描檔的隱藏字都還搜尋得到）：`delIds()` 分成頁面上的 `ids` 和表單物件裡的 `fids`（`fp`＝從頁面一路進去的第幾個動作），匯出走 `rewriteForms()` 複製一份改過的物件，沒人用的舊物件不寫進新檔。只有掃描檔還要蓋底色（`cover`）。
+  - `canUse()`：沒有外形的字型（`glyphLess`）、拿花體頂替的字（`F.loose`）不能用；沒寫對照表的中日韓字型用 `F.seen`／`F.cuMap` 反查。
+  - `trueW()`：原文沒用過的字常沒寫字寬，改用字型檔自己的寬度，輸出用 TJ 補正（`codesOp`），不然字會疊在一起。
+  - `fakeBold()`：用描邊加粗的字（Word 匯出的中文粗體），改字後照樣描邊。
+  - 還沒處理：拿字當剪裁範圍的裝飾字（Tr 4～7）改了會露出底下的色塊。
+- v562 PDF 轉 Word 重寫：`shared/pdf2word.js`（說明在檔頭），`pdfToWord()` 只負責叫它和打包。測試 handoff/tests-v562：拿 v559 的 151 份 Word 先轉成 PDF、加上 v561 的真實 PDF，轉回 Word 再用 LibreOffice 轉 PDF 跟原檔比（pw.mjs 轉、cmp.py 排名、all.sh／all2.sh 一次跑完、op.mjs 按按鈕＋在自己的 Word 編輯畫面打開）。
+  - 線和色塊從 `renderPage(…,{geo:true})` 拿（`geoAdd()`、`doPaint()` 記第幾次畫）；已經變成表格、底線、底色的那幾次用 `skipG` 不畫，剩下的剪成圖。
+  - 一頁對一頁靠三件事：行高固定、段落間距照位置算；字距照這台電腦的字型補（`fitSp`）；下邊界留餘裕、最底下一兩行放頁尾。
+  - 圖：旁邊沒有字的當成一段（行內），其他的照頁面位置放在字後面。編輯畫面（doc.js `pages()`）會把「照頁面算」的圖換算到對的地方。
+  - 併段落的規則改了要整批重跑：短短一行一行的（地址、清單）最容易被錯併。
+  - 還差：論文那種排很緊的雙欄，少數頁會多出一兩行跑到下一頁；直排、斜的字還是圖；巢狀表格裡面那個是圖。
+- v563 PDF 轉 Excel 重做（pdf.js v208 那一段的 `pageTable()`／`fillSheet()`／`pdfToExcel()`＋`shared/pdf2word.js` 的 `tables()`）：
+  - 驗證方法：真實的 Excel 先用 LibreOffice 轉 PDF，再轉回來，一格一格跟原檔比（handoff/tests-v563 的 ex.mjs、sum.sh）。174 份：對的格子 69%→81%，九成五以上的 64→85 份。剩下的多半是圖表裡的字、頁首「Sheet1／Page 1」、被欄寬截掉或四捨五入後的顯示文字，PDF 裡本來就沒有。
+  - 有框線的表格走 `rabyPdfWord.tables(r,倍率)`（跟轉 Word 同一套），合併格、框線、底色、對齊照轉；只有直線或只有大格的用裡面 `split()` 照字的高度分列，上下置中的分類名稱（一行、落在兩列中間）整格跨過去，不另開一列。
+  - 沒框線的：同一行字裡「另外寫的一段」是候選切點，上下幾列也切在同一個位置才切；兩段緊緊相連時要兩列以上。整句中文（有逗號句號、12 字以上）最後會接回去，不然合約會被切碎。注意 `textLines()` 會把同一行切成好幾條，所以要用高度找，不能用行號。
+  - 欄＝用最少條分界線切過所有空隙；20 列以上時，只有不到 4% 的列用到的分界會拿掉（不然多出空白欄）。
+  - 存檔走試算表工具的 `rabyXlsx.blank/styleId/save`：數字照原本小數位、錢、日期 yyyy/m/d 都是真的數值。`oneSheet` 時重複的標題列只留第一次。
+  - 還差：章節編號和標題中間空很大的行會分成兩格；沒框線、一格裡字換行的表格，第二行會變成另一列。
+- v564 AI 從頭設計的版面重做（RA 要用範本那套 2026 質感；舊的平面插圖版像幾年前的免費範本）：
   - `shared/ai-layout.js` 整個換掉：AI 只出文案和挑 `look`（17 種，`LOOK` 表：fam 字的排法 mono／dark／wa／candy、配色、`z`＝那張畫面上方空到第幾成，方形／直式／橫式各一個）。舊的 `PAL`／`LAY`／`ART` 插圖拿掉了；AI 回舊格式（layout、palette、art）也收，風格改用要求裡的關鍵字挑。
   - 畫面＝滿版的示範畫面（`shared/scenes/名稱_s|p|w.jpg`，跟範本同一批，點兩下換自己的照片），字只排在 `z` 以上的留白。新增五張主題畫面：cafe 咖啡杯、gift 禮物盒、moon 月亮月餅、festive 紅金、sky 淡藍舞台（產生器 handoff/style2026/rm.html 最後五個 `SC`）。dark3、wa2 的橫式圖重算過（主角縮小往下，上面才放得下字）。加新風格：算三張圖、量上方留白填 `z`、底色用圖左上角的顏色。
   - `compose()` 先試滿版；字要縮到 68% 以下（接近方形又字多、超寬橫幅）就改成「畫面放在框裡、字在外面」（`make(...,framed)`）：橫的左字右圖，直的上字下圖（框會照字的多少縮，圖靠下對齊：`specBuild` 的 photo 多了 `anchor:'b'`）。使用者說要放自己的照片時走同一個版面，只是框是空的。
   - 英文大標 `en`（Didot 斜體／大寫寬字距／Arial Black）只給商品、氣氛類；標題有數字、折、送時優惠才是主角，英文退成小標。橫幅的資訊放左下角、按鈕放右下角。和風是明體直排＋小紅印（`seal` 一個字）。
   - `AI_TOOL.brief.plan` 變成 async（要先 `specScenes` 把圖載好），`ai-live.js` 的 `plan()` 有 await。圖檔網址的版本號在 `scnLoad()`，換圖要改。
-  - 測試 /mnt/project-files/handoff/tests-v561：sweep.mjs（17 風格 × 9 尺寸 × 各種文案 20 萬組，字不疊、不超出、最小字 1u 以上）、new.mjs／all.mjs（用模擬回答跑真的流程出圖，逐張看）、ui.mjs（滑鼠：打字、按鈕、改字、復原、存 PSD、AI 沒照格式回答、手機、九個頁面）。
+  - 測試 /mnt/project-files/handoff/tests-v564：sweep.mjs（17 風格 × 9 尺寸 × 各種文案 20 萬組，字不疊、不超出、最小字 1u 以上）、new.mjs／all.mjs（用模擬回答跑真的流程出圖，逐張看）、ui.mjs（滑鼠：打字、按鈕、改字、復原、存 PSD、AI 沒照格式回答、手機、九個頁面）。
   - 還沒有：真的 Claude／ChatGPT／Gemini 金鑰沒試過（文案和挑風格的品質看模型）；向量工具的 AI 設計還是舊做法；主角畫面只有 17 張，沒對應的主題（餐點、服飾、3C…）會用最接近的；英文襯線字用電腦裡的（Windows 沒有 Didot 會用 Bodoni 或 Georgia）。
