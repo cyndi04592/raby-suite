@@ -1,5 +1,5 @@
 'use strict';
-/* v482 向量匯入：把 .ai、PDF、SVG 變成向量工具裡可以改的物件（只有 ai.html 載入）。
+/* v482 向量匯入：把 .ai、PDF、SVG 變成向量工具裡可以改的物件（ai.html 載入；其他工具由 vecfile.js 用到才載入）。
    1. PDF 和 .ai（Illustrator 存檔時預設會帶一份 PDF 內容）用 PDF 工具自己的讀取、繪圖程式：
       抓 pdf.js「PDF 讀取」到「PDF 寫出」中間那段來跑（engine()），所以那段只能用自己裡面的東西，
       外面的只有 el、clamp、toast、Path2D。畫的時候給它一個假的畫布 Rec，不畫，只把每一筆記下來。
@@ -7,7 +7,7 @@
    兩邊記下來的格式一樣（下面叫「筆」，座標已經是畫板座標），最後都交給 build() 變成物件：
    {k:'path',subs,rule,fill,stroke,op,bm,clips,layer,hint}、{k:'img',…}、{k:'text',…} */
 (()=>{
-const EPS=1e-6;
+const VER=((document.currentScript||{}).src||'').split('?')[1];const EPS=1e-6;
 const mul=(m,n)=>[m[0]*n[0]+m[1]*n[2],m[0]*n[1]+m[1]*n[3],m[2]*n[0]+m[3]*n[2],m[2]*n[1]+m[3]*n[3],m[4]*n[0]+m[5]*n[2]+n[4],m[4]*n[1]+m[5]*n[3]+n[5]];
 const ap=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
 const inv=m=>{const d=m[0]*m[3]-m[1]*m[2]||1e-9;return[m[3]/d,-m[1]/d,-m[2]/d,m[0]/d,(m[2]*m[5]-m[3]*m[4])/d,(m[1]*m[4]-m[0]*m[5])/d];};
@@ -136,7 +136,7 @@ function crop(cv){const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageDat
 
 /* ---------- PDF 讀取程式 ---------- */
 let eng=null;
-function engine(){return eng||(eng=(async()=>{const v=(document.querySelector('script[src*="ai.js"]')||{src:''}).src.split('?')[1];const r=await fetch('pdf.js'+(v?'?'+v:''));if(!r.ok)throw new Error('讀取 PDF 的程式沒有載入，請檢查網路再試一次');const s=await r.text(),a=s.indexOf('/* ============ PDF 讀取'),b=s.indexOf('/* ============ PDF 寫出');if(a<0||b<a)throw new Error('讀取 PDF 的程式版本不對，請重新整理');
+function engine(){return eng||(eng=(async()=>{const r=await fetch('pdf.js'+(VER?'?'+VER:''));if(!r.ok)throw new Error('讀取 PDF 的程式沒有載入，請檢查網路再試一次');const s=await r.text(),a=s.indexOf('/* ============ PDF 讀取'),b=s.indexOf('/* ============ PDF 寫出');if(a<0||b<a)throw new Error('讀取 PDF 的程式版本不對，請重新整理');
     return new Function('Path2D','el','clamp','toast',s.slice(a,b)+'\nreturn{PDFDoc,renderPage,pageBase,ocOffOf,mapp,mmul,strBytes,sfnt,parseTT,ttCmds,t2Cmds,runOps,opsOf,gs0,nmatrix,Stream,Name,MID,unPredict,lzwDec,t1Cmds,t1Decrypt,glyphUni,ENC_STD,ENC_WIN,CSCMYK};')(Glyph,(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;},(v,p,q)=>Math.min(q,Math.max(p,v)),()=>{});})().catch(e=>{eng=null;throw e;}));}
 async function openDoc(file){const E=await engine(),buf=await file.arrayBuffer(),h=new Uint8Array(buf,0,Math.min(1024,buf.byteLength)),head=String.fromCharCode(...h);
   if(!head.includes('%PDF-')){if(/%!PS|\xc5\xd0\xd3\xc6/.test(head)){const g=await rabyEps.prims(buf);return{eps:{prims:toBoard(g.prims,g.k,0,0,E),w:g.w,h:g.h,notes:g.notes},pages:[0]};}throw new Error('讀不懂這個檔案（不是 .ai 或 PDF）');}
@@ -304,5 +304,16 @@ function svgText(e,m,cs0){const out=[],pre=/pre/.test(cs0.whiteSpace)||e.getAttr
   return out;}
 function chars(e,n){/* 瀏覽器實際排出來的字：照 SVG 規則收空白 */let s='';const pre=/pre/.test(getComputedStyle(e).whiteSpace);const w=(q)=>{for(const c of q.childNodes)if(c.nodeType===3)s+=c.nodeValue;else if(c.nodeType===1&&!/^(title|desc)$/i.test(c.nodeName))w(c);};w(e);if(!pre)s=s.replace(/[\r\n\t ]+/g,' ').trim();return s;}
 function svgLine(p){const l=p.line,o=newObj('text',{text:l.text,x:l.x,y:l.y,font:l.css,size:l.size,weight:String(l.wt||400),anchor:l.anchor});if(l.italic)o.italic=true;if(Math.abs(l.ls)>.5)o.ls=+l.ls.toFixed(1);if(l.ul)o.ul=true;setFill(o,p.fill,null);setStroke(o,p.stroke);const a=Math.atan2(l.sin,l.cos)*180/Math.PI;if(Math.abs(a)>.02){o.rot=a;o._at=[l.x,l.y];}return o;}
-window.rabyVecIn={_:{Rec,Trail,p2},openPdf,build,svgPrims,svgLine,engine,pagePrims,openDoc,bbS,family};
+/* 筆 → SVG 文字（給其他工具用：v485）。字一律是外框；k＝寬高放大幾倍（viewBox 不變） */
+function toSVG(P,w,h,k=1){const q=v=>+(+v).toFixed(3),X=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),D=S=>S.map(s=>{const n=s.nodes;let d='M'+q(n[0].x)+' '+q(n[0].y);const g=(a,b)=>a.ox===a.x&&a.oy===a.y&&b.ix===b.x&&b.iy===b.y?'L'+q(b.x)+' '+q(b.y):'C'+[a.ox,a.oy,b.ix,b.iy,b.x,b.y].map(q).join(' ');for(let i=1;i<n.length;i++)d+=g(n[i-1],n[i]);if(s.closed)d+=g(n[n.length-1],n[0])+'Z';return d;}).join('');
+  let defs='',id=0;const cid=new Map(),grad=f=>{const i='v'+(++id),st=thinStops(f.st).map(z=>`<stop offset="${q(z[0])}" stop-color="${z[1]}"${z[2]!=null&&z[2]<1?` stop-opacity="${q(z[2])}"`:''}/>`).join('');if(f.t==='lin')defs+=`<linearGradient id="${i}" gradientUnits="userSpaceOnUse" x1="${q(f.p[0])}" y1="${q(f.p[1])}" x2="${q(f.q[0])}" y2="${q(f.q[1])}">${st}</linearGradient>`;else{const a=Math.atan2(f.q[1]-f.p[1],f.q[0]-f.p[0])*180/Math.PI;defs+=`<radialGradient id="${i}" gradientUnits="userSpaceOnUse" cx="${q(f.p[0])}" cy="${q(f.p[1])}" r="${q(Math.hypot(f.q[0]-f.p[0],f.q[1]-f.p[1]))}"${f.ra?` gradientTransform="translate(${q(f.p[0])} ${q(f.p[1])}) rotate(${q(a)}) scale(1 ${f.ra}) rotate(${q(-a)}) translate(${q(-f.p[0])} ${q(-f.p[1])})"`:''}>${st}</radialGradient>`;}return'url(#'+i+')';};
+  const pt=f=>!f?'none':f.t==='solid'?f.c:grad(f),out=[];
+  for(const p of P){if(p.layer&&p.layer.vis===false)continue;let bb=null;if(p.k==='img'){const c=[[0,0],[p.w,0],[p.w,p.h],[0,p.h]].map(z=>ap(p.m,z[0],z[1]));bb={x:Math.min(...c.map(z=>z[0])),y:Math.min(...c.map(z=>z[1]))};bb.w=Math.max(...c.map(z=>z[0]))-bb.x;bb.h=Math.max(...c.map(z=>z[1]))-bb.y;}else if(p.subs&&p.subs.length){bb=bbS(p.subs);if(p.stroke){const z=p.stroke.w/2;bb={x:bb.x-z,y:bb.y-z,w:bb.w+2*z,h:bb.h+2*z};}}const cl=bb?trimClips(p.clips||[],bb):p.clips||[];if(!cl)continue;
+    let s='';const a=(p.op!=null&&p.op<1?` opacity="${q(p.op)}"`:'')+(!cl.length&&p.bm&&p.bm!=='normal'?` style="mix-blend-mode:${p.bm}"`:'');
+    if(p.k==='img')s=`<image${a} width="${p.w}" height="${p.h}" transform="matrix(${p.m.map(v=>+v.toFixed(6)).join(' ')})" preserveAspectRatio="none" href="${X(toURL(p.cv))}"/>`;
+    else{if(p.subs&&p.subs.length){const k2=p.stroke;s=`<path${a} d="${D(p.subs)}" fill="${pt(p.fill)}"${p.rule==='evenodd'?' fill-rule="evenodd"':''}${k2?` stroke="${k2.g?grad(k2.g):k2.c}" stroke-width="${q(k2.w)}" stroke-linecap="${k2.cap||'butt'}" stroke-linejoin="${k2.join||'miter'}" stroke-miterlimit="10"${k2.dash&&k2.dash.some(v=>v>0)?` stroke-dasharray="${k2.dash.map(q).join(' ')}"`:''}`:''}/>`;}
+      for(const[t,m,f]of p.css||[]){const z=f.match(/^(italic )?(\d+) 100px (.*)$/)||[];s+=`<text${a} transform="matrix(${m.map(v=>+v.toFixed(6)).join(' ')})" font-size="100" font-family="${X(z[3]||'sans-serif')}" font-weight="${z[2]||400}"${z[1]?' font-style="italic"':''} fill="${pt(p.fill)}">${X(t)}</text>`;}}
+    if(!s)continue;cl.forEach((c,i)=>{let n=cid.get(c.rk||c);if(!n){n='k'+(++id);cid.set(c.rk||c,n);defs+=`<clipPath id="${n}"><path d="${D(c.subs)}"${c.rule==='evenodd'?' clip-rule="evenodd"':''}/></clipPath>`;}s=`<g clip-path="url(#${n})"${i===cl.length-1&&p.bm&&p.bm!=='normal'?` style="mix-blend-mode:${p.bm}"`:''}>${s}</g>`;});out.push(s);}
+  return`<svg xmlns="http://www.w3.org/2000/svg" width="${q(w*k)}" height="${q(h*k)}" viewBox="0 0 ${q(w)} ${q(h)}">${defs?'<defs>'+defs+'</defs>':''}${out.join('')}</svg>`;}
+window.rabyVecIn={_:{Rec,Trail,p2},toSVG,parsePages,openPdf,build,svgPrims,svgLine,engine,pagePrims,openDoc,bbS,family};
 })();

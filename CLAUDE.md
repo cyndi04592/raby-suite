@@ -940,3 +940,4 @@
   - `cmykRgb()`（pdf.js）換成 6×6×6×5 的對照表（美規銅版紙，數值用 Ghostscript 預設的四色描述檔量的），PDF、EPS 的四色顏色跟 Illustrator 差不多了。匯出 CMYK 還是簡單公式（`cmyk1`、svg2pdf 的 `cmykOf`）。
   - 限制：透明效果在 EPS 裡本來就被切成很多塊和圖片條；網格漸層單色；中文 CID 內嵌字型（CIDFontType0）、圖片遮罩（ImageType 3）沒帶進來。
   - 測試 handoff/tests-v484：r.mjs（跟 Ghostscript 逐點比；素材：npm 的 devicon@2.2.0 有 118 個 Illustrator 存的 .eps，全部要打得開），要先 apt-get install ghostscript。
+- v485 修圖、剪輯、動態、調色直接放 .ai、.eps、PDF：`shared/vecfile.js`（nav.js 自動載入，跟 heic.js 一樣先攔下選檔和拖檔，轉好再送一次）。修圖拿到 SVG（向量物件），其他拿到長邊 3000 的 PNG（調色墊白底）。讀檔用 vecin.js／eps.js，用到才載入；`rabyVecIn.toSVG(筆,寬,高,倍數)` 把「筆」寫成 SVG。PDF 工具也有「送到」了（向量拿到 PDF、其他拿到那一頁的圖）。測試 handoff/tests-v484/v485.mjs。
