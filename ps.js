@@ -401,21 +401,29 @@ function applyAdjust(c,l){if(!l.adj||!ADJ[l.adj.k])return;const cvs=c.canvas,r=r
 const kidsOf=g=>S.layers.filter(x=>x.parent===g.id);
 function renderList(c,cv,k,L){
   for(let i=0;i<L.length;i++){const l=L[i];
-    if(l.type==='group'){if(!l.visible)continue;const mem=kidsOf(l);if(!mem.length)continue;
+    if(l.type==='group'&&!(L[i+1]&&L[i+1].clip)){if(!l.visible)continue;const mem=kidsOf(l);if(!mem.length)continue;
       if(l.opacity>=1&&l.blend==='source-over'&&!l.iso&&!l.amask){renderList(c,cv,k,mem);continue;}
       const[tmp,tc]=subCv(c.canvas,k);renderList(tc,tmp,k,mem);if(l.amask){tc.globalCompositeOperation='destination-in';tc.drawImage(l.amask,0,0,S.doc.w,S.doc.h);tc.globalCompositeOperation='source-over';}putSub(c,tmp,l.opacity,l.blend);continue;}
     if(l.type==='adjust'){if(l.visible)applyAdjust(c,l);continue;}
-    const grp=[];let j=i+1;while(j<L.length&&L[j].clip&&L[j].type!=='group'){grp.push(L[j]);j++;}
-    if(!grp.length){if(l.visible)drawLayer(c,l,k);continue;}
-    if(l.visible){const[tmp,tc]=subCv(c.canvas,k);drawLayer(tc,{...l,opacity:1,blend:'source-over'},k);grp.forEach(g=>{if(!g.visible)return;if(g.type==='adjust')applyAdjust(tc,g);else drawLayer(tc,{...g,blend:'source-atop'},k);});
-      putSub(c,tmp,l.opacity,l.blend);}
-    i=j-1;}}
+    const grp=clipOn(L,i);if(!grp.length){if(l.visible)drawLayer(c,l,k);continue;}
+    if(l.visible)clipStack(c,k,l,grp);i+=grp.length;}}
+/* 剪裁在第 i 層上面的那些圖層（v509：群組也可以剪裁、也可以當底） */
+function clipOn(L,i){const g=[];while(i+1+g.length<L.length&&L[i+1+g.length].clip)g.push(L[i+1+g.length]);return g;}
+/* v509 剪裁遮色片裡的圖層也照自己的混合模式：先把底的顏色填到不透明，上面的一層一層混上去，最後照底原本的透明度剪掉（跟專業軟體的「將剪裁圖層混合成群組」一樣）。
+   以前一律用一般模式疊，設了色彩增值、濾色也沒作用。都是一般模式時照舊走比較快的 source-atop。 */
+function clipStack(c,k,l,grp){const id=(x,f)=>{x.save();x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;f(x);x.restore();},sub=q=>{const[t,x]=subCv(c.canvas,k);renderList(x,t,k,kidsOf(q));if(q.amask){x.globalCompositeOperation='destination-in';x.drawImage(q.amask,0,0,S.doc.w,S.doc.h);x.globalCompositeOperation='source-over';}return[t,x];};
+  let tmp,tc;if(l.type==='group')[tmp,tc]=sub(l);else{[tmp,tc]=subCv(c.canvas,k);drawLayer(tc,{...l,opacity:1,blend:'source-over'},k);}
+  const hard=grp.some(g=>g.visible&&g.type!=='adjust'&&(g.blend||'source-over')!=='source-over');let O=tmp,oc=tc;
+  if(hard){[O,oc]=subCv(c.canvas,k);id(oc,x=>{x.drawImage(tmp,0,0);for(let n=0;n<6;n++)x.drawImage(O,0,0);});}
+  for(const g of grp){if(!g.visible)continue;if(g.type==='adjust')applyAdjust(oc,g);else if(g.type==='group')putSub(oc,sub(g)[0],g.opacity,hard?g.blend:'source-atop');else drawLayer(oc,{...g,blend:hard?g.blend||'source-over':'source-atop'},k);}
+  if(hard)id(oc,x=>{x.globalCompositeOperation='destination-in';x.drawImage(tmp,0,0);});
+  putSub(c,O,l.opacity,l.blend);}
 function renderDoc(cv,k,forceBg){const oldRS=RS;RS=Math.min(4,Math.max(1,Math.round(k*4)/4));try{renderDoc0(cv,k,forceBg);}finally{RS=oldRS;}}
 /* v56：拖曳移動／縮放／旋轉時，被拖的圖層「下面」那些圖層合成一次存起來，之後每格只畫上面的部分 */
 let belowC=null;
 function dragTop(top){if(!drag&&!sliderDown)return-1;const m=drag?drag.mode:'slider';let ls=null;if(m==='move'||m==='resize'||m==='rotate'||m==='slider')ls=selLayers();else if(m==='gmove'&&drag.g)ls=blockOf(drag.g);if(!ls||!ls.length)return-1;
   let i0=Infinity;for(const l of ls){if(!l)continue;let t=l,n=0;while(t&&t.parent&&n++<20)t=S.layers.find(x=>x.id===t.parent);const j=top.indexOf(t);if(j<0)return-1;i0=Math.min(i0,j);}
-  while(i0>0&&i0<top.length&&top[i0].clip&&top[i0].type!=='group')i0--;return i0>0&&i0<top.length?i0:-1;}
+  while(i0>0&&i0<top.length&&top[i0].clip)i0--;return i0>0&&i0<top.length?i0:-1;}
 function renderDoc0(cv,k,forceBg){const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);const[ox,oy]=cvO(cv);c.setTransform(k,0,0,k,-ox,-oy);
   const top=S.layers.filter(l=>!l.parent),bg=()=>{if(S.doc.bgOn||forceBg){c.fillStyle=S.doc.bgOn?S.doc.bg:'#ffffff';c.fillRect(0,0,S.doc.w,S.doc.h);}};
   const i0=cv===comp?dragTop(top):-1;
@@ -573,7 +581,7 @@ async function openPsd(src){
   await psPsdIn.prep(r);
   if(r.layers.length){const gids={},pend=[];
     for(const L of r.layers){let l;
-      if(L.kind==='group'){l=newLayer('group',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,iso:!!L.iso});if(L.amask)l.amask=L.amask;gids[L.key]=l.id;}
+      if(L.kind==='group'){l=newLayer('group',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,iso:!!L.iso,clip:!!L.clip});if(L.amask)l.amask=L.amask;gids[L.key]=l.id;}
       else if(L.kind==='adjust'){l=newLayer('adjust',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,visible:L.visible,clip:L.clip,adj:{k:L.adj.k,p:Object.assign(adjDefaults(L.adj.k),L.adj.p)}});if(L.amask)l.amask=L.amask;}
       else if(L.kind==='shape'||L.text)l=psPsdIn.layer(L,r);
       else{l=newLayer('image',{bmp:L.canvas,w:L.w,h:L.h,x:L.left+L.w/2,y:L.top+L.h/2,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});if(L.mask)l.mask=L.mask;if(L.bif)l.bif=L.bif;if(L.smart)l._smart=L.smart;}
@@ -600,6 +608,7 @@ function dropLayer(src,l){if(!src||src===l)return;if(src.type==='group'&&(l===sr
   const gid=l.type==='group'&&l.open?l.id:(l.parent||null),blk=blockOf(src);S.layers=S.layers.filter(x=>!blk.includes(x));src.parent=gid;
   let at;if(l.type==='group'&&l.open){const mem=descOf(l);at=mem.length?Math.max(...mem.map(idxOf))+1:idxOf(l)+1;}else{const lb=blockOf(l);at=Math.max(...lb.map(idxOf))+1;}
   S.layers.splice(at,0,...blk);commit();}
+function clipEdge(r,l,e){const b=r.getBoundingClientRect(),y=e.clientY,R=layerRows().map(q=>q[0]),i=R.indexOf(l);if(b.bottom-y<=7){const n=R.slice(i+1).find(q=>(q.parent||null)===(l.parent||null));return n?l:null;}if(y-b.top<=7){for(let k=i-1;k>=0;k--)if((R[k].parent||null)===(l.parent||null))return R[k];}return null;}
 function buildLayers(){const box=$('#layers');box.textContent='';$('#lcount').textContent=S.layers.length+' 層';
   for(const [l,lv] of layerRows()){const hid=hiddenByGroup(l),ids=selIds(),r=el('div','layer'+(l.id===S.sel?' on':ids.includes(l.id)?' on2':'')+((l.visible&&!hid)?'':' off'));r.draggable=true;if(lv)r.style.paddingLeft=(8+lv*14)+'px';
     const eye=el('span','eye',l.visible?'●':'○');eye.title='顯示／隱藏';eye.onclick=e=>{e.stopPropagation();if(e.altKey){const others=S.layers.filter(x=>x!==l&&x.id!==l.parent&&x.parent!==l.id);if(others.some(x=>x.visible)){S.solo={keep:others.filter(x=>x.visible).map(x=>x.id)};others.forEach(x=>x.visible=false);l.visible=true;}else{const k=new Set((S.solo&&S.solo.keep)||S.layers.map(x=>x.id));S.layers.forEach(x=>{if(k.has(x.id))x.visible=true;});S.solo=null;}commit();return;}l.visible=!l.visible;commit();};eye.title='顯示／隱藏（Alt 點＝只顯示這一層，再 Alt 點一次還原）';
@@ -608,6 +617,8 @@ function buildLayers(){const box=$('#layers');box.textContent='';$('#lcount').te
     const nm=el('span','nm',(l.clip?'↳ ':'')+l.name+(hasFx?'  ƒx':''));nm.title='點兩下改名';nm.dataset.rid='L'+l.id;nm.ondblclick=e=>{e.stopPropagation();setTimeout(()=>rabyRename(nm,l.name,v=>{l.name=v.slice(0,60);commit();}),0);};
     const lk=el('span','lock',l.locked?'鎖':(l.lockA||l.lockPx||l.lockPos)?'◪':'·');lk.title=l.locked?'全部鎖定（點一下解開）':(l.lockA||l.lockPx||l.lockPos)?'部分鎖定：'+[l.lockA&&'透明像素',l.lockPx&&'影像像素',l.lockPos&&'位置'].filter(Boolean).join('、')+'（點一下＝全部鎖定）':'鎖定';lk.onclick=e=>{e.stopPropagation();l.locked=!l.locked;commit();};
     const th=layerThumb(l);r.append(eye,th||tp,nm,lk);if(th&&l.type!=='group')th.title=tp.textContent==='字'?'文字':'';r.onclick=e=>{if(e.ctrlKey||e.metaKey)toggleMulti(l.id);else if(e.shiftKey&&S.sel!=null)rangeSel(l.id);else select(l.id);};
+    /* 按住 Alt 點兩個圖層的交界＝上面那層剪裁到下面（再點一次取消），跟專業軟體一樣（v509） */
+    r.addEventListener('mousemove',e=>{r.classList.toggle('clipCur',e.altKey&&!!clipEdge(r,l,e));});r.addEventListener('click',e=>{const q=e.altKey&&clipEdge(r,l,e);if(!q)return;e.stopPropagation();e.preventDefault();q.clip=!q.clip;S._lbl=q.clip?'剪裁到下層':'取消剪裁';commit();buildProps();},true);
     r.ondragstart=e=>{e.dataTransfer.setData('text/plain',String(l.id));};
     r.ondragover=e=>{e.preventDefault();r.classList.add('over');};r.ondragleave=()=>r.classList.remove('over');
     r.ondrop=e=>{e.preventDefault();e.stopPropagation();dropLayer(S.layers.find(x=>x.id===+e.dataTransfer.getData('text/plain')),l);};
@@ -653,6 +664,7 @@ function groupSection(P,l){P.append(el('h4','','群組（資料夾）'));
   P.append(uiRow('不透明',uiRange(l,()=>Math.round(l.opacity*100),v=>l.opacity=v/100,0,100,1)));
   const bs=uiSelect(l,()=>l.blend,v=>l.blend=v,BLENDS);bs.style.flex='1';P.append(uiRow('混合模式',bs));
   P.append(uiRow('',uiCheck(l,()=>l.iso,v=>l.iso=v,'獨立混合（裡面的調整圖層只影響群組裡的東西）')));
+  P.append(uiRow('',uiCheck(l,()=>l.clip,v=>l.clip=v,'只顯示在下方圖層的範圍內（剪裁遮色片）')));
   const b=el('div','btns');b.append(uiBtn('解散群組',()=>{ungroup(l);commit();buildProps();},'裡面的圖層會留下來'));P.append(b);refreshProps();}
 
 
@@ -6109,17 +6121,16 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
     const[fw,fh]=dimOf(),want=clamp(+o.scale||1,.05,8),lim=window.rabyMob?rabyMob.out:1.6e8,side=window.rabyMob&&rabyMob.old?4096:16000;
     const fit=Math.min(want,side/Math.max(fw,fh),Math.sqrt(lim/(fw*fh))),K=outK()*fit,W=Math.max(1,Math.round(fw*fit)),H=Math.max(1,Math.round(fh*fit)),notes=[];
     if(fit<want-1e-6)notes.push('這份太大，已縮成 '+W+'×'+H+' 像素存檔');
-    const LV=await psLive.prep(S.layers,K);let blendClip=0,baked=[],live=0,liveS=0;const TYPE={text:0,shape:0,vec:0,fx:0};
+    const LV=await psLive.prep(S.layers,K);let baked=[],live=0,liveS=0;const TYPE={text:0,shape:0,vec:0,fx:0};
     const adjLut=l=>{const c=mk(256,1),x=c.getContext('2d'),im=x.createImageData(256,1);for(let i=0;i<256;i++){im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=i;im.data[i*4+3]=255;}x.putImageData(im,0,0);const d=adjustCanvas(c,l.adj).getContext('2d').getImageData(0,0,256,1).data;return Array.from({length:256},(_,i)=>d[i*4]);};
     /* 畫出「從這個獨立群組（或最底下）到這一層為止」的樣子 */
     const upTo=l=>{const chain=[l];let g=l;while(g.parent){const q=S.layers.find(x=>x.id===g.parent);if(!q)break;if(q.iso||q.opacity<1||q.blend!=='source-over')break;chain.unshift(q);g=q;}
       const root=g.parent&&S.layers.find(x=>x.id===g.parent);let L=root?kidsOf(root):S.layers.filter(x=>!x.parent);
       return on([0,0,W,H],K,(c,cv)=>{if(!root&&S.doc.bgOn){c.fillStyle=S.doc.bg;c.fillRect(0,0,S.doc.w,S.doc.h);}for(const q of chain){renderList(c,cv,K,L.slice(0,L.indexOf(q)));if(q===l)applyAdjust(c,l);else L=kidsOf(q);}});};
-    const upToClip=(l,base,mem)=>{const cv=on([0,0,W,H],K,c=>{plain(c,base,K);for(const q of mem){if(q===l||q.visible){if(isAdj(q))applyAdjust(c,q);else drawLayer(c,{...q,blend:'source-atop'},K);}if(q===l)break;}});
+    const upToClip=(l,base,mem)=>{const cv=on([0,0,W,H],K,c=>clipStack(c,K,{...base,opacity:1,blend:'source-over'},mem.slice(0,mem.indexOf(l)+1).map(q=>q===l?{...q,visible:true}:q)));
       const x=cv.getContext('2d'),im=x.getImageData(0,0,W,H),d=im.data;for(let i=3;i<d.length;i+=4)if(d[i])d[i]=255;x.putImageData(im,0,0);return cv;};
     const maskCv=m=>{const c=mk(W,H);c.getContext('2d').drawImage(m,0,0,W,H);return c;};
     async function one(l,base,mem){const r={name:l.name,opacity:l.opacity,visible:l.visible!==false,blend:l.blend,clip:!!base};
-      if(base&&!isAdj(l)&&l.blend!=='source-over')blendClip++;
       if(isAdj(l)){let a=null;try{a=rabyPsd.adj(l.adj.k,Object.assign(ADJ[l.adj.k]?adjDefaults(l.adj.k):{},l.adj.p),l.adj.k==='cv'?adjLut(l):null);}catch(e){}
         r.blend='source-over';
         if(a){r.kind='adjust';r.adj=a;if(l.amask)r.mask={left:0,top:0,canvas:maskCv(l.amask),def:0};return r;}
@@ -6137,10 +6148,10 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
       const f=l.bif;if(f&&(f.tl>0||f.th<255||f.ul>0||f.uh<255)){const s=Math.max(0,+f.soft||0)*1.275,two=(lo,hi)=>[lo>0?lo-s:0,lo>0?lo+s:0,hi<255?hi-s:255,hi<255?hi+s:255];r.range=[...two(f.tl||0,f.th??255),...two(f.ul||0,f.uh??255)];}
       return r;}
     let n=0;const tot=S.layers.length,tick=async()=>{n++;if(o.step)o.step(n,tot);await new Promise(r=>setTimeout(r,0));};
-    async function list(L){const out=[];for(let i=0;i<L.length;i++){const l=L[i];await tick();
-        if(isGrp(l)){const iso=l.iso||l.opacity<1||l.blend!=='source-over';out.push({kind:'group',name:l.name,opacity:l.opacity,visible:l.visible!==false,blend:l.blend,pass:!iso,kids:await list(kidsOf(l))});continue;}
-        out.push(await one(l));if(isAdj(l))continue;
-        const mem=[];let j=i+1;while(j<L.length&&L[j].clip&&!isGrp(L[j]))mem.push(L[j++]);for(const q of mem){await tick();out.push(await one(q,l,mem));}i=j-1;}return out;}
+    async function list(L){const out=[],G=async(l,clip)=>{const iso=clip||l.iso||l.opacity<1||l.blend!=='source-over'||!!(L[L.indexOf(l)+1]||{}).clip;return{kind:'group',clip:!!clip,name:l.name,opacity:l.opacity,visible:l.visible!==false,blend:l.blend,pass:!iso,kids:await list(kidsOf(l))};};
+      for(let i=0;i<L.length;i++){const l=L[i];await tick();
+        if(isGrp(l))out.push(await G(l));else{out.push(await one(l));if(isAdj(l))continue;}
+        const mem=clipOn(L,i);for(const q of mem){await tick();out.push(isGrp(q)?await G(q,true):await one(q,l,mem));}i+=mem.length;}return out;}
     const layers=await list(S.layers.filter(l=>!l.parent));
     if(S.doc.bgOn){const c=mk(W,H),x=c.getContext('2d');x.fillStyle=S.doc.bg;x.fillRect(0,0,W,H);layers.unshift({kind:'pixel',name:'背景',canvas:c,left:0,top:0,opacity:1,blend:'source-over',visible:true});}
     const merged=mk(W,H),oG=REG;REG=null;try{renderDoc(merged,K,false);}finally{REG=oG;}
@@ -6150,7 +6161,6 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
     if(TYPE.shape+TYPE.vec)notes.push((TYPE.shape+TYPE.vec)+' 個線條、向量或智慧型物件變成圖片（在上面畫過、加了濾鏡或顏色調整的）');
     if(TYPE.fx)notes.push(TYPE.fx+' 個圖層的樣式裡有 Photoshop 換不了的（圖樣覆蓋、兩層描邊…），已經畫在圖片上');
     if(baked.length)notes.push('調整圖層「'+baked.slice(0,3).join('、')+'」'+(baked.length>3?'等 '+baked.length+' 個':'')+'在 Photoshop 算出來的顏色會不一樣，改成一張調好的圖片；要改它下面的圖層時，請先把那張關掉');
-    if(blendClip)notes.push(blendClip+' 個剪裁到下層的圖層有設混合模式：這裡的畫面不會顯示，到 Photoshop 會生效');
     return{blob,w:W,h:H,layers:layers.length,notes,tree:layers};}
   let busy=false;
   async function save(o){o=o||{};if(busy)throw new Error('正在存 PSD，請等一下');busy=true;

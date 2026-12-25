@@ -268,7 +268,7 @@ async function parse(buf){
         if(r.header){/* 群組照原本的層次（v460 起小群組也留著） */
           const g=groups.find(x=>x.hdr===r);if(!g)continue;
           const bm=g.blend==='pass'?'source-over':(BM[g.blend]||'source-over');if(g.blend!=='pass'&&!BM[g.blend])blendLost++;
-          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',amask:maskCanvas(r,0,0,W,H)});continue;}
+          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',clip:r.clipping===1,amask:maskCanvas(r,0,0,W,H)});continue;}
         const nm=r.name||('圖層 '+(r.idx+1)),base={name:nm,opacity:r.opacity/255,fill:r.fill==null?1:r.fill/255,lock:r.lock||0,visible:!(r.flags&2),clip:r.clipping===1,gid:keyOf(r.group)};
         if(r.adj){
           let a=null;try{a=r.adjKey==='SoCo'?{fill:X.color(descOf(r.adjRaw)['Clr '])}:mode===3?readAdj(r.adjKey,r.adjRaw,r.cged):null;}catch(e){a=null;}
