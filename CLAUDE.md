@@ -879,3 +879,9 @@
   - 項目符號 `dxBullet()`：Wingdings／Symbol 字碼換成對應符號。補字字型（Type3）的寬度跟排版寬度不同時（電腦沒有 Aptos 用替代字畫），`textOps` 用 TJ 逐字補正，目錄點點才會接到頁碼。
   - 舊格式（VML）的浮動圖、文字方塊 `vml()`：位置、大小、框線、底色、繞排。`shpLook()`＝新格式文字方塊的底色、框線、內距、靠上中下；框線一半算進內距；放不下的行跟 Word 一樣不印並提示；`doNotVertAlignInTxbx`＝一律靠上。
   - 還沒做到：分欄＋長註腳（Word 把整頁註腳平均分到各欄）、2003 模式會壓縮中英文間距、圖片間距很大時 Word 自己的怪排法、VML 群組圖形的位置。
+- v475 試算表：群組（大綱）、小計、跨工作表加總（ol0～ol4.py，樣本 ol.xlsx 用真 Excel 做，存出的檔再用真 Excel 重開核對）
+  - 列、欄物件多 `ol`（第幾層 1-7）、`oc`（它管的那組收起來了，放在摘要列／欄上）；工作表 `olB`／`olR`＝false 表示摘要列在上面／左邊。xlsx.js 讀寫 row/col 的 outlineLevel、collapsed、sheetFormatPr、outlinePr；oldxls.js 帶出 WSBOOL 的方向。以前開檔再存，群組會不見。
+  - sheet.js：`olCalc()`（layout 時算 `olLv`、`olR`、左邊寬 GW、上面高 HH-24）、`drawOl()` 畫括線和按鈕（`olBt` 供點擊）、`olTog`／`olShow`／`group`／`olClear`／`groupUI`。**HH 不再是常數**，標題列從 HH-24 開始畫，標題欄從 GW 開始。Alt+Shift+→／←、右鍵、「資料 → 群組」。
+  - 小計 `subtotal({by,cols,fn,sort,g})`：先拿掉舊的，排序，每組下面插一列 SUBTOTAL，最後總計，列設成 2 層群組；`unSubtotal()` 認得 SUBTOTAL＋「合計／總計／Total…」字樣的列才刪。對話框 `subtotalUI()`。指令 `sheet.group`、`sheet.subtotal`。
+  - 3D 參照：`一月:三月!A1`、`'甲:乙'!A1`，lex 的 sh 帶冒號，ev 用 `span3()` 展成好幾張的 union。改名、刪工作表走 `Z.reSheet()`（刪掉端點會往內縮一張，跟 Excel 一樣）。
+  - 還沒做到：3D 參照沒有用滑鼠點選好幾張工作表的方式（要自己打）；篩選中不能做小計；一張表只能有一層小計（再做一次會取代）。
