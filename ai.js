@@ -32,6 +32,7 @@ const V=o=>o.visible&&(o.L==null||!S.doc.layers||lvis(layerOf(o))),Lk=o=>o.locke
 const selObjs=()=>S.objs.filter(o=>S.sel.includes(o.id));
 const cloneNode=n=>({...n});
 const clone=o=>({...o,fill:{...o.fill,st:o.fill&&o.fill.st?o.fill.st.map(q=>[...q]):undefined},stroke:{...o.stroke},sh:o.sh?{...o.sh}:SH0(),fx:o.fx?{...o.fx}:undefined,blend:o.blend||'normal',subs:o.subs?o.subs.map(s=>({closed:s.closed,nodes:s.nodes.map(cloneNode)})):undefined});
+const{simplify,simplifyClosed,polyArea,traceSoft,softSubs,fitNodes}=rabyTrace;/* shared/trace.js */
 const N=(x,y)=>({x,y,ix:x,iy:y,ox:x,oy:y,t:'c'});
 const mapNode=(n,f)=>{const[a,b]=f(n.x,n.y),[c,d]=f(n.ix,n.iy),[e,g]=f(n.ox,n.oy),q={x:a,y:b,ix:c,iy:d,ox:e,oy:g,t:n.t};if(n.r>0){/* 即時圓角：半徑跟著那個地方的縮放比例 */const u=f(n.x+1,n.y),v=f(n.x,n.y+1);q.r=n.r*Math.sqrt(Math.abs((u[0]-a)*(v[1]-b)-(u[1]-b)*(v[0]-a)));if(n.rt)q.rt=n.rt;}return q;};
 function mapSubs(o,src,f){o.subs=src.subs.map(s=>({closed:s.closed,nodes:s.nodes.map(n=>mapNode(n,f))}));}
@@ -253,7 +254,7 @@ function polyBool(A,B,op){B=B.map((p,i)=>({x:p.x+1e-4*(((i*7919)%13)-6)/6+3.1e-5
     if(poly.length>2)out.push(poly);}
   return out;}
 function boolOp(op){try{pathfinder(op);commit();}catch(e){toast(e.message);}}
-function simplifyClosed(pts,tol){if(pts.length<4)return pts;let m=1,md=0;for(let i=1;i<pts.length;i++){const d=Math.hypot(pts[i].x-pts[0].x,pts[i].y-pts[0].y);if(d>md){md=d;m=i;}}return simplify(pts.slice(0,m+1),tol).slice(0,-1).concat(simplify(pts.slice(m).concat([pts[0]]),tol).slice(0,-1));}
+
 function snapTargets(list){const GL=window.rabyRulers?rabyRulers.snapLines():{xs:[],ys:[]},xs=[0,S.doc.w/2,S.doc.w,...GL.xs],ys=[0,S.doc.h/2,S.doc.h,...GL.ys];const boxes=[];S.objs.filter(o=>V(o)&&!list.includes(o)).slice(-60).forEach(o=>{const b=aabb([o]);xs.push(b.x,b.x+b.w/2,b.x+b.w);ys.push(b.y,b.y+b.h/2,b.y+b.h);boxes.push({x0:b.x,x1:b.x+b.w,y0:b.y,y1:b.y+b.h});});return{xs,ys,boxes};}
 function delSel(){if(!S.sel.length)return;S.objs=S.objs.filter(o=>!S.sel.includes(o.id));S.sel=[];S.edit=null;S.node=null;commit();}
 // 對齊：同一個群組算一個單位（整組一起動，不會把群組裡面拆散）；只有一個單位或 to==='board' 時對齊目前畫板
@@ -357,10 +358,6 @@ function toggleSmooth(o,si,ni){const s=o.subs[si],n=s.nodes[ni],has=n.ix!==n.x||
   if(has){n.ix=n.ox=n.x;n.iy=n.oy=n.y;n.t='c';}else{const L=s.nodes.length,pv=s.nodes[(ni-1+L)%L],nx=s.nodes[(ni+1)%L];if(!s.closed&&(ni===0||ni===L-1)){const q=ni===0?nx:pv,dx=(q.x-n.x)/3,dy=(q.y-n.y)/3;if(ni===0){n.ox=n.x+dx;n.oy=n.y+dy;}else{n.ix=n.x+dx;n.iy=n.y+dy;}}
     else{const tx=(nx.x-pv.x)/6,ty=(nx.y-pv.y)/6;n.ix=n.x-tx;n.iy=n.y-ty;n.ox=n.x+tx;n.oy=n.y+ty;}n.t='s';}}
 function polyNodes(cx,cy,r,ang){const n=S.sides,pts=[],cnt=S.star?n*2:n;for(let i=0;i<cnt;i++){const rr=S.star&&i%2?r*.45:r,a=ang+i*Math.PI*2/cnt;pts.push(N(cx+rr*Math.cos(a),cy+rr*Math.sin(a)));}return pts;}
-function simplify(pts,tol){if(pts.length<3)return pts;const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;const st=[[0,pts.length-1]];
-  while(st.length){const[a,b]=st.pop();let md=0,mi=-1;const ax=pts[a].x,ay=pts[a].y,dx=pts[b].x-ax,dy=pts[b].y-ay,len=Math.hypot(dx,dy)||1;
-    for(let i=a+1;i<b;i++){const d=Math.abs((pts[i].x-ax)*dy-(pts[i].y-ay)*dx)/len;if(d>md){md=d;mi=i;}}if(md>tol){keep[mi]=1;st.push([a,mi],[mi,b]);}}
-  return pts.filter((_,i)=>keep[i]);}
 function smoothNodes(pts){return pts.map((p,i)=>{const n=N(p.x,p.y);if(i>0&&i<pts.length-1){const tx=(pts[i+1].x-pts[i-1].x)/6,ty=(pts[i+1].y-pts[i-1].y)/6;n.ix=p.x-tx;n.iy=p.y-ty;n.ox=p.x+tx;n.oy=p.y+ty;n.t='s';}return n;});}
 
 svg.addEventListener('pointerdown',e=>{
@@ -649,7 +646,7 @@ window.RABY_IMPORT=f=>{S.noWelcome=true;showWelcome();return importFiles([f]);};
 const hexRgb=h=>{h=/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';return[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));};
 const rgbHex=a=>'#'+a.map(v=>clamp(Math.round(v),0,255).toString(16).padStart(2,'0')).join('');
 const mixHex=(a,b,t)=>{const x=hexRgb(a),y=hexRgb(b);return rgbHex(x.map((v,i)=>v+(y[i]-v)*t));};
-const polyArea=p=>{let a=0;for(let i=0,j=p.length-1;i<p.length;j=i++)a+=(p[j].x+p[i].x)*(p[j].y-p[i].y);return a/2;};
+
 function selFrom(a){if(a&&Array.isArray(a.objects)){const ids=a.objects.map(Number).filter(id=>byId(id));if(!ids.length)throw new Error('找不到物件');S.sel=ids;}}
 const shapesOf=list=>list.filter(o=>o.type!=='text'&&o.type!=='image');
 
@@ -746,20 +743,6 @@ function traceMask(m,w,h,minA){const W1=w+1,L=W1*(h+1)*2;if(TMP.length<L)TMP=new
     while(slot>=0){const v=slot>>1,b=nxt[slot];nxt[slot]=-1;pts.push({x:v%W1,y:(v/W1)|0});slot=b*2;if(nxt[slot]<0){slot++;if(nxt[slot]<0)slot=-1;}}
     if(pts.length>=4&&Math.abs(polyArea(pts))>=minA)loops.push(pts.map((p,i)=>{const q=pts[(i+1)%pts.length];return{x:(p.x+q.x)/2,y:(p.y+q.y)/2};}));}
   if(TMP.length>4e7)TMP=new Int32Array(0);return loops;}
-/* v507 從「有柔邊」的畫面描外形：traceMask 走像素的邊會有一格一格的階梯，這個照透明度算出邊界真正通過的位置（每個格子四角一半一半的地方），
-   字、位移、線條轉形狀描出來是平滑的。d＝Uint32（RGBA）。 */
-function traceSoft(d,w,h,minA){const T=127.5,A=(x,y)=>x<0||y<0||x>=w||y>=h?0:d[y*w+x]>>>24,W=w+2,nx=new Map(),pt=new Map();
-  const hp=(x,y,a,b)=>{const k=((y+1)*W+x+1)*2;if(!pt.has(k))pt.set(k,{x:x+.5+(T-a)/(b-a),y:y+.5});return k;},vp=(x,y,a,b)=>{const k=((y+1)*W+x+1)*2+1;if(!pt.has(k))pt.set(k,{x:x+.5,y:y+.5+(T-a)/(b-a)});return k;};
-  /* 只看有筆畫的列；一格裡四角都在裡面或都在外面就跳過 */
-  let up=null,ue=false;const row=y=>{const r=new Uint8Array(w+2);let e=false;if(y>=0&&y<h){const o=y*w;for(let x=0;x<w;x++)if(d[o+x]>>>31){r[x+1]=1;e=true;}}return[r,e];};[up,ue]=row(-1);
-  for(let y=-1;y<h;y++){const[dn,de]=row(y+1);if(ue||de)for(let x=-1;x<w;x++){const a=up[x+1],b=x+2<w+2?up[x+2]:0,q=dn[x+1],c=x+2<w+2?dn[x+2]:0,s=a+b*2+c*4+q*8;if(!s||s===15)continue;
-      const va=A(x,y),vb=A(x+1,y),vc=A(x+1,y+1),vd=A(x,y+1),t=()=>hp(x,y,va,vb),r=()=>vp(x+1,y,vb,vc),m=()=>hp(x,y+1,vd,vc),l=()=>vp(x,y,va,vd),ln=(p,z)=>nx.set(p,z);
-      /* 走的方向：裡面在左手邊 */
-      switch(s){case 1:ln(t(),l());break;case 2:ln(r(),t());break;case 3:ln(r(),l());break;case 4:ln(m(),r());break;case 6:ln(m(),t());break;case 7:ln(m(),l());break;case 8:ln(l(),m());break;case 9:ln(t(),m());break;case 11:ln(r(),m());break;case 12:ln(l(),r());break;case 13:ln(t(),r());break;case 14:ln(l(),t());break;
-        case 5:if((va+vb+vc+vd)/4>T){ln(t(),r());ln(m(),l());}else{ln(t(),l());ln(m(),r());}break;case 10:if((va+vb+vc+vd)/4>T){ln(l(),t());ln(r(),m());}else{ln(r(),t());ln(l(),m());}break;}}
-    up=dn;ue=de;}
-  const loops=[];for(const s of pt.keys()){if(!nx.has(s))continue;const p=[];let k=s;while(nx.has(k)){p.push(pt.get(k));const z=nx.get(k);nx.delete(k);k=z;}if(p.length>3&&Math.abs(polyArea(p))>=minA)loops.push(p);}return loops;}
-const softSubs=(d,w,h,k)=>traceSoft(d,w,h,3).map(lp=>({closed:true,nodes:fitNodes(simplifyClosed(lp,.06),Math.max(.25,.08*k),30)})).filter(s=>s.nodes.length>2);
 function curveNodes(p){const n=p.length;return p.map((q,i)=>{const a=p[(i-1+n)%n],b=p[(i+1)%n],v1x=q.x-a.x,v1y=q.y-a.y,v2x=b.x-q.x,v2y=b.y-q.y,l1=Math.hypot(v1x,v1y)||1,l2=Math.hypot(v2x,v2y)||1,nd=N(q.x,q.y);
   if((v1x*v2x+v1y*v2y)/(l1*l2)>.45){const tx=b.x-a.x,ty=b.y-a.y,tl=Math.hypot(tx,ty)||1;nd.ix=q.x-tx/tl*l1/3;nd.iy=q.y-ty/tl*l1/3;nd.ox=q.x+tx/tl*l2/3;nd.oy=q.y+ty/tl*l2/3;nd.t='s';}return nd;});}
 async function traceImage(o,opt={}){if(!o||o.type!=='image')throw new Error('請先選一張圖片');const im=new Image();im.src=o.href;await im.decode();
@@ -1616,48 +1599,6 @@ reg('doc.ppi','設定畫板的印刷解析度（每英寸幾個單位，決定 P
 
 // v62 對齊指令：how（l/c/r/t/m/b 或 left…）、to（'board'＝整組對齊目前畫板，不給＝跟 Illustrator 一樣：一個物件／一個群組對齊畫板，多個互相對齊）
 reg('objects.align','對齊選取的物件（群組整組一起動）','how（left、center、right、top、middle、bottom）, to（board＝整組對齊畫板）, objects（id 陣列，不給＝目前選取）',a=>{if(a.objects)setSel(a.objects);const M={left:'l',center:'c',right:'r',top:'t',middle:'m',bottom:'b'};const m=M[a.how]||a.how;if(!'lcrtmb'.includes(m)||!m)throw new Error('how 要是 left、center、right、top、middle、bottom');alignSel(m,a.to);return{ok:true};});
-
-/* v62 曲線擬合：把很多點的折線變成少量錨點的貝茲曲線（像 Illustrator 運算後的錨點數）。
-   先找轉角（折角大於 cornerDeg），轉角之間用最小平方法擬合三次貝茲（Schneider），誤差超過 tol 就在誤差最大處切開再擬合。 */
-function fitNodes(pts,tol=.25,cornerDeg=32){
-  let p=[];for(const q of pts){const l=p[p.length-1];if(!l||Math.hypot(q.x-l.x,q.y-l.y)>.02)p.push({x:q.x,y:q.y});}
-  while(p.length>2&&Math.hypot(p[0].x-p[p.length-1].x,p[0].y-p[p.length-1].y)<.02)p.pop();
-  if(p.length<4)return p.map(q=>N(q.x,q.y));
-  {const st=Math.max(1,tol*4),q=[];for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],L=Math.hypot(b.x-a.x,b.y-a.y),k=Math.ceil(L/st);q.push(a);for(let j=1;j<k;j++)q.push({x:a.x+(b.x-a.x)*j/k,y:a.y+(b.y-a.y)*j/k});}p=q;}
-  const n=p.length;
-  const sub=(a,b)=>({x:a.x-b.x,y:a.y-b.y}),add=(a,b)=>({x:a.x+b.x,y:a.y+b.y}),mul=(a,k)=>({x:a.x*k,y:a.y*k}),dot=(a,b)=>a.x*b.x+a.y*b.y,len=a=>Math.hypot(a.x,a.y),nrm=a=>{const l=len(a)||1;return{x:a.x/l,y:a.y/l};};
-  const turn=i=>{const a=p[(i-1+n)%n],q=p[i],b=p[(i+1)%n];const u=nrm(sub(q,a)),v=nrm(sub(b,q));return Math.acos(Math.max(-1,Math.min(1,dot(u,v))))*180/Math.PI;};
-  let C=[];for(let i=0;i<n;i++)if(turn(i)>cornerDeg)C.push(i);
-  const smooth=!C.length;if(smooth)C=[0];
-  const off=C[0];p=p.slice(off).concat(p.slice(0,off));C=C.map(i=>(i-off+n)%n).sort((a,b)=>a-b);
-  const segs=[];for(let k=0;k<C.length;k++){const a=C[k],b=k+1<C.length?C[k+1]:n;const arr=[];for(let i=a;i<=b;i++)arr.push(p[i%n]);segs.push(arr);}
-  const B=(c,t)=>{const m=1-t;return{x:m*m*m*c[0].x+3*m*m*t*c[1].x+3*m*t*t*c[2].x+t*t*t*c[3].x,y:m*m*m*c[0].y+3*m*m*t*c[1].y+3*m*t*t*c[2].y+t*t*t*c[3].y};};
-  const B1=(c,t)=>{const m=1-t;return{x:3*(m*m*(c[1].x-c[0].x)+2*m*t*(c[2].x-c[1].x)+t*t*(c[3].x-c[2].x)),y:3*(m*m*(c[1].y-c[0].y)+2*m*t*(c[2].y-c[1].y)+t*t*(c[3].y-c[2].y))};};
-  const B2=(c,t)=>{const m=1-t;return{x:6*(m*(c[2].x-2*c[1].x+c[0].x)+t*(c[3].x-2*c[2].x+c[1].x)),y:6*(m*(c[2].y-2*c[1].y+c[0].y)+t*(c[3].y-2*c[2].y+c[1].y))};};
-  function gen(d,u,t1,t2){const p0=d[0],p3=d[d.length-1];let c00=0,c01=0,c11=0,x0=0,x1=0;
-    for(let i=0;i<d.length;i++){const t=u[i],m=1-t,b1=3*t*m*m,b2=3*t*t*m,A1=mul(t1,b1),A2=mul(t2,b2);c00+=dot(A1,A1);c01+=dot(A1,A2);c11+=dot(A2,A2);
-      const tmp=sub(d[i],add(mul(p0,m*m*m+b1),mul(p3,b2+t*t*t)));x0+=dot(A1,tmp);x1+=dot(A2,tmp);}
-    const det=c00*c11-c01*c01;let al=det?(x0*c11-x1*c01)/det:0,ar=det?(c00*x1-c01*x0)/det:0;const sl=len(sub(p3,p0)),eps=1e-6*sl;
-    if(al<eps||ar<eps||al>sl*3||ar>sl*3){al=ar=sl/3;}return[p0,add(p0,mul(t1,al)),add(p3,mul(t2,ar)),p3];}
-  function chord(d){const u=[0];for(let i=1;i<d.length;i++)u.push(u[i-1]+len(sub(d[i],d[i-1])));const L=u[u.length-1]||1;return u.map(v=>v/L);}
-  function maxErr(d,c,u){let m=0,sp=Math.floor(d.length/2);for(let i=1;i<d.length-1;i++){const e=len(sub(B(c,u[i]),d[i]));if(e>m){m=e;sp=i;}}return[m,sp];}
-  function repar(d,c,u){return u.map((t,i)=>{const q=sub(B(c,t),d[i]),q1=B1(c,t),q2=B2(c,t),num=dot(q,q1),den=dot(q1,q1)+dot(q,q2);return den?Math.max(0,Math.min(1,t-num/den)):t;});}
-  function fit(d,t1,t2,out){if(d.length===2){const dist=len(sub(d[1],d[0]))/3;out.push([d[0],add(d[0],mul(t1,dist)),add(d[1],mul(t2,dist)),d[1]]);return;}
-    let u=chord(d),c=gen(d,u,t1,t2),[e,sp]=maxErr(d,c,u);if(e<tol){out.push(c);return;}
-    if(e<tol*4)for(let it=0;it<6;it++){u=repar(d,c,u);c=gen(d,u,t1,t2);[e,sp]=maxErr(d,c,u);if(e<tol){out.push(c);return;}}
-    if(sp<1)sp=1;if(sp>d.length-2)sp=d.length-2;const tc=nrm(sub(d[sp-1],d[sp+1]));fit(d.slice(0,sp+1),t1,tc,out);fit(d.slice(sp),mul(tc,-1),t2,out);}
-  const lineLike=d=>{const a=d[0],b=d[d.length-1],L=len(sub(b,a));if(L<1e-9)return false;for(const q of d){const cr=Math.abs((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x))/L;if(cr>tol*.6)return false;}return true;};
-  const endTan=(d,rev)=>{const a=rev?d[d.length-1]:d[0];let k=rev?d.length-2:1;let v=sub(d[k],a);const L0=len(sub(d[rev?0:d.length-1],a));
-    for(let j=1;j<4&&j<d.length-1;j++){const q=d[rev?d.length-1-j:j];if(len(sub(q,a))>L0*.25)break;v=sub(q,a);}return nrm(v);};
-  const cubics=[];
-  for(const d of segs){if(lineLike(d)){const a=d[0],b=d[d.length-1];cubics.push([a,a,b,b]);continue;}
-    let t1,t2;if(smooth){const tc=nrm(sub(d[1],d[d.length-2]));t1=tc;t2=mul(tc,-1);}else{t1=endTan(d,false);t2=endTan(d,true);}
-    fit(d,t1,t2,cubics);}
-  const nodes=cubics.map(c=>{const nd=N(c[0].x,c[0].y);nd.ox=c[1].x;nd.oy=c[1].y;return nd;});
-  for(let i=0;i<cubics.length;i++){const nx=nodes[(i+1)%nodes.length],c=cubics[i];nx.ix=c[2].x;nx.iy=c[2].y;}
-  const cset=new Set(C.map(i=>p[i]));
-  for(let i=0;i<nodes.length;i++){const nd=nodes[i],q=cubics[i][0];if(!cset.has(q)||smooth&&i===0){const a=nrm(sub({x:nd.x,y:nd.y},{x:nd.ix,y:nd.iy})),b=nrm(sub({x:nd.ox,y:nd.oy},{x:nd.x,y:nd.y}));if(dot(a,b)>.99)nd.t='s';}}
-  return nodes;}
 
 /* v64：物件面板的縮圖等捲到看得到才做（4000 個物件時，每次選取都重做全部縮圖要 0.5 秒） */
 var thumbIO=null;

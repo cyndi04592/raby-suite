@@ -36,7 +36,7 @@ function dirtyRect(x0,y0,x1,y1){const full=dirtyComp&&!compPart;dirtyView=true;l
 /* 步驟記錄（v41）：每一步有名稱（自動比較前後猜「移動／改字…」）；完全沒改到東西的 commit 不另外記一步（只換選取不算一步） */
 const cvIds=new WeakMap();let cvN=0;const cvId=c=>c?(cvIds.get(c)||(cvIds.set(c,++cvN),cvN)):0;
 const fxSig=l=>Object.entries(l.fx||{}).filter(([k,v])=>v&&v.on);
-const LKEYS=[[l=>[!!l.locked,!!l.lockA,!!l.lockPx,!!l.lockPos],'鎖定'],[l=>l.text,'改字'],[l=>l.rich?JSON.stringify(l.rich.r):'','改部分文字的樣式'],[l=>l.tw?l.tw.k+l.tw.b:'','文字變形'],[l=>[l.size,l.font,l.weight,l.italic,l.align,l.lh,l.ls],'改文字樣式'],[l=>[l.x,l.y],'移動'],[l=>[l.w,l.h,l.rot,l.flipX,l.flipY],'變形'],[l=>l.visible,'顯示／隱藏'],[l=>cvId(l.bmp),'畫圖'],[l=>l.sf?JSON.stringify(l.sf.map(f=>[f.k,f.p,f.on,cvId(f.m)])):'','濾鏡'],[l=>cvId(l.mask),'遮色片'],[l=>!!l.maskOff,'停用遮罩'],[l=>cvId(l.amask),'調整範圍'],[l=>l.name,'改名'],[l=>l.locked,'鎖定'],
+const LKEYS=[[l=>[!!l.locked,!!l.lockA,!!l.lockPx,!!l.lockPos],'鎖定'],[l=>l.text,'改字'],[l=>l.rich?JSON.stringify(l.rich.r):'','改部分文字的樣式'],[l=>l.tw?l.tw.k+l.tw.b:'','文字變形'],[l=>[l.size,l.font,l.weight,l.italic,l.align,l.lh,l.ls],'改文字樣式'],[l=>[l.x,l.y],'移動'],[l=>[l.w,l.h,l.rot,l.flipX,l.flipY],'變形'],[l=>l.visible,'顯示／隱藏'],[l=>cvId(l.bmp),'畫圖'],[l=>l.sf?JSON.stringify(l.sf.map(f=>[f.k,f.p,f.on,cvId(f.m)])):'','濾鏡'],[l=>cvId(l.mask),'遮色片'],[l=>!!l.maskOff,'停用遮罩'],[l=>[!!l.mfree,l.mof],'遮罩連結'],[l=>cvId(l.amask),'調整範圍'],[l=>l.name,'改名'],[l=>l.locked,'鎖定'],
   [l=>[l.color,l.fill,l.fillOn,l.stroke],'改顏色'],[l=>[l.opacity,l.blend],'改透明度／混合'],[l=>[l.f,l.sh,l.ol&&l.ol.on?l.ol:null,fxSig(l)],'改效果'],[l=>l.adj,'改調整'],[l=>[l.parent,l.open,l.clip],'改群組'],
   [l=>Object.entries(l).filter(([k,v])=>(v==null||typeof v!=='object')&&k[0]!=='_').map(([k,v])=>k+'='+v).join('|'),'修改']];
 function histLabel(a,b){const d=JSON.stringify(a.doc)!==JSON.stringify(b.doc);const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name,LKEYS):'編輯';return t||(d?'改畫布':null);}
@@ -2123,7 +2123,7 @@ function mipDropLayer(id){const l=S.layers.find(x=>x.id===id),cv=l&&l.bmp,e=cv&&
 /* v65 漸層工具：直線／放射／對稱，前景→背景或前景→透明，不透明度，在遮罩上畫＝由顯示漸漸變成藏起來 */
 var GR={type:'linear',mode:'fgbg',op:100};
 applyGradient=function(p0,p1,o){o=Object.assign({},GR,o||{});const l0=sel(),onMask=!!(S.maskEdit&&l0&&psMask.of(l0));
-  const l=onMask?(l0.type==='image'?l0:psMask.proxy(l0)):pixelTarget(true);if(!l)return;
+  const l=onMask?(l0.type==='image'&&!l0.mfree?l0:psMask.proxy(l0)):pixelTarget(true);if(!l)return;
   const c1=o.c1||S.brush.color,c2=o.mode==='clear'?hexA(c1,0):(o.c2||S.brush.color2);
   /* 平滑過渡（像專業軟體的「平滑度」）：中間多放幾個色標，用 smoothstep 曲線，放射光暈才不會有一圈明顯的邊 */
   const rgba=v=>{const m=/rgba?\(([^)]+)\)/.exec(v);if(m){const q=m[1].split(',').map(Number);return[q[0],q[1],q[2],q[3]==null?1:q[3]];}const n=hexRgb(v);return[n[0],n[1],n[2],1];};
@@ -4508,7 +4508,7 @@ var drawCrop;
     const sub=vp[0];const pts=sub.p.map(q=>({x:T(q).x,y:T(q).y,i:T(q.i),o:T(q.o)}));const arr=pts.map(q=>[q.x,q.y,(q.i||q).x,(q.i||q).y,(q.o||q).x,(q.o||q).y]);
     const id=CMDS['path.add'].run({pts:arr,name:(l.name||'形狀')+' 的路徑',closed:sub.c});try{CMDS['path.load'].run({path:id});}catch(e){}setTool('pen');return{path:id,subpaths:vp.length};}
   function replaceWith(l,subs){const N=normalize(subs),n={...l,kind:'path',vp:N.vp};if(!N.vp.some(s=>s.c)){n.fillOn=false;if(!(n.strokeW>0))n.strokeW=4;}const k=S.layers.indexOf(l);if(k>=0)S.layers[k]=n;return n;}
-  window.psVector={parse,custom,fromPen,toPath,names:()=>Object.keys(D),D};
+  window.psVector={normalize,parse,custom,fromPen,toPath,names:()=>Object.keys(D),D};
   /* 自訂形狀工具 */
   const CS={name:localStorage.getItem('raby_ps_csh')||'愛心'};let mk=null;
   const tip='自訂形狀',hint='選一個形狀，在畫面上拖曳畫出來（Shift＝保持原本比例），顏色用前景色';
@@ -5841,7 +5841,7 @@ function psMenus(C,before){
     ['編輯',()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',{n:'剪下',k:'Ctrl+X',f:cutClip},{n:'拷貝',k:'Ctrl+C',f:()=>copyClip()},{n:'拷貝合併的畫面',k:'Ctrl+Shift+C',f:()=>copyClip(true)},{n:'貼上',k:'Ctrl+V',on:!!clip,why:'還沒有拷貝東西；外面複製的圖片請按 Ctrl+V',f:pasteClip},panel('清除內容','清除內容','Delete'),'-',panel('複製成新圖層','複製成新圖層'),panel('剪下成新圖層','剪下成新圖層'),key('填滿…','F5','s','Shift+F5'),panel('內容感知填色…','內容感知填色'),Object.assign(panel('移除圈起來的東西','移除圈起來的東西'),needSel()),panel('選取範圍描邊…','描邊'),'-',key('任意變形','t','c','Ctrl+T'),{n:'變形',sub:[panel('扭曲（拖四個角）','扭曲'),panel('透視','透視'),panel('操控彎曲（釘子）','操控彎曲'),panel('內容感知縮放…','內容感知縮放'),'-',panel('水平翻轉','水平翻轉'),panel('垂直翻轉','垂直翻轉'),panel('填滿畫布','填滿畫布')]},panel('內容感知移動','內容感知移動'),panel('修補…','修補'),'-',id('定義筆刷…','bdDef'),{n:'填滿圖樣…',on:!sel()||!!find('填滿圖樣'),f:()=>{const b=find('填滿圖樣');b?b.click():doc('填滿圖樣');}},id('動作…','bAct','Alt+F9')]],
     ['影像',()=>[{n:'調整',sub:adj()},'-',cmd('自動色調','image.auto',{kind:'tone'},'Ctrl+Shift+L'),cmd('自動對比','image.auto',{kind:'contrast'},'Ctrl+Alt+Shift+L'),cmd('自動色彩','image.auto',{kind:'color'},'Ctrl+Shift+B'),panel('一鍵變好看','一鍵變好看'),panel('色調配成下面那層','色調配成下面那層'),'-',Object.assign(D('影像尺寸…','影像尺寸'),{k:'Ctrl+Alt+I'}),Object.assign(D('畫布尺寸…','畫布尺寸…'),{k:'Ctrl+Alt+C'}),panel('裁切到選取範圍','裁切到選取'),D('修整…'),D('全部顯示'),panel('畫布改成這張圖大小','畫布改成這張圖'),D('改尺寸並重排…','改尺寸並重排'),{n:'旋轉畫布',sub:[D('順時針 90°','旋轉 90°'),D('逆時針 90°','逆轉 90°'),D('轉 180°'),'-',D('左右翻轉'),D('上下翻轉')]},'-',{n:'去背',sub:[panel('純色背景一鍵去背','純色背景'),panel('AI 去背（API）','AI 去背'),'-',panel('去除邊緣色…','去除邊緣色'),panel('去白邊','去白邊'),panel('去黑邊','去黑邊')]},{n:'人像和棚拍',sub:[panel('頻率分離…','頻率分離'),panel('加亮加深圖層','加亮加深圖層'),'-',panel('棚拍背景變乾淨…','棚拍背景變乾淨'),panel('選取棚拍背景','選取棚拍背景')]},{n:'換天空…',f:()=>{const b=find('換天空');if(b)b.click();}},panel('套用影像…','套用影像'),panel('運算…','運算')]],
     ['圖層',()=>{const l=sel(),n=need(l);return[{n:'新增',sub:[id('空白圖層','lAdd','Ctrl+Shift+N'),id('純色圖層','lFill'),id('群組','lGrp','Ctrl+G',n)]},{n:'新增調整圖層',sub:adj(k=>{addAdjust(k);commit();buildLayers();buildProps();})},id('複製圖層','lDup','Ctrl+J',n),{n:'複製到另一份文件',on:!!l&&psTabs.list().length>1,why:l?'要先開兩份文件':'要先在圖層面板點一個圖層',sub:psTabs.list().filter(t=>!t.current).map(t=>({n:t.name,f:()=>psTabs.copyTo(t.id)}))},id('刪除圖層','lDel','Delete',n),'-',fxMenu(l,n),'-',{n:'圖層遮罩',on:!!l,why:'要先在圖層面板點一個圖層',sub:psMask.menu(l)},key('剪裁到下面那層','g','ca','Ctrl+Alt+G',Object.assign({ck:!!(l&&l.clip)},n)),panel(l&&l.so?'替換智慧型物件內容…':'轉成智慧型物件',l&&l.so?'替換內容':'轉成智慧型物件'),id('變成圖片（點陣化）','lRas','',l&&(l.type==='text'||l.type==='shape')?{}:{on:false,why:'選文字或形狀圖層才能用'}),'-',key('解散群組','g','cs','Ctrl+Shift+G',l&&(l.type==='group'||l.parent)?{}:{on:false,why:'要先點一個群組'}),Object.assign({n:l&&l.visible===false?'顯示圖層':'隱藏圖層',k:'Ctrl+,',f:()=>press(',','c')},n),Object.assign({n:l&&l.locked?'解除鎖定圖層':'鎖定圖層',k:'Ctrl+/',f:()=>press('/','c')},n),{n:'排列順序',sub:[key('移到最前','}','cs','Ctrl+Shift+]',n),id('往上一層','lUp','Ctrl+]',n),id('往下一層','lDown','Ctrl+[',n),key('移到最後','{','cs','Ctrl+Shift+[',n)]},{n:'對齊畫布',sub:['靠左','水平置中','靠右','靠上','垂直置中','靠下'].map(t=>panel(t,t))},'-',id('向下合併','lMerge','Ctrl+E',n),{n:'合併看得到的圖層',k:'Ctrl+Shift+E',f:()=>mergeVisible()},key('蓋印看得到的圖層','e','csa','Ctrl+Shift+Alt+E'),cmd('全部合併成一層','layers.flatten')];}],
-    ['文字',()=>{const l=sel(),t=l&&l.type==='text',n=t?{}:{on:false,why:'要先點一個文字圖層'};return[{n:'文字工具',k:'T',f:()=>setTool('text')},'-',cmd(t&&l.vt?'改成橫排':'改成直排','text.vertical',{on:!(t&&l.vt)},'',n),Object.assign({n:'段落、直排、彎曲、沿路徑…',f:()=>{C.open($('#props'),'文字');$('#props').classList.add('adv');buildProps();}},n),panel('載入這台電腦的字型','載入這台'),id('變成圖片（點陣化）','lRas','',n)];}],
+    ['文字',()=>{const l=sel(),t=l&&l.type==='text',n=t?{}:{on:false,why:'要先點一個文字圖層'};return[{n:'文字工具',k:'T',f:()=>setTool('text')},'-',cmd(t&&l.vt?'改成橫排':'改成直排','text.vertical',{on:!(t&&l.vt)},'',n),Object.assign({n:'段落、直排、彎曲、沿路徑…',f:()=>{C.open($('#props'),'文字');$('#props').classList.add('adv');buildProps();}},n),panel('載入這台電腦的字型','載入這台'),{n:'變成形狀',f:()=>psTextShape.ui(),...n},id('變成圖片（點陣化）','lRas','',n)];}],
     ['選取',()=>{const h=needSel();return[{n:'全選',k:'Ctrl+A',f:selAll},Object.assign({n:'取消選取',k:'Ctrl+D',f:selNone},h),Object.assign({n:'變形選取範圍',f:()=>psSelTf.start()},h),key('重新選取','d','cs','Ctrl+Shift+D'),key('反轉選取','i','cs','Ctrl+Shift+I',h),'-',{n:'全部圖層',k:'Ctrl+Alt+A',on:S.layers.length>0,f:()=>press('a','ca')},{n:'取消選取圖層',on:!!sel(),f:()=>select(null)},{n:'找圖層',k:'Ctrl+Alt+Shift+F',f:()=>press('f','csa')},'-',panel('選取主體','選取主體'),panel('選取天空','選取天空'),panel('框裡的物件','框裡的物件'),panel('色彩範圍…','色彩範圍'),panel('焦點區域…','焦點區域'),'-',panel('調整邊緣（頭髮）…','調整邊緣','Ctrl+Alt+R'),{n:'修改',sub:['擴大','縮小','羽化','平滑','邊框'].map(t=>panel(t,t))},panel('依顏色擴大','依顏色擴大'),panel('選取相似','選取相似'),'-',key('快速遮色片','q','','Q'),panel('把選取範圍存起來','存起來')];}],
     ['濾鏡',()=>[key('再套一次上次的濾鏡','f','ca','Ctrl+Alt+F',S.lastFilter?{}:{on:false,why:'還沒用過濾鏡'}),'-',{n:'一次調好光線顏色…',k:'Ctrl+Shift+A',f:()=>flt('raw')},{n:'鏡頭校正…',f:()=>flt('lcor')},panel('液化…','液化','Ctrl+Shift+X'),'-',...filters()]],
     ['檢視',()=>[key('放大','=','c','Ctrl++'),key('縮小','-','c','Ctrl+-'),id('符合視窗','bFit','Ctrl+0'),id('100%','b100','Ctrl+1'),cmd('200%','view.zoom',{zoom:2}),'-',cmd('尺標','view.rulers',{},'Ctrl+R'),Object.assign(D('顯示格線'),{k:"Ctrl+'"}),D('格線設定…'),D('參考線版面…'),cmd('清掉參考線','guide.clear'),'-',{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());if(window.rabyTopFit)rabyTopFit();}},'-',id('快捷鍵','bHelp')]],
@@ -6142,7 +6142,7 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
       if(Q){r.tags=Q.tags;if(l.fillO!=null)r.fill=l.fillO;if(l.type==='shape'&&!l.fillOn)r.fill=0;if(Q.kind==='text')live++;else if(Q.kind==='shape')liveS++;}
       else{if(l.type==='text')TYPE.text++;else if(l.type==='shape')TYPE.shape++;if(hasFx)TYPE.fx++;}if(l.type==='image'&&(l.so||l.vec)&&!(Q&&Q.smart))TYPE.vec++;
       const box=boxOf(l,K,W,H);if(box[2]<=box[0]||box[3]<=box[1])return r;
-      const docM=l.mask&&(l.type==='image'?l.maskOff:Q)?psMask.doc(l,W,H):null,m=Q?!!l.mask&&l.type==='image'&&!l.maskOff:useful(l),L0=Q?{...bare,id:l.id*1e6+7,...(docM?{mask:null}:{})}:l,cv=on(box,K,c=>plain(c,m?{...L0,id:-9,mask:null}:L0,K)),v=trim(cv);cache.delete(l.id*1e6+7);if(!v)return r;r.canvas=v;r.left=box[0]+v.__x;r.top=box[1]+v.__y;if(docM)r.mask={left:0,top:0,canvas:docM,def:0,flags:l.maskOff?2:0};
+      const docM=l.mask&&(l.type==='image'?l.maskOff||l.mfree:Q)?psMask.doc(l,W,H):null,m=docM&&l.mfree?false:Q?!!l.mask&&l.type==='image'&&!l.maskOff:useful(l),L0=Q?{...bare,id:l.id*1e6+7,...(docM?{mask:null}:{})}:docM&&l.mfree?{...l,mask:null,mfree:false}:l,cv=on(box,K,c=>plain(c,m?{...L0,id:-9,mask:null}:L0,K)),v=trim(cv);cache.delete(l.id*1e6+7);if(!v)return r;r.canvas=v;r.left=box[0]+v.__x;r.top=box[1]+v.__y;if(docM)r.mask={left:0,top:0,canvas:docM,def:0,flags:l.maskOff?2:0};
       if(Q&&Q.kind==='shape'){/* 形狀：整塊顏色＋照路徑畫好的遮罩，跟 Photoshop 自己存的一樣 */
         const f=mk(v.width,v.height),x=f.getContext('2d');x.fillStyle=l.fill;x.fillRect(0,0,f.width,f.height);if(!docM)r.mask={left:r.left,top:r.top,canvas:v,def:0,flags:8};r.canvas=f;return r;}
       if(m){/* 遮罩另外存成 Photoshop 的圖層遮罩，藏起來的地方還救得回來：有遮罩 ÷ 沒遮罩＝遮罩本身 */
@@ -6361,6 +6361,8 @@ const psRich=(function(){
     let y=0,W=1;for(const q of L){q.s=segs(q.a,q.b);if(!q.s.length){const st=(rs.find(r=>q.a<r.b)||rs[rs.length-1]).st;q.st=st;}let big=null,x=0;for(const s of q.s){font(s.st);s.x=x;s.w=mctx.measureText(T.slice(s.a,s.b)).width;x+=s.w;if(!big||s.st.size>big.size)big=s.st;}big=big||q.st;q.w=x;q.size=big.size;q.h=big.size*l.lh;q.y=y;y+=q.h;font(big);mctx.textBaseline='middle';q.base=q.y+q.h/2-(mctx.measureText('國Hx').alphabeticBaseline||-big.size*.35);mctx.textBaseline='alphabetic';W=Math.max(W,x);}
     const r={key,L,w:W,h:y,T,wd};memo.set(l,r);return r;}
   const x0=(l,q)=>l.align==='center'?(l.w-q.w)/2:l.align==='right'?l.w-q.w:0;
+  /* 每一小段（同樣式）的字、左邊和基準線位置（文字框左上角為原點） */
+  function pieces(l,f){const G=layout(l);for(const q of G.L)for(const s of q.s)f(G.T.slice(s.a,s.b),x0(l,q)+s.x,q.base,s.st);}
   function draw(x,l,pad){const G=layout(l);x.textAlign='left';x.textBaseline='alphabetic';const each=f=>{for(const q of G.L)for(const s of q.s){x.font=fontStr(s.st);setLS(x,s.st);f(G.T.slice(s.a,s.b),pad+x0(l,q)+s.x,pad+q.base,s.st);}};
     if(l.strokeW>0){x.lineWidth=l.strokeW*2;x.strokeStyle=l.stroke;x.lineJoin='round';each((t,a,b)=>x.strokeText(t,a,b));}each((t,a,b,st)=>{x.fillStyle=st.color;x.fillText(t,a,b);});}
   /* 第幾個字 ↔ 位置（以文字框左上角為原點） */
@@ -6417,7 +6419,7 @@ const psRich=(function(){
     const ch={};if(a.color){if(!hexOk(a.color,null))throw new Error('color 要 #色碼');ch.color=a.color;}if(a.size!=null)ch.size=num(a.size,1,4000,l.size);if(a.scale!=null)ch.size=l.size*num(a.scale,.05,20,1);if(a.font!=null){const f=FONTS.find(f=>f[0]===a.font||f[1]===a.font);if(!f)throw new Error('沒有這個字型，可用：'+FONTS.map(f=>f[0]).join('、'));ch.font=f[1];}if(a.weight!=null)ch.weight=String(a.weight);if(a.italic!=null)ch.italic=!!a.italic;if(a.ls!=null)ch.ls=+a.ls||0;if(!Object.keys(ch).length)throw new Error('沒有寫要改成什麼');
     const rg=[];if(a.match!=null){const m=String(a.match);if(!m)throw new Error('match 是空的');for(let i=l.text.indexOf(m);i>=0;i=l.text.indexOf(m,i+m.length)){rg.push([i,i+m.length]);if(!a.all)break;}if(!rg.length)throw new Error('文字裡找不到「'+m+'」');}else{const s=+a.start,e=+a.end;if(!(s>=0&&e>s))throw new Error('要給 match，或 start、end');rg.push([s,e]);}
     rg.forEach(q=>apply(l,q[0],q[1],ch));measureText(l);return{ranges:rg.length,runs:l.rich?l.rich.r.length:1};});
-  return{sync,layout,draw,apply,styl,runsOf,keep,spot,hit,get sel(){return act()?{...R}:null;}};
+  return{pieces,sync,layout,draw,apply,styl,runsOf,keep,spot,hit,get sel(){return act()?{...R}:null;}};
 })();
 
 /* ===== v481 筆刷手感 =====
@@ -6565,6 +6567,45 @@ const psAssets=(function(){
   load();return{open,add,use,putIn,all};
 })();
 window.psAssets=psAssets;
+/* ===== v515 文字變成形狀 =====
+   先試字型原本的曲線（shared/fonts.js，要使用者允許讀字型）；直排、沿路徑、彎曲、讀不到字型檔的，把字畫大再描外形（shared/trace.js），一樣是向量。
+   每個字的外圈 op 1（加上去）、洞 op -1（跟前一個一組，挖掉），所以疊在一起的筆畫不會破洞，存 PSD 也是同樣的組合方式。好幾種顏色的字＝一種顏色一個形狀，包成一組。 */
+window.psTextShape=(function(){
+  let LD=null;const need=()=>LD||(LD=(async()=>{const me=[...document.scripts].find(s=>/\/ps\.js/.test(s.src)),v=me?new URL(me.src).search:'';for(const[n,ok]of[['trace.js',()=>window.rabyTrace],['vecin.js',()=>window.rabyVecIn],['fonts.js',()=>window.rabyFonts]]){if(ok())continue;await new Promise((r,j)=>{const c=document.createElement('script');c.src='shared/'+n+v;c.onload=r;c.onerror=()=>j(new Error('沒有載入成功，請檢查網路'));document.head.append(c);});}})().catch(e=>{LD=null;throw e;}));
+  const area=p=>{let a=0;for(let i=0,j=p.length-1;i<p.length;j=i++)a+=(p[j].x+p[i].x)*(p[j].y-p[i].y);return a/2;};
+  const inside=(P,q)=>{let r=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a.y>q.y)!==(b.y>q.y)&&q.x<(b.x-a.x)*(q.y-a.y)/(b.y-a.y)+a.x)r=!r;}return r;};
+  const flat=s=>{const o=[],P=s.p;P.forEach((a,k)=>{const b=P[(k+1)%P.length];o.push(a);if(a.o||b.i){const c=a.o||a,d=b.i||b;for(let j=1;j<6;j++){const t=j/6,u=1-t;o.push({x:u*u*u*a.x+3*u*u*t*c.x+3*u*t*t*d.x+t*t*t*b.x,y:u*u*u*a.y+3*u*u*t*c.y+3*u*t*t*d.y+t*t*t*b.y});}}});return o;};
+  /* 外圈和洞配對：跟最大那圈同方向＝外圈，反方向＝洞，放進包住它的最小外圈後面 */
+  function order(subs){const L=subs.map(s=>{const f=flat(s);return{s,f,a:area(f)};}).filter(q=>Math.abs(q.a)>.02);if(!L.length)return[];const sg=Math.sign(L.reduce((m,q)=>Math.abs(q.a)>Math.abs(m.a)?q:m).a),O=L.filter(q=>Math.sign(q.a)===sg).map(q=>({...q,h:[]}));
+    for(const q of L){if(Math.sign(q.a)===sg)continue;const c=O.filter(o=>Math.abs(o.a)>Math.abs(q.a)&&inside(o.f,q.f[0])).sort((a,b)=>Math.abs(a.a)-Math.abs(b.a))[0];if(c)c.h.push(q);}
+    return O.flatMap(o=>[{...o.s,op:1},...o.h.map(q=>({...q.s,op:-1}))]);}
+  /* SVG 的線段清單 → 錨點 */
+  function subsOf(G){const out=[];let c=null;const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<1e-3;for(const q of G){if(q[0]==='M'){c={c:true,p:[{x:q[1],y:q[2],i:null,o:null}]};out.push(c);}else if(q[0]==='L')c.p.push({x:q[1],y:q[2],i:null,o:null});else if(q[0]==='C'){c.p[c.p.length-1].o={x:q[1],y:q[2]};c.p.push({x:q[5],y:q[6],i:{x:q[3],y:q[4]},o:null});}}
+    for(const s of out){const a=s.p[0],z=s.p[s.p.length-1];if(s.p.length>1&&near(a,z)){a.i=z.i;s.p.pop();}}return out.filter(s=>s.p.length>1);}
+  /* 字型原本的曲線：一段一段（同樣式）放進看不見的 SVG 問位置。回傳 [[顏色,subs]…]（文字框左上角為原點）或 null */
+  async function exact(l,ask){if(l.vt||l.tp||l.tw)return null;const P=[];psRich.pieces(l,(t,x,y,st)=>{if(t.trim())P.push({t,x,y,st});});if(!P.length)return null;
+    if(!await rabyFonts.ready(P.map(q=>({font:q.st.font,weight:q.st.weight,italic:q.st.italic,text:q.t})),{ask}))return null;
+    const NS='http://www.w3.org/2000/svg',sv=document.createElementNS(NS,'svg');sv.setAttribute('style','position:absolute;left:-9999px;top:0;width:10px;height:10px;overflow:hidden');document.body.append(sv);const M=new Map();
+    try{for(const q of P){const e=document.createElementNS(NS,'text'),s=q.st;e.setAttribute('style','white-space:pre');e.setAttribute('font-family',s.font);e.setAttribute('font-size',s.size);e.setAttribute('font-weight',s.weight||400);if(s.italic)e.setAttribute('font-style','italic');if(s.ls)e.setAttribute('letter-spacing',s.ls);e.setAttribute('x',q.x);e.setAttribute('y',q.y);e.textContent=q.t;sv.append(e);
+        const G=rabyFonts.glyphs(e);if(!G||!G.length)return null;const k=s.color||l.color;if(!M.has(k))M.set(k,[]);for(const g of G)M.get(k).push(...order(subsOf(g.segs)));}}finally{sv.remove();}
+    return[...M];}
+  /* 描的：放大畫出來，一種顏色描一次 */
+  function traced(l){const s0=source({...l,mask:null,strokeW:0,id:l.id*1e6+3,...(l.tc?{tc:null}:{})}),W=s0.dw,H=s0.dh,k=Math.max(1,Math.min(6,Math.sqrt(2.4e7/Math.max(1,W*H)))),r0=RS;let s;try{RS=k;s=source({...l,mask:null,strokeW:0,id:l.id*1e6+3,...(l.tc?{tc:null}:{})});}finally{RS=r0;}
+    const cv=s.cv,q=cv.width/s.dw,d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,cv.width,cv.height),cols=[...new Set([l.color,...(l.rich?l.rich.r.map(x=>x.c).filter(Boolean):[])])],rg=cols.map(hexRgb),out=[];
+    cols.forEach((c,ci)=>{let a=new Uint32Array(d.data.buffer);if(cols.length>1){const n=new Uint8ClampedArray(d.data);for(let i=0;i<n.length;i+=4){if(!n[i+3])continue;let b=0,m=1e9;rg.forEach((v,j)=>{const e=(n[i]-v[0])**2+(n[i+1]-v[1])**2+(n[i+2]-v[2])**2;if(e<m){m=e;b=j;}});if(b!==ci)n[i+3]=0;}a=new Uint32Array(n.buffer);}
+      const f=v=>({x:(v[0]+0)/q-(s.dw-l.w)/2,y:v[1]/q-(s.dh-l.h)/2}),S=rabyTrace.softSubs(a,cv.width,cv.height,q).map(z=>({c:true,p:z.nodes.map(n=>({...f([n.x,n.y]),i:n.ix===n.x&&n.iy===n.y?null:f([n.ix,n.iy]),o:n.ox===n.x&&n.oy===n.y?null:f([n.ox,n.oy])}))}));if(S.length)out.push([c,order(S)]);});cache.delete(l.id*1e6+3);return out;}
+  async function convert(l,o){o=o||{};if(!l||l.type!=='text')throw new Error('先選一個文字圖層');if(l.locked)throw new Error('這個圖層鎖住了');if(!String(l.text||'').trim())throw new Error('這個文字圖層是空的');await need();let R=null,ex=false;
+    if(!o.trace)try{R=await exact(l,o.ask!==false);}catch(e){console.warn(e);}if(R)ex=true;else R=traced(l);R=R.filter(q=>q[1].length);if(!R.length)throw new Error('這段字描不出外形');
+    if(!S.layers.includes(l))return null;const cs=Math.cos(l.rot||0),sn=Math.sin(l.rot||0),fx=l.flipX?-1:1,fy=l.flipY?-1:1,dm=l.mask?psMask.doc(l):null,at=S.layers.indexOf(l),made=R.map(([c,subs],i)=>{const N=psVector.normalize(subs),u=(N.box.x0+N.w/2-l.w/2)*fx,v=(N.box.y0+N.h/2-l.h/2)*fy;
+      const n=newLayer('shape',{kind:'path',vp:N.vp.map((s,j)=>({...s,op:subs[j].op})),fill:c,fillOn:true,stroke:'#000000',strokeW:0,radius:0,x:l.x+u*cs-v*sn,y:l.y+u*sn+v*cs,w:Math.max(1,N.w),h:Math.max(1,N.h),rot:l.rot||0,flipX:!!l.flipX,flipY:!!l.flipY,name:R.length>1?l.name+' '+(i+1):l.name});
+      for(const k of['opacity','blend','visible','clip','parent','fillO','fxOff','maskOff','mfree'])if(l[k]!==undefined)n[k]=l[k];for(const k of['sh','ol','fx','f','bif'])if(l[k])n[k]=JSON.parse(JSON.stringify(l[k]));
+      if(l.strokeW>0&&!(n.ol&&n.ol.on))n.ol={on:true,color:l.stroke,w:l.strokeW};if(dm){n.mask=dm;n.mg=l.mfree?null:psMask.geo(n);}return n;});
+    S.layers.splice(at,1,...made);S.sel=made[0].id;S.multi=[];if(made.length>1){const g=makeGroup(made.map(n=>n.id));if(g){g.name=l.name;if(l.clip){g.clip=true;made.forEach(n=>n.clip=false);}S.sel=g.id;}}
+    S._lbl='文字變成形狀';commit();buildLayers();buildProps();return{layers:made.length,exact:ex,points:made.reduce((a,n)=>a+n.vp.reduce((b,s)=>b+s.p.length,0),0)};}
+  async function ui(){try{const r=await convert(sel());if(r)toast(r.exact?'已變成形狀（用字型原本的曲線），不能再改字，放多大都清楚':'已變成形狀（照字的樣子描的），不能再改字，放多大都清楚');}catch(e){toast(e.message);}}
+  reg('text.toShape','文字變成形狀圖層（向量，放大不糊；之後不能改字）','layer, trace（true＝一律用描的，不讀字型檔）',async a=>({nocommit:true,result:await convert(cmdLayer(a),{trace:!!a.trace})}));
+  return{convert,ui,need};
+})();
 /* ===== v510 圖層遮罩：每一種圖層都能用 =====（要放在檔案最後：source() 的遮罩要包在最外層）
    圖片：l.mask 跟 l.bmp 同尺寸（以前就是這樣）。文字、形狀：l.mask 跟畫布同尺寸，l.mg＝做遮罩那一刻圖層的位置大小角度（換新物件），之後移動、縮放、旋轉圖層，遮罩照差距一起動（mat()）。
    群組、調整圖層：l.amask（跟畫布同尺寸）。l.maskOff＝暫時停用。遮罩都是不透明＝顯示。
@@ -6578,26 +6619,26 @@ window.psMask=(function(){
   const geo=l=>({x:l.x,y:l.y,w:l.w,h:l.h,rot:l.rot||0,fx:!!l.flipX,fy:!!l.flipY,s:l.size||1});
   const same=(a,b)=>a.x===b.x&&a.y===b.y&&a.rot===b.rot&&a.fx===b.fx&&a.fy===b.fy&&a.s===b.s&&a.w===b.w&&a.h===b.h;
   /* 遮罩畫布的座標 → 現在的畫布座標 */
-  function mat(l){const g=l.mg,n=geo(l),M=new DOMMatrix();if(!g||same(g,n))return M;const a=anc(l,n),b=anc(l,g),t=l.type==='text'&&!l.tp,sx=t?n.s/g.s:n.w/Math.max(.01,g.w),sy=t?n.s/g.s:n.h/Math.max(.01,g.h),D=180/Math.PI;
+  function mat(l){if(l.mfree)return new DOMMatrix().translate(...(l.mof||[0,0]));const g=l.mg,n=geo(l),M=new DOMMatrix();if(!g||same(g,n))return M;const a=anc(l,n),b=anc(l,g),t=l.type==='text'&&!l.tp,sx=t?n.s/g.s:n.w/Math.max(.01,g.w),sy=t?n.s/g.s:n.h/Math.max(.01,g.h),D=180/Math.PI;
     return M.translate(n.x,n.y).rotate(n.rot*D).scale(n.fx?-1:1,n.fy?-1:1).translate(a[0],a[1]).scale(sx,sy).translate(-b[0],-b[1]).scale(g.fx?-1:1,g.fy?-1:1).rotate(-g.rot*D).translate(-g.x,-g.y);}
   /* 遮罩畫成跟畫布一樣大（或指定大小）的一張 */
   function doc(l,W,H){W=W||S.doc.w;H=H||S.doc.h;const c=mk(W,H),x=c.getContext('2d'),m=of(l);if(!m)return c;x.scale(W/S.doc.w,H/S.doc.h);x.imageSmoothingQuality='high';
-    if(box(l)){const M=mat(l);x.transform(M.a,M.b,M.c,M.d,M.e,M.f);x.drawImage(m,0,0);}
+    if(box(l)||l.mfree){const M=mat(l);x.transform(M.a,M.b,M.c,M.d,M.e,M.f);x.drawImage(m,0,0);}
     else if(l.type==='image'){x.translate(l.x,l.y);x.rotate(l.rot||0);x.scale(l.flipX?-1:1,l.flipY?-1:1);x.drawImage(m,-l.w/2,-l.h/2,l.w,l.h);}
     else x.drawImage(m,0,0,S.doc.w,S.doc.h);return c;}
   /* 換成新的遮罩畫布（文字、形狀記住現在的位置） */
-  function put(l,cv){l[kOf(l)]=cv;if(box(l))l.mg=geo(l);}
-  function proxy(l){let m=of(l);if(box(l)&&(!l.mg||!same(l.mg,geo(l))||m.width!==S.doc.w||m.height!==S.doc.h)||m.width!==S.doc.w||m.height!==S.doc.h){m=doc(l);put(l,m);}
+  function put(l,cv){l[kOf(l)]=cv;if(l.mfree){l.mg=null;l.mof=null;}else if(box(l))l.mg=geo(l);}
+  function proxy(l){let m=of(l);if(l.mof||box(l)&&!l.mfree&&(!l.mg||!same(l.mg,geo(l))||m.width!==S.doc.w||m.height!==S.doc.h)||m.width!==S.doc.w||m.height!==S.doc.h){m=doc(l);put(l,m);}
     const W=S.doc.w,H=S.doc.h;return{id:l.id,type:'image',x:W/2,y:H/2,w:W,h:H,rot:0,opacity:1,bmp:m,mask:m,sh:{on:false},ol:{on:false},f:{},fx:{},__real:l,__put:c=>put(l,c)};}
   const cur=()=>{const l=sel();return S.maskEdit&&l&&of(l)?l:null;};
   /* 文字、形狀、調整、群組：遮罩改到的地方要重畫；有樣式（會擴散）時整張 */
-  function begin(p,erase,shift){const l=cur();if(!l||l.type==='image')return null;if(l.locked){toast('這個圖層鎖住了');return 1;}
+  function begin(p,erase,shift){const l=cur();if(!l||l.type==='image'&&!l.mfree)return null;if(l.locked){toast('這個圖層鎖住了');return 1;}
     const q=proxy(l),base=q.mask,c=cloneCv(base);q.bmp=q.mask=c;l[kOf(l)]=c;l.__mlive=true;if(box(l)&&(fxOn(l)||l.sh&&l.sh.on||l.ol&&l.ol.on||l.f&&l.f.blur))q.sh={on:true,blur:(l.sh&&l.sh.on?l.sh.blur+Math.abs(l.sh.x)+Math.abs(l.sh.y):0)+((l.ol&&l.ol.on&&l.ol.w)||0)*2+60,x:0,y:0};
     const lp=S.lastPaint;S._lbl='畫遮罩';return{mode:'paint',st:{l:q,key:'mask',base,erase,pts:shift&&lp&&lp.l&&lp.l.__real===l?[lp.q,p]:[p],real:l}};}
   /* 用選取範圍（沒有就整張）把遮罩填成某個深淺：v＝顏色或 0 */
-  function fill(v){const l=cur();if(!l)return false;if(l.locked){toast('這個圖層鎖住了');return true;}const g=v===0?0:psMaskGray(v),q=l.type==='image'?{...l,bmp:l.mask}:proxy(l);
+  function fill(v){const l=cur();if(!l)return false;if(l.locked){toast('這個圖層鎖住了');return true;}const g=v===0?0:psMaskGray(v),q=l.type==='image'&&!l.mfree?{...l,bmp:l.mask}:proxy(l);
     editPixels(q,(c,cv)=>{c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);if(g>0){c.fillStyle='rgba(255,255,255,'+g+')';c.fillRect(0,0,cv.width,cv.height);}});
-    if(l.type==='image')l.mask=q.bmp;else put(l,q.bmp);S._lbl='填滿遮罩';commit();buildProps();return true;}
+    if(l.type==='image'&&!l.mfree)l.mask=q.bmp;else put(l,q.bmp);S._lbl='填滿遮罩';commit();buildProps();return true;}
   const need=()=>{const l=sel();if(!l){toast('請先選一個圖層');return null;}if(l.locked){toast('這個圖層鎖住了');return null;}return l;},has=()=>{const l=need();if(l&&!of(l)){toast('這個圖層沒有遮罩');return null;}return l;};
   function add(hide){const l=need();if(!l)return;const had=!!S.selA;let m;
     if(l.type==='image'){m=mk(l.bmp.width,l.bmp.height);if(had&&S.selA.kind==='mask')m=selSoftIn(l);else{const c=m.getContext('2d');c.save();clipSel(c,l);c.fillStyle='#fff';c.fillRect(0,0,m.width,m.height);c.restore();}}
@@ -6606,12 +6647,19 @@ window.psMask=(function(){
     put(l,m);l.maskOff=false;S.selA=null;if(hide)flip(l);S._lbl='加上遮罩';commit();buildProps();
     toast(had?'已用選取範圍做成遮罩，範圍外的部分藏起來了':'已加上遮罩。點圖層面板的遮罩縮圖就能編輯：黑色筆刷藏起來、白色顯示回來');}
   function flip(l){const o=of(l),m=mk(o.width,o.height),c=m.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,m.width,m.height);c.globalCompositeOperation='destination-out';c.drawImage(o,0,0);l[kOf(l)]=m;}
+  /* 解除／恢復連結：分開後遮罩固定在畫布上，移動圖層時遮罩不動；編輯遮罩時用移動工具拖，只移遮罩 */
+  function link(v){const l=has();if(!l)return;if(l.type==='group'||l.type==='adjust')return toast('群組和調整圖層的遮罩本來就固定在畫布上');const on=v==null?!!l.mfree:!!v;if(on===!l.mfree)return;const m=doc(l);
+    if(!on){l.mfree=true;l.mask=m;l.mg=null;l.mof=null;}else{l.mfree=false;l.mof=null;if(l.type==='image'){const c=mk(l.bmp.width,l.bmp.height),x=c.getContext('2d');docT(x,l);x.drawImage(m,0,0);l.mask=c;l.mg=null;}else put(l,m);}
+    S._lbl=on?'遮罩跟圖層連在一起':'遮罩跟圖層分開';commit();buildProps();if(!on)toast('遮罩分開了：移動圖層時遮罩不動。要只移遮罩，先點遮罩縮圖，再用移動工具拖');}
+  function shift(l,dx,dy){const m=mk(l.mask.width,l.mask.height);m.getContext('2d').drawImage(l.mask,dx,dy);l.mask=m;l.mof=null;}
+  addEventListener('pointerdown',e=>{if(e.target!==document.getElementById('view')||e.button||S.tool!=='move')return;const l=cur();if(!l||!l.mfree||l.locked)return;e.preventDefault();e.stopImmediatePropagation();const p0=toDoc(e);let mv=false;
+    const f=q=>{const p=toDoc(q);let dx=p.x-p0.x,dy=p.y-p0.y;if(q.shiftKey)Math.abs(dx)>Math.abs(dy)?dy=0:dx=0;l.mof=[Math.round(dx),Math.round(dy)];mv=true;dirty();},u=()=>{removeEventListener('pointermove',f,true);removeEventListener('pointerup',u,true);if(!mv||!l.mof)return;shift(l,...l.mof);S._lbl='移動遮罩';commit();};addEventListener('pointermove',f,true);addEventListener('pointerup',u,true);},true);
   function invert(){const l=has();if(!l)return;flip(l);S._lbl='反轉遮罩';commit();buildProps();}
   function remove(){const l=has();if(!l)return;S.maskEdit=false;l[kOf(l)]=null;l.mg=null;l.maskOff=false;S._lbl='刪除遮罩';commit();buildProps();}
   function off(v){const l=has();if(!l)return;l.maskOff=v==null?!l.maskOff:!!v;S._lbl=l.maskOff?'停用遮罩':'啟用遮罩';commit();buildProps();}
   function apply(){const l=has();if(!l)return;if(!('image'===l.type))return toast('文字、形狀、群組的遮罩不能合併進去（合併後就不能改字了）；要合併請先「點陣化」');S.maskEdit=false;const o=l.maskOff;l.maskOff=false;l.bmp=cloneCv(source({...l,sf:null}).cv);l.mask=null;S._lbl='套用遮罩';commit();buildProps();return o;}
   /* 羽化、收縮、擴張（畫布像素；圖片的遮罩照圖片縮放換算） */
-  function soften(o){const l=has();if(!l)return;const m=of(l),k=l.type==='image'?m.width/Math.max(1,l.w):1,f=Math.max(0,+o.feather||0)*k,ex=(+o.expand||0)*k;let c=m;
+  function soften(o){const l=has();if(!l)return;const m=of(l),k=l.type==='image'&&!l.mfree?m.width/Math.max(1,l.w):1,f=Math.max(0,+o.feather||0)*k,ex=(+o.expand||0)*k;let c=m;
     if(ex){const r=Math.abs(ex),b=blurCv(c,r/1.32),x=b.getContext('2d',{willReadFrequently:true}),im=x.getImageData(0,0,b.width,b.height),d=im.data,t=ex>0?24:231;for(let i=3;i<d.length;i+=4){d[i]=d[i]>t+6?255:d[i]<t-6?0:Math.round((d[i]-t+6)/12*255);d[i-1]=d[i-2]=d[i-3]=255;}x.putImageData(im,0,0);c=b;}
     if(f)c=blurCv(c,f/2);l[kOf(l)]=c;S._lbl=ex?(ex>0?'遮罩往外擴':'遮罩往內縮'):'遮罩羽化';commit();buildProps();}
   /* 模糊時四邊照原本延伸，畫布邊上才不會變淡 */
@@ -6629,37 +6677,37 @@ window.psMask=(function(){
     b.append(uiBtn('反轉',invert,'編輯遮罩時按 Ctrl+I 也可以'),uiBtn('羽化…',()=>askNum('邊緣要多柔和？（畫布像素）','10',n=>soften({feather:n}))),uiBtn('擴大或縮小…',()=>askNum('往外擴幾像素？（負數＝往內縮）','4',n=>soften({expand:n}))),uiBtn('變成選取範圍',()=>toSel('new')));
     if(l.type==='image')b.append(uiBtn('套用到圖片',apply,'把遮罩合併進圖片，之後不能再改'));b.append(uiBtn('刪除遮罩',remove,'圖層恢復完整'));P.append(b);}
   function edit(v){const l=sel();if(v&&(!l||!of(l)))return;S.maskEdit=!!v;if(v&&!['brush','eraser','grad'].includes(S.tool))setTool('brush');if(v)toast('編輯遮罩中：白色筆刷＝顯示、黑色＝藏起來（X 換顏色），橡皮擦＝藏起來');buildLayers();buildProps();}
-  function menu(l){const m=l&&of(l),no={on:false,why:'這個圖層沒有遮罩'},yes=m?{}:no;return[{n:S.selA?'用選取範圍做遮罩':'加上遮罩（全部顯示）',on:!!l,f:()=>add()},{n:S.selA?'把選取範圍藏起來':'加上遮罩（全部藏起來）',on:!!l,f:()=>add(true)},'-',{n:'編輯遮罩',ck:!!(m&&S.maskEdit),f:()=>edit(!S.maskEdit),...yes},{n:'只看遮罩（黑白）',ck:VW==='bw',f:()=>view('bw'),...yes},{n:'用紅色標出藏起來的地方',k:'\\',ck:VW==='red',f:()=>view('red'),...yes},{n:'停用遮罩',ck:!!(l&&l.maskOff),f:()=>off(),...yes},'-',
+  function menu(l){const m=l&&of(l),no={on:false,why:'這個圖層沒有遮罩'},yes=m?{}:no;return[{n:S.selA?'用選取範圍做遮罩':'加上遮罩（全部顯示）',on:!!l,f:()=>add()},{n:S.selA?'把選取範圍藏起來':'加上遮罩（全部藏起來）',on:!!l,f:()=>add(true)},'-',{n:'編輯遮罩',ck:!!(m&&S.maskEdit),f:()=>edit(!S.maskEdit),...yes},{n:'只看遮罩（黑白）',ck:VW==='bw',f:()=>view('bw'),...yes},{n:'用紅色標出藏起來的地方',k:'\\',ck:VW==='red',f:()=>view('red'),...yes},{n:'停用遮罩',ck:!!(l&&l.maskOff),f:()=>off(),...yes},{n:'遮罩跟圖層一起移動',ck:!!(m&&!l.mfree),f:()=>link(),...yes},'-',
     {n:'反轉遮罩',f:invert,...yes},{n:'羽化…',f:()=>askNum('邊緣要多柔和？（畫布像素）','10',n=>soften({feather:n})),...yes},{n:'擴大或縮小…',f:()=>askNum('往外擴幾像素？（負數＝往內縮）','4',n=>soften({expand:n})),...yes},{n:'變成選取範圍',f:()=>toSel('new'),...yes},'-',{n:'套用到圖片',f:apply,...(m&&l.type==='image'?{}:{on:false,why:m?'只有圖片可以合併':'這個圖層沒有遮罩'})},{n:'刪除遮罩',f:remove,...yes}];}
   /* 畫面上看遮罩：bw＝黑白、red＝藏起來的地方蓋紅色 */
   let VW='';function view(k){const l=sel();VW=VW===k||!l||!of(l)?'':k;dirtyView=true;}
   const _dp=typeof drawPatch==='function'?drawPatch:null;drawPatch=function(c){if(_dp)_dp(c);if(!VW)return;const l=sel();if(!l||!of(l)){VW='';return;}
     const d=devicePixelRatio||1,t=mk(c.canvas.width,c.canvas.height),x=t.getContext('2d'),z=S.zoom*d;x.setTransform(z,0,0,z,S.panX*d,S.panY*d);
-    x.save();if(box(l)){const M=mat(l);x.transform(M.a,M.b,M.c,M.d,M.e,M.f);x.drawImage(of(l),0,0);}else if(l.type==='image'){x.translate(l.x,l.y);x.rotate(l.rot||0);x.scale(l.flipX?-1:1,l.flipY?-1:1);x.drawImage(of(l),-l.w/2,-l.h/2,l.w,l.h);}else x.drawImage(of(l),0,0,S.doc.w,S.doc.h);x.restore();
+    x.save();if(box(l)||l.mfree){const M=mat(l);x.transform(M.a,M.b,M.c,M.d,M.e,M.f);x.drawImage(of(l),0,0);}else if(l.type==='image'){x.translate(l.x,l.y);x.rotate(l.rot||0);x.scale(l.flipX?-1:1,l.flipY?-1:1);x.drawImage(of(l),-l.w/2,-l.h/2,l.w,l.h);}else x.drawImage(of(l),0,0,S.doc.w,S.doc.h);x.restore();
     x.globalCompositeOperation=VW==='bw'?'source-in':'source-out';x.fillStyle=VW==='bw'?'#ffffff':'#ff0000';x.fillRect(0,0,S.doc.w,S.doc.h);if(VW==='bw'){x.globalCompositeOperation='destination-over';x.fillStyle='#000';x.fillRect(0,0,S.doc.w,S.doc.h);}
     c.save();c.setTransform(1,0,0,1,0,0);c.globalAlpha=VW==='bw'?1:.5;c.beginPath();c.rect(S.panX*d,S.panY*d,S.doc.w*z,S.doc.h*z);c.clip();c.drawImage(t,0,0);c.restore();};
   /* 圖層畫出來的時候套遮罩：放在最外層，沿路徑、直排、變形、PSD 帶進來的字都吃得到 */
   const MC=new Map(),_so=source;source=function(l){
-    if(l.type==='image')return l.mask&&(l.maskOff||l.mg)?_so.call(this,{...l,mask:null,__live:l.__live||paintingL(l)}):_so.apply(this,arguments);
-    const s=_so.apply(this,arguments);if(!box(l)||!l.mask||l.maskOff||!s||!s.cv)return s;
+    if(l.type==='image'&&!(l.mfree&&l.mask&&!l.maskOff))return l.mask&&(l.maskOff||l.mg)?_so.call(this,{...l,mask:null,__live:l.__live||paintingL(l)}):_so.apply(this,arguments);
+    const s=l.type==='image'?_so.call(this,{...l,mask:null,__live:l.__live||paintingL(l)}):_so.apply(this,arguments);if(!l.mask||l.maskOff||!s||!s.cv)return s;
     const w=s.cv.width,h=s.cv.height,M=new DOMMatrix().translate(w/2,h/2).scale(w/s.dw,h/s.dh).scale(l.flipX?-1:1,l.flipY?-1:1).rotate(-(l.rot||0)*180/Math.PI).translate(-l.x,-l.y).multiply(mat(l)),key=[M.a,M.b,M.c,M.d].map(v=>v.toFixed(4)).concat([M.e,M.f].map(v=>v.toFixed(2))).join();
     let c=MC.get(l.id);if(!c||c.src!==s.cv||c.m!==l.mask||c.key!==key||l.__mlive){const cv=c&&c.src===s.cv&&l.__mlive?c.cv:mk(w,h),x=cv.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='copy';x.drawImage(s.cv,0,0);x.globalCompositeOperation='destination-in';x.setTransform(M.a,M.b,M.c,M.d,M.e,M.f);x.imageSmoothingQuality='high';x.drawImage(l.mask,0,0);c={src:s.cv,m:l.mask,key,cv:l.__mlive?cv:cv};MC.set(l.id,c);if(l.__mlive){fxCache.delete(cv);olCache.delete(cv);}}
     return{cv:c.cv,dw:s.dw,dh:s.dh};};
   /* 存一步之前：畫完的標記拿掉；文字形狀變成圖片後，遮罩已經算進去了 */
-  const _c=commit;commit=function(){for(const l of S.layers){if(l.__mlive){delete l.__mlive;const c=MC.get(l.id);if(c)MC.delete(l.id);}if(l.type==='image'&&l.mg){l.mask=null;l.mg=null;}}const r=_c.apply(this,arguments);tidy();return r;};
+  const _c=commit;commit=function(){for(const l of S.layers){if(l.__mlive){delete l.__mlive;const c=MC.get(l.id);if(c)MC.delete(l.id);}if(l.type==='image'&&l.mg){l.mask=null;l.mg=null;}if(!l.mask&&l.mfree){delete l.mfree;delete l.mof;}}const r=_c.apply(this,arguments);tidy();return r;};
   const _r=restore;restore=function(){const r=_r.apply(this,arguments);tidy();return r;};
   function tidy(){const l=sel();if(S.maskEdit&&(!l||!of(l)))S.maskEdit=false;}
   const _sel=select;select=function(id){if(S.maskEdit&&id!==S.sel)S.maskEdit=false;return _sel.apply(this,arguments);};
   let on=false,keep=null;const col=(a,b)=>{S.brush.color=a;S.brush.color2=b;const i=$('#oColor'),j=$('#oColor2');if(i){i.value=a;i.dispatchEvent(new Event('input',{bubbles:true}));}if(j){j.value=b;j.dispatchEvent(new Event('input',{bubbles:true}));}};
   delete S.maskEdit;Object.defineProperty(S,'maskEdit',{configurable:true,enumerable:true,get:()=>on,set(v){v=!!v;if(v===on)return;on=v;if(v){keep=[S.brush.color,S.brush.color2||'#ffffff'];col('#ffffff','#000000');}else{if(keep)col(...keep);keep=null;if(VW==='bw')VW='';}dirtyView=true;}});
   /* 圖層面板：遮罩縮圖（點＝編輯遮罩、Shift 點＝停用、Alt 點＝只看遮罩、Ctrl 點＝變成選取範圍） */
-  const css=el('style');css.textContent='.layer .mth{width:26px;height:26px;border-radius:5px;flex:none;border:2px solid transparent;background:#000;cursor:pointer;box-sizing:border-box;position:relative;overflow:hidden}.layer .mth canvas{width:100%;height:100%;display:block;object-fit:contain}.layer .mth.on{border-color:var(--acc)}.layer .mth.no::after{content:"";position:absolute;inset:0;background:linear-gradient(45deg,transparent 44%,#ff3b3b 44% 56%,transparent 56%)}';document.head.append(css);
-  function thumb(l){const m=of(l),c=mk(44,44),x=c.getContext('2d'),b=l.type==='image'?[l.bmp.width,l.bmp.height]:[S.doc.w,S.doc.h],k=44/Math.max(b[0],b[1]),w=b[0]*k,h=b[1]*k;x.imageSmoothingQuality='high';x.setTransform(1,0,0,1,(44-w)/2,(44-h)/2);x.drawImage(m,0,0,w,h);x.globalCompositeOperation='source-in';x.fillStyle='#fff';x.fillRect(0,0,w,h);x.globalCompositeOperation='destination-over';x.fillStyle='#000';x.fillRect(0,0,w,h);return c;}
+  const css=el('style');css.textContent='.layer .mlk{display:grid;place-items:center;width:12px;flex:none;margin:0 -4px;color:var(--mut);cursor:pointer}.layer .mlk.no{opacity:.25}.layer .mth{width:26px;height:26px;border-radius:5px;flex:none;border:2px solid transparent;background:#000;cursor:pointer;box-sizing:border-box;position:relative;overflow:hidden}.layer .mth canvas{width:100%;height:100%;display:block;object-fit:contain}.layer .mth.on{border-color:var(--acc)}.layer .mth.no::after{content:"";position:absolute;inset:0;background:linear-gradient(45deg,transparent 44%,#ff3b3b 44% 56%,transparent 56%)}';document.head.append(css);
+  function thumb(l){const m=of(l),c=mk(44,44),x=c.getContext('2d'),b=l.type==='image'&&!l.mfree?[l.bmp.width,l.bmp.height]:[S.doc.w,S.doc.h],k=44/Math.max(b[0],b[1]),w=b[0]*k,h=b[1]*k;x.imageSmoothingQuality='high';x.setTransform(1,0,0,1,(44-w)/2,(44-h)/2);x.drawImage(m,0,0,w,h);x.globalCompositeOperation='source-in';x.fillStyle='#fff';x.fillRect(0,0,w,h);x.globalCompositeOperation='destination-over';x.fillStyle='#000';x.fillRect(0,0,w,h);return c;}
   const TH=new WeakMap();
   const _bl=buildLayers;buildLayers=function(){const r=_bl.apply(this,arguments),rows=layerRows(),els=[...document.querySelectorAll('#layers .layer')];if(els.length!==rows.length)return r;
     rows.forEach(([l],i)=>{const m=of(l);if(!m)return;const R=els[i],nm=R.querySelector('.nm'),d=el('span','mth'+(S.maskEdit&&S.sel===l.id?' on':'')+(l.maskOff?' no':''));let c=TH.get(m);if(!c||l.__mlive){c=thumb(l);TH.set(m,c);}const v=mk(44,44);v.getContext('2d').drawImage(c,0,0);d.append(v);d.title='遮罩：點＝編輯，Shift 點＝停用，Alt 點＝只看遮罩，Ctrl 點＝變成選取範圍';
-      d.onclick=e=>{e.stopPropagation();if(S.sel!==l.id)select(l.id);if(e.shiftKey)return off();if(e.altKey){view('bw');return;}if(e.ctrlKey||e.metaKey)return toSel('new');edit(true);};d.ondblclick=e=>e.stopPropagation();(nm||R.lastChild).before(d);
-      R.addEventListener('click',e=>{if(S.maskEdit&&S.sel===l.id&&!d.contains(e.target)&&!e.target.closest('.eye,.lock,.fxB')){S.maskEdit=false;setTimeout(()=>{buildLayers();buildProps();},0);}},true);});return r;};
+      d.onclick=e=>{e.stopPropagation();if(S.sel!==l.id)select(l.id);if(e.shiftKey)return off();if(e.altKey){view('bw');return;}if(e.ctrlKey||e.metaKey)return toSel('new');edit(true);};d.ondblclick=e=>e.stopPropagation();(nm||R.lastChild).before(d);if(l.type!=='group'&&l.type!=='adjust'){const k=el('span','mlk'+(l.mfree?' no':''));k.innerHTML='<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 9.5l3-3M7 4.8l1.4-1.4a2.9 2.9 0 014.1 4.1L11 9M5 7L3.5 8.5a2.9 2.9 0 004.1 4.1L9 11.2"/></svg>';k.title=l.mfree?'遮罩跟圖層分開了：點一下連起來一起移動':'遮罩跟圖層一起移動：點一下分開';k.onclick=e=>{e.stopPropagation();if(S.sel!==l.id)select(l.id);link();};d.before(k);}
+      R.addEventListener('click',e=>{if(S.maskEdit&&S.sel===l.id&&!d.contains(e.target)&&!e.target.closest('.eye,.lock,.fxB,.mlk')){S.maskEdit=false;setTimeout(()=>{buildLayers();buildProps();},0);}},true);});return r;};
   /* 編輯遮罩時的快捷鍵：Ctrl+I 反轉、\ 紅色標示 */
   addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable],dialog'))return;const l=sel();if(!l||!of(l))return;
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='i'&&S.maskEdit){e.preventDefault();e.stopImmediatePropagation();invert();}
@@ -6668,10 +6716,12 @@ window.psMask=(function(){
   reg('mask.add','替圖層加遮罩（圖片、文字、形狀、群組、調整圖層都可以）。有選取範圍＝只留裡面','layer, hide（true＝反過來，藏起來）',a=>{const l=L(a);if(l.locked)throw new Error('這個圖層鎖住了');add(!!a.hide);return{nocommit:true,result:l.id};});
   reg('mask.edit','編輯遮罩：打開後筆刷、橡皮擦、漸層、填滿都畫在遮罩上（白＝顯示、黑＝藏）','layer, on',a=>{M(a);edit(a.on!==false);return{nocommit:true,result:S.maskEdit};});
   reg('mask.enable','停用或啟用遮罩','layer, on',a=>{M(a);off(a.on===false);return{nocommit:true,result:true};});
+  reg('mask.link','遮罩跟圖層連在一起或分開','layer, on（false＝分開，移動圖層時遮罩不動）',a=>{M(a);link(a.on!==false);return{nocommit:true,result:!sel().mfree};});
+  reg('mask.move','只移動遮罩（要先分開）','layer, dx, dy（畫布像素）',a=>{const l=M(a);if(!l.mfree)throw new Error('遮罩跟圖層連在一起，先用 mask.link on:false 分開');shift(l,+a.dx||0,+a.dy||0);S._lbl='移動遮罩';return true;});
   reg('mask.soften','遮罩羽化、往外擴或往內縮','layer, feather（畫布像素）, expand（正＝擴大、負＝縮小）',a=>{M(a);if(!+a.feather&&!+a.expand)throw new Error('要給 feather 或 expand');soften(a);return{nocommit:true,result:true};});
   reg('mask.paint','在遮罩上畫一筆','layer, points [[x,y]…]（畫布像素）, size, value（0＝藏起來、1＝顯示、中間＝半透明）, opacity, hardness（0-1）',a=>{const l=M(a),p=(a.points||[]).map(q=>({x:+q[0],y:+q[1]}));if(!p.length)throw new Error('要給 points');if(l.locked)throw new Error('這個圖層鎖住了');
     const b={...S.brush},g=Math.round(clamp(a.value==null?0:+a.value,0,1)*255).toString(16).padStart(2,'0');S.brush.color='#'+g+g+g;if(a.size)S.brush.size=+a.size;S.brush.op=a.opacity==null?1:+a.opacity;if(a.hardness!=null)S.brush.hard=+a.hardness;const m0=on;on=true;
-    try{let st;if(l.type==='image'){const base=l.mask;l.mask=cloneCv(base);st={l,key:'mask',base,pts:p.map(q=>docToBmp(l,q))};}else{st=begin(p[0],false).st;st.pts=p;}paintStroke(st);}finally{Object.assign(S.brush,b);on=m0;}S._lbl='畫遮罩';return true;});
+    try{let st;if(l.type==='image'&&!l.mfree){const base=l.mask;l.mask=cloneCv(base);st={l,key:'mask',base,pts:p.map(q=>docToBmp(l,q))};}else{st=begin(p[0],false).st;st.pts=p;}paintStroke(st);}finally{Object.assign(S.brush,b);on=m0;}S._lbl='畫遮罩';return true;});
   reg('mask.toSelection','把遮罩變成選取範圍','layer, mode（new、add、sub、int）',a=>{M(a);toSel(a.mode||'new');return{nocommit:true,result:true};});
   reg('view.mask','畫面上看遮罩','layer, mode（bw 黑白、red 紅色標出藏起來的、off）',a=>{M(a);VW='';if(a.mode!=='off')view(a.mode||'bw');return{nocommit:true,result:VW||'off'};});
   return{of,geo,mat,doc,proxy,begin,fill,add,invert,remove,apply,off,soften,section,menu,edit,view,toSel};
