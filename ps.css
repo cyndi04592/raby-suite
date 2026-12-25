@@ -31,6 +31,7 @@ h4:first-child{margin-top:0}
 .row>label{width:64px;color:var(--mut);flex:none}
 .row .val{width:34px;text-align:right;color:var(--mut);font-size:12px}
 .btns{display:flex;gap:4px;flex-wrap:wrap}
+#props>.btns,#props .cmpB>.btns{margin-bottom:8px}
 .btns button{padding:3px 7px}
 .ptitle{padding:6px 10px;font-size:12px;color:var(--mut);letter-spacing:1px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
 .layer{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid #2c2d34;cursor:pointer}
@@ -101,3 +102,5 @@ body.ph .asPan{left:8px;right:8px;width:auto;top:60px;height:auto;bottom:80px}
 
 /* v509 Alt 點圖層交界＝剪裁 */
 .layer.clipCur{cursor:alias}
+
+.whLk{border:0!important;background:transparent!important;box-shadow:none!important;padding:4px!important;color:var(--mut);line-height:0}.whLk.on{color:var(--acc)}
