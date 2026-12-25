@@ -130,7 +130,7 @@
   async function encode(o){
     const W=o.w&~1,H=o.h&~1,fps=o.fps,N=Math.max(1,Math.round(o.duration*fps));
     const vcfg=await pickVideo(W,H,fps,o.bitrate);if(!vcfg)throw new Error('這個瀏覽器不能編 H.264 影像');
-    const V={kind:'v',ts:90000,w:W,h:H,fpsInt:fps,samples:[],dts:[],cts:[],key:[],desc:null};
+    const TS=Number.isInteger(fps)?90000:Math.round(fps*1001);/* 29.97 這種用 30000／1001，每一格才會剛好一樣長 */const V={kind:'v',ts:TS,w:W,h:H,fpsInt:fps,samples:[],dts:[],cts:[],key:[],desc:null};
     const vchunks=[];let verr=null;
     /* v440：編好的畫面每滿 48MB 就交給瀏覽器存到硬碟，長片、4K 匯出才不會越做越吃記憶體 */
     let spB=0,spI=0;const spill=()=>{const a=vchunks.slice(spI);if(!a.length)return;const B=new Blob(a.map(c=>c.b));let p=0;for(const c of a){const n=c.b.length;c.b=B.slice(p,p+n);p+=n;}spI=vchunks.length;spB=0;};
@@ -144,14 +144,14 @@
       await o.renderFrame(i,i/fps);
       let src=o.canvas;if(tmp){tctx.drawImage(o.canvas,0,0);src=tmp;}
       const vf=new VideoFrame(src,{timestamp:Math.round(i*1e6/fps),duration:step});
-      venc.encode(vf,{keyFrame:i%(fps*2)===0});vf.close();
+      venc.encode(vf,{keyFrame:i%Math.round(fps*2)===0});vf.close();
       while(venc.encodeQueueSize>8){await new Promise(r=>setTimeout(r,3));if(verr)throw verr;}
       if(o.onProgress&&i%3===0)o.onProgress(i/N*(o.audio?.92:.97));
     }
     await venc.flush();venc.close();if(verr)throw verr;
     if(!V.desc)throw new Error('編碼器沒有給 H.264 設定資料');
-    vchunks.forEach((c,i)=>{V.samples.push(c.b);V.dts.push(Math.round(i*90000/fps));V.cts.push(Math.max(0,Math.round(c.ts*90/1000)-Math.round(i*90000/fps)));V.key.push(c.key);});
-    V.lastDelta=Math.round(90000/fps);
+    vchunks.forEach((c,i)=>{V.samples.push(c.b);V.dts.push(Math.round(i*TS/fps));V.cts.push(Math.max(0,Math.round(Math.round(c.ts*fps/1e6)*TS/fps)-Math.round(i*TS/fps)));V.key.push(c.key);});
+    V.lastDelta=Math.round(TS/fps);
     /* 聲音 */
     let A=null;
     if(o.audio){
