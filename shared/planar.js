@@ -56,7 +56,7 @@
         done++;if(o.onProgress)o.onProgress(done/order.length);if(done%6===0)await new Promise(r=>setTimeout(r));}}
     return{quads,lost};}
   /* 整段跟：從影片檔 url 的第 sref 秒開始，跟 s0～s1 秒；quad＝那一格的四點（素材畫面 0-1）。
-     回傳 {tr:[[這張畫面從第幾秒開始, 四點 8 個數]…], skip 有沒有跳著跟, frames, total, lost:[往前停在第幾秒, 往後停在第幾秒]}；停止時丟「已停止」。 */
+     回傳 {ref 開始那一格攤平的小圖（dataURL）, tr:[[這張畫面從第幾秒開始, 四點 8 個數]…], skip 有沒有跳著跟, frames, total, lost:[往前停在第幾秒, 往後停在第幾秒]}；停止時丟「已停止」。 */
   async function follow(o){const v=rabyVid.el({w:960});v.muted=true;v.playsInline=true;v.preload='auto';v.src=o.url;
     try{await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});
       let F;try{F=Array.from((await rabyVid.info(o.url)).T);}catch(e){F=Array.from({length:Math.ceil((o.dur||1)*30)},(_,i)=>i/30);}
@@ -64,10 +64,23 @@
       for(let k=ref;k<=i1;k+=skip)order.push(k);for(let k=ref-skip;k>=i0;k-=skip)order.push(k);if(order.length<2)throw new Error('重疊的時間太短');if(order.length>6000)throw new Error('太長了（一次最多約 3 分鐘），先切短');
       const W=Math.max(200,640*Math.min(1,v.videoWidth/v.videoHeight*1.2)|0),H=Math.max(16,Math.round(W*v.videoHeight/v.videoWidth)),k=document.createElement('canvas');k.width=W;k.height=H;const x=k.getContext('2d',{willReadFrequently:true});
       const grab=async i=>{const mid=F[i+1]!=null?(F[i]+F[i+1])/2:F[i]+.4/fps;await new Promise(r=>{v.onseeked=r;v.currentTime=mid;setTimeout(r,2500);});x.drawImage(v,0,0,W,H);const d=x.getImageData(0,0,W,H).data,g=new Float32Array(W*H);for(let j=0,p=0;j<g.length;j++,p+=4)g[j]=.299*d[p]+.587*d[p+1]+.114*d[p+2];return{g,w:W,h:H};};
+      await grab(ref);const A=aspect(o.quad,v.videoWidth,v.videoHeight),rw=A>=1?144:Math.max(48,Math.round(144*A)),rh=A>=1?Math.max(48,Math.round(144/A)):144,rf=flat(v,v.videoWidth,v.videoHeight,o.quad,rw,rh);let refUrl=null;if(rf){const c=document.createElement('canvas');c.width=rw;c.height=rh;c.getContext('2d').putImageData(new ImageData(rf.d,rw,rh),0,0);refUrl=c.toDataURL('image/png');}
       const r=await track({grab,ref,order,quad:o.quad.map(p=>[p[0]*W-.5,p[1]*H-.5]),onProgress:o.onProgress,stop:o.stop});if(r.stopped)throw new Error('已停止，沒有改到東西');
       if(r.quads.size<2)throw new Error('跟不住：第一格就認不出來。把四個角對準有邊框的地方，從沒被手擋住的那一格開始');
-      return{tr:[...r.quads].sort((a,b)=>a[0]-b[0]).map(([i,q])=>[+F[i].toFixed(5),...q.flatMap(p=>[+((p[0]+.5)/W).toFixed(5),+((p[1]+.5)/H).toFixed(5)])]),skip:skip>1,frames:r.quads.size,total:order.length,lost:[-1,1].map(d=>r.lost[d]==null?null:F[r.lost[d]])};
+      return{tr:[...r.quads].sort((a,b)=>a[0]-b[0]).map(([i,q])=>[+F[i].toFixed(5),...q.flatMap(p=>[+((p[0]+.5)/W).toFixed(5),+((p[1]+.5)/H).toFixed(5)])]),ref:refUrl,skip:skip>1,frames:r.quads.size,total:order.length,lost:[-1,1].map(d=>r.lost[d]==null?null:F[r.lost[d]])};
     }finally{v.removeAttribute('src');try{v.load();}catch(e){}}}
+  /* ---- 被手指擋住的地方（v536）：把螢幕那一塊攤平成小圖，跟開始跟的那一格比，明顯不一樣的就是擋在前面的東西 ---- */
+  const FC=document.createElement('canvas'),fx=FC.getContext('2d',{willReadFrequently:true});
+  /* 來源畫面裡的四邊形（0-1）→ 攤平的 w×h 彩色小圖 */
+  function flat(src,sw,sh,q,w,h){const W=Math.min(640,sw),H=Math.max(2,Math.round(W*sh/sw));if(FC.width!==W||FC.height!==H){FC.width=W;FC.height=H;}fx.drawImage(src,0,0,W,H);const d=fx.getImageData(0,0,W,H).data,M=homo([[0,0],[1,0],[1,1],[0,1]],q);if(!M)return null;const o=new Uint8ClampedArray(w*h*4);
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){const p=ap(M,(x+.5)/w,(y+.5)/h),X=p[0]*W-.5,Y=p[1]*H-.5;if(X<0||Y<0||X>=W-1||Y>=H-1){o[i+3]=0;continue;}const a=X|0,b=Y|0,f=X-a,g=Y-b,k=(b*W+a)*4;for(let c=0;c<3;c++)o[i+c]=(d[k+c]*(1-f)+d[k+4+c]*f)*(1-g)+(d[k+W*4+c]*(1-f)+d[k+W*4+4+c]*f)*g;o[i+3]=255;}return{d:o,w,h};}
+  /* 底稿 R、現在 C（都是 flat 的結果）→ 遮罩畫布（不透明＝被擋住）；amt 靈敏度 0-100。一半以上都不一樣＝螢幕本身在變，回傳 null 不做 */
+  const MC=document.createElement('canvas');
+  function occlude(R,C,amt){const w=R.w,h=R.h,n=w*h,a=R.d,b=C.d,G=[1,1,1];/* 整體變亮變暗先扣掉：每色取比例的中位數 */for(let c=0;c<3;c++){const L=[];for(let i=c;i<n*4;i+=28)if(b[i-c+3]&&a[i]>12&&a[i]<245)L.push((b[i]+6)/(a[i]+6));if(L.length>20){L.sort((x,y)=>x-y);G[c]=Math.max(.5,Math.min(2,L[L.length>>1]));}}
+    const D=new Float32Array(n);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,k=i*4;if(!b[k+3]||!a[k+3])continue;let m=1e9;/* 旁邊一格內有一樣的就算一樣（對位差一點點不算） */for(let v=-1;v<=1;v++)for(let u=-1;u<=1;u++){const X=x+u,Y=y+v;if(X<0||Y<0||X>=w||Y>=h)continue;const j=(Y*w+X)*4,s=Math.abs(b[k]-a[j]*G[0])+Math.abs(b[k+1]-a[j+1]*G[1])+Math.abs(b[k+2]-a[j+2]*G[2]);if(s<m)m=s;}D[i]=m;}
+    const box=(S,r)=>{const T=new Float32Array(n),O=new Float32Array(n);for(let y=0;y<h;y++){let s=0,c=0;for(let x=-r;x<w;x++){if(x+r<w){s+=S[y*w+x+r];c++;}if(x-r-1>=0){s-=S[y*w+x-r-1];c--;}if(x>=0)T[y*w+x]=s/c;}}for(let x=0;x<w;x++){let s=0,c=0;for(let y=-r;y<h;y++){if(y+r<h){s+=T[(y+r)*w+x];c++;}if(y-r-1>=0){s-=T[(y-r-1)*w+x];c--;}if(y>=0)O[y*w+x]=s/c;}}return O;};
+    const th=110-amt*.9,S=new Float32Array(n);for(let i=0;i<n;i++)S[i]=D[i]>th?1:0;/* 去掉小點、補小洞、邊緣放軟 */const E=box(S,2),K=new Float32Array(n);let on=0;for(let i=0;i<n;i++)if(E[i]>.5){K[i]=1;on++;}if(on>n*.5)return null;if(on<n*.002)return false;const Z=box(K,1);
+    if(MC.width!==w||MC.height!==h){MC.width=w;MC.height=h;}const g=MC.getContext('2d'),I=g.createImageData(w,h);for(let i=0;i<n;i++)I.data[i*4+3]=Math.min(1,Z[i]*1.15)*255;g.putImageData(I,0,0);return MC;}
   /* 素材第 s 秒時，從開始跟的那一格（p.q0）到現在的投影變換；p＝{q0,tr,skip} */
   function at(p,s,smooth){if(!p.tr||!p.tr.length)return null;s+=1e-4;const L=p.tr;let a=0,b=L.length-1;while(a<b){const m=(a+b+1)>>1;if(L[m][0]<=s)a=m;else b=m-1;}let q=L[a];const n=L[a+1];if(n&&s>q[0]&&(p.skip||smooth)){const u=Math.min(1,(s-q[0])/(n[0]-q[0]));q=q.map((v,i)=>v+(n[i]-v)*u);}return homo(p.q0,[1,3,5,7].map(i=>[q[i],q[i+1]]));}
   const convex=q=>{let s=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4],z=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);if(Math.abs(z)<1e-9)return false;s+=Math.sign(z);}return Math.abs(s)===4;};
@@ -90,5 +103,5 @@ vec2 dx=dFdx(u),dy=dFdy(u);float k=clamp(.5-d/w,0.,1.);if(q.z>0.)k*=smoothstep(0
     const N=14;for(let j=0;j<N;j++)for(let i=0;i<N;i++){const p=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(q=>ap(Q,q[0]/N,q[1]/N));for(const[a,b,c,U]of[[0,1,3,0],[2,3,1,1]]){const w=sw/N,h=sh/N,A=p[a],B=p[b],C=p[c],m=U?[(A[0]-B[0])/w,(A[1]-B[1])/w,(A[0]-C[0])/h,(A[1]-C[1])/h]:[(B[0]-A[0])/w,(B[1]-A[1])/w,(C[0]-A[0])/h,(C[1]-A[1])/h],mx=(A[0]+B[0]+C[0])/3,my=(A[1]+B[1]+C[1])/3;
         x.save();x.beginPath();[A,B,C].forEach((q,k)=>{const l=Math.hypot(q[0]-mx,q[1]-my)||1,e=1+.7/l;x[k?'lineTo':'moveTo'](mx+(q[0]-mx)*e,my+(q[1]-my)*e);});x.clip();const ox=U?(i+1)*w:i*w,oy=U?(j+1)*h:j*h;x.setTransform(m[0],m[1],m[2],m[3],A[0]-m[0]*ox-m[2]*oy,A[1]-m[1]*ox-m[3]*oy);x.drawImage(s,0,0,sw,sh);x.restore();}}
     return F;}
-  window.rabyPlanar={homo,ap,inv,mul,track,follow,at,aspect,convex,inside,draw};
+  window.rabyPlanar={homo,ap,inv,mul,track,follow,at,aspect,flat,occlude,convex,inside,draw};
 })();
