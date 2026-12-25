@@ -118,3 +118,9 @@ button:disabled{opacity:.6;cursor:wait}
 .gbar{flex:1;height:18px;border-radius:4px;border:1px solid var(--line)}
 /* v64：物件很多時，面板只排看得到的列 */
 #layers .layer,#layers .lhead{content-visibility:auto;contain-intrinsic-size:auto 28px}
+
+/* v507 形狀效果 */
+.leIt{border-radius:var(--r2,8px);background:var(--field);padding:4px 8px 6px;margin:4px 0}.leIt.off{opacity:.6}
+.leH{display:flex;align-items:center;gap:6px;font-size:12px}.leH b{flex:1;font-weight:600}.leH span{font-size:11px;color:var(--mut)}
+.leH button{min-width:24px;height:24px;padding:0;border:0;background:none;color:var(--mut)}.leH button:hover{color:var(--tx)}
+.leIt .row{margin:3px 0}.leIt .row label{width:64px;flex:none}.leIt input[type=range]{flex:1;min-width:0}
