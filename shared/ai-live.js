@@ -77,7 +77,7 @@ async function run(t,text,o){o=o||{};if(J)throw new Error('AI 正在做，先按
     for(;;){if(j.stop)break;if(j.q.length){await step(j.q.shift());continue;}if(end)break;await new Promise(r=>{wake=r;j.go=r;});}
     if(j.stop)return got;await p;if(err)throw err;return got;}
   /* 從頭設計（v463）：先問文案和挑版面，位置由程式算好再一步一步放上去。AI 沒照格式回答就回到原本的做法 */
-  async function plan(){j.say='AI 正在想文案和版面';live();let tx='';const r=await aiStream(t.brief.sys(),t.brief.ask(text),null,x=>{tx=x;},j.ac.signal);if(j.stop)return 0;const p=t.brief.plan((r&&r.text)||tx,text);if(!p)return 0;
+  async function plan(){j.say='AI 正在想文案和版面';live();let tx='';const r=await aiStream(t.brief.sys(),t.brief.ask(text),null,x=>{tx=x;},j.ac.signal);if(j.stop)return 0;const p=await t.brief.plan((r&&r.text)||tx,text);if(j.stop)return 0;if(!p)return 0;
     j.ok.add('art');for(const s of p.steps){if(j.stop)break;await step(s);}j.plan=true;j.extra=p.extra;return p.steps.length;}
   async function see(user,cv){let img=null;if(cv&&canSee())try{img=cv.toDataURL('image/jpeg',.8);}catch(e){}
     try{return await ask(user,img);}catch(e){/* 這個 AI 看不懂圖：記下來，改用文字描述，不用使用者處理 */

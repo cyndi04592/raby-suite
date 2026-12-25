@@ -1306,3 +1306,11 @@
   - `uxs()`／`exs()`：Excel 的 _x000D_ 寫法；`isoN()`：日期格直接寫 ISO 日期。序號 0＝1900/1/0、60＝1900/2/29、星期照序號算。
   - 轉 PDF：只走有資料的列（`nextR`），最後一列有一格也不會當掉；`hidden="true"` 也算隱藏。
   - 還差：ACCRINT 少數日期基準、BINOM 不合理引數的錯誤種類、CONVERT 少見單位、XLOOKUP 空白格找空白格。
+- v561 AI 從頭設計的版面重做（RA 要用範本那套 2026 質感；舊的平面插圖版像幾年前的免費範本）：
+  - `shared/ai-layout.js` 整個換掉：AI 只出文案和挑 `look`（17 種，`LOOK` 表：fam 字的排法 mono／dark／wa／candy、配色、`z`＝那張畫面上方空到第幾成，方形／直式／橫式各一個）。舊的 `PAL`／`LAY`／`ART` 插圖拿掉了；AI 回舊格式（layout、palette、art）也收，風格改用要求裡的關鍵字挑。
+  - 畫面＝滿版的示範畫面（`shared/scenes/名稱_s|p|w.jpg`，跟範本同一批，點兩下換自己的照片），字只排在 `z` 以上的留白。新增五張主題畫面：cafe 咖啡杯、gift 禮物盒、moon 月亮月餅、festive 紅金、sky 淡藍舞台（產生器 handoff/style2026/rm.html 最後五個 `SC`）。dark3、wa2 的橫式圖重算過（主角縮小往下，上面才放得下字）。加新風格：算三張圖、量上方留白填 `z`、底色用圖左上角的顏色。
+  - `compose()` 先試滿版；字要縮到 68% 以下（接近方形又字多、超寬橫幅）就改成「畫面放在框裡、字在外面」（`make(...,framed)`）：橫的左字右圖，直的上字下圖（框會照字的多少縮，圖靠下對齊：`specBuild` 的 photo 多了 `anchor:'b'`）。使用者說要放自己的照片時走同一個版面，只是框是空的。
+  - 英文大標 `en`（Didot 斜體／大寫寬字距／Arial Black）只給商品、氣氛類；標題有數字、折、送時優惠才是主角，英文退成小標。橫幅的資訊放左下角、按鈕放右下角。和風是明體直排＋小紅印（`seal` 一個字）。
+  - `AI_TOOL.brief.plan` 變成 async（要先 `specScenes` 把圖載好），`ai-live.js` 的 `plan()` 有 await。圖檔網址的版本號在 `scnLoad()`，換圖要改。
+  - 測試 /mnt/project-files/handoff/tests-v561：sweep.mjs（17 風格 × 9 尺寸 × 各種文案 20 萬組，字不疊、不超出、最小字 1u 以上）、new.mjs／all.mjs（用模擬回答跑真的流程出圖，逐張看）、ui.mjs（滑鼠：打字、按鈕、改字、復原、存 PSD、AI 沒照格式回答、手機、九個頁面）。
+  - 還沒有：真的 Claude／ChatGPT／Gemini 金鑰沒試過（文案和挑風格的品質看模型）；向量工具的 AI 設計還是舊做法；主角畫面只有 17 張，沒對應的主題（餐點、服飾、3C…）會用最接近的；英文襯線字用電腦裡的（Windows 沒有 Didot 會用 Bodoni 或 Georgia）。

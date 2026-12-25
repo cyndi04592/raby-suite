@@ -1120,7 +1120,7 @@ const SPEC_FONT={serif:1,kai:2,georgia:6,impact:5,black:4,didot:8};
    範本的 photo 加 scene:'名稱'：照片框裡預設放這張，使用者選框再匯入照片就換掉。圖要先 specScenes() 載好，specBuild 才放得進去（沒載到就只有框）。 */
 const SCN={},SCNP={};
 function scnKey(n,W,H,thumb){const a=W/H,v=a<.68?'p':a>1.35?'w':'s';return n+'_'+(thumb&&v==='s'?'t':v);}
-function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=557';}));}
+function scnLoad(key){return SCNP[key]||(SCNP[key]=new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=mk(im.naturalWidth,im.naturalHeight);c.getContext('2d').drawImage(im,0,0);SCN[key]=c;res(c);};im.onerror=()=>{delete SCNP[key];rej(new Error('示範畫面載入失敗'));};im.src='shared/scenes/'+key+'.jpg?v=561';}));}
 function specScenes(sp,W,H,thumb){return Promise.all((sp&&Array.isArray(sp.layers)?sp.layers:[]).filter(o=>o&&o.scene&&/^[a-z0-9]+$/.test(o.scene)).map(o=>scnLoad(scnKey(o.scene,W,H,thumb)).catch(()=>null)));}
 function applyTpl(sp){return specScenes(sp,S.doc.w,S.doc.h).then(()=>applySpec(sp,true));}
 /* 把範本／AI 的描述變成圖層（不動目前文件），縮圖和套用共用 */
@@ -1134,7 +1134,7 @@ function specBuild(sp,W,H,thumb){const U=sp.u==='min'?Math.min(W,H):W,doc={w:W,h
     else if(o.type==='rect'||o.type==='ellipse'||o.type==='photo'){const hollow=!!o.hollow;l=newLayer('shape',{kind:o.type==='ellipse'||o.round?'ellipse':'rect',fill:hexOk(o.fill,o.type==='photo'?'#d5d6dc':'#ff4d8d'),fillOn:!hollow,stroke:hexOk(o.stroke,'#000000'),strokeW:Math.max(hollow?1:0,pct(o.strokeW||0,W)),radius:pct(o.radius||0,o.sq?U:W),x,y,w:Math.max(1,pct(o.w||20,o.sq?U:W)),h:Math.max(1,pct(o.h||20,o.sq?U:H))});if(o.type==='photo'){l.ph=true;l.name='照片位置（點這層再匯入照片）';}else if(o.name)l.name=o.name;}
     else continue;
     l.rot=(+o.rot||0)*Math.PI/180;l.opacity=clamp(o.opacity==null?1:+o.opacity,0,1);if(o.shadow){l.sh.on=true;if(o.shadow==='soft'){l.sh.alpha=.18;l.sh.blur=pct(4,W);l.sh.y=pct(1.2,W);}}out.push(l);
-    if(o.type==='photo'&&o.scene){let c=SCN[scnKey(o.scene,W,H)];if(!c&&thumb)c=SCN[scnKey(o.scene,W,H,true)];if(c){if(!thumb){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);c=k;}const sc=Math.max(l.w/c.width,l.h/c.height);out.push(newLayer('image',{bmp:c,w:c.width*sc,h:c.height*sc,x:l.x,y:l.y,rot:l.rot,name:'示範畫面（點兩下換成你的照片）',clip:true,demo:true}));}}}
+    if(o.type==='photo'&&o.scene){let c=SCN[scnKey(o.scene,W,H)];if(!c&&thumb)c=SCN[scnKey(o.scene,W,H,true)];if(c){if(!thumb){const k=mk(c.width,c.height);k.getContext('2d').drawImage(c,0,0);c=k;}const sc=Math.max(l.w/c.width,l.h/c.height);out.push(newLayer('image',{bmp:c,w:c.width*sc,h:c.height*sc,x:l.x,y:o.anchor==='b'?l.y+l.h/2-c.height*sc/2:l.y,rot:l.rot,name:'示範畫面（點兩下換成你的照片）',clip:true,demo:true}));}}}
   for(const l of out)if(!l.name)l.name=l.type==='text'?l.text.replace(/\s+/g,' ').trim().slice(0,20):l.type==='shape'?(l.fillOn?(l.kind==='ellipse'?'圓形':'色塊'):'外框線')+' '+l.id:'圖片 '+l.id;
   return{doc,layers:out};}
 function applySpec(sp,keep){const W=keep?S.doc.w:clamp(Math.round(+sp.w||1080),100,8000),H=keep?S.doc.h:clamp(Math.round(+sp.h||1080),100,8000);
@@ -1324,7 +1324,7 @@ const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個�
   extra:['bg：鋪滿背景。參數：color, color2（可省略，有的話由上到下漸層）','add：加一個元素。參數：type（rect、ellipse、text、photo＝留給使用者放照片的位置）, name（圖層名稱）, x, y, w（畫布寬的%）, h（畫布高的%）, fill, radius（寬的%）, opacity（0到1）, rot（度）, hollow（true＝只有外框）, stroke, strokeW（寬的%）, shadow（soft＝柔和陰影）；text 另有 text（\\n 換行）, size（字高佔畫布寬的%：標題 8 到 14、內文 3 到 5）, color, weight（400、700、900）, align, ax（l＝x 是左邊緣、r＝右邊緣）, font（'+Object.keys(SPEC_FONT).join('、')+'）, ls（字距，寬的%）, lh（行距倍數）'],
   exec(c,a){S.aiHold=true;S.noWelcome=true;let r;try{if(c==='bg'){const b=specBuild({bg:a.color,bg2:a.color2},S.doc.w,S.doc.h);S.doc.bg=b.doc.bg;S.doc.bgOn=true;S.layers=S.layers.filter(l=>!l.aiBg);if(b.layers[0]){b.layers[0].aiBg=1;addLayer(b.layers[0],0);}}
       else if(c==='add'){if(a.type==='text'&&(a.text==null||!String(a.text).trim()))throw new Error('text 沒有寫要放什麼字');const b=specBuild({layers:[a]},S.doc.w,S.doc.h).layers;if(!b.length)throw new Error('type 只能用 rect、ellipse、text、photo');b.forEach(l=>{/* 照片框、大色塊永遠放在字下面，不會把先寫好的字蓋住 */const i=l.ph||(l.type==='shape'&&l.fillOn&&l.w*l.h>.12*S.doc.w*S.doc.h)?S.layers.findIndex(x=>x.type==='text'):-1;addLayer(l,i<0?undefined:i);});}
-      else if(c==='art'){const A=rabyLayout.ART[a.art],W=S.doc.w,H=S.doc.h,w=pct(a.w,W),h=pct(a.h,H);psVecArt(a.d?[['p','m',a.d]]:A[1],{x:pct(a.x,W)-w/2,y:pct(a.y,H)-h/2,w,h},a.colors,a.name||'插圖');}
+      else if(c==='art'){const A=(rabyLayout.ART||{})[a.art]||[0,[]],W=S.doc.w,H=S.doc.h,w=pct(a.w,W),h=pct(a.h,H);psVecArt(a.d?[['p','m',a.d]]:A[1],{x:pct(a.x,W)-w/2,y:pct(a.y,H)-h/2,w,h},a.colors,a.name||'插圖');}
       else r=runCmd(c,a);}catch(e){S.aiHold=false;throw e;}
     if(r&&typeof r.then==='function')return r.finally(()=>{S.aiHold=false;});S.aiHold=false;return r;},
   ids:()=>S.layers.map(l=>l.id),summary:()=>docSummary(),
@@ -1344,8 +1344,9 @@ const AI_TOOL={get cmds(){return CMDS;},name:c=>({bg:'鋪背景',add:'加一個�
         l.fitW=Math.max(l.w,l.fitW||0);l.fitSize=l.size;l._fs=l.size;}
       else if(p.k==='dim')l.color=p.bg>.3?'#1d1a18':'#ffffff';}},
   /* v463：從頭設計時 AI 只出文案和挑選，版面由 shared/ai-layout.js 排 */
-  brief:{sys:()=>rabyLayout.sys,ask:q=>rabyLayout.ask(q),plan(t,q){const b=rabyLayout.parse(t);if(!b)return null;const d=rabyLayout.vary(rabyLayout.clean(b,q)),c=mk(1,1).getContext('2d');
-    return{extra:d.extra,steps:rabyLayout.compose(d,S.doc.w,S.doc.h,(x,f)=>{c.font=fontStr({italic:false,weight:f.weight>=800?'900':f.weight>=600?'700':'400',size:f.size,font:FONTS[SPEC_FONT[f.font]||0][1]});return c.measureText(x).width;})};}},
+  brief:{sys:()=>rabyLayout.sys,ask:q=>rabyLayout.ask(q),async plan(t,q){const b=rabyLayout.parse(t);if(!b)return null;const d=rabyLayout.vary(rabyLayout.clean(b,q)),c=mk(1,1).getContext('2d');
+    const steps=rabyLayout.compose(d,S.doc.w,S.doc.h,(x,f)=>{c.font=fontStr({italic:!!f.italic,weight:f.weight>=800?'900':f.weight>=600?'700':'400',size:f.size,font:FONTS[SPEC_FONT[f.font]||0][1]});return c.measureText(x).width;});
+    /* 主角畫面要先載好，放上去的時候才有圖 */await specScenes({layers:steps.map(s=>s.args)},S.doc.w,S.doc.h);return{extra:d.extra,steps};}},
   /* 從頭設計時附一個我們自己的範本當底，留白和大小比例會好很多。只給一個：給兩個的話比較弱的模型會混在一起 */
   fresh(q){const K={美妝:11,保養:11,雜誌:9,封面:9,公告:5,通知:5,會員:6,金:7,精品:7,最後:8,倒數:8,活動:10,課程:10,展:10,新品:1,上市:1,折:2,特賣:0,週年:0,引言:3,語錄:3},i=Object.keys(K).filter(k=>q.includes(k)).map(k=>K[k]),num=/[0-9０-９]/.test(q),k0=i.length?i[0]:[4,1,10][q.length%3],p=[!num&&[0,2,6,8].includes(k0)?7:k0],/* 沒給折扣就不要用折扣版面；範本裡的假日期、假數字先換掉，不然 AI 會照抄 */fake=x=>JSON.stringify({...x,layers:x.layers.map(l=>l.text&&/\d/.test(l.text)&&!(num&&+l.size>12)?{...l,text:'活動說明'}:l)});return'\n專業版面（拿它當底：元素的位置、大小、字距、字型直接沿用，文案和配色換成這次的，用不到的元素拿掉，需要的再加，它沒有照片位置就不要放照片；裡面的日期、數字、品牌名是假的，不可以留下來；寫法跟 add 一樣）：\n'+p.map(k=>fake(TPL_OLD[k][3])).join('\n')+'\n';},
   refresh(){dirty();buildLayers();buildProps();showWelcome();},commit(n){S.aiHold=false;S.noWelcome=true;S._lbl=n;commit();buildProps();},doc:()=>{const c=CMDS['document.list'];return c?(c.run({}).result.find(x=>x.current)||{}).id:0;}};
