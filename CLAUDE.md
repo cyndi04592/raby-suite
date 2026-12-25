@@ -1027,3 +1027,8 @@
   - 中心點 `l.ax`／`l.ay`＝離圖層正中間多遠（畫面寬 %，沒放大沒轉之前），可做關鍵影格。`l.x`、`l.y` 變成「中心點」的位置；最外層 `state()` 換算回正中間（s.x、s.y），要中心點位置用 `aeAnc.at(state(l,t))`。改了 s.rot／s.sc（像重複排列）要叫 `aeAnc.fix(s)`。新的 state 包裝要放在 v506 前面。3D 翻轉、彈出、抖動、父子、重複排列（排成一圈）都繞中心點。
   - 工具 Y、屬性面板「中心點」九宮格、指令 `layer.anchor`（改了圖層不會跑掉）。
   - 位置關鍵影格多 `i`、`o`（進、出把手，畫面 %），在曲線上照長度走；拖橘色把手（Alt 只動一邊）、Alt 拖／點方塊。`layer.motionPath` 的 curve:auto／straight、key.in／out。
+- v507 向量：形狀效果做完還能改、描外形變平滑（ai.js 的 v507 區塊 `aiLe`，在 v422 前面；測試 handoff/tests-v507）：
+  - `o.le=[{id,k,on,grp,…參數}]`（換新陣列；OKEYS 有「形狀效果」）：warp 彎曲、pucker、rough、zigzag、twist、round、offset、copies。物件本身不變，`aiLe.P(o)`＝效果做完的替身（type path），toSVG、gradDefs、clipDef、syncAp 都用它；畫面上原本的元素留著但不上色。新的「把物件畫出來或匯出」的程式要先過 `aiLe.P`。加新效果：`K` 加一筆＋`one()` 加算法。
+  - 效果選單的彎曲、扭曲改成這一套；`object.warp`、`object.distort` 指令還是直接改錨點。路徑轉的角度記在 `o.leR`，效果才會跟著轉。好幾個物件一起加＝當成一整塊（grp）。形狀運算、對齊看的還是原本的形狀（要用效果後的先「變成一般路徑」）。
+  - `traceSoft()`／`softSubs()`：照透明度描外形，比舊的 traceMask 準約 3 倍、錨點更少；文字轉外框、位移、線條轉形狀都用它。位移遇到矩形、正圓直接算。
+  - 限制：圖片、沿路徑的文字不能加；效果不能套在單一外觀層上。
