@@ -42,7 +42,7 @@ function newObj(type,o){const NAMES={rect:'矩形',ellipse:'橢圓',path:'路徑
 /* ---------- 歷史 ---------- */
 const docCopy=()=>({...S.doc,layers:(S.doc.layers||[]).map(l=>({...l})),boards:(S.doc.boards||[]).map(b=>({...b}))});
 /* 步驟記錄（v41）：自動猜步驟名稱；沒改到東西的 commit 不另外記一步 */
-const OKEYS=[[o=>o.text,'改字'],[o=>o.abr?JSON.stringify(o.abr):'','筆刷'],[o=>o.le?JSON.stringify(o.le):'','形狀效果'],[o=>o.visible,'顯示／隱藏'],[o=>o.locked,'鎖定'],[o=>o.name,'改名'],[o=>[o.fill,o.stroke],'改顏色'],[o=>[o.opacity,o.blend,o.sh,o.fx&&Object.keys(o.fx).length?o.fx:null],'改效果'],[o=>o.L,'換圖層'],[o=>o.g,'群組'],[o=>[o.clipBy,o.isMask],'遮色片'],[o=>o.ap||null,'改外觀'],[o=>o.bw||null,'改文字框'],
+const OKEYS=[[o=>o.text,'改字'],[o=>o.abr?JSON.stringify(o.abr):'','筆刷'],[o=>o.le?JSON.stringify(o.le):'','形狀效果'],[o=>o.visible,'顯示／隱藏'],[o=>o.locked,'鎖定'],[o=>o.name,'改名'],[o=>[o.fill,o.stroke],'改顏色'],[o=>[o.opacity,o.blend,o.sh,o.fx&&Object.keys(o.fx).length?o.fx:null],'改效果'],[o=>o.L,'換圖層'],[o=>o.g,'群組'],[o=>[o.clipBy,o.isMask],'遮色片'],[o=>o.ap||null,'改外觀'],[o=>o.bw||null,'改文字框'],[o=>o.ot?JSON.stringify(o.ot):'','字型特殊字形'],
   [o=>{const c={...o};['fill','stroke','fx','sh','name','text','visible','locked','L','g','ap','bw'].forEach(k=>delete c[k]);return JSON.stringify(c);},'移動／變形']];
 function histLabel(a,b){const d=JSON.stringify(a.doc)!==JSON.stringify(b.doc);const t=window.rabyHist?rabyHist.diff(a.objs,b.objs,o=>o.id,o=>o.name,OKEYS):'編輯';return t||(d?'改畫板／圖層':null);}
 function commit(){if(S.aiHold){render();return;}/* AI 做一整段只算一個復原步驟（v461） */normLayers();const snap={doc:docCopy(),sel:[...S.sel],objs:S.objs.map(clone)},prev=hist[hi];let lab=prev?histLabel(prev,snap):'開始';if(lab&&S._lbl)lab=S._lbl;S._lbl=null;
@@ -1372,10 +1372,12 @@ reg('view.rulers','顯示／隱藏尺標','show（true／false，不給＝切換
 
 /* v41：段落文字框（學專業軟體的「區域文字」）：文字工具「拖一個框」＝固定寬度、自動換行（中文一個字一個字換，英文整個字換，標點不放行首）；
    點一下還是一般的點文字。o.bw＝框寬（畫布單位），高度跟著字。拖左右控制點只改框寬不改字級；屬性面板可切換。 */
+/* 有開字型功能（花體、標點擠壓…）時，字寬要問瀏覽器排出來的結果（v512，aiOt） */
+var otW=(o,s)=>o.ot&&window.aiOt?aiOt.width(o,s):tMeasure.measureText(s).width;
 var tMeasure=document.createElement('canvas').getContext('2d');
 var NOHEAD='，。、；：！？）」』】》〉,.;:!?)]}%';
 function tLines(o){const raw=String(o.text||'').split('\n');if(!(o.bw>0))return raw;
-  tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>tMeasure.measureText(s).width+sp*s.length,out=[];
+  tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>otW(o,s)+sp*s.length,out=[];
   for(const para of raw){if(!para){out.push('');continue;}const toks=para.match(/[A-Za-z0-9\u00C0-\u024F'’\-]+\s*|\s+|./gu)||[];let line='';
     for(const t of toks){const tryL=line+t;if(!line||wd(tryL.replace(/\s+$/,''))<=o.bw){line=tryL;continue;}
       if(NOHEAD.includes(t[0])){line=tryL;continue;}
@@ -1882,7 +1884,7 @@ function warpUI(){let t=warpTargets();if(!t.length)return toast('先選形狀或
 /* v93：文字樣式（像 Illustrator 的字元樣式）：S.doc.tstyles=[{id,name,p:{font,size,weight,fill,ls,lh,italic,ul}}]（每次換新陣列，復原才不會壞），
    文字 o.ts＝連到哪個樣式。「更新樣式」會把所有連著這個樣式的文字一起改（品牌字體、標題規格統一用）。 */
 (function(){
-  const KEYS=['font','size','weight','ls','lh','italic','ul','anchor','pi','pl','pr','ps','jus'];/* v236：段落縮排、段後間距、左右對齊 *//* v97：加了 anchor（對齊），樣式同時管段落對齊 */
+  const KEYS=['font','size','weight','ls','lh','italic','ul','anchor','pi','pl','pr','ps','pb','ot','jus'];/* v236：段落縮排、段後間距、左右對齊 *//* v97：加了 anchor（對齊），樣式同時管段落對齊 */
   const grab=o=>{const p={};KEYS.forEach(k=>{if(o[k]!=null)p[k]=o[k];});p.fill=o.fill&&o.fill.c;return p;};
   const put=(o,p)=>{KEYS.forEach(k=>{if(p[k]!=null)o[k]=p[k];else delete o[k];});if(p.fill)o.fill={...(o.fill||{t:'solid',a:0}),t:'solid',c:p.fill};};
   const list=()=>S.doc.tstyles||[];const find=n=>list().find(s=>s.id===n||s.name===n);
@@ -2689,10 +2691,10 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
 /* v236 段落設定（像段落面板）：o.pi 首行縮排（負＝凸排，項目符號用）、o.pl 左縮排、o.pr 右縮排、o.ps 段後間距（都是畫布像素），o.jus 左右對齊（只對段落文字框、靠左時；每段最後一行照常靠左）。
    tLinesP() 照每行可用寬度換行（首行扣 pi），tSpanList() 給 render 和 toSVG 用：每行一個 tspan，x 照縮排、dy 加上段後間距，左右對齊用 textLength＋lengthAdjust="spacing"。
    tLines() 換成同一套，所以文字轉外框等用到行的地方一樣。文字樣式（v93）也記這些欄位。 */
-function tParaKey(o){return [o.pi||0,o.pl||0,o.pr||0,o.ps||0,o.jus?1:0,o.anchor||''].join(',');}
+function tParaKey(o){return [o.pi||0,o.pl||0,o.pr||0,o.ps||0,o.pb||0,o.jus?1:0,o.anchor||'',o.ot?JSON.stringify(o.ot):''].join(',');}
 function tLinesP(o){const raw=String(o.text||'').split('\n'),out=[];const pi=+o.pi||0,pl=+o.pl||0,pr=+o.pr||0;
   if(!(o.bw>0)){raw.forEach((s,i)=>out.push({s,first:true,last:true,para:i}));return out;}
-  tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>tMeasure.measureText(s).width+sp*s.length;
+  tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>otW(o,s)+sp*s.length;
   raw.forEach((para,pidx)=>{if(!para){out.push({s:'',first:true,last:true,para:pidx});return;}const toks=para.match(/[A-Za-z0-9\u00C0-\u024F'’\-]+\s*|\s+|./gu)||[];let line='',first=true;const W=()=>Math.max(o.size,o.bw-pl-pr-(first?pi:0));
     const push=()=>{out.push({s:line.replace(/\s+$/,''),first,last:false,para:pidx});first=false;line='';};
     for(const t of toks){const tryL=line+t;if(!line||wd(tryL.replace(/\s+$/,''))<=W()){line=tryL;continue;}
@@ -2704,26 +2706,26 @@ function tLinesP(o){const raw=String(o.text||'').split('\n'),out=[];const pi=+o.
 tLines=function(o){return tLinesP(o).map(q=>q.s);};
 function tSpanList(o){const L=tLinesP(o),lh=o.size*(o.lh||1.25),pi=+o.pi||0,pl=+o.pl||0,pr=+o.pr||0,ps=+o.ps||0,an=o.anchor||'start',R2=v=>Math.round(v*100)/100;
   const sp=(o.ls||0)/1000*o.size;if(o.jus&&o.bw>0)tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;
-  return L.map((q,i)=>{const ind=an==='start'?pl+(q.first?pi:0):an==='middle'?(pl-pr+(q.first?pi:0))/2:-pr;const a={x:R2(o.x+ind),dy:i?R2(lh+(q.first?ps:0)):0};
-    if(o.jus&&o.bw>0&&an==='start'&&!q.last&&q.s.length>1){const w=o.bw-pl-pr-(q.first?pi:0),nat=tMeasure.measureText(q.s).width+sp*q.s.length;if(nat>w*.6&&nat<w){a.textLength=R2(w-sp);a.lengthAdjust='spacing';}}
+  return L.map((q,i)=>{const ind=an==='start'?pl+(q.first?pi:0):an==='middle'?(pl-pr+(q.first?pi:0))/2:-pr;const a={x:R2(o.x+ind),dy:i?R2(lh+(q.first?ps+(+o.pb||0):0)):0};
+    if(o.jus&&o.bw>0&&an==='start'&&!q.last&&q.s.length>1){const w=o.bw-pl-pr-(q.first?pi:0),nat=otW(o,q.s)+sp*q.s.length;if(nat>w*.6&&nat<w){a.textLength=R2(w-sp);a.lengthAdjust='spacing';}}
     return{s:q.s,a};});}
 (function(){
   if(typeof reg!=='function')return;
   function setPara(objs,v){const l=objs.filter(o=>o.type==='text');if(!l.length)throw new Error('先選文字');const n=(x,lo,hi)=>Math.max(lo,Math.min(hi,+x||0));
-    l.forEach(o=>{if(v.first!=null)o.pi=n(v.first,-2000,2000);if(v.left!=null)o.pl=n(v.left,0,4000);if(v.right!=null)o.pr=n(v.right,0,4000);if(v.after!=null)o.ps=n(v.after,0,2000);if(v.justify!=null)o.jus=!!v.justify;const al=v.align||(v.justify?'start':null);if(al){const na={left:'start',center:'middle',right:'end',start:'start',middle:'middle',end:'end'}[al]||o.anchor;if(na!==(o.anchor||'start')&&o.bw>0){const F={start:0,middle:.5,end:1};const left=o.x-F[o.anchor||'start']*o.bw;o.x=left+F[na]*o.bw;}o.anchor=na;}
-      ['pi','pl','pr','ps'].forEach(k=>{if(!o[k])delete o[k];});if(!o.jus)delete o.jus;});return l.length;}
+    l.forEach(o=>{if(v.first!=null)o.pi=n(v.first,-2000,2000);if(v.left!=null)o.pl=n(v.left,0,4000);if(v.right!=null)o.pr=n(v.right,0,4000);if(v.after!=null)o.ps=n(v.after,0,2000);if(v.before!=null)o.pb=n(v.before,0,2000);if(v.justify!=null)o.jus=!!v.justify;const al=v.align||(v.justify?'start':null);if(al){const na={left:'start',center:'middle',right:'end',start:'start',middle:'middle',end:'end'}[al]||o.anchor;if(na!==(o.anchor||'start')&&o.bw>0){const F={start:0,middle:.5,end:1};const left=o.x-F[o.anchor||'start']*o.bw;o.x=left+F[na]*o.bw;}o.anchor=na;}
+      ['pi','pl','pr','ps','pb'].forEach(k=>{if(!o[k])delete o[k];});if(!o.jus)delete o.jus;});return l.length;}
   /* 屬性面板：文字段落「對齊」那列後面加「段落」設定 */
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const P=$('#props')||document.querySelector('#props');const l=selObjs().filter(o=>o.type==='text');if(!P||!l.length||P.querySelector('.paraBox'))return;const o=l[0];
     const box=document.createElement('div');box.className='paraBox';box.style.cssText='margin:6px 0;padding:6px 0;border-top:1px solid var(--line,#333)';
     const h=document.createElement('div');h.textContent='段落';h.style.cssText='font-weight:600;font-size:12px;margin-bottom:4px';box.append(h);
-    const F=[['首行縮排','pi','first','負數＝凸排（項目符號、編號用）'],['左縮排','pl','left',''],['右縮排','pr','right',''],['段後間距','ps','after','每段（按 Enter 分段）下面多空多少']];
+    const F=[['首行縮排','pi','first','負數＝凸排（項目符號、編號用）'],['左縮排','pl','left',''],['右縮排','pr','right',''],['段前間距','pb','before','每段上面多空多少（第一段不算）'],['段後間距','ps','after','每段（按 Enter 分段）下面多空多少']];
     const unit=o.size;F.forEach(([t,k,arg,tip])=>{const r=document.createElement('label');r.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:2px 0';r.title=tip;const s=document.createElement('span');s.textContent=t;s.style.width='64px';const inp=document.createElement('input');inp.type='number';inp.step=1;inp.value=Math.round(o[k]||0);inp.style.width='70px';inp.dataset.para=arg;
       const em=document.createElement('button');em.textContent='＝1 字';em.title='設成一個字的寬度（'+Math.round(unit)+'）';em.style.cssText='font-size:11px;padding:1px 6px';em.onclick=()=>{inp.value=Math.round(arg==='first'?unit*2:unit);inp.dispatchEvent(new Event('change'));};
       inp.onchange=()=>{setPara(selObjs(),{[arg]:+inp.value});S._lbl='段落設定';commit();};r.append(s,inp,em);box.append(r);});
     const j=document.createElement('label');j.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin-top:4px';const cb=document.createElement('input');cb.type='checkbox';cb.id='paraJus';cb.checked=!!o.jus;cb.disabled=!(o.bw>0);j.append(cb,document.createTextNode(o.bw>0?'左右對齊（每行撐滿，最後一行靠左）':'左右對齊（要先改成段落文字框）'));
     cb.onchange=()=>{setPara(selObjs(),{justify:cb.checked,align:cb.checked?'left':undefined});S._lbl='段落設定';commit();buildProps();};box.append(j);
     const rows=[...P.querySelectorAll('*')].filter(e=>e.textContent==='對齊'&&e.children.length===0);const anchorRow=rows.length?rows[0].closest('div'):null;if(anchorRow&&anchorRow.parentNode)anchorRow.after(box);else P.append(box);}catch(e){console.warn(e);}};
-  reg('text.paragraph','段落設定（縮排、段後間距、左右對齊）','first（首行縮排，負＝凸排）, left, right, after（段後間距，都是畫布像素）, justify（true／false，段落文字框才有用）, align（left/center/right）, objects',a=>{const objs=a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs();const n=setPara(objs,a);S._lbl='段落設定';return n;});
+  reg('text.paragraph','段落設定（縮排、段後間距、左右對齊）','first（首行縮排，負＝凸排）, left, right, before（段前間距）, after（段後間距，都是畫布像素）, justify（true／false，段落文字框才有用）, align（left/center/right）, objects',a=>{const objs=a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs();const n=setPara(objs,a);S._lbl='段落設定';return n;});
   window.aiPara={setPara,tSpanList,tLinesP};
 })();
 /* v242 圖表工具（像向量軟體的長條圖、圓形圖工具）：打資料（像試算表，第一列是數列名稱）就做出一組可以改顏色、字型的向量圖表：
@@ -3041,7 +3043,7 @@ var aiInShape=(function(){
   /* 排版：回傳 [{s,first,last,para,x0,w,y（基準線）}] */
   function layout(o){let G=polyOf(o);if(!G)return null;let p=G.p,B=bbox(p);const ins=G.rect?0:Math.max(0,+o.isi||0),lh=LH(o),asc=o.size*.92,des=o.size*.28;
     const chain=G.rect?[]:chainOf(o).map(sh=>{let q=null;try{q=flat(sh);}catch(e){}return q&&q.length>2?{sh,p:q,W:G.W}:null;}).filter(Boolean);let ci=0;o._thr=[];
-    tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>tMeasure.measureText(s).width+sp*s.length;
+    tMeasure.font=`${o.italic?'italic ':''}${o.weight||400} ${o.size}px ${o.font||'sans-serif'}`;const sp=(o.ls||0)/1000*o.size,wd=s=>otW(o,s)+sp*s.length;
     let base=B.y0+ins+asc;const slots=()=>{for(;;){const r=slot1();if(r||!chain[ci])return r;G=chain[ci++];p=G.p;B=bbox(p);base=B.y0+ins+asc;o._thr.push(out.length);}};const slot1=()=>{while(base+des<=B.y1-ins+.01){const b=band(p,base-asc,base+des,G.W);if(G.rect&&base>B.y0+asc+(G.W.reduce((m,w)=>Math.max(m,w.y1+w.off),0)-B.y0)+o.size*4)return null;if(b&&b[1]-b[0]-ins*2>=o.size*1.05){const r={x0:b[0]+ins,w:b[1]-b[0]-ins*2,y:base};base+=lh;return r;}base+=Math.max(2,lh*.25);}return null;};
     const out=[],raw=String(o.text||'').split('\n');let shown=0,total=0;raw.forEach(s=>total+=s.length);let done=false;
     for(let pi=0;pi<raw.length&&!done;pi++){const para=raw[pi];let slot=slots();if(!slot){done=true;break;}
@@ -3056,7 +3058,7 @@ var aiInShape=(function(){
   const _lp=tLinesP;tLinesP=function(o){if(o&&(o.ish!=null||o.bw>0)&&!o.vt){const L=layout(o);if(L)return L;}return _lp.apply(this,arguments);};
   const _sl=tSpanList;tSpanList=function(o){if(!o||(o.ish==null&&!(o.bw>0))||o.vt)return _sl.apply(this,arguments);const L=layout(o);if(!L)return _sl.apply(this,arguments);const R2=v=>Math.round(v*100)/100,an=o.anchor||'start',sp=(o.ls||0)/1000*o.size;
     if(!L.length)return[{s:'',a:{x:0,y:-99999}}];let py=null;return L.map(q=>{const x=an==='middle'?q.x0+q.w/2:an==='end'?q.x0+q.w:q.x0;const a={x:R2(x)};if(py==null)a.y=R2(q.y);else a.dy=R2(q.y-py);py=q.y;
-      if(o.jus&&an==='start'&&!q.last&&q.s.length>1){const nat=tMeasure.measureText(q.s).width+sp*q.s.length;if(nat>q.w*.6&&nat<q.w){a.textLength=R2(q.w-sp);a.lengthAdjust='spacing';}}return{s:q.s,a};});};
+      if(o.jus&&an==='start'&&!q.last&&q.s.length>1){const nat=otW(o,q.s)+sp*q.s.length;if(nat>q.w*.6&&nat<q.w){a.textLength=R2(q.w-sp);a.lengthAdjust='spacing';}}return{s:q.s,a};});};
   const _pk=tParaKey;tParaKey=function(o){const k=_pk.apply(this,arguments);if(o.ish==null&&!(o.bw>0))return k;const G=polyOf(o);if(!G)return k+(o.ish!=null?'|nosh':'');const B=bbox(G.p);return k+'|ish'+[B.x0,B.y0,B.x1,B.y1,G.p.length,o.isi||0,o.font,o.weight,o.italic,o.ls,o.size,o.lh,o.bw].map(v=>typeof v==='number'?Math.round(v*10):v).join(',')+'|w'+(G.W||[]).map(w=>[w.x0,w.y0,w.x1,w.y1,w.p.length,w.off].map(v=>Math.round(v)).join(',')).join(';')+'|c'+chainOf(o).map(sh=>{try{const b=bbox(flat(sh));return[sh.id,b.x0,b.y0,b.x1,b.y1].map(Math.round).join(',');}catch(e){return'';}}).join(';');};
   /* 形狀被移動、改大小時：文字也要重畫（render 只更新被改的物件） */
   const _r=render;render=function(only){if(Array.isArray(only)&&only.length){const ids=new Set(only.map(o=>o&&o.id!=null?o.id:o));const wr=only.some(o=>o&&typeof o==='object'&&(o.wrap||o._wrapWas));const add=S.objs.filter(t=>t.type==='text'&&!ids.has(t.id)&&((t.ish!=null&&(ids.has(t.ish)||(t.ithr||[]).some(i=>ids.has(i))))||(wr&&(t.ish!=null||t.bw>0))));if(add.length)only=only.concat(add);}return _r.call(this,only);};
@@ -4582,6 +4584,38 @@ aiLe=(function(){
   return{on,P,K,WK,all,ui,add,can,grp:o=>o.le.some(e=>e.grp)||(o.stroke&&/^(in|out)$/.test(o.stroke.al||''))||o.type==='text'};
 })();
 
+/* ===== v512 字型特殊字形（OpenType）=====
+   o.ot={標籤:值}（換新物件；沒寫的照瀏覽器預設：連字 liga、前後文 calt 開著）。畫面、SVG 用 style 的 font-feature-settings，
+   轉外框和匯出 PDF 由 shared/fonts.js 的 gsub() 照同一套規則換字形。換行量字寬走 otW()→width()（放一個看不見的 <text> 問瀏覽器）。 */
+window.aiOt=(function(){
+  const F=[['liga','連字','fi、fl 這種黏在一起的字',1],['calt','看前後文換字','手寫字型會自動換接法',1],['dlig','裝飾連字','ct、st 這類比較花的連字'],['swsh','花體字','大寫字母拉出長尾巴'],['salt','替代字形','同一個字的另一種寫法'],['titl','標題用大寫','放大用、比較細緻的大寫'],['smcp','小型大寫','小寫字母變成矮一點的大寫'],['c2sc','大寫也變小型大寫',''],['onum','舊式數字','數字高高低低，放在內文比較好看'],['lnum','齊高數字',''],['tnum','等寬數字','表格、價格對得齊'],['pnum','不等寬數字',''],['frac','分數','1/2 變成真的分數'],['ordn','序數','1st、2nd 的字母變小上標'],['sups','上標',''],['subs','下標',''],['zero','0 加斜線','跟英文字母 O 分得開'],['case','標點對齊大寫','全部大寫時，括號、破折號往上移'],['palt','中文標點擠壓','標點和假名不佔滿一格，標題比較緊'],['ruby','注音用小字','']];
+  const NM=Object.fromEntries(F.map(f=>[f[0],f[1]])),DEF={liga:1,calt:1};
+  const css=o=>Object.entries(o.ot||{}).map(([k,v])=>`'${k}' ${v}`).join(',');
+  const _sp=spec;spec=function(o){const r=_sp.apply(this,arguments);if(o&&o.type==='text'&&o.ot&&r&&r.a){const c=css(o);if(c)r.a.style=(r.a.style?r.a.style+';':'')+'font-feature-settings:'+c;}return r;};
+  let sv=null,tx=null;const W=new Map();
+  function width(o,s){if(!s)return 0;const k=[o.font,o.weight||400,!!o.italic,css(o),s].join('|');let w=W.get(k);if(w==null){if(!sv){sv=document.createElementNS('http://www.w3.org/2000/svg','svg');sv.setAttribute('style','position:absolute;left:-9999px;top:0;width:10px;height:10px;visibility:hidden');tx=document.createElementNS('http://www.w3.org/2000/svg','text');tx.setAttribute('font-size','100');tx.setAttributeNS('http://www.w3.org/XML/1998/namespace','xml:space','preserve');sv.append(tx);document.body.append(sv);}
+      tx.setAttribute('style','font-feature-settings:'+css(o));tx.setAttribute('font-family',o.font||'sans-serif');tx.setAttribute('font-weight',o.weight||400);tx.setAttribute('font-style',o.italic?'italic':'normal');tx.textContent=s;w=tx.getComputedTextLength()/100;if(W.size>8000)W.clear();W.set(k,w);}return w*o.size;}
+  /* 換一個功能：v＝0 關、1 開（替代字形、花體可以 2、3…換下一種）、null＝回到字型預設 */
+  function set(l,p){l=l.filter(o=>o.type==='text');if(!l.length)throw new Error('先選文字');for(const o of l){const n={...(o.ot||{})};for(const[k,v]of Object.entries(p)){if(!/^[a-z0-9]{4}$/i.test(k))throw new Error('字型功能的代號是 4 個字母，例如 '+F.slice(0,6).map(f=>f[0]).join('、'));const x=v==null?null:v===true?1:v===false?0:Math.max(0,Math.min(99,Math.round(+v)||0));if(x==null||x===(DEF[k]||0))delete n[k];else n[k]=x;}if(p.onum)delete n.lnum;if(p.lnum)delete n.onum;if(p.tnum)delete n.pnum;if(p.pnum)delete n.tnum;if(Object.keys(n).length)o.ot=n;else delete o.ot;}return l.length;}
+  const val=(o,k)=>(o.ot&&o.ot[k]!=null)?o.ot[k]:DEF[k]||0;
+  async function tags(o){if(!window.rabyFonts||!rabyFonts.can())return null;await fontsFor([o],false);return rabyFonts.on?rabyFonts.tags(o.font,+o.weight||400,!!o.italic):null;}
+  let tk=0;
+  function box(P,o){const b=document.createElement('div');b.className='otBox';b.innerHTML='<div class="otH">特殊字形</div><div class="otG"></div><div class="otN"></div>';const g=b.querySelector('.otG'),nt=b.querySelector('.otN');
+    const draw=T=>{g.textContent='';const ss=T?T.filter(t=>/^ss\d\d$/.test(t)).sort():[],has=k=>!T||T.includes(k);let L=F.filter(f=>has(f[0]));if(!T)L=L.filter(f=>!/^(titl|ruby|c2sc|pnum|lnum|subs)$/.test(f[0]));
+      const add=(k,n,tip)=>{const c=document.createElement('button');c.type='button';c.dataset.ot=k;const v=val(o,k);c.className=v?'on':'';c.textContent=n+(v>1?' '+v:'');c.title=(tip?tip+'。':'')+(/^(salt|swsh)$/.test(k)?'再點一次換下一種，Alt 點＝關掉':'');c.onclick=e=>{const many=/^(salt|swsh)$/.test(k),cur=val(o,k);set(selObjs(),{[k]:e.altKey?0:many?(cur>=6?0:cur+1):cur?0:1});S._lbl='特殊字形：'+n;commit();buildProps();};g.append(c);};
+      L.forEach(f=>add(...f));ss.forEach(t=>add(t,'樣式 '+(+t.slice(2)),'這套字型自己設計的另一種樣子'));
+      nt.textContent=T?(L.length+ss.length?'':'這套字型沒有特殊字形'):'亮起來但沒變化，代表這套字型沒有這種字形';
+      if(!T&&window.rabyFonts&&rabyFonts.can()){const a=document.createElement('button');a.type='button';a.className='otA';a.textContent='只顯示這套字型有的';a.title='瀏覽器會問能不能看電腦裡的字型，按「允許」';a.onclick=async()=>{await fontsFor([o],true);buildProps();};nt.append(a);}};
+    draw(null);const n=++tk;tags(o).then(T=>{if(n===tk&&T)draw(T);}).catch(()=>{});return b;}
+  const st=document.createElement('style');st.textContent='.otBox{margin:6px 0;padding:6px 0;border-top:1px solid var(--line)}.otH{font-weight:600;font-size:12px;margin-bottom:6px}.otG{display:flex;flex-wrap:wrap;gap:5px}.otG button,.otA{width:auto!important;font-size:12px;padding:4px 9px;border-radius:8px;background:var(--panel3);border:1px solid var(--line);color:var(--tx)}.otG button.on{background:var(--acc);border-color:var(--acc);color:var(--onacc)}.otN{font-size:11.5px;color:var(--mut);margin-top:6px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}';document.head.append(st);
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);try{const P=$('#props'),l=selObjs();if(!P||l.length!==1||l[0].type!=='text'||l[0].vt||P.querySelector('.otBox'))return;const a=P.querySelector('.paraBox');const b=box(P,l[0]);if(a)a.after(b);else P.append(b);}catch(e){console.warn(e);}};
+  function panel(){const l=selObjs().filter(o=>o.type==='text');if(!l.length)return toast('先選文字');const P=$('#props');buildProps();P.classList.add('advT');setTimeout(()=>{const b=P.querySelector('.otBox');if(b){b.scrollIntoView({block:'center'});b.animate([{background:'var(--acc)'},{background:'transparent'}],{duration:700});}},0);}
+  const M=MENUS.find(m=>m[0]==='文字');if(M)M[1].push(['特殊字形（花體、連字）…','',panel]);
+  reg('text.features','字型特殊字形（OpenType）：連字、花體、小型大寫、分數、中文標點擠壓…','objects, set {標籤:0／1／2…，null＝回預設}（'+F.map(f=>f[0]+' '+f[1]).join('、')+'、ss01～ss20 樣式組）, reset, list（true＝看這套字型有哪些，要先允許讀字型）',async a=>{const l=a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs(),t=l.filter(o=>o.type==='text');if(!t.length)throw new Error('先選文字');
+    if(a.list)return{nocommit:true,result:{now:t[0].ot||{},has:await tags(t[0])}};if(a.reset)t.forEach(o=>delete o.ot);if(a.set)set(t,a.set);if(!a.set&&!a.reset)throw new Error('要給 set，例如 {"swsh":1}');S._lbl='特殊字形';return t.map(o=>o.ot||{});});
+  return{width,set,css,NM,panel};
+})();
+
 /* v422 精簡介面（跟 PS v419–v421 同一套，共用做法在 shared/compact.js；對照 RA 桌面上的 Illustrator）：
    - 上方選單 aiMenus()：檔案、編輯、物件、文字、選取、效果、檢視、視窗、AI。功能只有一份：mi('開頭文字') 去舊的 MENUS 清單拿原本那一項（各版本照舊把新功能 push 進 MENUS 就好），id() 按原本有 id 的按鈕，press() 送快捷鍵。
      MENUS 裡有、但選單沒安排位置的項目會自動出現在「物件 → 其他」，不會不見。
@@ -4619,7 +4653,7 @@ function aiMenus(C,before,A){
       {n:'符號',sub:[mi('符號庫','符號庫…'),mi('符號噴灑器','符號噴灑器'),mi('更新所有同樣的符號','更新同樣的符號',N1()),mi('中斷符號連結','中斷連結',N1())]},{n:'圖表',sub:[mi('圖表','新增圖表…'),mi('編輯圖表資料','編輯資料…',N1())]},{n:'尺寸標註',sub:[mi('尺寸標註工具','標註工具'),mi('幫選取的物件標寬高','標出寬和高',N1())]},'-',
       {n:'畫板',sub:[mi('新增畫板'),mi('畫板：複製目前畫板','複製目前畫板'),mi('畫板：選取的矩形變成畫板','選取的矩形變成畫板',N1()),'-',mi('畫板：符合圖稿邊界','符合圖稿'),mi('畫板：符合選取的物件','符合選取的物件',N1()),mi('畫板：重新排列所有畫板','重新排列…')]}];
       defs.其他.forEach(f=>f());const left=all().map(x=>x[1]).filter(it=>!used.has(it)&&!A.skip.test(it[0]));if(left.length)L.push({n:'其他',sub:left.map(it=>({n:it[0],k:it[1],f:runM(it[2])}))});return L;},
-    文字:()=>[act('文字工具',()=>setTool('text'),{},'T'),mi('尋找字體','尋找字體…'),mi('字符','字符…'),'-',mi('文字轉成外框','建立外框',NT()),{n:'路徑文字',sub:[mi('文字沿路徑','沿著路徑排',N2()),mi('脫離路徑','脫離路徑',NT())]},{n:'區域文字',sub:[mi('文字放進形狀','放進形狀',N1()),mi('文字離開形狀','離開形狀',NT()),'-',mi('文字串接','接到下一個形狀',NT()),mi('拿掉文字串接','拿掉串接',NT())]},mi('直排','直排／橫排',NT()),'-',mi('尋找與取代','尋找與取代…'),mi('標點整理','標點整理…',NT()),'-',mi('斜體','斜體',NT()),mi('底線','底線',NT()),{n:'字距、行距',sub:[mi('字距加大','字距加大',NT()),mi('字距縮小','字距縮小',NT()),mi('行距加大','行距加大',NT()),mi('行距縮小','行距縮小',NT())]}],
+    文字:()=>[act('文字工具',()=>setTool('text'),{},'T'),mi('尋找字體','尋找字體…'),mi('字符','字符…'),'-',mi('文字轉成外框','建立外框',NT()),{n:'路徑文字',sub:[mi('文字沿路徑','沿著路徑排',N2()),mi('脫離路徑','脫離路徑',NT())]},{n:'區域文字',sub:[mi('文字放進形狀','放進形狀',N1()),mi('文字離開形狀','離開形狀',NT()),'-',mi('文字串接','接到下一個形狀',NT()),mi('拿掉文字串接','拿掉串接',NT())]},mi('直排','直排／橫排',NT()),'-',mi('尋找與取代','尋找與取代…'),mi('標點整理','標點整理…',NT()),mi('特殊字形','特殊字形（花體、連字）…',NT()),'-',mi('斜體','斜體',NT()),mi('底線','底線',NT()),{n:'字距、行距',sub:[mi('字距加大','字距加大',NT()),mi('字距縮小','字距縮小',NT()),mi('行距加大','行距加大',NT()),mi('行距縮小','行距縮小',NT())]}],
     選取:()=>[mi('全選'),mi('取消選取','取消選取',N1()),mi('反向選取','反轉選取'),'-',{n:'相同',sub:[mi('相同填色和外框','填色和外框',N1()),mi('相同填色','填色',N1()),mi('相同外框','外框',N1()),mi('同類物件','同類物件',N1())]},mi('全域編輯','全域編輯（一樣的一起改）…',N1())],
     效果:()=>[mi('陰影','陰影',Object.assign({ck:selObjs().some(o=>o.sh&&o.sh.on)},N1())),mi('外光暈','外光暈',Object.assign({ck:selObjs().some(o=>o.fx&&o.fx.gl)},N1())),mi('模糊','模糊',Object.assign({ck:selObjs().some(o=>o.fx&&o.fx.blur)},N1())),mi('清除所有效果','清除所有效果',N1()),'-',{n:'立體',sub:[mi('立體','擠出…',N1()),mi('拿掉立體','拿掉立體',N1()),mi('展開立體','展開立體',N1())]},{n:'彎曲',...NL(),sub:aiLe.WK.map(([k,n])=>({n,f:()=>aiLe.ui(k)}))},...[['pucker','縮攏／膨脹'],['rough','粗糙'],['zigzag','鋸齒'],['twist','扭轉'],['round','轉角變圓'],['offset','位移'],['copies','重複變形']].map(([k,n])=>({n,...NL(),f:()=>aiLe.ui(k)})),{n:'把上面的效果變成路徑',...(selObjs().some(o=>o.le)?{}:{on:false,why:'選取的物件沒有形狀效果'}),f:()=>{raby.run('effect.expand');}},'-',mi('沿路徑的筆刷','沿路徑的筆刷…',NP())],
     檢視:()=>[mi('外框檢視','外框檢視',{ck:$('#content').classList.contains('outline')}),'-',key('放大','=','c','Ctrl++'),key('縮小','-','c','Ctrl+-'),mi('符合視窗'),mi('實際大小','100%'),'-',mi('尺標','尺標'),mi('顯示／隱藏參考線','顯示／隱藏參考線'),mi('清除所有參考線','清除參考線'),'-',mi('格線','顯示格線',{ck:$('#oGrid').checked},"Ctrl+'"),mi('貼齊格線','靠齊格線',{ck:$('#oSnap').checked},"Ctrl+Shift+'"),{n:'格線大小…',f:async()=>{const v=await rabyAsk('一格幾像素？（2 到 500）',$('#oGs').value);if(v==null)return;const x=parseFloat(v);if(!(x>=2&&x<=500))return toast('請打 2 到 500');const i=$('#oGs');i.value=x;i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));if(!$('#oGrid').checked)$('#oGrid').click();}},'-',{n:'顯示文字說明',ck:C.text.get(),f:()=>{C.text.set(!C.text.get());if(window.rabyTopFit)rabyTopFit();}},'-',id('快捷鍵','bHelp')],
@@ -4712,7 +4746,7 @@ function aiMenus(C,before,A){
     const same=rows().find(r=>lab(r)==='選取'&&/相同填色/.test(r.textContent));if(same)same.classList.add('cmpX');
     {const ts=[...P.querySelectorAll('h4')].find(k=>k.textContent==='文字樣式');if(ts)ts.textContent='字元和段落樣式';}
     /* 文字：常用的放外面，其他進階 */
-    const t=hd('文字');if(t&&l.length===1&&l[0].type==='text'){const a=until(t);let last=a[a.length-1];a.forEach(k=>{if(k===t)return;const s=(k.classList.contains('row')?k.textContent:'').trim();if(/^(載入這台|段落文字框|框寬|排列|路徑起點|脫離路徑)/.test(s)||/paraBox|ishBox/.test(k.className)||(k.classList.contains('vtRow')))k.classList.add('cmpA','aT');if(/^轉成外框/.test(s))k.classList.add('cmpX');});
+    const t=hd('文字');if(t&&l.length===1&&l[0].type==='text'){const a=until(t);let last=a[a.length-1];a.forEach(k=>{if(k===t)return;const s=(k.classList.contains('row')?k.textContent:'').trim();if(/^(載入這台|段落文字框|框寬|排列|路徑起點|脫離路徑)/.test(s)||/paraBox|ishBox|otBox/.test(k.className)||(k.classList.contains('vtRow')))k.classList.add('cmpA','aT');if(/^轉成外框/.test(s))k.classList.add('cmpX');});
       const al=a.find(k=>lab(k)==='對齊');if(al){const s=al.querySelector('select'),w=E('div','icons');[['start','taL','文字靠左'],['middle','taC','文字置中'],['end','taR','文字靠右']].forEach(([v,i,n])=>{const b=E('button','',n);C.icon(b,i);if(l[0].anchor===v)b.classList.add('on');b.onclick=()=>{s.value=v;s.dispatchEvent(new Event('change'));};w.append(b);});s.style.display='none';al.append(w);const it=a.find(k=>/^斜體/.test(k.textContent.trim()));if(it){[...it.children].slice(1).forEach((x,i)=>{x.title=i?'底線':'斜體';x.lastChild.textContent=i?'U':'I';x.style.cssText+=i?';text-decoration:underline':';font-style:italic';al.append(x);});it.remove();if(last===it)last=al;}}
       a.forEach(k=>{if(/^(字距|行距)$/.test(lab(k))){const r=k.querySelector('input[type=range]');if(r)C.num(r,k.querySelector('.val'));}});const ls=a.find(k=>lab(k)==='字距'),lh=a.find(k=>lab(k)==='行距');if(ls&&lh){ls.append(E('span','',' 行距'),lh.children[1]);lh.remove();if(al&&al.isConnected){if(last===lh||last===ls)last=a.filter(k=>k.isConnected&&k!==ls).pop();al.after(ls);if(last===al)last=ls;}else if(last===lh)last=ls;}
       adv(P,last.isConnected?last:a.filter(k=>k.isConnected).pop(),'advT','進階（段落、直排、放進形狀、字型）','收起進階');}

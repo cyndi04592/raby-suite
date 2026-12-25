@@ -20,6 +20,7 @@
   --font:"SF Pro Text","PingFang TC","Microsoft JhengHei UI","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;
 }
 html,body{font-family:var(--font);-webkit-font-smoothing:antialiased;letter-spacing:.01em}
+/* 介面的字距不可以傳進畫布：以前向量工具畫面上的字比匯出的寬一點，連字也被關掉（v512） */svg{letter-spacing:normal}
 body{background:var(--bg)}
 ::selection{background:color-mix(in srgb,var(--acc) 45%,transparent)}
 

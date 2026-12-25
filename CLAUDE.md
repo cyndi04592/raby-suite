@@ -1051,3 +1051,9 @@
   - 單行改字也會保留這行裡不同的字型和顏色（`ost`＝原本的樣式，`paraSty()` 照沒變的部分接回去），以前改一個字整行會變成同一種。
   - 指令 `text.paragraphs`、`text.editParagraph`（text 或 find＋replace、color）。
   - 限制：變多的行往下長，不會把下面的東西推開（視窗會提示多幾行）；同一段字級差很多的不會併；直排不行。測試 handoff/tests-v511（t.mjs、fz.mjs＝每段塞字看有沒有少字）。
+- v512 向量：字型特殊字形（連字、花體、小型大寫、分數、樣式組、中文標點擠壓…）、段前間距：
+  - 文字 `o.ot={標籤:值}`（ai.js 的 `aiOt`，v422 前面），畫面和 SVG 用 font-feature-settings；有開功能時換行量字寬一律走 `otW(o,s)`，新的量字寬程式也要用它。
+  - 轉外框、匯出 PDF：`shared/fonts.js` 的 `gsub()` 自己讀字型的替換規則（1～8 種全部），結果跟瀏覽器畫的逐點一樣（tests-v512，0% 差）。
+  - 修好：介面的字距（theme.css 的 body .01em）以前傳進畫布，向量畫面上的字比匯出的寬約 1%、連字也沒作用；現在 svg 一律 normal。
+  - 指令 `text.features`（set／reset／list）、`text.paragraph` 的 before。
+  - 限制：一段文字只能整段開；直排不能用；沒允許讀字型時轉外框會變回一般字形。
