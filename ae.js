@@ -14,7 +14,7 @@ const IN_T=[['none','無'],['fade','淡入'],['up','從下滑入'],['down','從�
 const PART_T=[['confetti','彩色紙花'],['snow','飄雪'],['spark','煙火火花'],['bubble','上升泡泡'],['star','閃爍星光']];
 const OUT_T=[['none','無'],['fade','淡出'],['up','往上滑出'],['down','往下滑出'],['left','往左滑出'],['right','往右滑出'],['pop','縮小消失'],['zoom','放大消失'],['blur','模糊']];
 const LOOP_T=[['none','無'],['float','上下飄浮'],['pulse','呼吸縮放'],['shake','抖動'],['spin','持續旋轉'],['blink','閃爍'],['swing','左右搖擺']];
-const EASE=[['inout','平滑'],['out','先快後慢'],['in','先慢後快'],['linear','等速'],['back','回彈'],['hold','瞬間跳']];
+const EASE=[['inout','平滑'],['out','先快後慢'],['in','先慢後快'],['linear','等速'],['back','回彈'],['elastic','彈簧晃幾下'],['bounce','落地彈跳'],['hold','瞬間跳']];
 const PROPS=[['x','左右位置',-50,150],['y','上下位置',-50,150],['scale','大小',0,400],['rot','旋轉',-360,360],['op','不透明',0,100],['ax','中心點左右',-50,50],['ay','中心點上下',-50,50]];
 const C={w:1080,h:1920,dur:6,fps:30,bg:'#14141c',bg2:'',layers:[],sel:null,t:0,playing:false,noWelcome:false};
 let uid=1,hist=[],hi=-1,lastNow=0,exporting=null;
@@ -397,38 +397,13 @@ reg('text.animate','逐字動畫：文字一個字（詞、行）一個字出現
   box.append(el('div','hint','錯開越大，字越一個接一個；0＝全部一起動。進場、出場的秒數在上面「現成動畫」改。'));const h4s=[...P.querySelectorAll('h4')];const at=h4s.find(x=>x.textContent==='現成動畫');if(at&&at.nextSibling){let n=at.nextSibling;while(n&&n.tagName!=='H4')n=n.nextSibling;P.insertBefore(box,n||null);}else P.append(box);};})();
 /* v119 自訂速度曲線（像動態設計師用的曲線編輯器／Flow 外掛的做法）：關鍵影格的 e 可以是 'cb:x1,y1,x2,y2'（CSS cubic-bezier 一樣的四個數），
    x 是時間比例 0-1、y 是數值比例（可以超出 0-1＝衝過頭再回來）。ez() 包一層解三次貝茲。曲線編輯器拖兩個把手、選常用曲線、即時預覽小球。 */
-const CB_PRE=[['平滑',[.42,0,.58,1]],['強烈慢進慢出',[.85,0,.15,1]],['快出慢停',[.16,1,.3,1]],['慢起急停',[.7,0,.84,0]],['彈出衝過頭',[.34,1.56,.64,1]],['先往後縮再出去',[.36,0,.66,-.56]],['極速滑入',[.05,.7,.1,1]],['等速',[0,0,1,1]]];
-function cbParse(e){if(typeof e!=='string'||!e.startsWith('cb:'))return null;const a=e.slice(3).split(',').map(Number);return a.length===4&&a.every(isFinite)?a:null;}
-function cbEval(c,p){const[x1,y1,x2,y2]=c,bx=t=>3*(1-t)*(1-t)*t*x1+3*(1-t)*t*t*x2+t*t*t,by=t=>3*(1-t)*(1-t)*t*y1+3*(1-t)*t*t*y2+t*t*t,dx=t=>3*(1-t)*(1-t)*x1+6*(1-t)*t*(x2-x1)+3*t*t*(1-x2);
-  let t=p;for(let i=0;i<8;i++){const d=dx(t),e=bx(t)-p;if(Math.abs(e)<1e-6)break;if(Math.abs(d)<1e-6)break;t-=e/d;}
-  if(!(t>=0&&t<=1)||Math.abs(bx(t)-p)>1e-4){let a=0,b=1;t=p;for(let i=0;i<30;i++){t=(a+b)/2;if(bx(t)<p)a=t;else b=t;}}return by(t);}
-{const _ez=ez;ez=function(e,p){const c=cbParse(e);if(c)return cbEval(c,clamp(p,0,1));return _ez(e,p);};}
+const CB_PRE=rabyEase.PRE;function cbParse(e){return rabyEase.parse(e);}function cbEval(c,p){return rabyEase.bez(c,p);}
+{const _ez=ez;ez=function(e,p){const c=cbParse(e);if(c)return cbEval(c,clamp(p,0,1));return/^(-|elastic$|bounce$)/.test(e||'')?rabyEase.at(e,p):_ez(e,p);};}
 (function(){
   const kfsNow=l=>{const out=[];for(const k in l.kf)for(const x of l.kf[k])if(Math.abs(x.t-C.t)<.5/C.fps)out.push(x);return out;};
   function setEase(l,e,t){let n=0;for(const k in l.kf)l.kf[k].forEach(x=>{if(Math.abs(x.t-(t==null?C.t:t))<.5/C.fps){x.e=e;n++;}});return n;}
-  function editor(l){const ks=kfsNow(l);if(!ks.length)return toast('播放頭要停在某個關鍵影格上（按 J／K 跳到關鍵影格）');
-    let c=cbParse(ks[0].e)||(()=>{const m={inout:[.42,0,.58,1],out:[.16,1,.3,1],in:[.7,0,.84,0],linear:[0,0,1,1]};return(m[ks[0].e||'inout']||[.42,0,.58,1]).slice();})();const orig=ks.map(x=>x.e);
-    const d=el('dialog');d.className='cbDlg';d.style.cssText='padding:14px;border-radius:14px;background:var(--panel,#1e2026);color:var(--tx,#eee);border:1px solid var(--line,#333);width:330px';
-    d.append(el('h4','','速度曲線（從這個關鍵影格到下一個）'));const cv=document.createElement('canvas'),S=260,PAD=30,DP=2;cv.width=S*DP;cv.height=S*DP;cv.style.cssText=`width:${S}px;height:${S}px;display:block;margin:4px auto;touch-action:none;cursor:pointer;background:#15161a;border-radius:10px`;d.append(cv);
-    const tip=el('p','','橫的是時間、直的是數值。拖兩個圓點改曲線；超出方框＝衝過頭再回來。');tip.style.cssText='font-size:12px;color:var(--mut,#999);margin:4px 0';d.append(tip);
-    const pre=el('div');pre.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:6px 0';CB_PRE.forEach(([n,v])=>{const b=el('button','',n);b.onclick=()=>{c=v.slice();draw();live();};pre.append(b);});d.append(pre);
-    const nums=el('div','','');nums.style.cssText='font:12px monospace;color:var(--mut,#999);margin:4px 0';d.append(nums);
-    const ball=document.createElement('canvas');ball.width=290*DP;ball.height=24*DP;ball.style.cssText='width:290px;height:24px;display:block;margin:4px auto';d.append(ball);
-    const bt=el('div');bt.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:8px';const ok=el('button','','套用'),no=el('button','','取消');bt.append(no,ok);d.append(bt);document.body.append(d);d.showModal();
-    const g=cv.getContext('2d'),X=v=>PAD+v*(S-2*PAD),Y=v=>S-16-(v+.6)/2.2*(S-32),IX=px=>(px-PAD)/(S-2*PAD),IY=py=>(S-16-py)/(S-32)*2.2-.6;
-    function draw(){g.setTransform(DP,0,0,DP,0,0);g.clearRect(0,0,S,S);g.strokeStyle='#ffffff18';g.lineWidth=1;for(let i=0;i<=4;i++){g.beginPath();g.moveTo(X(i/4),Y(0));g.lineTo(X(i/4),Y(1));g.moveTo(X(0),Y(i/4));g.lineTo(X(1),Y(i/4));g.stroke();}
-      g.strokeStyle='#ffffff55';g.beginPath();g.moveTo(X(0),Y(0));g.lineTo(X(c[0]),Y(c[1]));g.moveTo(X(1),Y(1));g.lineTo(X(c[2]),Y(c[3]));g.stroke();
-      g.strokeStyle='#ff9f43';g.lineWidth=2.5;g.beginPath();g.moveTo(X(0),Y(0));g.bezierCurveTo(X(c[0]),Y(c[1]),X(c[2]),Y(c[3]),X(1),Y(1));g.stroke();
-      for(const[i,col]of[[0,'#4dabf7'],[2,'#ff6b9d']]){g.fillStyle=col;g.beginPath();g.arc(X(c[i]),Y(c[i+1]),7,0,7);g.fill();}
-      nums.textContent='曲線 '+c.map(v=>(+v).toFixed(2)).join(', ');}
-    let drag=-1;const pt=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
-    cv.onpointerdown=e=>{const[x,y]=pt(e);const d0=Math.hypot(x-X(c[0]),y-Y(c[1])),d2=Math.hypot(x-X(c[2]),y-Y(c[3]));drag=d0<=d2?0:2;cv.setPointerCapture(e.pointerId);cv.onpointermove(e);};
-    cv.onpointermove=e=>{if(drag<0)return;const[x,y]=pt(e);c[drag]=Math.round(clamp(IX(x),0,1)*100)/100;c[drag+1]=Math.round(clamp(IY(y),-.6,1.6)*100)/100;draw();live();};
-    cv.onpointerup=()=>{drag=-1;};
-    const str=()=>'cb:'+c.map(v=>+(+v).toFixed(3)).join(',');function live(){ks.forEach(x=>x.e=str());if(typeof render==='function')render();}
-    let t0=performance.now(),raf=0;const bg=ball.getContext('2d');const loop=()=>{const p=((performance.now()-t0)/1200)%1.4,q=Math.min(1,p);bg.setTransform(DP,0,0,DP,0,0);bg.clearRect(0,0,290,24);bg.fillStyle='#ffffff14';bg.fillRect(10,10,270,4);const v=cbEval(c,q);bg.fillStyle='#ff9f43';bg.beginPath();bg.arc(12+v*266,12,8,0,7);bg.fill();raf=requestAnimationFrame(loop);};loop();
-    const close=keep=>{cancelAnimationFrame(raf);if(!keep)ks.forEach((x,i)=>x.e=orig[i]);else ks.forEach(x=>x.e=str());d.close();d.remove();if(keep)commit();else if(typeof render==='function')render();buildProps();};
-    ok.onclick=()=>close(true);no.onclick=()=>close(false);d.oncancel=e=>{e.preventDefault();close(false);};draw();}
+  function editor(l){const ks=kfsNow(l);if(!ks.length)return toast('播放頭要停在某個關鍵影格上（按 J／K 跳到關鍵影格）');const orig=ks.map(x=>x.e);
+    rabyEase.edit({e:ks[0].e||'inout',live:e=>{ks.forEach(x=>x.e=e);draw();},done:e=>{ks.forEach((x,i)=>x.e=e||orig[i]);if(e){C._lbl='速度曲線';commit();}else draw();buildProps();}});}
   window.aeCurveEditor=editor;
   reg('key.curve','設定關鍵影格的速度曲線（像 cubic-bezier）','layer, t（秒，預設播放頭）, curve（[x1,y1,x2,y2]）或 preset（'+CB_PRE.map(p=>p[0]).join('、')+'）',a=>{const l=cmdLayer(a);let c=a.curve;if(a.preset){const p=CB_PRE.find(x=>x[0]===a.preset);if(!p)throw new Error('沒有這個曲線：'+a.preset);c=p[1];}
     if(!Array.isArray(c)||c.length!==4||!c.every(v=>isFinite(+v)))throw new Error('curve 要 4 個數字');const e='cb:'+c.map(v=>+(+v).toFixed(3)).join(',');const n=setEase(l,e,a.t!=null?+a.t:null);if(!n)throw new Error('那個時間沒有關鍵影格');return n;});
@@ -2042,7 +2017,7 @@ var aePcReset;
     cvs.addEventListener('pointerdown',down);new ResizeObserver(()=>paint()).observe(cvs);paint();return true;}
   /* ---- 把手 ---- */
   const pickK=(i,add)=>{if(!add)G.set.clear();G.sel=i;if(i>=0)G.set.add(i);},EQ={inout:[.42,0,.58,1],out:[.16,1,.3,1],in:[.7,0,.84,0],linear:[1/3,1/3,2/3,2/3],back:[.34,1.56,.64,1]},lay=()=>{const l=sel();return l&&G.prop?l.kf[G.prop]:null;};
-  const cb=k=>k.e==='hold'?null:(cbParse(k.e)||EQ[k.e||'inout']||EQ.inout).slice(),cs=c=>'cb:'+c.map(v=>+(+v).toFixed(4)).join(',');
+  const cb=k=>/^(-|hold$|elastic$|bounce$)/.test(k.e||'')?null:(cbParse(k.e)||EQ[k.e||'inout']||EQ.inout).slice(),cs=c=>'cb:'+c.map(v=>+(+v).toFixed(4)).join(',');
   /* 斜率（數值／秒）；兩邊差不多＝接得順 */
   const slo=(a,i)=>{const c=cb(a[i]),d=a[i+1].t-a[i].t;return c&&c[0]>.004?c[1]*(a[i+1].v-a[i].v)/(c[0]*d):null;},sli=(a,i)=>{const c=cb(a[i-1]),d=a[i].t-a[i-1].t;return c&&c[2]<.996?(1-c[3])*(a[i].v-a[i-1].v)/((1-c[2])*d):null;};
   const joined=(a,i)=>{if(!a[i-1]||!a[i+1])return false;const p=sli(a,i),q=slo(a,i);if(p==null||q==null)return false;const z=Math.max(Math.abs(p),Math.abs(q),Math.abs(a[i+1].v-a[i-1].v)/(a[i+1].t-a[i-1].t),1e-6);return Math.abs(p-q)<z*.04;};
@@ -3047,7 +3022,7 @@ var aePcReset;
 /* v395 關鍵影格小幫手（像動畫軟體的「關鍵影格輔助」：時間反轉、拉長壓縮時間、表達式轉成關鍵影格），做法自己寫：
    關鍵影格 l.kf[屬性]=[{t,v,e}]，e 是「這一格到下一格」的變化方式，所以倒過來時每段的變化方式要搬到另一端並且反過來（先快後慢↔先慢後快、曲線照中心對稱）。 */
 (function(){
-  const revE=e=>{if(!e||e==='inout'||e==='linear'||e==='hold')return e;if(e==='in')return'out';if(e==='out')return'in';if(e==='back')return'cb:0.36,0,0.66,-0.56';
+  const revE=e=>{if(!e||e==='inout'||e==='linear'||e==='hold')return e;if(/^(-|elastic$|bounce$)/.test(e))return rabyEase.rev(e);if(e==='in')return'out';if(e==='out')return'in';if(e==='back')return'cb:0.36,0,0.66,-0.56';
     const m=/^cb:(.*)$/.exec(e);if(m){const p=m[1].split(',').map(Number);if(p.length===4&&p.every(isFinite))return'cb:'+[1-p[2],1-p[3],1-p[0],1-p[1]].map(x=>+x.toFixed(4)).join(',');}return e;};
   const propsOf=(l,ps)=>{const all=Object.keys(l.kf||{}).filter(k=>l.kf[k]&&l.kf[k].length);if(!ps)return all;const want=(Array.isArray(ps)?ps:[ps]).map(String);const bad=want.filter(k=>!all.includes(k));if(bad.length)throw new Error('這些屬性沒有關鍵影格：'+bad.join('、'));return want;};
   const Rt=t=>Math.round(t*C.fps)/C.fps;
