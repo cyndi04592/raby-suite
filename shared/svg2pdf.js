@@ -16,7 +16,9 @@
   /* 路徑：全部變成絕對座標的 M L C Z */
   /* 印刷四色：用 color.js 的對照表（v486，跟選色面板的「印刷約 C M Y K」同一套）；還沒載入時用簡單公式 */
   function cmykOf(c){if(window.rabyColor&&rabyColor.toCmyk)return rabyColor.toCmyk(c.r,c.g,c.b);const k=1-Math.max(c.r,c.g,c.b);if(k>=1)return[0,0,0,1];return[(1-c.r-k)/(1-k),(1-c.g-k)/(1-k),(1-c.b-k)/(1-k),k];}
-  function parseD(d){const t=(d||'').match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)||[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,cx=0,cy=0,pc='';const out=[],n=()=>parseFloat(t[i++]);
+  /* 弧線的兩個開關（0／1）後面常常不留空白（很多軟體存的精簡寫法 a.5.5 0 01.5-.5），先拆開再讀 */
+  function arcSpace(d){if(!/[aA]/.test(d))return d;return d.replace(/([aA])([^a-df-zA-DF-Z]*)/g,(m,c,t)=>{const N=/[\s,]*([-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?)/y,F=/[\s,]*([01])/y,o=[];let p=0;for(;;){const a=[];for(let k=0;k<7;k++){const r=k===3||k===4?F:N;r.lastIndex=p;const q=r.exec(t);if(!q)break;a.push(q[1]);p=r.lastIndex;}if(a.length<7)break;o.push(a.join(' '));}return c+' '+o.join(' ')+' ';});}
+  function parseD(d){const t=arcSpace(d||'').match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)||[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,cx=0,cy=0,pc='';const out=[],n=()=>parseFloat(t[i++]);
     while(i<t.length){if(/[a-zA-Z]/.test(t[i]))cmd=t[i++];const rel=cmd===cmd.toLowerCase(),C=cmd.toUpperCase(),ox=rel?x:0,oy=rel?y:0;
       if(C==='M'){x=ox+n();y=oy+n();sx=x;sy=y;out.push(['M',x,y]);cmd=rel?'l':'L';}
       else if(C==='L'){x=ox+n();y=oy+n();out.push(['L',x,y]);}

@@ -5,7 +5,7 @@
    rabyPsd.adj(k,p)：把芮比的調整設定換成 Photoshop 的調整圖層；不能換的回傳 null（呼叫的人要改畫成圖片）。 */
 (function(){
 'use strict';
-const KEY={'source-over':'norm','multiply':'mul ','screen':'scrn','overlay':'over','darken':'dark','lighten':'lite','color-dodge':'div ','color-burn':'idiv','hard-light':'hLit','soft-light':'sLit','difference':'diff','exclusion':'smud','hue':'hue ','saturation':'sat ','color':'colr','luminosity':'lum ','linear-light':'lLit','lighter':'lddg'};
+const KEY={'source-over':'norm','multiply':'mul ','screen':'scrn','overlay':'over','darken':'dark','lighten':'lite','color-dodge':'div ','color-burn':'idiv','hard-light':'hLit','soft-light':'sLit','difference':'diff','exclusion':'smud','hue':'hue ','saturation':'sat ','color':'colr','luminosity':'lum ','linear-light':'lLit','dissolve':'diss','linear-burn':'lbrn','vivid-light':'vLit','pin-light':'pLit','hard-mix':'hMix','darker-color':'dkCl','lighter-color':'lgCl','subtract':'fsub','divide':'fdiv','lighter':'lddg'};
 /* 會自己長大的位元組 */
 function W(n){let b=new Uint8Array(n||256),v=new DataView(b.buffer),p=0;
   const need=k=>{if(p+k<=b.length)return;const c=new Uint8Array(Math.max(b.length*2,p+k));c.set(b);b=c;v=new DataView(b.buffer);};
@@ -102,7 +102,7 @@ async function write(o){
     e.u32(40);const r=l.range||[0,0,255,255,0,0,255,255];r.forEach(v=>e.u8(cl(v,0,255)));for(let i=0;i<8;i++)e.u8(0).u8(0).u8(255).u8(255);
     const nm=l.end?'</Layer group>':String(l.name||'圖層').slice(0,200),a=ascii(nm,n);e.u8(a.length).s(a).pad(4);
     const blk=(k,b)=>e.s('8BIM').s(k).u32(b.length).raw(b);
-    if(l.adj)l.adj.forEach(([k,b])=>blk(k,b));if(l.tags)l.tags.forEach(([k,b])=>blk(k,b));
+    if(l.sep)blk('clbl',new Uint8Array(4));if(l.adj)l.adj.forEach(([k,b])=>blk(k,b));if(l.tags)l.tags.forEach(([k,b])=>blk(k,b));
     /* 半透明的算法要跟瀏覽器一樣（Photoshop 27 實測）：這三種模式要關掉「透明度形成圖層形狀」，線性加亮要改用填滿不透明度 */
     if(l.kind==='pixel'&&(bk==='idiv'||bk==='div '||bk==='diff'))blk('tsly',new Uint8Array(4));
     if(add||l.fill!=null&&l.fill<1)blk('iOpa',new Uint8Array([cl((l.fill??1)*(add?l.opacity??1:1)*255,0,255),0,0,0]));
