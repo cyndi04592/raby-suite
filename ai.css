@@ -69,6 +69,8 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .wai button{padding:0 18px;font-size:14px;white-space:nowrap}
 .wgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .wgrid button{height:62px;font-weight:700;font-size:14px;border-radius:10px}
+.wnew{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin-top:12px}.wnew button{height:auto;padding:12px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:3px;border-radius:10px;font-weight:400}.wnew .bx{height:48px;display:grid;place-items:center;margin-bottom:4px}.wnew i{display:grid;place-items:center;background:#ffffff14;border:1.5px solid var(--acc);border-radius:3px;font-style:normal;font-size:11px;color:var(--acc)}.wnew b{font-size:13px;font-weight:600}.wnew button>span:last-child{font-size:11px;color:var(--mut);white-space:nowrap}
+@media (max-width:820px){.wnew{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .wrow{display:flex;gap:8px;margin-top:16px}
 .wrow button{flex:1;padding:10px;font-size:14px}
 .wx{position:absolute;right:12px;top:10px;border:none;background:none;font-size:18px;color:var(--mut)}

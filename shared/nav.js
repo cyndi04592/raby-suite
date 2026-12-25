@@ -97,3 +97,7 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
 /* v39：面板裡的數字欄改完（Enter 或離開）就把焦點還給畫面，不然接著按 T、V 這些快捷鍵會打進欄位裡（看起來像快捷鍵壞掉） */
 (function(){document.addEventListener('change',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='range'))setTimeout(()=>{if(document.activeElement===t)t.blur();},0);},true);
   document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&!e.isComposing&&t&&t.tagName==='INPUT'&&t.type==='number'){t.blur();}},true);})();
+
+/* 開場畫面：按 Esc 就關掉；直接按工具的快捷鍵（L、P、T…）也先關掉，不然工具換了卻被開場畫面擋住，畫不到東西 */
+document.addEventListener('keydown',e=>{const w=document.getElementById('welcome'),x=document.getElementById('wClose')||document.getElementById('wBlank');if(!w||!x||w.style.display==='none'||!w.offsetParent||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
+  if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')&&!(e.key==='Escape'&&w.contains(document.activeElement)))return;if(e.key==='Escape'||/^[a-z]$/i.test(e.key)){x.click();if(e.key==='Escape')e.stopPropagation();}},true);

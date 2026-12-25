@@ -59,7 +59,7 @@ function trimClips(clips,bb){let R=null;const other=[];for(const c of clips){con
   return out;}
 /* 好幾層剪裁併成一個形狀：長方形用切的，其他用形狀運算；併不了的用最裡面那層 */
 function one(cl){let a=cl[cl.length-1];for(let i=cl.length-2;i>=0;i--){const b=cl[i],r=b.r||asRect(b.subs);if(r){const s=cutRect(a.subs,r);if(s.length)a={subs:s,rule:a.rule};continue;}
-    if(a.subs.length===1&&b.subs.length===1&&typeof polyBool==='function'){try{const P=polyBool(pts(a.subs[0]),pts(b.subs[0]),'and');if(P&&P.length)a={subs:P.map(q=>({closed:true,nodes:q.map(z=>nd(z.x,z.y))})),rule:'nonzero'};}catch(e){}}}
+    if(window.rabyBool){try{const P=rabyBool.make([a,b].map(s=>({subs:s.subs,rule:s.rule||'nonzero'}))).run(q=>q[0]&&q[1]);if(P.length&&!P.bad)a={subs:P.map(q=>({closed:true,nodes:q.nodes})),rule:'nonzero'};}catch(e){}}}
   return a;}
 const pts=s=>flatS(s).map(z=>({x:z[0],y:z[1]}));
 function flatS(s){const N=s.nodes,o=[];for(let i=0;i<N.length;i++){const p=N[i],q=N[(i+1)%N.length];o.push([p.x,p.y]);if(p.ox===p.x&&p.oy===p.y&&q.ix===q.x&&q.iy===q.y)continue;for(let k=1;k<16;k++){const t=k/16,u=1-t,a=u*u*u,b=3*u*u*t,c=3*u*t*t,d=t*t*t;o.push([a*p.x+b*p.ox+c*q.ix+d*q.x,a*p.y+b*p.oy+c*q.iy+d*q.y]);}}return o;}
