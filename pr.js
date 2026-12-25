@@ -783,7 +783,9 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
   $('#bImport').onclick=()=>$('#fMedia').click();$('#fMedia').onchange=e=>{importMedia([...e.target.files]);e.target.value='';};
   $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());}catch(err){toast('開啟失敗：'+err.message);}};
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),'raby-pr-'+stamp()+'.json');toast('專案已下載（不含素材檔，請把素材留在原資料夾）');};
-  $('#bExport').onclick=()=>{if(!$('#eFmt').options.length)return toast('這個瀏覽器不支援影片匯出，請改用 Chrome 或 Edge');$('#dExp').showModal();};$('#eOk').onclick=startExport;
+  /* v541 檔名：還沒自己改過就用序列名稱，沒有取名就用第一支影片的檔名 */
+  window.prAutoName=()=>{const i=$('#eName');if(!i||!(i.value==='raby-pr'||!i.value.trim()||i.value===i._auto))return;const q=P.seqName&&!/^序列 \d+$/.test(P.seqName)?P.seqName:'',m=P.media.find(m=>m.kind==='video'),n=q||(m?(m.label||m.name).replace(/\.[^.]+$/,''):'')||'raby-pr';i.value=n;i._auto=n;};
+  $('#bExport').onclick=()=>{prAutoName();if(!$('#eFmt').options.length)return toast('這個瀏覽器不支援影片匯出，請改用 Chrome 或 Edge');$('#dExp').showModal();};$('#eOk').onclick=startExport;
   $('#expCancel').onclick=()=>{if(exporting){exporting.cancel=true;pause();finishExport();}};
   $('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
   $('#bSrtIn').onclick=()=>$('#fSrt').click();$('#fSrt').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)importSRT(await f.text());};$('#bSrtOut').onclick=exportSRT;

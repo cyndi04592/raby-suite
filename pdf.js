@@ -1203,6 +1203,8 @@ const PWS=new Map();
 function askPw(name,wrong){return new Promise(res=>{const d=document.createElement('dialog');d.innerHTML='<h3>這個 PDF 有開啟密碼</h3><p class="hint"></p><input type="password" style="width:100%;margin:8px 0" autocomplete="off"><div class="foot" style="display:flex;gap:8px;justify-content:flex-end"><button>取消</button><button class="pri">打開</button></div>';
   d.querySelector('p').textContent=(wrong?'密碼不對，請再試一次。':'')+name;const inp=d.querySelector('input'),[no,ok]=d.querySelectorAll('button');let done=false;const fin=v=>{if(done)return;done=true;d.close();d.remove();res(v);};
   ok.onclick=()=>fin(inp.value);no.onclick=()=>fin(null);inp.onkeydown=e=>{if(e.key==='Enter')fin(inp.value);};d.addEventListener('close',()=>fin(null));document.body.append(d);d.showModal();inp.focus();});}
+/* v541 檔名：還沒自己改過就跟著第一個檔案（合約.pdf → 合約），以前一律叫 raby-pdf */
+function autoName(f){const i=$('#outName'),n=f&&f.name&&f.name.replace(/\.[^.]+$/,'').trim();if(i&&n&&(i.value==='raby-pdf'||!i.value.trim()||i.value===i._auto)){i.value=n;i._auto=n;}}
 async function addFiles(files,o){let pages=0;const bad=[];const n0=A.items.length;o=o||{};
   for(const f of files){const fi=(A.files=A.files||[]).push(f)-1;try{
       if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const buf=await f.arrayBuffer(),pk=f.name+'/'+f.size;let doc=null,pw=PWS.get(pk),tries=0;
@@ -1224,6 +1226,7 @@ async function addFiles(files,o){let pages=0;const bad=[];const n0=A.items.lengt
     }catch(e){bad.push(f.name+'：'+e.message);}}
   if(pages&&(o.at!=null||o.replace)){const add=A.items.splice(n0);if(o.replace&&o.replace.length){const ids=new Set(o.replace);let at=A.items.findIndex(it=>ids.has(it.id));A.items=A.items.filter(it=>!ids.has(it.id));if(at<0)at=A.items.length;A.items.splice(at,0,...add);A.sel=new Set(add.map(it=>it.id));}
     else{const at=Math.max(0,Math.min(A.items.length,o.at|0));A.items.splice(at,0,...add);A.sel=new Set(add.map(it=>it.id));}}
+  if(pages)autoName(A.files[A.items[0]&&A.items[0].fi>=0?A.items[0].fi:0]);
   if(pages){A.noWelcome=true;commit();toast(`已加入 ${pages} 頁`+(bad.length?`；${bad.length} 個檔案沒成功`:''));}
   if(bad.length&&!pages)toast('沒有成功：'+bad[0]);else if(bad.length)setTimeout(()=>toast('沒成功的檔案：'+bad.join('、')),3200);}
 
