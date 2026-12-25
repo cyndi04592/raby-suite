@@ -1223,3 +1223,9 @@
   - 形狀圖層直接拖錨點、把手、拉彎線段，點兩下線段加點、Alt 點＝尖角或平滑、框選、方向鍵、Delete。矩形、橢圓、多邊形第一次動到點就變成 kind 'path'。
   - 拖曳中每次從按下那一刻的圖層重算（`write()` 換新圖層物件、重算外框和中心），有遮罩時先攤平成整張（mg 跟著換）。指令 `shape.anchors`。
   - 限制：直線形狀不行；沒有「一次改好幾個形狀圖層的點」。測試 handoff/tests-v547。
+- v548 試算表：表格（Ctrl+L，像 Excel 的「格式化為表格」；`shared/sheettable.js` 的 `rabyTbl`，資料寫在檔頭 `sh.tb`，excel／pdf／word.html 在 xlsx.js 後面載入）：
+  - 公式的欄名寫法在 xlsx.js：lex 的 `tb`、`parseTb`／`tbText`／`tbRange`；格子裡一律存「表格名[@欄]」，存檔換成 `[#This Row]`。改公式文字的新功能要讓 `tb` 這種 token 原樣通過。
+  - 每一步做完 `after()` 處理改標題、變大、整欄公式；插入刪除列欄走 `move()`。篩選改成好幾個（工作表一個、每個表格一個）：讀 `FL()`／`FA()`，不要只看 sh.filter。
+  - 樣子是畫的時候才算（`styleAt`），轉 PDF 前 `bake()` 算進格子。
+  - 修好：藏起來、篩選掉的列和欄，轉 PDF 時字會疊在一起。
+  - 指令 `sheet.table`、`sheet.filter` 的 table。測試 handoff/tests-v548。還沒有：表格的篩選器按鈕（切片器）、樞紐分析的來源直接選表格。
