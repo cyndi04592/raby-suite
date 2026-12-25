@@ -194,3 +194,6 @@ body:not(.showTxt).cmpUI #bgBox .hint{display:none}.cmpUI #opts #pnSkip{min-widt
 /* v527：窄的筆電視窗，上面那列工具選項要放得下（以前螢光筆的「藍」被縮放按鈕蓋住） */
 .cmpUI #edOpt{justify-content:safe center}
 @media (min-width:821px) and (max-width:1150px){#edOpt{gap:4px;padding:0 4px}#edOpt button{padding:3px 6px}#edBar #edBack{font-size:0;margin-right:2px;gap:0}}
+
+/* v570：打字的框和打好的字對齊（以前按完成字會往左跳一點）；加文字的小工具列放上面、一排 */
+.popIn>input{margin-left:-6px;field-sizing:content}.popPane.up{top:auto;bottom:calc(100% + 8px)}#edPop .popPane:has(>.popBar:only-child){min-width:0;width:max-content}#edPop .popPane:has(>.popBar:only-child) .popBar{flex-wrap:nowrap}.popBar .popSt{margin:0;min-width:42px;text-align:center;white-space:nowrap}
