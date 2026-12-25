@@ -79,6 +79,7 @@ class Rec{
   constructor(W,H,k,dx,dy){Object.assign(this,{W,H,k,dx,dy,prims:[],st:[],tr:new Trail(),lay:[],txt:null,first:true,
     s:{m:[1,0,0,1,0,0],fillStyle:'#000',strokeStyle:'#000',lineWidth:1,lineCap:'butt',lineJoin:'miter',miterLimit:10,dash:[],lineDashOffset:0,globalAlpha:1,globalCompositeOperation:'source-over',font:'',clips:[]}});
     for(const p of['fillStyle','strokeStyle','lineWidth','lineCap','lineJoin','miterLimit','lineDashOffset','globalAlpha','globalCompositeOperation','font'])Object.defineProperty(this,p,{get:()=>this.s[p],set:v=>{this.s[p]=v;}});}
+  get __mesh(){return Math.max(1,Math.min(4,2000/Math.max(this.W,this.H)));}
   save(){this.st.push({...this.s});}restore(){if(this.st.length)this.s=this.st.pop();}
   setTransform(a,b,c,d,e,f){this.s.m=typeof a==='object'?[a.a,a.b,a.c,a.d,a.e,a.f]:[a,b,c,d,e,f];}
   setLineDash(a){this.s.dash=a.slice();}
@@ -137,9 +138,9 @@ function crop(cv){const w=cv.width,h=cv.height,d=cv.getContext('2d').getImageDat
 /* ---------- PDF 讀取程式 ---------- */
 let eng=null;
 function engine(){return eng||(eng=(async()=>{const r=await fetch('pdf.js'+(VER?'?'+VER:''));if(!r.ok)throw new Error('讀取 PDF 的程式沒有載入，請檢查網路再試一次');const s=await r.text(),a=s.indexOf('/* ============ PDF 讀取'),b=s.indexOf('/* ============ PDF 寫出');if(a<0||b<a)throw new Error('讀取 PDF 的程式版本不對，請重新整理');
-    return new Function('Path2D','el','clamp','toast',s.slice(a,b)+'\nreturn{PDFDoc,renderPage,pageBase,ocOffOf,mapp,mmul,strBytes,sfnt,parseTT,ttCmds,t2Cmds,runOps,opsOf,gs0,nmatrix,Stream,Name,MID,unPredict,lzwDec,t1Cmds,t1Decrypt,glyphUni,ENC_STD,ENC_WIN,CSCMYK};')(Glyph,(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;},(v,p,q)=>Math.min(q,Math.max(p,v)),()=>{});})().catch(e=>{eng=null;throw e;}));}
+    return new Function('Path2D','el','clamp','toast',s.slice(a,b)+'\nreturn{PDFDoc,renderPage,pageBase,ocOffOf,mapp,mmul,strBytes,sfnt,parseTT,ttCmds,t2Cmds,runOps,opsOf,gs0,nmatrix,Stream,Name,MID,unPredict,lzwDec,t1Cmds,t1Decrypt,glyphUni,ENC_STD,ENC_WIN,CSCMYK,meshTris,meshCv};')(Glyph,(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;},(v,p,q)=>Math.min(q,Math.max(p,v)),()=>{});})().catch(e=>{eng=null;throw e;}));}
 async function openDoc(file){const E=await engine(),buf=await file.arrayBuffer(),h=new Uint8Array(buf,0,Math.min(1024,buf.byteLength)),head=String.fromCharCode(...h);
-  if(!head.includes('%PDF-')){if(/%!PS|\xc5\xd0\xd3\xc6/.test(head)){const g=await rabyEps.prims(buf);return{eps:{prims:toBoard(g.prims,g.k,0,0,E),w:g.w,h:g.h,notes:g.notes},pages:[0]};}throw new Error('讀不懂這個檔案（不是 .ai 或 PDF）');}
+  if(!head.includes('%PDF-')){if(/%!PS|\xc5\xd0\xd3\xc6/.test(head)){Rec.E=E;const g=await rabyEps.prims(buf);return{eps:{prims:toBoard(g.prims,g.k,0,0,E),w:g.w,h:g.h,notes:g.notes},pages:[0]};}throw new Error('讀不懂這個檔案（不是 .ai 或 PDF）');}
   let pw,n=0;for(;;){try{const d=await E.PDFDoc.load(buf.slice(0),file.name,pw);const off=E.ocOffOf(d);d._off=off;d._oc=new Set();return d;}catch(e){if(!e.needPw||n>3)throw e;pw=await rabyAsk((n++?'密碼不對，再試一次：':'這個檔案有密碼：')+file.name,'',{pw:1});if(pw==null)throw new Error('沒有輸入密碼，沒有打開');}}}
 async function pagePrims(doc,i,dx=0,dy=0){if(doc.eps)return doc.eps;const E=await engine(),pg=doc.pages[i],one=E.pageBase(pg,1),k=Math.min(4,Math.max(1,4000/Math.max(one.W,one.H))),pb=E.pageBase(pg,k);
   Rec.str=s=>{const b=E.strBytes(s.raw);if(b[0]===254&&b[1]===255)return new TextDecoder('utf-16be').decode(b.subarray(2));return new TextDecoder('windows-1252').decode(b);};Rec.off=doc._off;

@@ -989,3 +989,7 @@
   - 圖樣：`rabyPsdX.patterns()` 讀 Patt／Pat2／Pat3（8／16／32 位元、索引、CMYK、Lab），放進 S.doc.pats（id＝'u'＋原本編號）；存檔用 `psPattern.forPsd()` 做一格、`rabyPsd.live.patterns()` 寫。有旋轉角度的圖樣照舊畫成像素（CS6 沒有這個設定）。
   - 文字變形 `l.tw={k,b,h,v,o}` 共 15 種＋左右／上下透視＋直的彎，新的都走 `warpGrid()`；弧度跟 Photoshop 很接近但不是同一條公式。
   - 測試 handoff/tests-v498：a.mjs（畫→存→psd-tools 重畫→讀回比）、u.mjs（滑鼠）。沒有拿到真的 Photoshop 存的圖樣檔可以比。
+- v499 向量、PDF：花紋和漸層網格匯出 PDF 保持向量，讀得懂網格漸層：
+  - `shared/svg2pdf.js`：花紋填色寫成 PDF 花紋（`page()` 把一格當小頁面遞迴做，opt.deep＝第幾層；格子裡的漸層用剪裁＋sh，poppler 才不會畫錯）；漸層網格、自由漸層寫成第 5 種漸層，格點由 ai.js 的 `rabyMeshOf('g物件id')` 給。還會變圖片的只剩：特效、不透明度遮色片、讀不到字型的文字。
+  - 讀 PDF（pdf.js 讀取區 `meshTris`／`meshCv`／`meshPaint`）和 EPS（eps.js `mesh()`）：第 4～7 種網格漸層照樣子畫，在向量工具裡是一張圖（還不能改網格點）。
+  - 測試 handoff/tests-v499：mk.py 產生四種網格漸層的檔，a.mjs 跟 poppler、Ghostscript 比。

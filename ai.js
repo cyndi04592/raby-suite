@@ -2362,6 +2362,7 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
     for(let j=0;j<h;j++)for(let i=0;i<w;i++){const c=colorAt(P,sg,ar,(i+.5)/w,(j+.5)/h),q=(j*w+i)*4;d[q]=c[0];d[q+1]=c[1];d[q+2]=c[2];d[q+3]=255;}x.putImageData(id,0,0);const u=cv.toDataURL('image/png');if(CACHE.size>200)CACHE.clear();CACHE.set(k,u);return u;}
   const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){if(!V(o)||o.type==='image'||!o.fill||o.fill.t!=='free')continue;const b=boxOf(o);
       s+=`<pattern id="g${o.id}" patternUnits="objectBoundingBox" patternContentUnits="objectBoundingBox" width="1" height="1"><image href="${raster(o,b.w,b.h)}" x="0" y="0" width="1" height="1" preserveAspectRatio="none"/></pattern>`;}return s;};
+  window.rabyMeshOf=id=>{const m=/^g(\d+)$/.exec(id),o=m&&S.objs.find(x=>x.id===+m[1]);if(!o||!o.fill||o.fill.t!=='free')return null;const b=boxOf(o),M=Math.max(b.w,b.h)||1,ar=[(b.w||1)/M,(b.h||1)/M],P=pts(o),sg=Math.max(.15,Math.min(1.2,o.fill.fs||.45)),n=48,p=[];for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)p.push(i/n,j/n,...colorAt(P,sg,ar,i/n,j/n));return{cols:n+1,p};};
   const elOf=o=>content.querySelector(`[data-id="${o.id}"]`);
   function toDoc(o,u,v){const e=elOf(o);if(!e)return null;const bb=e.getBBox(),p=svg.createSVGPoint();p.x=bb.x+u*bb.width;p.y=bb.y+v*bb.height;const m=overlay.getScreenCTM().inverse().multiply(e.getScreenCTM());return p.matrixTransform(m);}
   function toUV(o,cx,cy){const e=elOf(o);if(!e)return null;const bb=e.getBBox(),p=svg.createSVGPoint();p.x=cx;p.y=cy;const q=p.matrixTransform(e.getScreenCTM().inverse());return[(q.x-bb.x)/(bb.width||1),(q.y-bb.y)/(bb.height||1)];}
@@ -4078,6 +4079,9 @@ var aiThread=(function(){
     if(!G[j]||!G[j][i])throw new Error('沒有第 '+j+' 列第 '+i+' 個點（共 '+G.length+' 列 '+G[0].length+' 個點）');if(a.color!=null){if(!isHex(a.color))throw new Error('color 要是 #色碼');G[j][i][2]=a.color;}
     if(a.u!=null)G[j][i][0]=+Math.max(-.5,Math.min(1.5,+a.u)).toFixed(4);if(a.v!=null)G[j][i][1]=+Math.max(-.5,Math.min(1.5,+a.v)).toFixed(4);o.fill={...o.fill,mp:G};S.mpSel=[j,i];S._lbl=a.color!=null&&a.u==null&&a.v==null?'改漸層網格顏色':'移動漸層網格的點';commit();render();buildProps();return G[j][i];});
   reg('mesh.addLine','在漸層網格上加一條橫線和一條直線（經過這個位置）','object, u, v（外框裡 0-1）',a=>{const o=objsOf(a)[0];if(!o||o.fill.t!=='mesh')throw new Error('先選一個有漸層網格的物件');const r=addLine(o,+a.u,+a.v);S.mpSel=r;S._lbl='漸層網格加線';commit();render();buildProps();return{rows:grid(o).length-1,cols:grid(o)[0].length-1,selected:r};});
+  /* 匯出 PDF 用：網格切成 48×48 格的點和顏色（漸層網格、自由漸層） */
+  const LAT=48;function lattice(o){const p=[],V=vals(o),R=V.length-1,Cn=V[0].length-1;for(let b=0;b<=LAT;b++)for(let a=0;a<=LAT;a++)p.push(...evalG(V,a/LAT*Cn,b/LAT*R));return{cols:LAT+1,p};}
+  const _mo=window.rabyMeshOf;window.rabyMeshOf=id=>{const m=/^g(\d+)$/.exec(id),o=m&&S.objs.find(x=>x.id===+m[1]);return o&&o.fill&&o.fill.t==='mesh'?lattice(o):_mo?_mo(id):null;};
   window.aiMesh={raster,evalG,grid,addLine,colorAt:(o,u,v)=>{const[s,t]=paramAt(o,u,v);return toHex(evalG(vals(o),s,t).slice(2));}};
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=selObjs().filter(o=>o.type!=='image');if(!l.length)return;const o=l[0],P0=$('#props');if(o.fill.t!=='mesh'){S.mpSel=null;return;}const G=grid(o);
     const box=el('div','meshBox');box.append(el('h4','','漸層網格'));const info=el('div','',`${G.length-1} 列 × ${G[0].length-1} 欄`);info.style.cssText='font-size:11px;color:var(--mut,#999)';box.append(info);
