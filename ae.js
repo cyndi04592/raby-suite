@@ -310,7 +310,7 @@ var MATTES=[['','不用'],['alpha','上一層的形狀（只露出裡面）'],['
 
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
 (function(){
-  const KEYS=[[l=>[l.ax||0,l.ay||0].join(),'中心點'],[l=>JSON.stringify(l.glt||null),'故障效果'],[l=>[!!l.hid,!!l.lock,!!l.solo,!!l.shy,l.lab||''].join(),'圖層開關'],[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
+  const KEYS=[[l=>JSON.stringify(l.cpin||null),'貼到四個角'],[l=>[l.ax||0,l.ay||0].join(),'中心點'],[l=>JSON.stringify(l.glt||null),'故障效果'],[l=>[!!l.hid,!!l.lock,!!l.solo,!!l.shy,l.lab||''].join(),'圖層開關'],[l=>JSON.stringify(l.pfx||null),'路徑變形'],[l=>JSON.stringify(l.scr||null),'亂碼解碼'],[l=>JSON.stringify(l.stk||null),'換字關鍵影格'],[l=>l.text,'改字'],[l=>JSON.stringify(l.keys||l.kf||null),'關鍵影格'],[l=>[l.x,l.y],'移動'],[l=>[l.scale,l.rot,l.w,l.h],'變形'],[l=>[l.in,l.out],'改時間'],[l=>[l.anIn,l.anOut,l.loop],'改動畫'],[l=>[l.color,l.color2,l.size,l.font,l.op],'改樣式'],[l=>[l.par,l.matte,l.mb],'改設定'],[l=>JSON.stringify(l,(k,v)=>k.startsWith('_')||v instanceof HTMLElement||v instanceof ImageBitmap?undefined:v),'修改']];
   function label(a,b){if(!a)return'開始';const t=window.rabyHist?rabyHist.diff(a.layers,b.layers,l=>l.id,l=>l.name||l.text||l.type,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h||a.dur!==b.dur||a.bg!==b.bg||a.bg2!==b.bg2)return'改畫面設定';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';if(JSON.stringify(a.wa||null)!==JSON.stringify(b.wa||null))return'工作區域';return null;}
   const _c=commit;commit=function(){const prev=hist[hi];_c.apply(this,arguments);const h=hist[hi];if(!h)return;let lab;try{lab=label(prev,h);}catch(e){lab='編輯';}
@@ -1977,7 +1977,7 @@ var aePcReset;
     /* 去掉同一時間的重複 */for(const k of props){const m=new Map();K[k].forEach(q=>m.set(q.t.toFixed(2),q));O.kf[k]=[...m.values()].sort((a,b)=>a.t-b.t);}
     O.trk={src:L.id,pts:P.length};C.t=t0;
     return{keys:O.kf.x.length,props,from:+A[0].t.toFixed(2),to:+A[A.length-1].t.toFixed(2),lost:r.lost,target:L.id};}
-  window.aeTrack=track;
+  window.aeTrack=track;window.aeTrackTools={mapAt,videoUnder};
   reg('layer.track','動態追蹤：讓圖層跟著影片圖層裡的某個東西移動（一個點＝位置；兩個點＝位置＋大小＋旋轉），結果是關鍵影格','layer（要跟著動的，不給＝選取的）, target（影片圖層 id 或名稱，不給＝它下面的影片）, at（從哪個時間開始，不給＝目前時間）, points（[[x%,y%]] 或兩個點，不給＝圖層現在的中心）, size（找的方塊大小，畫面寬 %，預設 6）, scale（兩點時 false＝只跟位置和不跟大小旋轉）',
     async a=>{a=a||{};const O=a.layer!=null?cmdLayer(a):sel();const r=await track(O,a);commit();buildProps();draw();return{nocommit:true,result:r};});
   /* ---- 介面：屬性面板「動態追蹤」＋在畫面上點兩個點 ---- */
@@ -3315,6 +3315,59 @@ window.aeSlow=(function(){
     const t=el('button','','在畫面上拖');t.type='button';t.id='ancTool';t.title='中心點工具（Y）：把十字拖到要繞著轉的地方，圖層不會跑掉';t.onclick=()=>window.aeCompact&&aeCompact.tool('anc');const r=row('中心點',g,t);r.classList.add('ancRow');r.title='轉、放大、彈出、翻轉都繞著這一點';ra.parentNode.before(r);};
 })();
 
+/* v531 貼到四個角（跟剪輯 v530 同一套，追蹤和畫法在 shared/planar.js）：l.cpin={q:[左上,右上,右下,左下],m,q0,tr,skip,r,f}（換新物件；l.pin 是操控點，不一樣）。
+   q＝下面那個影片圖層「素材畫面」裡的位置（0-1），m＝那個圖層的 id（切開過就認同一個檔案），下面沒有影片時 m＝null，q 照整個畫面算。
+   畫：先把這層「正正地」畫在清空的畫面上（位置、縮放、旋轉不算，放大到剛好填滿畫面，所以文字、形狀、預合成、效果、遮罩、逐字動畫都能用），剪下它的外框，再照四個角變形貼回去。 */
+(function(){
+  const isVid=l=>l&&l.vid&&l.type==='image',can=l=>l&&!['camera','audio','particles'].includes(l.type)&&!l.nul&&!l.adj&&!l.flr;
+  const fk=l=>l.vfile?l.vfile.name+'|'+l.vfile.size:'';
+  function under(l,t,m){if(m==null)return null;const L=C.layers;let k=L.find(q=>q.id===m);const key=k?fk(k):l.cpin&&l.cpin.mf;const S=L.filter(q=>q!==l&&isVid(q)&&(q.id===m||key&&fk(q)===key));if(!S.length)return null;const d=q=>t<q.in?q.in-t:t>=q.out?t-q.out+1e-6:0;return S.sort((a,b)=>d(a)-d(b)||(a.id===m?-1:1))[0];}
+  const vt=(L,t)=>aeVT(L,clamp(t,L.in,L.out-1e-4)),map=(L,t)=>aeTrackTools.mapAt(L,clamp(t,L.in,L.out-1e-4)),homoAt=(l,B,t)=>B?rabyPlanar.at(l.cpin,vt(B,t),B.slow==='flow'):null,R5=q=>q.map(p=>[+p[0].toFixed(5),+p[1].toFixed(5)]);
+  /* 那一刻四點（目前 C.w×C.h 的像素） */
+  function quadAt(l,t){const B=under(l,t,l.cpin.m),H=homoAt(l,B,t),q=H?l.cpin.q.map(p=>rabyPlanar.ap(H,p[0],p[1])):l.cpin.q;if(!B)return q.map(p=>[p[0]*C.w,p[1]*C.h]);const m=map(B,t);return q.map(p=>m.toScr(p[0],p[1]));}
+  function fromScr(l,t,pts){const B=under(l,t,l.cpin.m);if(!B)return pts.map(p=>[p[0]/C.w,p[1]/C.h]);const m=map(B,t),H=homoAt(l,B,t),I=H&&rabyPlanar.inv(H);return pts.map(p=>{const u=m.toSrc(p[0],p[1]);return I?rabyPlanar.ap(I,u[0],u[1]):u;});}
+  const here=l=>clamp(C.t,l.in,l.out-1e-3);
+  function pin(l,o){o=o||{};if(!can(l))throw new Error('這種圖層不能貼到四個角（文字、圖片、影片、形狀、預合成可以）');if(o.off){delete l.cpin;return null;}const t=here(l);
+    if(!l.cpin||o.corners){const B=l.cpin?under(l,t,l.cpin.m):aeTrackTools.videoUnder(l,t);let s=o.corners;if(s){if(!Array.isArray(s)||s.length!==4||!s.flat().every(v=>isFinite(+v)))throw new Error('corners 要是四個 [x,y]（畫面 %，左上、右上、右下、左下）');s=s.map(p=>[p[0]/100*C.w,p[1]/100*C.h]);}
+      else{const b=l._bb||{x:C.w/2,y:C.h/2,w:C.w*.4,h:C.h*.4},k=Math.min(1,C.w*.55/b.w,C.h*.55/b.h),w=b.w*k/2,h=b.h*k/2,x=clamp(b.x,w,C.w-w),y=clamp(b.y,h,C.h-h);s=[[x-w,y-h],[x+w,y-h],[x+w,y+h],[x-w,y+h]];}
+      if(!rabyPlanar.convex(s))throw new Error('四個角的順序不對或交叉了（左上、右上、右下、左下）');const old=l.cpin,n={r:0,f:0,fit:l.type==='text'?'contain':l.type==='image'?'cover':'fill',...(old||{m:B?B.id:null,mf:B?fk(B):''})};l.cpin=n;try{n.q=R5(fromScr(l,t,s));}catch(e){l.cpin=old;throw e;}}
+    if(o.radius!=null)l.cpin={...l.cpin,r:clamp(+o.radius||0,0,50)};if(o.fit){if(!['fill','cover','contain'].includes(o.fit))throw new Error('fit 要是 fill、cover、contain');l.cpin={...l.cpin,fit:o.fit};}if(o.soft!=null)l.cpin={...l.cpin,f:clamp(+o.soft||0,0,50)};return l.cpin;}
+  let job=null;
+  async function follow(l,o){o=o||{};if(!l||!l.cpin)throw new Error('先按「貼到四個角」，把四個角拖到要貼的地方');if(job)throw new Error('正在跟，等它做完或按「停止」');const t=here(l),B=under(l,t,l.cpin.m);if(!B||t<B.in||t>=B.out)throw new Error('播放頭的位置下面沒有影片可以跟');
+    const H=homoAt(l,B,t),q0=R5(H?l.cpin.q.map(p=>rabyPlanar.ap(H,p[0],p[1])):l.cpin.q),id=l.id,J=job={stop:false};
+    try{const a=Math.max(l.in,B.in),z=Math.min(l.out,B.out)-1e-3;let s0=Infinity,s1=-Infinity;for(let i=0;i<=40;i++){const s=vt(B,a+(z-a)*i/40);s0=Math.min(s0,s);s1=Math.max(s1,s);}
+      const r=await rabyPlanar.follow({url:B.vid.currentSrc||B.vid.src,dur:B.mdur,s0,s1,sref:vt(B,t),quad:q0,onProgress:o.onProgress,stop:()=>J.stop||!C.layers.some(q=>q.id===id&&q.cpin)}),k=C.layers.find(q=>q.id===id);k.cpin={...k.cpin,q0,q:q0,skip:r.skip,tr:r.tr};
+      const at=s=>{if(s==null)return null;for(let u=a;u<=z;u+=1/30)if(B.rev?vt(B,u)<=s:vt(B,u)>=s)return+u.toFixed(2);return null;},L=r.lost.map(at);if(B.rev)L.reverse();return{frames:r.frames,total:r.total,lostBefore:L[0],lostAfter:L[1]};
+    }finally{job=null;}}
+  /* 畫 */
+  let FLAT=null;const _st=state;state=function(l,t){const s=_st.apply(this,arguments);if(FLAT&&FLAT.id===l.id){s.x=50;s.y=50;s.rot=0;s.sc=FLAT.k;delete s.A;}return s;};
+  const pool=[],K=new Map();let depth=0;const get=()=>{const c=pool[depth]||(pool[depth]=document.createElement('canvas'));if(c.width!==cv.width||c.height!==cv.height){c.width=cv.width;c.height=cv.height;}return c;};
+  const _dl=drawLayer;drawLayer=function(l,t0,ri){if(!l||!l.cpin||FLAT&&FLAT.id===l.id)return _dl.apply(this,arguments);if(t0<l.in||t0>=l.out)return;const W=cv.width,H=cv.height,keep=get(),kx=keep.getContext('2d');depth++;kx.globalCompositeOperation='copy';kx.drawImage(cv,0,0);kx.globalCompositeOperation='source-over';
+    const prev=FLAT,bm=l.bm,clr=()=>{ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H);ctx.restore();};let b=null;
+    try{l.bm=undefined;for(let i=0;i<2;i++){FLAT={id:l.id,k:K.get(l.id)||1};clr();l._bb=null;_dl.apply(this,arguments);b=l._bb;if(!b||!(b.w>1&&b.h>1))break;/* 放大（縮小）到剛好填滿畫面，貼上去才清楚 */const g=Math.min(C.w*.98/b.w,C.h*.98/b.h);if(g>.97&&g<1.35)break;K.set(l.id,FLAT.k*g/1.1);if(K.size>200)K.clear();}}
+    finally{FLAT=prev;if(bm===undefined)delete l.bm;else l.bm=bm;depth--;}
+    const put=f=>{ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.filter='none';f();ctx.restore();};let F=null;
+    if(b&&b.w>1&&b.h>1){const q=quadAt(l,t0).map(p=>[p[0]*W/C.w,p[1]*H/C.h]),x=Math.max(0,Math.round((b.x-b.w/2)*W/C.w)),y=Math.max(0,Math.round((b.y-b.h/2)*H/C.h)),w=Math.min(W-x,Math.round(b.w*W/C.w)),h=Math.min(H-y,Math.round(b.h*H/C.h)),S=pool[90]||(pool[90]=document.createElement('canvas'));S.width=Math.max(1,w);S.height=Math.max(1,h);S.getContext('2d').drawImage(cv,x,y,w,h,0,0,w,h);const B=under(l,t0,l.cpin.m);F=rabyPlanar.draw(S,w,h,W,H,q,{...l.cpin,A:rabyPlanar.aspect(l.cpin.q,B?B.img.naturalWidth||16:C.w,B?B.img.naturalHeight||9:C.h)});
+      const xs=q.map(p=>p[0]*C.w/W),ys=q.map(p=>p[1]*C.h/H),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);l._bb={x:(x0+x1)/2,y:(y0+y1)/2,w:x1-x0,h:y1-y0,rot:0};}
+    put(()=>{ctx.globalCompositeOperation='copy';ctx.drawImage(keep,0,0);ctx.globalCompositeOperation=bm||'source-over';if(F)ctx.drawImage(F,0,0);});};
+  /* 畫面上的四個角 */
+  const show=()=>{const l=sel();return l&&l.cpin&&!C.playing&&!exporting&&C.t>=l.in&&C.t<l.out&&!l.hid?l:null;};
+  const _dr=draw;draw=function(){const r=_dr.apply(this,arguments),l=depth||AE_CTX.length?null:show();if(!l)return r;const q=quadAt(l,C.t),sx=cv.width/C.w,u=cv.width/Math.max(1,cv.getBoundingClientRect().width||cv.width);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.lineWidth=1.5*u;ctx.strokeStyle='#ffd400';ctx.beginPath();q.forEach((p,i)=>ctx[i?'lineTo':'moveTo'](p[0]*sx,p[1]*sx));ctx.closePath();ctx.stroke();
+    q.forEach(p=>{ctx.beginPath();ctx.arc(p[0]*sx,p[1]*sx,6*u,0,7);ctx.fillStyle='rgba(0,0,0,.35)';ctx.fill();ctx.stroke();ctx.fillStyle='#ffd400';ctx.fillRect(p[0]*sx-1.2*u,p[1]*sx-1.2*u,2.4*u,2.4*u);});ctx.restore();return r;};
+  addEventListener('pointerdown',e=>{if(e.target!==cv||e.button||e.shiftKey||e.ctrlKey)return;const l=show();if(!l||l.lock||job)return;const r=cv.getBoundingClientRect(),S=ev=>[(ev.clientX-r.left)/r.width*C.w,(ev.clientY-r.top)/r.height*C.h],p0=S(e),q0=quadAt(l,C.t);let i=-1,bd=(window.rabyTch?26:13)/r.width*C.w;q0.forEach((q,k)=>{const d=Math.hypot(q[0]-p0[0],q[1]-p0[1]);if(d<bd){bd=d;i=k;}});if(i<0&&!rabyPlanar.inside(q0,p0))return;
+    e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);let moved=false;const mv=ev=>{const p=S(ev),dx=p[0]-p0[0],dy=p[1]-p0[1];if(!moved&&Math.hypot(dx,dy)*r.width/C.w<2)return;const q=q0.map((v,k)=>i<0||k===i?[v[0]+dx,v[1]+dy]:v);if(!rabyPlanar.convex(q))return;moved=true;l.cpin={...l.cpin,q:R5(fromScr(l,C.t,q))};draw();};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(moved){C._lbl=i<0?'移動四個角':'拖角落';commit();}};addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);},true);
+  window.aePin={pin,follow,quadAt,stop(){if(job)job.stop=true;}};
+  reg('layer.cornerPin','貼到四個角：把圖層貼到下面影片裡的手機螢幕、電視、看板上（透視變形）','layer, corners（[[x,y],[x,y],[x,y],[x,y]] 畫面 %，左上、右上、右下、左下；不給＝放中間自己拖）, radius（圓角 0-50）, soft（邊緣柔和 0-50）, fit（cover、contain、fill）, off（true＝拿掉）',a=>{a=a||{};const r=pin(a.layer!=null?cmdLayer(a):sel(),a);return r?{q:r.q}:{off:true};});
+  reg('layer.planarTrack','貼上去的四個角跟著影片動（從播放頭這一格往前往後找，連角度、遠近一起）','layer, at（從第幾秒開始，預設播放頭）',async a=>{a=a||{};const l=a.layer!=null?cmdLayer(a):sel();if(a.at!=null)C.t=clamp(+a.at,0,C.dur);const r=await follow(l,a);C._lbl='四個角跟著動';commit();buildProps();draw();return{nocommit:true,result:r};});
+  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),B=$('#props');if(!B||!can(l))return;const box=el('div','cpinBox');box.append(el('h4','','貼到四個角（手機螢幕、看板）'));const run=(f,t)=>{try{f();C._lbl=t;commit();buildProps();draw();}catch(e){toast(e.message);}},btn=(t,f)=>{const b=el('button','',t);b.onclick=f;return b;};
+    if(!l.cpin){const b=btn('貼到四個角',()=>{run(()=>pin(l),'貼到四個角');toast('把畫面上四個黃色圓點拖到螢幕的四個角，再按「跟著影片動」');});b.id='aeCpin';box.append(row('',b),el('div','hint','換掉下面影片裡的手機螢幕、電視、看板：這層會照四個角變形貼上去。'));}
+    else{const b=btn(l.cpin.tr?'從這一格重新跟':'跟著影片動',async()=>{if(job){aePin.stop();return;}const t=b.textContent;try{const r=await follow(l,{onProgress:p=>{b.textContent='停止（'+Math.round(p*100)+'%）';}});C._lbl='四個角跟著動';commit();const w=[r.lostBefore!=null?r.lostBefore+' 秒以前':'',r.lostAfter!=null?r.lostAfter+' 秒以後':''].filter(Boolean).join('、');toast(w?'跟好了，但 '+w+' 認不出來（被擋住或跑出畫面），會停在最後的位置':'跟好了，整段 '+r.frames+' 格都有跟到');}catch(e){toast(e.message);}b.textContent=t;buildProps();draw();});b.id='aeCpinTr';b.title='播放頭停在螢幕看得最清楚、沒被手擋住的那一格再按';
+      const rg=(t,k)=>row(t,uiRange(()=>l.cpin?l.cpin[k]||0:0,v=>{l.cpin={...l.cpin,[k]:v};draw();},0,30,.5));box.append(row('',b,btn('拿掉',()=>run(()=>pin(l,{off:true}),'拿掉四個角'))),row('比例',uiSel(()=>l.cpin&&l.cpin.fit||'fill',v=>{l.cpin={...l.cpin,fit:v};draw();},[['cover','裁切填滿（不變形）'],['contain','整張放進（旁邊留空）'],['fill','拉滿（會變形）']])),rg('圓角','r'),rg('邊緣柔和','f'),el('div','hint',l.cpin.tr?'已經跟著動了。角落有偏就停在那一格拖一下，整段會一起修正。':'拖畫面上四個黃色圓點對準螢幕的四個角（拖框裡面＝整個移動），停在沒被手擋住的那一格按「跟著影片動」。'));}
+    P0(B,box);upd.forEach(f=>{try{f();}catch(e){}});};
+  function P0(B,box){const at=B.querySelector('.trkBox')||B.querySelector('.esBox');if(at)at.parentNode.insertBefore(box,at);else B.append(box);}
+})();
+
 /* v425 精簡介面（跟 PS v419–v421、AI v422、PR v423、PDF v424 同一套，共用做法在 shared/compact.js；選單順序對照 RA 桌面上的動畫軟體）：
    - 上方選單 aeMenus()：檔案、編輯、合成、圖層、效果、動畫、檢視、視窗、AI。功能只有一份：id() 按原本有 id 的按鈕（搬進看不見的 #menuBox，事件不變），
      pb() 按屬性面板裡的按鈕，fx() 把某個段落的下拉選單變成第二層選單（選了＝套用並打開那一段），cmd() 跑指令。
@@ -3326,7 +3379,7 @@ window.aeSlow=(function(){
 var AE_SEC=[['段落',()=>1],['鋼筆形狀',l=>l.kind==='path'],['外框線',()=>1],['路徑文字',l=>l.tp,'沿路徑排列'],['文字底框',l=>l.tbx,'文字底框'],['數字跳動',l=>l.cnt,'數字跳動'],['亂碼解碼',l=>l.scr||l.stk,'亂碼解碼'],
   ['投影',l=>l.fx||l.bm,'投影、光暈'],['顏色效果',l=>l.cfx,'顏色'],['漸層填色',l=>l.gf,'漸層填色'],['綠幕',l=>l.key,'去背（綠幕、黑底、白底）'],['速度感模糊',l=>l.rbl,'模糊、速度感'],['扭曲',l=>l.dst,'扭曲'],['故障效果',l=>l.glt,'故障'],['光芒',l=>l.ray,'光芒'],['殘影',l=>l.echo||l.sweep,'殘影、光澤掃過'],['馬賽克',l=>l.pxf,'馬賽克、網點、溶解'],['拼貼',l=>l.sty,'拼貼、鏡射、萬花筒'],['路徑變形',l=>l.pfx,'路徑變形'],['重複排列',l=>(l.rn||1)>1,'重複排列'],
   ['遮罩',l=>l.masks&&l.masks.length],['用上面那層',l=>{const b=C.layers[C.layers.indexOf(l)-1];return l.matte||(b&&b.matte);}],['跟著別的圖層',l=>l.par!=null],
-  ['運動路徑',l=>l.mps||l.ao],['抖動',l=>l.wg],['跟著音樂動',l=>l.ar],['逐格感',l=>l.pst||l.boil],['操控點',l=>l.pin||window.__aePinOn],['動態追蹤',l=>l.trk],['表達式',l=>l.ex&&Object.keys(l.ex).length],
+  ['運動路徑',l=>l.mps||l.ao],['抖動',l=>l.wg],['跟著音樂動',l=>l.ar],['逐格感',l=>l.pst||l.boil],['操控點',l=>l.pin||window.__aePinOn],['動態追蹤',l=>l.trk],['貼到四個角',l=>l.cpin,'貼到手機螢幕、看板'],['表達式',l=>l.ex&&Object.keys(l.ex).length],
   ['動畫預設集',()=>0],['動畫複製貼上',()=>0],['預合成',l=>l.pc],['範本欄位',l=>l.tpl&&l.tpl.length]];
 function aeMenus(C0,before,A){
   const X=i=>document.getElementById(i),l=sel(),err=e=>toast((e&&e.message)||String(e)),no=(ok,why)=>ok?{}:{on:false,why};
@@ -3644,7 +3697,7 @@ if(window.rabyDock)rabyDock.init({tool:'ae',flex:0,col:1,panels:[['props','#prop
   const COM=/^(x|y|ax|ay|scale|rot|op|rx|ry|z|anIn|inDur|anOut|outDur|loop|fx|bm|mb|wg|dst|glt|rbl|sty|pxf|ray|cfx|echo|sweep|wpF|wpN|pst|boil|rn|rdx|rdy|rrot|rsc|rdl)$/;
   const kf=(l,k)=>Object.keys(l.kf||{}).some(p=>p===k||p.startsWith(k+'.'));
   window.aeMultiEdit=rabyMultiEdit({key:'raby_ae_multiedit',box:()=>$('#props'),main:()=>sel(),others:()=>aeMulti.ids().filter(i=>i!==C.sel).map(i=>C.layers.find(l=>l.id===i)).filter(l=>l&&!l.lock),prev:id=>hist[hi]&&hist[hi].layers.find(l=>l.id===id),
-    skip:/^(id|type|name|text|in|out|img|vid|aud|vfile|mdur|vin|spd|rev|tr|trS|slow|kf|kn|ex|par|parRef|masks|matte|pin|pp|pkf|pc|adj|gen|spec|flr|cam|ap|fz|key|trk|tpl|cnt|scr|stk|ta|tp|tpo|ar|nul|hid|solo|lock|shy|lab|mps|ao|tbx|pfx)$/,
+    skip:/^(id|type|name|text|cpin|in|out|img|vid|aud|vfile|mdur|vin|spd|rev|tr|trS|slow|kf|kn|ex|par|parRef|masks|matte|pin|pp|pkf|pc|adj|gen|spec|flr|cam|ap|fz|key|trk|tpl|cnt|scr|stk|ta|tp|tpo|ar|nul|hid|solo|lock|shy|lab|mps|ao|tbx|pfx)$/,
     ok(k,c,t){if(kf(c,k)||kf(t,k))return false;return COM.test(k)||c.type===t.type&&(c.type!=='shape'||k!=='kind');},
     put(t,k,v,old){if(!/^[xy]$/.test(k)||typeof v!=='number')return false;t[k]=(+t[k]||0)+v-(+old||0);return true;}});
   const _c=commit;commit=function(){let n=0;try{n=aeMultiEdit.before(C._lbl);}catch(e){console.warn(e);}const r=_c.apply(this,arguments);if(n){try{draw();}catch(e){}}return r;};

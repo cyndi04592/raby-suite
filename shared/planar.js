@@ -3,7 +3,7 @@
    rabyPlanar.track({grab(第幾格)→{g 灰階,w,h}, order 要做的格號（從參考格往外）, quad 參考格上的四點（像素）, onProgress, stop})→ {quads:Map(格號→四點), lost 跟丟的格號}
      做法：在四邊形（往外放一點，連邊框一起看）裡挑有花紋的點，每一格先在小圖上找大概移到哪，再從小圖到大圖用最小平方把投影變換修準（Gauss-Newton），
      跟大家不一樣的點（手指、反光）自動不算；整體變亮變暗也會扣掉。太不像就停下來，回報跟丟在哪。
-   rabyPlanar.draw(來源, 來源寬, 高, 輸出寬, 高, 四點（輸出像素）, {r 圓角 0-50, f 邊緣柔和 0-50})→ 共用的畫布（馬上畫走）。 */
+   rabyPlanar.draw(來源, 來源寬, 高, 輸出寬, 高, 四點（輸出像素）, {r 圓角 0-50, f 邊緣柔和 0-50, fit fill 拉滿／cover 裁切填滿／contain 整張放進, A 四邊形本來的寬÷高})→ 共用的畫布（馬上畫走）。 */
 (function(){
   function solve(A,b,n){for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r*n+i])>Math.abs(A[p*n+i]))p=r;if(Math.abs(A[p*n+i])<1e-14)return null;if(p!==i){for(let c=0;c<n;c++){const t=A[i*n+c];A[i*n+c]=A[p*n+c];A[p*n+c]=t;}const t=b[i];b[i]=b[p];b[p]=t;}
       for(let r=i+1;r<n;r++){const f=A[r*n+i]/A[i*n+i];if(!f)continue;for(let c=i;c<n;c++)A[r*n+c]-=f*A[i*n+c];b[r]-=f*b[i];}}
@@ -55,21 +55,40 @@
         pa=z[1];Hp=H;H=best.H;last=best.ncc;PG=P;Dg=Db;quads.set(k,z[0]);
         done++;if(o.onProgress)o.onProgress(done/order.length);if(done%6===0)await new Promise(r=>setTimeout(r));}}
     return{quads,lost};}
+  /* 整段跟：從影片檔 url 的第 sref 秒開始，跟 s0～s1 秒；quad＝那一格的四點（素材畫面 0-1）。
+     回傳 {tr:[[這張畫面從第幾秒開始, 四點 8 個數]…], skip 有沒有跳著跟, frames, total, lost:[往前停在第幾秒, 往後停在第幾秒]}；停止時丟「已停止」。 */
+  async function follow(o){const v=rabyVid.el({w:960});v.muted=true;v.playsInline=true;v.preload='auto';v.src=o.url;
+    try{await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});
+      let F;try{F=Array.from((await rabyVid.info(o.url)).T);}catch(e){F=Array.from({length:Math.ceil((o.dur||1)*30)},(_,i)=>i/30);}
+      const fps=F.length>1?(F.length-1)/(F[F.length-1]-F[0]):30,skip=Math.max(1,Math.floor(fps/50)),ix=s=>{let l=0,r=F.length-1;while(l<r){const k=(l+r+1)>>1;if(F[k]<=s+1e-4)l=k;else r=k-1;}return l;},i0=ix(o.s0),i1=ix(o.s1),ref=ix(o.sref),order=[];
+      for(let k=ref;k<=i1;k+=skip)order.push(k);for(let k=ref-skip;k>=i0;k-=skip)order.push(k);if(order.length<2)throw new Error('重疊的時間太短');if(order.length>6000)throw new Error('太長了（一次最多約 3 分鐘），先切短');
+      const W=Math.max(200,640*Math.min(1,v.videoWidth/v.videoHeight*1.2)|0),H=Math.max(16,Math.round(W*v.videoHeight/v.videoWidth)),k=document.createElement('canvas');k.width=W;k.height=H;const x=k.getContext('2d',{willReadFrequently:true});
+      const grab=async i=>{const mid=F[i+1]!=null?(F[i]+F[i+1])/2:F[i]+.4/fps;await new Promise(r=>{v.onseeked=r;v.currentTime=mid;setTimeout(r,2500);});x.drawImage(v,0,0,W,H);const d=x.getImageData(0,0,W,H).data,g=new Float32Array(W*H);for(let j=0,p=0;j<g.length;j++,p+=4)g[j]=.299*d[p]+.587*d[p+1]+.114*d[p+2];return{g,w:W,h:H};};
+      const r=await track({grab,ref,order,quad:o.quad.map(p=>[p[0]*W-.5,p[1]*H-.5]),onProgress:o.onProgress,stop:o.stop});if(r.stopped)throw new Error('已停止，沒有改到東西');
+      if(r.quads.size<2)throw new Error('跟不住：第一格就認不出來。把四個角對準有邊框的地方，從沒被手擋住的那一格開始');
+      return{tr:[...r.quads].sort((a,b)=>a[0]-b[0]).map(([i,q])=>[+F[i].toFixed(5),...q.flatMap(p=>[+((p[0]+.5)/W).toFixed(5),+((p[1]+.5)/H).toFixed(5)])]),skip:skip>1,frames:r.quads.size,total:order.length,lost:[-1,1].map(d=>r.lost[d]==null?null:F[r.lost[d]])};
+    }finally{v.removeAttribute('src');try{v.load();}catch(e){}}}
+  /* 素材第 s 秒時，從開始跟的那一格（p.q0）到現在的投影變換；p＝{q0,tr,skip} */
+  function at(p,s,smooth){if(!p.tr||!p.tr.length)return null;s+=1e-4;const L=p.tr;let a=0,b=L.length-1;while(a<b){const m=(a+b+1)>>1;if(L[m][0]<=s)a=m;else b=m-1;}let q=L[a];const n=L[a+1];if(n&&s>q[0]&&(p.skip||smooth)){const u=Math.min(1,(s-q[0])/(n[0]-q[0]));q=q.map((v,i)=>v+(n[i]-v)*u);}return homo(p.q0,[1,3,5,7].map(i=>[q[i],q[i+1]]));}
+  const convex=q=>{let s=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4],z=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);if(Math.abs(z)<1e-9)return false;s+=Math.sign(z);}return Math.abs(s)===4;};
+  const inside=(q,p)=>{let s=0;for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4];s+=Math.sign((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]));}return Math.abs(s)===4;};
+  /* 四邊形大概的寬÷高（q 0-1，乘上素材寬高） */
+  const aspect=(q,w,h)=>{const d=(a,b)=>Math.hypot((q[a][0]-q[b][0])*w,(q[a][1]-q[b][1])*h);return Math.max(.05,Math.min(20,(d(0,1)+d(3,2))/Math.max(1e-6,d(0,3)+d(1,2))));};
   /* ---- 畫 ---- */
   let G=null;const VS='#version 300 es\nvoid main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0.,1.);}',FS=`#version 300 es
-precision highp float;uniform sampler2D t;uniform mat3 M;uniform vec2 S;uniform vec4 q;out vec4 o;
+precision highp float;uniform sampler2D t;uniform mat3 M;uniform vec2 S,Z;uniform vec4 q;out vec4 o;
 void main(){vec3 p=M*vec3(gl_FragCoord.x,S.y-gl_FragCoord.y,1.);vec2 u=p.xy/p.z;vec2 a=vec2(q.x,1.);vec2 c=abs((u-.5)*a)-a*.5+q.y;float d=length(max(c,0.))+min(max(c.x,c.y),0.)-q.y;float w=max(fwidth(d),1e-5);
-vec2 dx=dFdx(u),dy=dFdy(u);float k=clamp(.5-d/w,0.,1.);if(q.z>0.)k*=smoothstep(0.,q.z,-d);if(p.z<=0.||k<=0.){o=vec4(0.);return;}o=textureGrad(t,clamp(u,0.,1.),dx,dy)*k;}`;
+vec2 dx=dFdx(u),dy=dFdy(u);float k=clamp(.5-d/w,0.,1.);if(q.z>0.)k*=smoothstep(0.,q.z,-d);if(p.z<=0.||k<=0.){o=vec4(0.);return;}u=(u-.5)*Z+.5;dx*=Z;dy*=Z;vec2 e=.5-abs(u-.5),z=max(abs(dx)+abs(dy),1e-6);if(Z.x>1.)k*=clamp(e.x/z.x+.5,0.,1.);if(Z.y>1.)k*=clamp(e.y/z.y+.5,0.,1.);o=textureGrad(t,clamp(u,0.,1.),dx,dy)*k;}`;
   function boot(){if(G)return G;const c=document.createElement('canvas'),gl=c.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:true});if(!gl)return G={bad:true};const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);gl.attachShader(p,h);}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))return G={bad:true};
     gl.useProgram(p);gl.bindVertexArray(gl.createVertexArray());gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);const e=gl.getExtension('EXT_texture_filter_anisotropic');if(e)gl.texParameterf(gl.TEXTURE_2D,e.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(e.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);c.addEventListener('webglcontextlost',v=>{v.preventDefault();G=null;});return G={c,gl,u:k=>gl.getUniformLocation(p,k),max:gl.getParameter(gl.MAX_TEXTURE_SIZE)};}
   let F=null;
-  function draw(src,sw,sh,W,H,quad,o){o=o||{};W=Math.max(1,Math.round(W));H=Math.max(1,Math.round(H));const Q=homo([[0,0],[1,0],[1,1],[0,1]],quad);if(!Q)return null;const r=Math.min(.5,(o.r||0)/100)*Math.min(sw/sh,1),f=(o.f||0)/100*.5*Math.min(sw/sh,1),g=boot();
+  function draw(src,sw,sh,W,H,quad,o){o=o||{};W=Math.max(1,Math.round(W));H=Math.max(1,Math.round(H));const Q=homo([[0,0],[1,0],[1,1],[0,1]],quad);if(!Q)return null;const sa=sw/sh,A=o.fit&&o.fit!=='fill'&&o.A>0?o.A:sa,z=A/sa,Z=A===sa?[1,1]:(o.fit==='cover')===(z<1)?[z,1]:[1,1/z],r=Math.min(.5,(o.r||0)/100)*Math.min(A,1),f=(o.f||0)/100*.5*Math.min(A,1),g=boot();/* Z：來源要取多大一塊（小於 1＝裁切，大於 1＝旁邊留空） */
     if(!g.bad&&!window.RABY_NO_GPU&&Math.max(sw,sh,W,H)<=g.max)try{const gl=g.gl,M=inv(Q);if(g.c.width!==W||g.c.height!==H){g.c.width=W;g.c.height=H;}gl.viewport(0,0,W,H);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.generateMipmap(gl.TEXTURE_2D);
-      gl.uniformMatrix3fv(g.u('M'),true,M);gl.uniform2f(g.u('S'),W,H);gl.uniform4f(g.u('q'),sw/sh,r,f,0);gl.drawArrays(gl.TRIANGLES,0,3);if(!gl.isContextLost()&&!gl.getError())return g.c;}catch(e){g.bad=true;}
-    /* 沒有 WebGL：切成小格一塊一塊貼（圓角先在來源上剪） */F=F||document.createElement('canvas');if(F.width!==W||F.height!==H){F.width=W;F.height=H;}const x=F.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);let s=src;if(r>0){s=document.createElement('canvas');s.width=sw;s.height=sh;const z=s.getContext('2d');z.beginPath();z.roundRect(0,0,sw,sh,r*sh);z.clip();z.drawImage(src,0,0,sw,sh);}
+      gl.uniformMatrix3fv(g.u('M'),true,M);gl.uniform2f(g.u('S'),W,H);gl.uniform2f(g.u('Z'),Z[0],Z[1]);gl.uniform4f(g.u('q'),A,r,f,0);gl.drawArrays(gl.TRIANGLES,0,3);if(!gl.isContextLost()&&!gl.getError())return g.c;}catch(e){g.bad=true;}
+    /* 沒有 WebGL：切成小格一塊一塊貼（圓角先在來源上剪） */F=F||document.createElement('canvas');if(F.width!==W||F.height!==H){F.width=W;F.height=H;}const x=F.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);let s=src;if(r>0||A!==sa){const h=Math.round(Math.max(sh*Math.min(1,Z[1]),16)),w=Math.round(h*A);s=document.createElement('canvas');s.width=w;s.height=h;const x2=s.getContext('2d');if(r>0){x2.beginPath();x2.roundRect(0,0,w,h,r*h);x2.clip();}const dw=w/Z[0],dh=h/Z[1];x2.drawImage(src,(w-dw)/2,(h-dh)/2,dw,dh);sw=w;sh=h;}
     const N=14;for(let j=0;j<N;j++)for(let i=0;i<N;i++){const p=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(q=>ap(Q,q[0]/N,q[1]/N));for(const[a,b,c,U]of[[0,1,3,0],[2,3,1,1]]){const w=sw/N,h=sh/N,A=p[a],B=p[b],C=p[c],m=U?[(A[0]-B[0])/w,(A[1]-B[1])/w,(A[0]-C[0])/h,(A[1]-C[1])/h]:[(B[0]-A[0])/w,(B[1]-A[1])/w,(C[0]-A[0])/h,(C[1]-A[1])/h],mx=(A[0]+B[0]+C[0])/3,my=(A[1]+B[1]+C[1])/3;
         x.save();x.beginPath();[A,B,C].forEach((q,k)=>{const l=Math.hypot(q[0]-mx,q[1]-my)||1,e=1+.7/l;x[k?'lineTo':'moveTo'](mx+(q[0]-mx)*e,my+(q[1]-my)*e);});x.clip();const ox=U?(i+1)*w:i*w,oy=U?(j+1)*h:j*h;x.setTransform(m[0],m[1],m[2],m[3],A[0]-m[0]*ox-m[2]*oy,A[1]-m[1]*ox-m[3]*oy);x.drawImage(s,0,0,sw,sh);x.restore();}}
     return F;}
-  window.rabyPlanar={homo,ap,inv,mul,track,draw};
+  window.rabyPlanar={homo,ap,inv,mul,track,follow,at,aspect,convex,inside,draw};
 })();
