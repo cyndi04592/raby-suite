@@ -340,7 +340,7 @@ function t2Cmds(cf,gid,depth=0){const code=cf.cs[gid];if(!code||depth>3)return[]
         case 25:{let k=0;for(;k+1<st.length-6;k+=2)ln(st[k],st[k+1]);cv(st[k],st[k+1],st[k+2],st[k+3],st[k+4],st[k+5]);st=[];break;}
         case 26:{let k=0,d1=0;if(st.length&1){d1=st[0];k=1;}for(;k+3<st.length;k+=4){cv(d1,st[k],st[k+1],st[k+2],0,st[k+3]);d1=0;}st=[];break;}
         case 27:{let k=0,d1=0;if(st.length&1){d1=st[0];k=1;}for(;k+3<st.length;k+=4){cv(st[k],d1,st[k+1],st[k+2],st[k+3],0);d1=0;}st=[];break;}
-        case 30:case 31:{let h=v===31,k=0;while(k+3<st.length){const last=st.length-k===5;if(h)cv(st[k],0,st[k+1],st[k+2],st[k+3],last?st[k+4]:0);else cv(0,st[k],st[k+1],st[k+2],last?st[k+4]:0,st[k+3]);k+=last?5:4;h=!h;}st=[];break;}
+        case 30:case 31:{let h=v===31,k=0;while(k+3<st.length){const last=st.length-k===5;if(h)cv(st[k],0,st[k+1],st[k+2],last?st[k+4]:0,st[k+3]);else cv(0,st[k],st[k+1],st[k+2],st[k+3],last?st[k+4]:0);k+=last?5:4;h=!h;}st=[];break;}
         case 10:{const n=st.pop()+bias(ls.length);if(ls[n])run(ls[n],dp+1);break;}case 29:{const n=st.pop()+bias(gs.length);if(gs[n])run(gs[n],dp+1);break;}
         case 11:return;
         case 14:{if((st.length===1||st.length===5)&&!wd)st.shift();wd=true;if(st.length>=4&&cf.byName){const[adx,ady,bc,ac]=st,bg=cf.byName.get(ENC_STD[bc]),ag=cf.byName.get(ENC_STD[ac]);
@@ -444,7 +444,7 @@ async function buildFont(doc,fd){const R=v=>doc.res(v),sub=(R(fd.get('Subtype'))
     F.w=c=>{const cid=F.cid(c);if(cid==null)return W.size?null:F.dw;return W.has(cid)?W.get(cid):F.dw;};
     F.uniRaw=(c,n)=>cm.uni?cm.uni(c,n):dec?dec.decode(new Uint8Array(n===2?[c>>8,c&255]:[c&255])):'';
     let c2g=null;const cg=R(desc.get('CIDToGIDMap'));if(cg instanceof Stream){const d=await sBytes(doc,cg);if(d)c2g=cid=>cid*2+1<d.length?(d[cid*2]<<8)|d[cid*2+1]:0;}
-    F.gid=c=>{const cid=F.cid(c);if(cid==null||!F.prog)return null;if(F.prog.kind==='cff'){if(F.prog.isCID)return F.prog.byCid.get(cid)??0;return cid;}return c2g?c2g(cid):cid;};}
+    F.gid=c=>{const cid=F.cid(c);if(cid==null||!F.prog)return null;if(F.prog.kind==='cff'){if(F.prog.isCID)return F.prog.byCid.get(cid)??0;return c2g?c2g(cid):cid;}return c2g?c2g(cid):cid;};}
   else{let base=null;const diffs=new Map(),ev=R(fd.get('Encoding'));
     if(ev instanceof Name)base=encByName(ev.s);else if(ev instanceof Map){F.encDict=true;const be=R(ev.get('BaseEncoding'));if(be instanceof Name)base=encByName(be.s);const d=R(ev.get('Differences'));if(Array.isArray(d)){let k=0;for(const x of d){const v=R(x);if(typeof v==='number')k=v;else if(v instanceof Name){diffs.set(k,v.s);k++;}}}}
     const prog=F.prog;const builtin=prog&&prog.kind==='t1'?prog.enc:null;
@@ -548,6 +548,7 @@ function fbWidth(F,u){if(!u)return .5;const k=F.css+'|'+u;let w=F.wcache.get(k);
 /* 一段文字：每個字畫出來，並記下位置（改字用） */
 async function showText(R,bytes,opId,isTop){const{gs,ctx}=R,F=gs.font;if(!F||!(bytes instanceof Uint8Array))return;const fs=gs.fs,th=gs.th,rec=R.collect&&!R.inT3?{id:opId,top:isTop,form:R.depth>0,F,fname:gs.fname,fref:gs.fref,fs,tc:gs.tc,tw:gs.tw,th,tmode:gs.tmode,color:gs.fcss,g:[],adv:0,m0:mmul(R.tm,gs.ctm)}:null;
   const draw=!R.hide&&gs.tmode!==3&&gs.tmode!==7&&!(isTop&&R.skip&&R.skip.has(opId));
+  if(draw&&ctx.__txt)ctx.__txt(R);/* v482：向量工具用同一套程式把 PDF 變成形狀（shared/vecin.js），這裡告訴它一段字的開始和結束 */
   if(draw){ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=gs.fcss||'#000';ctx.strokeStyle=gs.scss||'#000';}
   for(const[code,nb]of F.codes(bytes)){let w0=F.w(code);const u=F.uni(code,nb);if(w0==null)w0=F.t3?0:fbWidth(F,u)*1000;const adv=w0/1000;
     const Tm=R.tm,G=mmul([fs*th,0,0,fs,0,gs.rise],mmul(Tm,gs.ctm));let Gv=G;if(F.vert){const vx=-w0/2/1000*fs,vy=-(F.vy/1000)*fs;Gv=mmul([1,0,0,1,vx,vy],G);}
@@ -556,7 +557,7 @@ async function showText(R,bytes,opId,isTop){const{gs,ctx}=R,F=gs.font;if(!F||!(b
     if(F.vert){const ty=((F.w1/1000)*fs+gs.tc+(nb===1&&code===32?gs.tw:0));R.tm=mmul([1,0,0,1,0,ty],Tm);}
     else{const tx=(adv*fs+gs.tc+(nb===1&&code===32?gs.tw:0))*th;R.tm=mmul([1,0,0,1,tx,0],Tm);if(rec){rec.adv+=tx;rec.g[gi].t=tx;}}}
   if(rec){rec.m1=mmul(R.tm,gs.ctm);R.cur&&R.cur.push(rec);}
-  if(draw)setCT(R);return rec;}
+  if(draw&&ctx.__txt)ctx.__txt(R,rec);if(draw)setCT(R);return rec;}
 async function drawGlyph(R,F,code,u,G,adv){const{ctx,gs}=R;
   if(F.t3){const nm=F.gname(code),pr=F.t3.procs instanceof Map?R.doc.res(F.t3.procs.get(nm)):null;if(!(pr instanceof Stream)||(R.t3d||0)>3)return;const ops=await opsOf(R.doc,pr),sv={gs:R.gs,stack:R.stack,tm:R.tm,tlm:R.tlm,uncolored:R.uncolored,res:R.res};
     R.gs=Object.assign({},gs,{ctm:mmul(F.t3.fm,G)});R.stack=[];R.inT3=true;R.t3d=(R.t3d||0)+1;ctx.save();setCT(R);try{await runOps(R,ops,F.t3.res||R.res,R.gs.ctm,false);}catch(e){}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();R.t3d--;R.inT3=R.t3d>0;Object.assign(R,sv);return;}
@@ -623,11 +624,11 @@ async function runOps(R,ops,res,ctm0,isTop){const{doc,ctx}=R;R.res=res;R.gs.ctm=
             else if(typeof el==='number'){const d=-el/1000*gs.fs*gs.th;if(F&&F.vert)R.tm=mmul([1,0,0,1,0,-el/1000*gs.fs],R.tm);else{R.tm=mmul([1,0,0,1,d,0],R.tm);if(rec){rec.adv+=d;rec.m1=mmul(R.tm,gs.ctm);}}}}
           if(rec&&R.cur)R.cur.push(rec);}break;
       case'd0':break;case'd1':if(R.inT3)R.uncolored=R.gs.fcss||'#000';break;
-      case'BMC':mc.push(false);break;
+      case'BMC':if(ctx.__mc)ctx.__mc(R,a,res);mc.push(false);break;
       case'BDC':{let hide=false;if(a[0]instanceof Name&&a[0].s==='OC'){const pr=a[1];let ref=null;if(pr instanceof Name){const pd=doc.res(res&&doc.res(res.get('Properties')));const v=pd instanceof Map?pd.get(pr.s):null;if(v instanceof Ref)ref=v;}
           if(ref){if(R.ocOff.has(ref.n))hide=true;else{const o=doc.res(ref);if(o instanceof Map&&nameIs(o.get('Type'),'OCMD')){const og=doc.res(o.get('OCGs'));const list=Array.isArray(og)?og:[og];if(list.length&&list.every(r=>r instanceof Ref&&R.ocOff.has(r.n)))hide=true;}}}}
-        mc.push(hide);if(hide)R.hide++;break;}
-      case'EMC':if(mc.length&&mc.pop())R.hide--;break;
+        if(ctx.__mc)ctx.__mc(R,a,res);mc.push(hide);if(hide)R.hide++;break;}
+      case'EMC':if(ctx.__mc)ctx.__mc();if(mc.length&&mc.pop())R.hide--;break;
       default:break;}}
   while(mc.length)if(mc.pop())R.hide--;}
 function ocOffOf(doc){if(doc._oc)return doc._oc;const s=new Set();try{const root=doc.res(doc.trailer.get('Root')),ocp=root instanceof Map?doc.res(root.get('OCProperties')):null,d=ocp instanceof Map?doc.res(ocp.get('D')):null,off=d instanceof Map?doc.res(d.get('OFF')):null;if(Array.isArray(off))off.forEach(r=>{if(r instanceof Ref)s.add(r.n);});}catch(e){}return doc._oc=s;}

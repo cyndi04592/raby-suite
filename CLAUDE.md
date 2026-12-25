@@ -921,3 +921,10 @@
   - 選取範圍：選取工具在範圍裡拖＝移動、點一下＝取消、方向鍵移 1（Shift 10）；「選取 → 變形選取範圍」。過程中 `S.selA={kind:'tf',from,tf,b}`，只給畫面用；`selToCv()`、換工具、commit 會先算好。指令 `select.transform`。
   - 傾斜：移動工具按住 Ctrl 拖四邊中間的控制點（Shift＝只沿著邊滑），扭曲時邊上也多了圓點。
   - 測試 tests-v478/feel.mjs。
+- v482 向量直接打開 .ai、PDF，SVG 匯入重寫（`shared/vecin.js` 的 `rabyVecIn`，說明在檔頭）：
+  - 讀 PDF 用的是 pdf.js「PDF 讀取」到「PDF 寫出」中間那一段（抓原始碼來跑，不載入整個 PDF 工具），畫到假畫布 `Rec` 只記錄。所以**那一段不可以用到外面的東西**（只有 el、clamp、toast、Path2D），也不要改那兩行標題。`ctx.__txt`、`ctx.__mc` 是留給它的掛鉤。
+  - PDF、SVG 都先變成同一種「筆」，再由 `build()` 變成物件；之後要支援新格式（例如 .eps）只要產生同樣的筆。新文件是 72ppi（1 單位＝1pt）。
+  - 字：可以改字（字型用名稱找電腦裡的，字距調到一樣寬）或變成形狀。圖層照檔案（被別的圖層打斷的就不分，不然上下順序會亂），藏起來的圖層也帶進來。
+  - 修好 pdf.js 兩個舊錯：CFF 字形的 hvcurveto／vhcurveto 最後一點 x、y 寫反（OpenType 字型的彎曲處會歪）；CIDToGIDMap 對 CFF 字型沒作用（整段字不見）。被剪裁的物件混合模式以前沒作用，現在寫在外層 g。
+  - 限制：很舊的 .ai（沒有 PDF 內容）和 .eps 打不開（有說明）；花紋填色變成圖片、網格漸層變成單色、外框漸層變成單色；Illustrator 的即時效果、符號、筆刷是展開後的樣子。
+  - 測試 handoff/tests-v482：cmp.mjs（跟 pdftoppm 逐點比）、ui.mjs、ex.mjs（範例跟舊版比）。
