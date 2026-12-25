@@ -1762,7 +1762,7 @@ var aePcReset;
   window.aeKey={setKey,autoColor};
   /* v529 放進來的影片、圖片下面有別的畫面時，黑底、白底、綠底自動變透明（多記一步，Ctrl+Z 只退這一步） */
   const want=new Set();async function autoBg(){for(const l of C.layers.slice()){if(!want.delete(l.id)||!can(l)||l.key)continue;const i=C.layers.indexOf(l);if(!C.layers.slice(0,i).some(q=>q.type!=='audio'&&q.type!=='camera'&&!q.nul&&q.in<l.out&&q.out>l.in))continue;let b='';try{b=l.vid?await rabyFxBg.scan(l.vid.currentSrc||l.vid.src,l.vfile&&l.vfile.name||l.name):rabyFxBg.detect([l.img],l.name);}catch(e){}
-      const k=C.layers.find(q=>q.id===l.id);if(!k||k.key||exporting||!b||b==='alpha'||b==='blue')continue;try{setKey(k,{color:b==='green'?'auto':b});C._lbl='特效底色自動變透明';commit();buildProps();draw();toast(`這是${rabyFxBg.NAME[b]}的素材，底色已自動變透明。不要的話按 Ctrl+Z`);}catch(e){}}}
+      const k=C.layers.find(q=>q.id===l.id);if(!k||k.key||exporting||!rabyFxBg.auto(b,!l.vid,l.name))continue;try{setKey(k,{color:b==='green'?'auto':b});C._lbl='特效底色自動變透明';commit();buildProps();draw();toast(`這是${rabyFxBg.NAME[b]}的素材，底色已自動變透明。不要的話按 Ctrl+Z`);}catch(e){}}}
   let abT=0;const _cAB=commit;commit=function(){const P0=hist[hi]&&hist[hi].layers?new Set(hist[hi].layers.map(k=>k.id)):null;if(P0)for(const l of C.layers)if(!P0.has(l.id))want.add(l.id);const r=_cAB.apply(this,arguments);clearTimeout(abT);abT=setTimeout(autoBg,60);return r;};
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!can(l))return;
     const box=el('div','keyBox');box.append(el('h4','','綠幕、黑底、白底去背'));const run=a=>{try{setKey(l,a);commit();buildProps();draw();}catch(e){toast(e.message);}};

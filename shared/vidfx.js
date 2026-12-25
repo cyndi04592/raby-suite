@@ -53,5 +53,7 @@ if(mask>.5){o=vec4(vec3(a),1.);return;}a*=s.a;o=vec4(c/255.*a,a);}`,
   function lumaData(d,n,K){const[t,g]=lumaQ(K),W=K.bg==='white',mask=K.mask||K.view==='mask';for(let i=0;i<n*4;i+=4){let r=d[i]/255,q=d[i+1]/255,b=d[i+2]/255;if(W){r=1-r;q=1-q;b=1-b;}const f=g/(1-t);r=Math.max(0,r-t)*f;q=Math.max(0,q-t)*f;b=Math.max(0,b-t)*f;const a=Math.min(1,Math.max(r,q,b));
       if(mask){d[i]=d[i+1]=d[i+2]=a*255;d[i+3]=255;continue;}if(a>0){r=Math.min(r,a)/a;q=Math.min(q,a)/a;b=Math.min(b,a)/a;if(W){r=1-r;q=1-q;b=1-b;}d[i]=r*255;d[i+1]=q*255;d[i+2]=b*255;}d[i+3]*=a;}}
   const BG={black:'黑底',white:'白底',green:'綠底',blue:'藍底',alpha:'本來就透明'};
-  window.rabyFxBg={detect,scan,lumaData,NAME:BG};
+  /* 疊上去時要不要自動去底：照片的黑底、白底不自動（商品照的淺色地方會變透明），除非檔名看得出是特效；藍底會跟天空搞混，也不自動 */
+  const auto=(bg,photo,name)=>bg==='green'||(bg==='black'||bg==='white')&&(!photo||NAME.test(name||''));
+  window.rabyFxBg={detect,scan,lumaData,auto,NAME:BG};
 })();
