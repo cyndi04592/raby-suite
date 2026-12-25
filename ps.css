@@ -87,3 +87,14 @@ button:disabled{opacity:.6;cursor:wait}
 /* Tab：隱藏左右面板，只看畫面 */
 body.noPanels #app{grid-template-columns:0 1fr 0!important}
 body.noPanels #tools,body.noPanels #side{overflow:hidden;border:0;padding:0}
+
+/* v502 素材庫 */
+.asPan{position:fixed;right:330px;top:110px;width:372px;height:min(560px,calc(100vh - 150px));z-index:58;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh3);display:flex;flex-direction:column;overflow:hidden;font-size:12px}
+.asB{display:flex;gap:8px;align-items:center;padding:10px 12px;cursor:move;touch-action:none}.asB input{flex:1;min-width:0}
+.asT{display:flex;gap:2px;padding:0 10px 8px;flex-wrap:wrap}.asT button{padding:4px 7px;border-radius:9px;background:none;border-color:transparent;font-size:12px}.asT button.on{background:var(--acc);color:var(--onacc)}
+.asG{flex:1;overflow:auto;padding:0 12px 12px}.asH{display:flex;gap:8px;align-items:center;margin:8px 0 6px}.asH b{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.asH span{color:var(--mut);flex:1;white-space:nowrap}.asH button{padding:2px 8px}
+.asR{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:6px}
+.asI{padding:3px;display:flex;flex-direction:column;align-items:center;gap:3px;border-radius:10px;background:none;border:1px solid transparent;min-width:0;height:auto}.asI:hover{border-color:var(--line);background:var(--panel2)}.asI.on{border-color:var(--acc)}
+.asI canvas,.asI i{width:52px;height:52px;border-radius:7px;display:block;background:var(--panel3)}.asI span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--mut)}
+.asE{padding:50px 10px;text-align:center;line-height:1.9;color:var(--mut)}
+body.ph .asPan{left:8px;right:8px;width:auto;top:60px;height:auto;bottom:80px}

@@ -1005,3 +1005,8 @@
   - 寫檔超過 30000 像素或 2GB 自動改 PSB（版本 2，長度欄位 8 位元組），指令 `file.savePsd` 的 psb:true 可以強制。
   - 測試 handoff/tests-v501：run.sh（存 → psd-tools、ag-psd 讀 → 重開 → 換內容 → 再存）。
   - 限制：沒有在真的 Photoshop 開過；「編輯內容」裡的分層不會帶過去（內容是一張圖）；原檔只在這次開著的時候記得，重開專案後改存 PNG。
+- v502 素材庫：直接放網路下載的筆刷 .abr（1、2、6～10 版）、漸層 .grd、圖樣 .pat（Photoshop、GIMP）、形狀 .csh、圖層樣式 .asl、色票 .ase／.aco／.act／.gpl、GIMP 筆刷 .gbr：
+  - 讀檔 `shared/psassets.js`（`rabyAsset.parse`，欄位寫在檔頭），畫面 ps.js 最後 `psAssets`，存在 IndexedDB raby-assets（一個檔案一組，同名同類會取代）。檔案選單「素材庫」、筆刷選項「素材庫…」、拖檔、匯入圖片都可以放。
+  - 筆尖用到才解開，登記成 `a_…`；角度跟 Photoshop 正負相反。樣式套到選取的圖層，圖樣會放進 S.doc.pats。色票：六個工具的選色面板多「匯入色票檔」（`rabyColor.importFiles`）。
+  - 限制：筆刷的紋理、雙重筆刷、毛刷和噴槍筆尖帶不進來（會說）；.grd 只讀第 5 版；雜訊漸層不行。
+  - 指令 `asset.import/list/use/delete`。測試 handoff/tests-v502：gen.cjs 做檔、agc.cjs 用 ag-psd 核對、t.mjs。沒有拿到真的 Photoshop 存的 .abr／.grd／.asl 試過，只有 .ase、GIMP 的是真的檔。

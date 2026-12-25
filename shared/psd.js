@@ -86,6 +86,7 @@ function readDesc(dv,u8,p){
   const obj=()=>{ustr();id();const n=dv.getUint32(p);p+=4;const o={};for(let i=0;i<n;i++){const k=id();const t=String.fromCharCode(u8[p],u8[p+1],u8[p+2],u8[p+3]);p+=4;o[k]=val(t);}return o;};
   const r=obj();readDesc.end=p;return r;}
 function descOf(raw,at){const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);return readDesc(dv,raw,at==null?4:at);}
+const deskX=(u,p)=>{const o=readDesc(new DataView(u.buffer,u.byteOffset,u.byteLength),u,p);deskX.end=readDesc.end;return o;};
 /* 回傳芮比 PS 的調整 {k,p}；純色填滿回傳 {fill}；不支援回傳 null。part：只讀到一部分時的說明 */
 function readAdj(key,raw,cged){
   const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),i16=o=>dv.getInt16(o),u16=o=>dv.getUint16(o);
@@ -331,5 +332,5 @@ async function parse(buf){
   if(depth>8)notes.push('原檔是 '+depth+' 位元，這裡用 8 位元編輯'+(depth===32?'（很亮的部分會切掉）':''));
   return{w:W,h:H,ppi:res.ppi,guides:res.guides,paths:res.paths,sels,mode,depth,layers,merged,notes,patterns:[...pats.values()].filter(q=>q.used)};
 }
-window.rabyPsd=Object.assign(window.rabyPsd||{},{parse});
+window.rabyPsd=Object.assign(window.rabyPsd||{},{parse,desc:deskX});
 })();
