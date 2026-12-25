@@ -1229,3 +1229,10 @@
   - 樣子是畫的時候才算（`styleAt`），轉 PDF 前 `bake()` 算進格子。
   - 修好：藏起來、篩選掉的列和欄，轉 PDF 時字會疊在一起。
   - 指令 `sheet.table`、`sheet.filter` 的 table。測試 handoff/tests-v548。還沒有：表格的篩選器按鈕（切片器）、樞紐分析的來源直接選表格。
+- v549 PDF：拿 628 份真實的 PDF（PyPI 套件附的測試檔，只當測試）跟 poppler 逐頁比，修好畫錯的：
+  - 四色 JPG、有 Decode 的 JPG 改用自己的解碼器 `rabyScan.jpeg`（瀏覽器會當成反相、整張變黑）；圖片遮罩沒寫 Decode 時以前黑白相反（isMask 的 inv 是 null，`!==` 永遠成立）；遮罩比圖細時照遮罩的大小做。
+  - 半透明群組（有混合模式、遮罩、透明度）先畫在旁邊再整組疊；向量工具的假畫布（有 __txt）不走這條。用字當剪裁（Tr 4～7）在 ET 才剪。
+  - 沒附字型的中日韓字：`shared/cidmap.js`（編號→字，由 Adobe 的 CMap 換算，授權寫在檔頭；產生器 cid.py）。Symbol、ZapfDingbats 有自己的編號表。
+  - 壓縮資料壞掉用 `inflateSalvage()` 能救多少算多少；Filter 寫在別的物件裡的 `fixF()`。
+  - 有值但沒附外觀的表單欄位：畫面用 `pdfBareField()`，匯出時 `formOverrides()` 順便補外觀。
+  - 測試 handoff/tests-v549：get.py 抓檔、sweep.mjs 分批畫、cmp.py 比、sheet.py 並排看。剩下差比較多的，看過的大多是小圖縮放、線邊緣，或 poppler 自己沒畫出來；憑證加密、壞到沒有頁面的檔打不開。
