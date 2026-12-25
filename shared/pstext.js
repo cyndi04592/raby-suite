@@ -68,9 +68,11 @@ window.psText=(function(){
   /* 整份放大縮小時，樣式裡的大小要跟著 */
   const _sd=scaleDoc;scaleDoc=function(k){const r=_sd.apply(this,arguments);if(k>0&&k!==1&&list().length)edit(list().map(s=>{const p={...s.p};for(const q of['size','ls','strokeW'])if(p[q])p[q]*=k;return{...s,p};}));return r;};
   /* ---------- 新文字沿用上一段的樣子（字型、大小、粗細、字距、行高、描邊） ---------- */
-  let TD=null;const key=l=>{const b=psBoard.box(l);return b.w+'x'+b.h;},stock=l=>{const W=psBoard.box(l).w;return l.font===FONTS[0][1]&&!l.italic&&!l.ls&&!l.strokeW&&(l.weight==='700'&&Math.abs(l.size-Math.round(W/12))<1||l.weight==='400'&&Math.abs(l.size-Math.max(12,Math.round(W/36)))<1);};
-  function keep(l){if(!l||l.type!=='text'||inl||psRich.sel||stock(l))return;TD={k:key(l),bc:S.brush.color,p:grab(l)};}
-  function use(l){if(!TD)return l;const p=TD.p;for(const k of['font','weight','italic','ls','lh','strokeW','stroke'])if(p[k]!=null)l[k]=p[k];if(TD.k===key(l))l.size=p.size;else for(const k of['ls','strokeW'])l[k]=(l[k]||0)*l.size/p.size;if(TD.bc===S.brush.color)l.color=p.color;return l;}
+  let TD=null;const key=l=>{const b=psBoard.box(l);return b.w+'x'+b.h;},stock=l=>{const W=psBoard.box(l).w;return l.color===S.brush.color&&l.font===FONTS[0][1]&&!l.italic&&!l.ls&&!l.strokeW&&(l.weight==='700'&&Math.abs(l.size-Math.round(W/12))<1||l.weight==='400'&&Math.abs(l.size-Math.max(12,Math.round(W/36)))<1);};
+  /* LT＝最後選到的文字和那時的前景色：在面板直接改大小、顏色不會重畫面板，所以打新字的時候再看一次它現在的樣子 */
+  let LT=null;
+  function keep(l){if(!l||l.type!=='text')return;if(!LT||LT.id!==l.id)LT={id:l.id,bc:S.brush.color};if(inl||psRich.sel||stock(l))return;TD={k:key(l),bc:S.brush.color,p:grab(l)};}
+  function use(l){const q=LT&&S.layers.find(x=>x.id===LT.id);if(q&&q.type==='text'&&!stock(q)){const bc=LT.bc;keep(q);TD.bc=bc;}if(!TD)return l;const p=TD.p;for(const k of['font','weight','italic','ls','lh','strokeW','stroke'])if(p[k]!=null)l[k]=p[k];if(TD.k===key(l))l.size=p.size;else for(const k of['ls','strokeW'])l[k]=(l[k]||0)*l.size/p.size;if(TD.bc===S.brush.color)l.color=p.color;return l;}
   const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);try{if(!(S.multi&&S.multi.length))keep(sel());}catch(e){}return r;};
   /* ---------- 選字型時先看效果 ---------- */
   let LV=null;window.RABY_FONT_LIVE={text:()=>{const l=sel();if(!l||l.type!=='text')return'';const r=psRich.sel;return r?String(l.text).slice(r.a,r.b):l.text;},
