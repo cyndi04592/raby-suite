@@ -979,3 +979,8 @@
   - 指令 `doc.equation/shape/watermark/page/paragraph/font/caption`；Alt+=、Ctrl+D。
   - 還沒有：交互參照、首字放大、群組圖形、SmartArt。
   - 測試 handoff/tests-v496：m.mjs（公式）、t1.mjs（指令）、t2.mjs（滑鼠）、reg.mjs（49 個真的 docx，跟舊版比 PDF 位置和存檔內容）。
+- v497 動態：慢動作補格、時間曲線、改速度保持音調（ae.js `aeSlow`，測試 handoff/tests-v497）：
+  - 影片圖層 `l.slow='flow'`；補格的影片由 `rabyFlow.bake()`（shared/flow.js，剪輯和動態共用）在背景做，匯出前一定做完。補好的影片元件放在 aeSlow 的 EL，不放在圖層物件上（會壞自動存檔）；畫的時候才暫時換 l.vid／l.img，所以要讀影片畫面的新效果照舊讀 l.img。
+  - 時間重新對應多了曲線圖（拖點、點兩下加刪）和 `l.trS` 平順變化；預覽照 `aeRate(l,t)` 播，匯出有聲音了（照曲線快慢，音調會變）。一般變速預設保持音調，`l.pitch==='shift'` 才跟著變。
+  - 拉長聲音的 WSOLA 在 `rabyAud.stretch`（shared/bigaudio.js）。
+  - 限制：東西瞬間跳很遠（背景沒變）的那幾格補出來會破碎；重開後要重新補一次。

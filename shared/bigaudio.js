@@ -66,5 +66,14 @@ window.rabyAud=(function(){
   async function peaks(file,on,stop){const R=await open(file),st=OUT/40,n=Math.floor(R.dur*40),pk=new Float32Array(n),rm=new Float32Array(n);for(let t=0;t<R.dur;t+=30){if(stop&&stop())return null;const x=(await R.range(t,Math.min(R.dur,t+30))).getChannelData(0),k=Math.round(t*40);
       for(let i=0;i<1200&&k+i<n;i++){let mx=0,sq=0,c=0;for(let j=i*st,e=Math.min(x.length,j+st);j<e;j+=6){const v=Math.abs(x[j]);if(v>mx)mx=v;sq+=v*v;c++;}pk[k+i]=mx;rm[k+i]=Math.sqrt(sq/(c||1));}
       if(on)on(Math.min(1,(t+30)/R.dur),pk,rm);await new Promise(r=>setTimeout(r,0));}return{pk,rm,dur:R.dur};}
-  return{open,decode,peaks,BIG};
+  /* WSOLA：frame 40 毫秒、輸出每次前進半個 frame，輸入照速度前進，在 ±12 毫秒內找跟「上一段自然接下去」最像的位置（先在 1/4 取樣找，再細修） */
+  function stretch(chs,sr,speed){const N=Math.round(sr*.04)&~1,H=N/2,D=Math.round(sr*.012),len=chs[0].length,outLen=Math.max(1,Math.floor(len/speed)),out=chs.map(()=>new Float32Array(outLen+N)),wsum=new Float32Array(outLen+N);
+    const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
+    const mono=new Float32Array(len);for(const c of chs)for(let i=0;i<len;i++)mono[i]+=c[i]/chs.length;
+    let prev=0;for(let o=0,k=0;o<outLen;o+=H,k++){const nom=Math.round(k*H*speed);let pos=nom;
+      if(k>0){const tgt=prev+H;let best=-Infinity,bp=nom;const corr=(p,st)=>{let s=0;for(let i=0;i<H;i+=st){const a=tgt+i,b=p+i;if(a>=len||b>=len||b<0)break;s+=mono[a]*mono[b];}return s;};
+        for(let d=-D;d<=D;d+=4){const p=nom+d;if(p<0||p+N>len)continue;const s=corr(p,4);if(s>best){best=s;bp=p;}}for(let d=-3;d<=3;d++){const p=bp+d;if(p<0||p+N>len)continue;const s=corr(p,1);if(s>best){best=s;bp=p;}}pos=bp;}
+      pos=Math.max(0,Math.min(len-1,pos));for(let ci=0;ci<chs.length;ci++){const src=chs[ci],dst=out[ci];for(let i=0;i<N;i++){const j=pos+i;if(j>=len)break;dst[o+i]+=src[j]*win[i];}}for(let i=0;i<N;i++)wsum[o+i]+=win[i];prev=pos;}
+    for(let ci=0;ci<out.length;ci++){const d=out[ci];for(let i=0;i<outLen;i++)if(wsum[i]>1e-3)d[i]/=wsum[i];}return out.map(d=>d.subarray(0,outLen));}
+  return{open,decode,peaks,stretch,BIG};
 })();

@@ -1,4 +1,4 @@
-/* v488 慢動作補格（pr.html 載入）：算出兩格之間每一點往哪裡動，再畫出中間的畫面。自己寫的，不是 AI 模型。
+/* v488 慢動作補格（pr.html、ae.html 載入）：算出兩格之間每一點往哪裡動，再畫出中間的畫面。自己寫的，不是 AI 模型。
    const F=rabyFlow.open(寬,高,{workers});  F.pair(畫布A,畫布B,[t…]) → Promise（中間每個 t 的動向）；F.draw(對,第幾個 t) → 畫布（原尺寸）；F.free(對)；F.close()。
    做法：Worker 在縮小圖（長邊 448）上找動向（一層一層由粗到細，每 4 點一個 8×8 小方塊用坡度下降對準，兩個方向都算），互相對不起來的地方＝被擋住，
    再把動向搬到中間那一刻、補洞；原尺寸的畫面用顯示卡（WebGL2）照動向各從前後兩格搬過來混合，被擋住的只用看得到的那一格。
@@ -50,5 +50,22 @@ window.rabyFlow=(function(){
     return{w,h,cv,frame,drop(f){if(f.t){g.deleteTexture(f.t);f.t=null;}},pair(A,B,ts){return new Promise((ok,no)=>{const k=++id;wait.set(k,[ok,no]);ws[k%n].postMessage({id:k,a:A.gray,b:B.gray,w,h,ts});});},
       draw(A,B,r,i,t){if(r.cut||t<=0||t>=1){r=null;}g.viewport(0,0,W,H);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,A.t);g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,B.t);g.activeTexture(g.TEXTURE2);g.bindTexture(g.TEXTURE_2D,FT);if(r)g.texImage2D(g.TEXTURE_2D,0,hf?g.RGBA32F:g.RGBA16F,w,h,0,g.RGBA,g.FLOAT,r.out[i]);else g.texImage2D(g.TEXTURE_2D,0,g.RGBA16F,1,1,0,g.RGBA,g.FLOAT,new Float32Array([0,0,1,1]));g.uniform1f(ut,r?t:t<.5?0:1);g.drawArrays(g.TRIANGLE_STRIP,0,4);return cv;},
       close(){ws.forEach(k=>k.terminate());for(const q of wait.values())q[1](new Error('cancel'));const e=g.getExtension('WEBGL_lose_context');if(e)e.loseContext();URL.revokeObjectURL(url);}};}
-  return{open,_core:core};
+  /* 把影片用到的那一段（a～b 秒）做成每 step 秒一格的影片，時間跟原檔一樣（要先載入 fastexport.js、vidread.js）。
+     bake({url,info（rabyVid.info）,dur,a,b,step,idle（每格前等一下的函式）,cancelled,onP}) → {url,b}。剪輯、動態共用。 */
+  async function enc(W,H){for(const codec of['avc1.640034','avc1.640033','avc1.640028','avc1.4d0034','avc1.42E034','avc1.42E01F']){const c={codec,width:W,height:H,bitrate:Math.round(Math.min(9e7,Math.max(6e6,W*H*30*.18))),framerate:30,avc:{format:'avc'}};try{const r=await VideoEncoder.isConfigSupported(c);if(r&&r.supported)return r.config||c;}catch(e){}}throw new Error('這個瀏覽器不能編 H.264');}
+  async function bake(o){const{info:I,a,b,step:st,dur}=o,sleep=t=>new Promise(r=>setTimeout(r,t)),W=I.w&~1,H=I.h&~1,n=Math.max(1,Math.ceil((b-a)/st-1e-6)+1),F=open(W,H),e=rabyVid.el({}),x=document.createElement('canvas');x.width=W;x.height=H;const xg=x.getContext('2d');let er=null,ve=null;
+    const V={kind:'v',ts:90000,w:W,h:H,fpsInt:30,samples:[],dts:[],cts:[],key:[],desc:null,lastDelta:3000},parts=[];
+    try{await new Promise((r,j)=>{e.onloadeddata=r;e.onerror=()=>j(new Error('讀不到影片'));e.src=o.url;});
+      const at=t=>{let l=0,r=I.N-1;while(l<r){const q=l+r+1>>1;if(I.T[q]<=t+1e-4)l=q;else r=q-1;}return l;};
+      /* 照原檔的每一對畫面分組 */const G=[];for(let i=0;i<n;i++){const t=Math.min(dur,a+i*st),k=at(t),k1=Math.min(I.N-1,k+1),u=k1>k?Math.min(1,Math.max(0,(t-I.T[k])/(I.T[k1]-I.T[k]))):0,g=G[G.length-1];if(g&&g.k===k)g.ts.push(u);else G.push({k,k1,ts:[u]});}
+      const fr=new Map(),grab=async k=>{if(!fr.has(k)){const t=I.T[k]+((I.T[Math.min(I.N-1,k+1)]-I.T[k])||.02)*.4;if(Math.abs(e.currentTime-t)>1e-6||e.seeking)await new Promise((r,j)=>{e.onseeked=r;e.onerror=()=>j(new Error('讀不到影片'));e.currentTime=t;});xg.drawImage(e,0,0,W,H);fr.set(k,F.frame(x));}return fr.get(k);};
+      const cfg=await enc(W,H);ve=new VideoEncoder({output:(q,md)=>{const d=new Uint8Array(q.byteLength);q.copyTo(d);V.samples.push(d);V.key.push(q.type==='key');const z=md&&md.decoderConfig&&md.decoderConfig.description;if(z&&!V.desc)V.desc=new Uint8Array(z instanceof ArrayBuffer?z.slice(0):z.buffer.slice(z.byteOffset,z.byteOffset+z.byteLength));},error:q=>er=q});ve.configure(cfg);
+      const ahead=Math.max(2,Math.min((navigator.hardwareConcurrency||4)+1,Math.floor(4e8/(W*H*4))));let i=0,p=0;const Q=[];
+      const fill=async()=>{while(p<G.length&&Q.length<ahead){const g=G[p++];g.A=await grab(g.k);g.B=await grab(g.k1);const mid=g.ts.some(t=>t>.02&&t<.98);g.r=mid?F.pair(g.A,g.B,g.ts):Promise.resolve({cut:true});g.r.catch(()=>{});Q.push(g);}};
+      while(true){if(o.cancelled&&o.cancelled())throw new Error('cancel');if(o.idle)await o.idle();if(er)throw er;await fill();const g=Q.shift();if(!g)break;const r=await g.r;for(let j=0;j<g.ts.length;j++){const t=g.ts[j]<=.02?0:g.ts[j]>=.98?1:g.ts[j],cv0=F.draw(g.A,g.B,r,j,t),vf=new VideoFrame(cv0,{timestamp:Math.round(i*1e6/30),alpha:'discard'});ve.encode(vf,{keyFrame:i%15===0});vf.close();V.dts.push(i?Math.round((a+i*st)*90000):0);V.cts.push(0);i++;}
+        for(const[k,f]of fr)if(k<g.k1){F.drop(f);fr.delete(k);}while(ve.encodeQueueSize>8)await sleep(3);o.onP&&o.onP(i/n);await new Promise(r=>setTimeout(r));}
+      await ve.flush();if(er)throw er;if(!V.desc||V.samples.length!==V.dts.length)throw new Error('編碼沒有完成');
+      V.lastDelta=Math.max(1500,Math.round(dur*90000)-V.dts[V.dts.length-1]);return{url:URL.createObjectURL(rabyFast._build(V,null)),b:a+(n-1)*st>=b?b:a+(n-1)*st};
+    }finally{if(ve&&ve.state!=='closed')ve.close();e.removeAttribute('src');F.close();}}
+  return{open,bake,_core:core};
 })();
