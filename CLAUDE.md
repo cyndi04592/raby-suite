@@ -999,3 +999,9 @@
   - 修好：剛打完空白就插入東西（參照、公式、註腳），空白會跑到後面（`refocus()` 現在以游標現在的位置為準）。
   - 限制：檔案原本用好幾段寫的參照照樣留著，但不會自動更新（在 Word 按 F9）；不能參照頁首頁尾裡的東西。
   - 測試 handoff/tests-v500：t.mjs（全流程＋存檔重開＋PDF）、c.mjs、h.mjs；回歸 tests-v496/reg.mjs。
+- v501 PSD 的智慧型物件存出去還能編輯，太大自動存 PSB：
+  - `rabyPsd.live.smart()`＝圖層的 PlLd＋SoLd，`links()`＝原檔（lnk2，嵌在 PSD 裡）；要不要這樣存由 psLive 的 `smarts()` 決定：智慧型物件存 PNG（大張不透明的存 JPG）、向量物件存 PDF。畫過（`clean()` 縮小比對）、有濾鏡、調過顏色的照舊變圖片並寫進 notes。
+  - 從 PSD 讀進來的原檔記在 `psLive.SOF`（內容畫布 → 位元組），沒換過內容就原封寫回；內容是 .ai、PDF、EPS 也讀得到，樣子一樣又沒扭曲時直接變向量物件。
+  - 寫檔超過 30000 像素或 2GB 自動改 PSB（版本 2，長度欄位 8 位元組），指令 `file.savePsd` 的 psb:true 可以強制。
+  - 測試 handoff/tests-v501：run.sh（存 → psd-tools、ag-psd 讀 → 重開 → 換內容 → 再存）。
+  - 限制：沒有在真的 Photoshop 開過；「編輯內容」裡的分層不會帶過去（內容是一張圖）；原檔只在這次開著的時候記得，重開專案後改存 PNG。

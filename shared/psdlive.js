@@ -69,5 +69,13 @@ function path(subs,W,H,head){const q=B();if(head)q.u32(3).u32(0);const fx=v=>Mat
   return q.pad(head?4:2).out();}
 function shape(subs,color,W,H){const q=B();q.u32(16);put(q,'null',[['Clr ','Objc',RGB(color)]]);return[['SoCo',q.pad(4).out()],['vmsk',path(subs,W,H,true)]];}
 function guides(list,K){const q=B();q.u32(1).u32(576).u32(576).u32(list.length);list.forEach(g=>q.u32(Math.round(g.p*K*32)).u8(g.o==='h'?1:0));return q.out();}
-window.rabyPsd=Object.assign(window.rabyPsd||{},{live:{text,effects,patterns,shape,path,guides}});
+/* ---------- 智慧型物件（v501） ---------- o：{id 檔案編號,uid 這一層的編號,quad 八個數字（左上右上右下左下，輸出像素）,w,h 內容大小,ppi,vec 向量} */
+function smart(o){const un=v=>['#Pxl',v],w=['warp',[['warpStyle','enum',['warpStyle','warpNone']],['warpValue','doub',0],['warpPerspective','doub',0],['warpPerspectiveOther','doub',0],['warpRotate','enum',['Ornt','Hrzn']],['bounds','Objc',['Rctn',[['Top ','UntF',un(0)],['Left','UntF',un(0)],['Btom','UntF',un(o.h)],['Rght','UntF',un(o.w)]]]],['uOrder','long',4],['vOrder','long',4]]],
+    ty=o.vec?1:2,pl=B(),so=B(),fr=k=>[k,'Objc',['null',[['numerator','long',0],['denominator','long',600]]]],q=o.quad.map(v=>['doub',v]);
+  pl.s('plcL').u32(3).u8(o.id.length).s(o.id).u32(1).u32(1).u32(16).u32(ty);o.quad.forEach(v=>pl.f64(v));pl.u32(0).u32(16);put(pl,w[0],w[1]);
+  so.s('soLD').u32(4).u32(16);put(so,'null',[['Idnt','TEXT',o.id],['placed','TEXT',o.uid],['PgNm','long',1],['totalPages','long',1],fr('frameStep'),fr('duration'),['frameCount','long',1],['Annt','long',16],['Type','long',ty],['Trnf','VlLs',q],['nonAffineTransform','VlLs',q],['warp','Objc',w],['Sz  ','Objc',['Pnt ',[['Wdth','doub',o.w],['Hght','doub',o.h]]]],['Rslt','UntF',['#Rsl',o.ppi||72]]]);
+  return[['PlLd',pl.pad(4).out()],['SoLd',so.pad(4).out()]];}
+/* 原檔資料：list=[{id,name,type,bytes}] → 一塊一塊的位元組（lnk2 的內容） */
+function links(list){const out=[];for(const f of list){const h=B();h.s('liFD').u32(2).u8(f.id.length).s(f.id).uni(f.name+'\0').s((f.type+'    ').slice(0,4)).s('8BIM').u32(Math.floor(f.bytes.length/4294967296)).u32(f.bytes.length).u8(0);const n=h.len()+f.bytes.length;out.push(B().u32(0).u32(n).out(),h.out(),f.bytes,new Uint8Array((4-n%4)%4));}return out;}
+window.rabyPsd=Object.assign(window.rabyPsd||{},{live:{smart,links,text,effects,patterns,shape,path,guides}});
 })();

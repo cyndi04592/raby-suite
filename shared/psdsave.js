@@ -1,5 +1,5 @@
 /* 芮比 PSD 寫檔器：零套件。rabyPsd.write({w,h,ppi,layers,merged}) → Promise<Blob>
-   目標是 2012 年的 Photoshop CS6 也開得起來：版本 1、8 位元 RGB、只用 RLE 壓縮，只寫 CS6 就有的圖層資料，不寫任何新版才有的區塊。
+   目標是 2012 年的 Photoshop CS6 也開得起來：版本 1（超過 30000 像素或 2GB 才用版本 2＝PSB）、8 位元 RGB、只用 RLE 壓縮，只寫 CS6 就有的圖層資料，不寫任何新版才有的區塊。
    layers 由下往上：{kind:'pixel',name,left,top,canvas,opacity,blend,visible,clip,mask:{left,top,canvas,def},range}
      {kind:'group',…,pass:true＝穿透,kids:[…]}、{kind:'adjust',…,adj:[[鍵,位元組]…]}。遮罩的不透明＝顯示。
    rabyPsd.adj(k,p)：把芮比的調整設定換成 Photoshop 的調整圖層；不能換的回傳 null（呼叫的人要改畫成圖片）。 */
@@ -23,7 +23,6 @@ function rle(src,w,h){const cnt=new Uint8Array(h*2),row=w+Math.ceil(w/128)+2;let
       b[p++]=j-i-1;for(;i<j;i++)b[p++]=src[i];}
     const n=p-s0;cnt[y*2]=n>>8;cnt[y*2+1]=n&255;}
   return{cnt,data:b.slice(0,p)};}
-function chan(src,w,h){if(!w||!h)return new Uint8Array(2);const r=rle(src,w,h),o=new Uint8Array(2+r.cnt.length+r.data.length);o[1]=1;o.set(r.cnt,2);o.set(r.data,2+r.cnt.length);return o;}
 const planes=cv=>{const w=cv.width,h=cv.height,d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data,n=w*h,P=[0,1,2,3].map(()=>new Uint8Array(n));for(let i=0,j=0;i<n;i++,j+=4){P[0][i]=d[j];P[1][i]=d[j+1];P[2][i]=d[j+2];P[3][i]=d[j+3];}return P;};
 const alphaOf=cv=>{const w=cv.width,h=cv.height,d=cv.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data,a=new Uint8Array(w*h);for(let i=0;i<a.length;i++)a[i]=d[i*4+3];return a;};
 /* 圖層名稱以 luni（萬國碼）為準；舊欄位只放英數，中文放進去在別的語系會變亂碼 */
@@ -84,7 +83,8 @@ function resources(ppi,more){const o=W(),add=(id,b)=>{o.s('8BIM').u16(id).u16(0)
   (more||[]).forEach(([id,b,name])=>{if(!name)return add(id,b);const u=unescape(encodeURIComponent(name)).slice(0,250);o.s('8BIM').u16(id).u8(u.length).s(u);if(u.length%2===0)o.u8(0);o.u32(b.length).raw(b);if(b.length%2)o.u8(0);});return o.out();}
 
 async function write(o){
-  const{w,h}=o;if(!(w>0&&h>0)||w>30000||h>30000)throw new Error('PSD 每一邊最多 30000 像素，這份是 '+w+'×'+h);
+  const{w,h}=o,psb=!!o.psb||w>30000||h>30000;/* 超過 PSD 上限（30000 像素、2GB）自動改成大型文件格式 PSB：長度欄位變 8 個位元組 */if(!(w>0&&h>0))throw new Error('畫布大小不對');const big=(q,n)=>{if(psb)q.u32(Math.floor(n/4294967296));return q.u32(n);},wide=b=>{const o=new Uint8Array(b.length*2);for(let i=0,j=0;i<b.length;i+=2,j+=4){o[j+2]=b[i];o[j+3]=b[i+1];}return o;},
+    chan=(src,w,h)=>{if(!w||!h)return new Uint8Array(2);const r=rle(src,w,h),c=psb?wide(r.cnt):r.cnt,o=new Uint8Array(2+c.length+r.data.length);o[1]=1;o.set(c,2);o.set(r.data,2+c.length);return o;};
   const recs=[];/* 由下往上：群組＝底線記錄、裡面的圖層、群組本身 */
   (function walk(L){for(const l of L){if(l.kind==='group'){recs.push({end:true});walk(l.kids);}recs.push(l);}})(o.layers);
   const head=W(),data=[];let id=0,n=0;head.i16(0);
@@ -94,7 +94,7 @@ async function write(o){
     if(l.kind==='pixel'&&l.canvas){cw=l.canvas.width;ch=l.canvas.height;const P=planes(l.canvas);c=[[-1,chan(P[3],cw,ch)],[0,chan(P[0],cw,ch)],[1,chan(P[1],cw,ch)],[2,chan(P[2],cw,ch)]];}
     else{x=y=0;c=[-1,0,1,2].map(i=>[i,new Uint8Array(2)]);}
     const m=l.mask;if(m)c.push([-2,chan(alphaOf(m.canvas),m.canvas.width,m.canvas.height)]);
-    head.i32(y).i32(x).i32(y+ch).i32(x+cw).u16(c.length);c.forEach(([i,b])=>{head.i16(i).u32(b.length);data.push(b);});
+    head.i32(y).i32(x).i32(y+ch).i32(x+cw).u16(c.length);c.forEach(([i,b])=>{head.i16(i);big(head,b.length);data.push(b);});
     const bk=l.end?'norm':KEY[l.blend]||'norm',key=l.kind==='group'&&l.pass?'pass':bk,add=l.kind==='pixel'&&bk==='lddg';
     head.s('8BIM').s(key).u8(l.end||add?255:cl((l.opacity??1)*255,0,255)).u8(l.clip?1:0).u8((l.visible===false?2:0)|8|(l.kind==='pixel'?0:16)).u8(0);
     const e=W();
@@ -115,11 +115,12 @@ async function write(o){
   const mc=(clear?[0,1,2,3]:[0,1,2]).map(i=>rle(P[i],w,h));
   const hb=head.out();new DataView(hb.buffer).setInt16(0,clear?-recs.length:recs.length);
   let li=hb.length;data.forEach(b=>li+=b.length);const odd=li%4?4-li%4:0,none=!recs.length;
-  const top=W();top.s('8BPS').u16(1).u32(0).u16(0).u16(clear?4:3).u32(h).u32(w).u16(8).u16(3).u32(0);const rs=resources(o.ppi||72,o.res);top.u32(rs.length).raw(rs);
-  const pt=!none&&o.patt&&o.patt.length?W().s('8BIM').s('Patt').u32(o.patt.length).raw(o.patt).pad(4).out():new Uint8Array(0);if(none)top.u32(0);else top.u32(4+li+odd+4+pt.length).u32(li+odd);
-  const parts=[top.out()];if(!none)parts.push(hb,...data,new Uint8Array(odd+4),pt);
-  parts.push(new Uint8Array([0,1]),...mc.map(q=>q.cnt),...mc.map(q=>q.data));
-  const total=parts.reduce((s,b)=>s+b.length,0);if(total>2e9)throw new Error('檔案超過 2GB，舊版 Photoshop 開不了；請把倍率調小或少一點圖層');
-  return new Blob(parts,{type:'image/vnd.adobe.photoshop'});}
+  const top=W();top.s('8BPS').u16(psb?2:1).u32(0).u16(0).u16(clear?4:3).u32(h).u32(w).u16(8).u16(3).u32(0);const rs=resources(o.ppi||72,o.res);top.u32(rs.length).raw(rs);
+  const pt=!none&&o.patt&&o.patt.length?W().s('8BIM').s('Patt').u32(o.patt.length).raw(o.patt).pad(4).out():new Uint8Array(0);/* 智慧型物件的原檔 */const lk=!none&&o.links||[],ln=lk.reduce((s,b)=>s+b.length,0),lh=ln?(q=>big(q.s('8BIM').s('lnk2'),ln).out())(W()):new Uint8Array(0);
+  if(none)big(top,0);else big(big(top,(psb?8:4)+li+odd+4+pt.length+lh.length+ln),li+odd);
+  const parts=[top.out()];if(!none)parts.push(hb,...data,new Uint8Array(odd+4),pt,lh,...lk);
+  parts.push(new Uint8Array([0,1]),...mc.map(q=>psb?wide(q.cnt):q.cnt),...mc.map(q=>q.data));
+  const total=parts.reduce((s,b)=>s+b.length,0);if(total>2e9&&!psb)return write({...o,psb:true});
+  const out=new Blob(parts,{type:'image/vnd.adobe.photoshop'});out.psb=psb;return out;}
 window.rabyPsd=Object.assign(window.rabyPsd||{},{write,adj});
 })();
