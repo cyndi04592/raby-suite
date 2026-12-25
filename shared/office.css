@@ -138,3 +138,11 @@ body.ph .cmH button,body.ph .cmA button,body.ph .cmA.s button,body.ph .cmC .rp{m
 .dcEq{width:min(560px,95vw)}.eqP{min-height:96px;display:grid;place-items:center;background:#fff;border-radius:10px;padding:12px;overflow:auto;margin-bottom:10px}.eqP span{color:#8a8d98;font-size:13px}.dcEq textarea{width:100%;box-sizing:border-box;padding:9px 11px;font-size:15px}.eqB{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}.eqB button{min-width:46px;height:32px;padding:0 8px}.eqB.s button{min-width:29px;height:29px;padding:0 4px}
 .dcPa,.dcFo,.dcCa,.dcWmD{width:min(470px,95vw)}.dcPg0{width:min(520px,95vw)}.shDlg .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}.shDlg .ln .row{flex:1;margin:0}.shDlg .row>span{color:var(--mut);font-size:13px}.shDlg input.n{flex:none!important;width:58px}.shDlg .row select{flex:none}.shDlg .row input[type=color]{flex:none;width:44px;padding:2px}.foP{background:#fff;color:#000;border-radius:10px;padding:16px;text-align:center;font-size:18px;margin:0 0 10px}
 .dcSy{width:330px;padding:12px!important}.dcSy .x{position:absolute;right:8px;top:6px;border:0;background:none;box-shadow:none;height:26px}.dcSy .h{display:flex;flex-wrap:wrap;gap:4px;margin:0 28px 8px 0}.dcSy .h button{height:26px;padding:0 8px;font-size:12px}.dcSy .h .on{border-color:var(--acc);color:var(--acc)}.dcSy .g{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;max-height:230px;overflow:auto}.dcSy .g button{height:32px;padding:0;font-size:17px;text-align:center;justify-content:center}
+
+/* v500 文件：首字放大、交互參照、書籤 */
+.dcEd p.dcap,p.dcap{float:left;text-indent:0!important;margin-top:0!important;margin-bottom:-2px!important;padding:0;overflow:visible}
+p.flash{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}
+.rfL{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px;margin:6px 0;display:flex;flex-direction:column;gap:2px;min-width:320px}
+.rfL button{text-align:left;background:none;border:0;padding:7px 10px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.rfL button:hover{background:var(--panel3)}.rfL button.on{background:var(--acc);color:var(--onacc)}
+.rfR{display:flex}.rfR button:first-child{flex:1}

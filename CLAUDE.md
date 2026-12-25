@@ -993,3 +993,9 @@
   - `shared/svg2pdf.js`：花紋填色寫成 PDF 花紋（`page()` 把一格當小頁面遞迴做，opt.deep＝第幾層；格子裡的漸層用剪裁＋sh，poppler 才不會畫錯）；漸層網格、自由漸層寫成第 5 種漸層，格點由 ai.js 的 `rabyMeshOf('g物件id')` 給。還會變圖片的只剩：特效、不透明度遮色片、讀不到字型的文字。
   - 讀 PDF（pdf.js 讀取區 `meshTris`／`meshCv`／`meshPaint`）和 EPS（eps.js `mesh()`）：第 4～7 種網格漸層照樣子畫，在向量工具裡是一張圖（還不能改網格點）。
   - 測試 handoff/tests-v499：mk.py 產生四種網格漸層的檔，a.mjs 跟 poppler、Ghostscript 比。
+- v500 文件：交互參照、書籤、首字放大（`shared/docext.js` 的「v500」兩段，指令 `doc.crossRef/bookmark/dropCap`）：
+  - 參照＝`.at.fld[data-fd="REF 書籤 \h"]`（`\r` 編號、`\p` 上面／下面）、`PAGEREF`＝頁碼；`refs()` 每一步更新，頁碼在存檔、列印前由 `pageRefs()` 更新。書籤名放在段落的 `data-rb`（整段）、`data-rl`（只包「圖 3」）；Enter、貼上帶出的重複由 `dedup()` 清掉。
+  - 首字放大跟 Word 一樣：第一個字自己一段（framePr dropCap），畫面是 `p.dcap` 浮動，PDF 用 `addEx` 讓字繞開。表格裡不能用。
+  - 修好：剛打完空白就插入東西（參照、公式、註腳），空白會跑到後面（`refocus()` 現在以游標現在的位置為準）。
+  - 限制：檔案原本用好幾段寫的參照照樣留著，但不會自動更新（在 Word 按 F9）；不能參照頁首頁尾裡的東西。
+  - 測試 handoff/tests-v500：t.mjs（全流程＋存檔重開＋PDF）、c.mjs、h.mjs；回歸 tests-v496/reg.mjs。
