@@ -236,3 +236,5 @@ body.showTxt #etools.cmp button{width:auto;min-width:44px;height:40px;padding:0 
 .ekRow{display:flex;align-items:center;gap:4px;margin:4px 0;font-size:12px}.ekRow .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ekRow .c{opacity:.6}.ekRow button{padding:3px 7px;min-width:0}.ekRow button.on{color:#ffd84a}
 .ekm{position:absolute;top:2px;width:6px;height:6px;background:#7fe0ff;transform:rotate(45deg);pointer-events:none;box-shadow:0 0 0 1px #0008}
 @media (pointer:coarse){.ekb{padding:9px;margin:-7px -5px -7px auto;opacity:.6}}
+
+.subx{field-sizing:content;min-height:26px}
