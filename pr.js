@@ -72,10 +72,10 @@ function probe(file,kind,url){return new Promise(res=>{
   v.onloadedmetadata=()=>{if(isFinite(v.duration)&&v.duration>0)return ready();v.ontimeupdate=()=>{if(isFinite(v.duration)){v.ontimeupdate=null;v.currentTime=0;ready();}};v.currentTime=1e7;};
   v.onerror=()=>fin(null);setTimeout(()=>fin(null),15000);v.src=url;});}
 async function importMedia(files){if(window.rabyMovIn)files=await rabyMovIn.fix(files);let added=0,bigN=0;const skip=[],bad=[];
-  for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase(),kind=f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':f.type.startsWith('image/')?'image':
+  for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase();let kind=f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':f.type.startsWith('image/')?'image':
       /^(mp4|mov|m4v|webm|mkv|avi)$/.test(ext)?'video':/^(mp3|wav|m4a|aac|ogg|flac|opus)$/.test(ext)?'audio':/^(jpe?g|png|webp|gif|bmp|avif)$/.test(ext)?'image':null;if(!kind){skip.push(f.name);continue;}
-    const url=URL.createObjectURL(f),info=await probe(f,kind,url);if(!info||!info.dur||(kind==='video'&&!info.w)){bad.push(info&&info.dur?'「'+f.name+'」的畫面這個瀏覽器解不開，沒有放進來。請先轉成 MP4（H.264）':'這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
-    if(kind==='video'&&window.rabyMovIn&&await rabyMovIn.hasAlpha(f))info.alpha=true;
+    const url=URL.createObjectURL(f);/* 只有聲音的 MP4：當聲音放 */if(kind==='video'&&window.rabyTs&&/\.(mp4|mov|m4v)$/i.test(f.name)&&await rabyTs.audioOnly(f))kind='audio';const info=await probe(f,kind,url);if(!info||!info.dur||(kind==='video'&&!info.w)){bad.push(info&&info.dur?'「'+f.name+'」的畫面這個瀏覽器解不開，沒有放進來。請先轉成 MP4（H.264）':'這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
+    if(kind==='video'&&window.rabyMovIn&&await rabyMovIn.hasAlpha(f))info.alpha=true;if(f.__il)info.il=true;
     const miss=P.media.find(m=>m.missing&&m.name===f.name);
     if(miss){Object.assign(miss,info,{url,missing:false,kind,file:f});delete miss.proxy;delete miss.proxyState;delete miss.px;delete miss.parts;delete miss.pxOld;added++;if(kind!=='image')peaksOf(f,miss);if(proxyOn&&needProxy(miss))queueProxy(miss);continue;}
     const m={id:uid++,name:f.name,kind,url,file:f,...info};P.media.push(m);added++;if(kind!=='image')peaksOf(f,m);if(proxyOn&&needProxy(m)){queueProxy(m);bigN=(bigN||0)+1;}
@@ -660,7 +660,7 @@ function finishExport(){const ex=exporting;if(!ex||ex.done)return;ex.done=true;s
 
 /* ---------- 專案檔 ---------- */
 let realClips=null;/* v438：送到剪映時會暫時把時間軸換成一段一段算，這時候自動存檔要存原本整條 */
-const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h,label:m.label||undefined,bin:m.bin||undefined,bgk:m.bgk})),bins:P.bins||[],subs:P.subs||[],clips:realClips||P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null,seqs:P.seqs||[],seqCur:P.seqCur||1,seqName:P.seqName||'序列 1'});
+const serialize=()=>JSON.stringify({app:'raby-pr',v:1,w:P.w,h:P.h,fps:P.fps,media:P.media.map(m=>({id:m.id,name:m.name,kind:m.kind,dur:m.dur,w:m.w,h:m.h,label:m.label||undefined,bin:m.bin||undefined,bgk:m.bgk,alpha:m.alpha||undefined,il:m.il||undefined})),bins:P.bins||[],subs:P.subs||[],clips:realClips||P.clips,tracks:TRACKS,markers:P.markers||[],io:P.io||null,seqs:P.seqs||[],seqCur:P.seqCur||1,seqName:P.seqName||'序列 1'});
 function deserialize(txt){const d=JSON.parse(txt);if(d.app!=='raby-pr')throw new Error('不是 RiDEA PR 的專案檔');pause();P.media.forEach(m=>m.url&&URL.revokeObjectURL(m.url));
   P.media=d.media.map(m=>({...m,missing:true,url:null,thumb:''}));P.clips=d.clips;TRACKS=Array.isArray(d.tracks)&&d.tracks.length?cpTracks(d.tracks):DEF_TRACKS();P.markers=Array.isArray(d.markers)?d.markers.filter(m=>m&&isFinite(m.t)).map(m=>({t:+m.t,name:String(m.name||'標記').slice(0,40)})):[];P.io=d.io&&isFinite(d.io.a)&&isFinite(d.io.b)?{a:+d.io.a,b:+d.io.b}:null;P.sel=null;P.t=0;P.sizeTouched=true;uid=Math.max(0,...P.media.map(m=>m.id),...P.clips.map(c=>c.id))+1;setSize(d.w,d.h,true);hist=[];hi=-1;commit();buildBin();
   if(P.media.length)toast('專案已開啟。請把原本的素材檔再拖進來一次（檔名相同會自動對上）');}
@@ -2296,7 +2296,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     const before=JSON.stringify(cs);const res=[];try{cs.forEach(c=>res.push(swap(c,m)));}catch(e){const old=JSON.parse(before);cs.forEach((c,i)=>Object.assign(c,old[i]));throw e;}
     P._lbl='替換素材';commit();buildProps&&buildProps();const gone=[...new Set(res.flatMap(r=>r.gone))],notes=res.map(r=>r.note).filter(Boolean);
     toast('已換成「'+m.name+'」'+(cs.length>1?'（'+cs.length+' 段）':'')+(gone.length?'；'+gone.join('、')+'要重新做':'')+(notes.length?'；'+notes[0]:''));return{clips:cs.length,media:m.id};}
-  async function pickFile(kind){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=kind==='audio'?'audio/*':'video/*,image/*';i.onchange=()=>res(i.files[0]||null);i.click();});}
+  async function pickFile(kind){return new Promise(res=>{const i=document.createElement('input');i.type='file';i.accept=kind==='audio'?'audio/*':'video/*,image/*,.mts,.m2ts,.ts,.m2t';i.onchange=()=>res(i.files[0]||null);i.click();});}
   async function addFile(f){const n0=P.media.length;await importMedia([f]);const m=P.media.length>n0?P.media[P.media.length-1]:P.media.find(x=>x.name===f.name&&!x.missing);if(!m)throw new Error('這個檔案不能用');return m;}
   async function ui(c){const om=mediaOf(c);if(!om)return toast('這段沒有素材可以換');const g=grp(om.kind),list=P.media.filter(m=>m!==om&&!m.missing&&grp(m.kind)===g);
     const items=[['__file','從電腦選檔…','加進素材庫再換'],...list.slice(0,30).map(m=>[String(m.id),m.name,(m.kind==='image'?'圖片':m.kind==='audio'?'聲音 ':'影片 ')+(m.kind==='image'?'':m.dur.toFixed(1)+' 秒')])];
@@ -2909,7 +2909,7 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     const f=document.createElement('input');f.type='file';f.accept='.xml';f.onchange=async()=>{if(!f.files[0])return;try{const r=await importXml(await f.files[0].text());
         toast('已讀入「'+r.name+'」：'+r.video+' 段影片、'+r.audio+' 段聲音'+(r.markers?'、'+r.markers+' 個標記':'')+(r.notes.length?'。'+r.notes.slice(0,2).join('；'):''));
         if(r.missing.length){const ok=await rabyConfirm('還缺 '+r.missing.length+' 個素材檔（'+r.missing.slice(0,3).join('、')+(r.missing.length>3?'…':'')+'）。現在選這些檔案嗎？（檔名一樣會自動接上，也可以之後拖進素材庫）');
-          if(ok){const g=document.createElement('input');g.type='file';g.multiple=true;g.accept='video/*,audio/*,image/*';g.onchange=async()=>{await importMedia([...g.files]);buildTL();sync&&sync();const left=P.media.filter(m=>m.missing).length;toast(left?'還缺 '+left+' 個素材':'素材都接上了');};g.click();}}}catch(e){toast(e.message);}};f.click();}
+          if(ok){const g=document.createElement('input');g.type='file';g.multiple=true;g.accept='video/*,audio/*,image/*,.mts,.m2ts,.ts,.m2t';g.onchange=async()=>{await importMedia([...g.files]);buildTL();sync&&sync();const left=P.media.filter(m=>m.missing).length;toast(left?'還缺 '+left+' 個素材':'素材都接上了');};g.click();}}}catch(e){toast(e.message);}};f.click();}
   const ref=$('#bSrtOut');if(ref){const b=document.createElement('button');b.id='bXml';b.textContent='Premiere XML';b.title='跟 Premiere／DaVinci 交換專案：讀入或存成 Final Cut Pro XML';b.onclick=ui;ref.after(b);}
 })();
 /* v270 顏色比對（像調色面板的「色彩比對」）：選一段當參考，讓目前這段的明暗和色調跟它一樣（同一場戲不同機器、不同時間拍的接起來不跳色）。
@@ -5368,4 +5368,12 @@ window.pvc=(function(){
   reg('captions.import','匯入字幕檔（SRT、VTT、ASS、LRC）','text',a=>{const it=parseSubs(String(a.text||''));if(!it.length)throw new Error('讀不到字幕');const n=P.clips.length;importItems(it,true);return{nocommit:true,result:{added:P.clips.length-n}};});
   reg('captions.export','字幕存成檔案','format（srt、vtt、txt）, noDownload',a=>({nocommit:true,result:exportSubs(a.format||'srt',a.noDownload)}));
   window.prScript={ui,lines,fromScript,tapStart,tapEnd,weight};
+})();
+
+/* v558 交錯掃描（1080i 攝影機）：動得快的地方邊緣會有梳子一樣的橫線。畫之前把上下兩行混在一起，預覽、匯出、截圖都一樣。素材 m.il＝要不要順過 */
+(function(){const C=[null,null],get=(i,w,h)=>{const k=C[i]||(C[i]=document.createElement('canvas'));if(k.width!==w||k.height!==h){k.width=w;k.height=h;}const g=k.getContext('2d');g.globalCompositeOperation='source-over';g.globalAlpha=1;return[k,g];};
+  /* 亮度混兩行（細節還在）；顏色在影片裡只有一半高，要混四行才不會留下彩色條紋 */
+  const of=(src,sw,sh)=>{const w=Math.round(sw),h=Math.round(sh),[a,x]=get(0,w,h),[b,y]=get(1,w,h);x.drawImage(src,0,0,w,h);x.globalAlpha=.5;x.drawImage(src,0,1,w,h);x.globalAlpha=1;y.drawImage(a,0,0);y.globalAlpha=1/3;y.drawImage(a,0,-2);y.globalAlpha=.25;y.drawImage(a,0,2);y.globalAlpha=1;y.globalCompositeOperation='luminosity';y.drawImage(a,0,0);y.globalCompositeOperation='source-over';return b;};
+  const _r=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){const m=c&&c.mid!=null&&src&&P.media.find(k=>k.id===c.mid);/* 已經縮小過的預覽檔沒有橫線了 */if(m&&m.il&&sh>=m.h*.98)src=of(src,sw,sh);return _r.call(this,x,W,H,c,src,sw,sh,t,sp);};
+  reg('media.deinterlace','交錯掃描的影片（1080i）把梳子狀的橫線順掉；放攝影機的 .MTS 時會自動開','media, on（預設 true）',a=>{const m=P.media.find(k=>k.id===+a.media);if(!m||m.kind!=='video')throw new Error('先選一支影片素材');m.il=a.on===false||a.on==='false'?undefined:true;return{media:m.id,on:!!m.il};});
 })();
