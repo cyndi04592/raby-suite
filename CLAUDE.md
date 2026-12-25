@@ -916,3 +916,8 @@
   - 打字時上方選項列會出現文字選項；Ctrl+B 粗體、Ctrl+I 斜體、Ctrl+Shift+，／． 改大小（都是選到的字）。指令 `text.range`。
   - PSD 讀進來、存出去都會帶每一段的樣式。測試 tests-v478/rich.mjs（真的滑鼠和鍵盤）。
   - 限制：直排、沿路徑的文字不能分開改樣式；每行的行高照那一行最大的字算，不能單獨設行高。
+- v481 PS 手感（ps.js 最後 `psFeel`、`psSelTf`）：
+  - 筆刷、橡皮擦：每格之間的點全部收下（`getCoalescedEvents`），點之間用通過每個點的曲線接，所以晚一個點畫，停 45 毫秒會補上。新的筆刷類工具用 `psFeel.move/end` 就有同樣手感。`S.brush.sm` 平滑、流量（低於 100 時改用筆刷樣式的蓋印畫法，名字 'flow'），在上方筆刷視窗；Shift+數字＝流量。指令 `brush.feel`。
+  - 選取範圍：選取工具在範圍裡拖＝移動、點一下＝取消、方向鍵移 1（Shift 10）；「選取 → 變形選取範圍」。過程中 `S.selA={kind:'tf',from,tf,b}`，只給畫面用；`selToCv()`、換工具、commit 會先算好。指令 `select.transform`。
+  - 傾斜：移動工具按住 Ctrl 拖四邊中間的控制點（Shift＝只沿著邊滑），扭曲時邊上也多了圓點。
+  - 測試 tests-v478/feel.mjs。
