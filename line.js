@@ -325,7 +325,7 @@ const AI_DEMO={sheets:[{url:'shared/lineworks/aidemo.webp',cols:4,rows:2}],texts
 const aiMock=()=>!(window.RABY_LINE_AI&&window.RABY_LINE_AI.url);
 async function aiMake(o){o=o||{};need();const i=S.sel,c=S.cells[i];if(!c.src||!bbox(c.src))throw new Error('先在這一格隨手畫一個角色，AI 才知道要畫什麼');
   const say=m=>{const e=$('#aiMsg');if(e)e.textContent=m;};let res;
-  if(aiMock()){say('AI 正在畫…（模擬）');await new Promise(r=>setTimeout(r,o.fast?50:2200));res=AI_DEMO;}
+  if(aiMock()){say('試玩中，放示範圖…');await new Promise(r=>setTimeout(r,o.fast?50:2200));res=AI_DEMO;}
   else{say('AI 正在畫，大概要一分鐘…');const img=outCell({src:c.src,text:''},512,512,16,false).toDataURL('image/png');let r;try{r=await fetch(window.RABY_LINE_AI.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:S.mode,count:S.count,desc:String(o.desc||'').slice(0,60),image:img})});}catch(e){throw new Error('連不上 AI，請看一下網路再試一次');}
     try{res=await r.json();}catch(e){res=null;}if(!r.ok||!res||res.error||!res.sheets||!res.sheets.length)throw new Error((res&&res.error)||'AI 這次沒畫出來，請再按一次');}
   say('切格、去背中…');const sheets=[];for(const sh of res.sheets){const rr=await fetch(sh.url||sh.data);if(!rr.ok)throw new Error('AI 畫好的圖拿不到，請再試一次');sheets.push([await fileToCanvas(await rr.blob(),4096),sh.cols||4,sh.rows||2]);}
@@ -334,10 +334,10 @@ async function aiMake(o){o=o||{};need();const i=S.sel,c=S.cells[i];if(!c.src||!b
   if(!placed)throw new Error('AI 畫好的圖切不開，請再按一次');if(p.text&&res.texts)S.cells.forEach((x,k)=>{if(res.texts[k])x.text=String(res.texts[k]).slice(0,12);});
   commit(aiMock()?'AI 畫好了（模擬）':'AI 畫好了');return{placed,count:S.count,mock:aiMock()};}
 function openAI(){if(!spec())return toast('主題的背景請用「放一張圖」或「自己畫」');const c=S.cells[S.sel],has=!!(c.src&&bbox(c.src)),g=cx($('#aiRef'));g.clearRect(0,0,185,160);if(has)g.drawImage(outCell({src:c.src,text:''},370,320,10,false),0,0,185,160);
-  $('#aiNote').textContent=aiMock()?'現在是模擬：不管你畫什麼，都會出現同一組示範圖（小狐狸），讓你先看流程和成品的樣子。接上正式環境後，才會照你畫的來畫。':'AI 會照你畫的角色，畫成一整組不同表情和動作的'+spec().name+'。原本格子裡的圖會被換掉（可以復原）。';
+  $('#aiNote').textContent=aiMock()?'這個功能還沒正式開放，現在是試玩：不管你畫什麼，都會出現同一組示範圖（小狐狸），讓你先看流程和成品的樣子。正式開放後，才會照你畫的來畫。':'AI 會照你畫的角色，畫成一整組不同表情和動作的'+spec().name+'。原本格子裡的圖會被換掉（可以復原）。';
   $('#aiMsg').textContent=has?'':'這一格還是空的';$('#aiGo').disabled=!has;$('#aiDraw').style.display=has?'none':'';$('#ai').hidden=false;}
 $('#bAI').onclick=openAI;$('#aiX').onclick=()=>{$('#ai').hidden=true;};$('#aiDraw').onclick=()=>{$('#ai').hidden=true;openEd(S.sel);};
-$('#aiGo').onclick=async()=>{const b=$('#aiGo');b.disabled=true;try{const r=await aiMake({desc:$('#aiDesc').value});$('#ai').hidden=true;toast(r.mock?`模擬完成：放進 ${r.placed} 張示範圖。接上正式環境後才會照你畫的來畫`:`AI 畫好 ${r.placed} 張，不滿意可以按復原再來一次`);}catch(e){$('#aiMsg').textContent=e.message;}finally{b.disabled=false;}};
+$('#aiGo').onclick=async()=>{const b=$('#aiGo');b.disabled=true;try{const r=await aiMake({desc:$('#aiDesc').value});$('#ai').hidden=true;toast(r.mock?`試玩完成：放進 ${r.placed} 張示範圖（不是照你畫的）。這個功能還沒正式開放`:`AI 畫好 ${r.placed} 張，不滿意可以按復原再來一次`);}catch(e){$('#aiMsg').textContent=e.message;}finally{b.disabled=false;}};
 $('#ai').addEventListener('pointerdown',e=>{if(e.target===$('#ai'))$('#ai').hidden=true;});
 reg('ai.make','照目前這一格畫的角色，請 AI 畫成漂亮的一整組（還沒接正式環境時是模擬，會放進示範圖）','desc（它是什麼，可以不寫）, fast（true＝模擬時不等）',a=>aiMake(a));
 window.__line={S,check,removeBg,cellOut,buildZip,auto:()=>auto};

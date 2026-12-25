@@ -22,7 +22,7 @@
     <span class="seg" id="modeSeg"><button data-mode="sticker" class="on">貼圖</button><button data-mode="emoji">表情貼</button><button data-mode="theme">主題</button></span>
     <label class="cnt">張數 <select id="selCount"></select></label>
     <span class="sep"></span>
-    <button id="bAI" class="pri" title="先隨手畫一個角色，AI 照你畫的把它變成漂亮的一整組">AI 幫我畫漂亮</button>
+    <button id="bAI" class="pri" title="還沒正式開放，現在可以先試玩看流程：隨手畫一個角色，看 AI 畫成一整組會是什麼樣子">AI 幫我畫漂亮（試玩）</button>
     <button id="bSheet" title="把 AI（例如 ChatGPT）生好的一整張大圖，照幾欄幾列切開，一次放進每一格">一張大圖切成很多格</button>
     <button id="bAddMany" title="一次選很多張圖，照順序放進空的格子">放很多張圖</button>
     <button id="bBgAll" title="把每一格的單色背景去掉，變成透明">全部去背</button>
@@ -80,7 +80,7 @@
 </div>
 <div id="ai" hidden>
   <div id="aiBox">
-    <b>AI 幫我畫漂亮</b>
+    <b>AI 幫我畫漂亮（試玩，還沒正式開放）</b>
     <div id="aiRow"><div class="aiP"><canvas id="aiRef" width="185" height="160"></canvas><span class="hint">你畫的（目前選的那一格）</span></div><div class="aiArrow">→</div><div class="aiP"><div id="aiOut">一整組<br>漂亮的貼圖</div><span class="hint">AI 照它畫出來的</span></div></div>
     <label>它是什麼？（寫一句就好，例如：橘色的小狐狸、戴眼鏡的爸爸）<input id="aiDesc" maxlength="60" placeholder="可以不填，AI 會自己看圖"></label>
     <div id="aiNote" class="note"></div>
@@ -101,6 +101,6 @@
 <script src="shared/mobile.js?v=560"></script>
 <script src="shared/nav.js?v=560"></script>
 <script src="shared/autosave.js?v=560"></script>
-<script src="line.js?v=560"></script>
+<script src="line.js?v=561"></script>
 </body>
 </html>
