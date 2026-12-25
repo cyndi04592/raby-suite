@@ -1377,3 +1377,9 @@
   - 手機：舊的 `#gridWrap{max-height:60vh}` 讓頁面清單只佔半個畫面，已蓋掉；格子改置中。
   - 指令 `pages.move` 可給 pages、before、copy；`pages.export`（只匯出選到的頁）。
   - 掃描優化 `sideways()`：只看寬的頁面，比「一行字一行空」在直向、橫向哪個明顯，判斷橫躺就轉正；往哪邊轉看每行開頭對齊的那一側和第一行的位置，兩個都看不出來時可能上下顛倒（提示有寫）。`pages.enhanceScan` 的 upright:false 可關。掃描優化自己設的尺寸 `fit.auto` 不顯示「原本大小」標籤。
+
+- v580 文件／試算表（實際做一份門市月報、一份提案找到的卡手處）：
+  - 選色：`shared/color.js` 在 word／excel 頁（或 `.shCol`、`.shDlg`、`.shBd` 裡的色格）打開是整排現成顏色（`.ofc`，`paintOf()`），色碼、吸色、色票收在「更多顏色」。`input._theme()` 給檔案的佈景主題色；`data-none`＝沒有顏色那行（送 `colornone` 事件）；`data-pal=hl`＝螢光筆。工具列的顏色按鈕分兩半：左邊直接套上次的顏色、▾ 打開（手指點都打開）。打開時 `rabyOffKey` 不搶鍵盤（`rabyColor.isOpen()`）。
+  - 圖表資料可以是好幾塊：`u.gs`（Ctrl 分開選的欄或列，要一樣高或一樣寬，`Z.areas()`）＋ `u.g` 外框；`u.on`＝資料在別張工作表的名稱（圖表貼到彙總頁）。插入刪除列欄、改工作表名都會跟著改。範圍欄位可以打 `'1月'!A1:A4, D1:D4`（`gsOf`／`rgT`）。
+  - 文件表格選取 `csOf()`：起點和終點在不同格＝整格、長方形（往下拖只選一欄）。`pars()`、`texts()`、`cellsSel()`、`delSel()`、複製都看它；反白畫在 `.dcCs`（不可以在 td 加 class，會被存進復原記錄）。表格上緣外面點＝整欄、左邊外面點＝整列（`edge()`，掛在 sc 上，要比 docpage 早註冊）。
+  - 貼一張表進表格＝一格一格填、列不夠自動加（`intoCells()`），保留原本格子的段落設定。

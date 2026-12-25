@@ -1,7 +1,7 @@
 'use strict';
 /* v439：Word、Excel 編輯在 PDF 工具裡的共用部分。要放在 pdf.js 前面：編輯 Word／Excel 時鍵盤先交給它們，才不會變成 PDF 的快捷鍵。
    rabyGoogle：Google 試算表。不登入也能做的：讀「知道連結的人都能看」的試算表、複製過去貼上。登入後（要先在 Google 後台申請一次用戶端編號）：開自己的試算表、只把改過的格子存回去、存成新的試算表。 */
-addEventListener('keydown',e=>{if(document.body.classList.contains('offOn')&&window.rabyOffKey)window.rabyOffKey(e);},true);
+addEventListener('keydown',e=>{if(window.rabyColor&&rabyColor.isOpen())return;if(document.body.classList.contains('offOn')&&window.rabyOffKey)window.rabyOffKey(e);},true);
 window.rabyGoogle=(function(){
   const Z=()=>window.rabyXlsx,W=16384,API='https://sheets.googleapis.com/v4/spreadsheets',SC='https://www.googleapis.com/auth/spreadsheets';
   const idOf=u=>{const m=/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]{20,})/.exec(u||'');return m?m[1]:/^[\w-]{30,}$/.test((u||'').trim())?u.trim():null;},urlOf=i=>'https://docs.google.com/spreadsheets/d/'+i+'/edit',dl=i=>'https://docs.google.com/spreadsheets/d/'+i+'/export?format=xlsx';
