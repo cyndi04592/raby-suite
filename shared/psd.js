@@ -1,14 +1,14 @@
 /* 芮比 PSD 讀取器：零套件，只用瀏覽器內建（DataView、DecompressionStream、canvas）。
-   window.rabyPsd.parse(arrayBuffer) → Promise<{w,h,mode,depth,layers:[{kind:'pixel'|'adjust'|'group',name,gid,…}],merged,notes:[]}>
-   只讀；寫檔在 psdsave.js。能讀：RGB／灰階／CMYK（簡單換算），8 或 16 位元，無壓縮／RLE／ZIP／ZIP+預測，
-   圖層位置、透明度、混合模式、顯示隱藏、剪裁遮色片、圖層遮罩、群組。
-   調整圖層（RGB 檔）：亮度對比、色階、曲線、曝光度、色相飽和度（全部）、黑白、負片、色調分離、臨界值、色版混合器、選取顏色、漸層對應，純色填滿圖層會變成圖片圖層。
-   群組照原本的層次（小群組也留著）。
-   不能讀：其他調整圖層（自然飽和度、色彩平衡…）、圖層樣式（陰影、外框…）、文字可編輯（只讀到已經畫好的像素）、智慧型物件內容（只讀預覽像素）、
-   向量遮色片、Lab／索引色／32 位元／1 位元。這些會寫進 notes，讓畫面照實告訴使用者。 */
+   window.rabyPsd.parse(arrayBuffer) → Promise<{w,h,ppi,mode,depth,guides,paths,sels,layers:[{kind:'pixel'|'adjust'|'group',name,gid,…}],merged,notes:[]}>
+   只讀；寫檔在 psdsave.js，文字、向量、樣式的細節在 psdx.js。能讀：RGB／灰階／CMYK／Lab／索引色／雙色調／點陣，8、16、32 位元，無壓縮／RLE／ZIP／ZIP+預測，
+   圖層位置、透明度、填滿、混合模式、顯示隱藏、剪裁遮色片、圖層遮罩、向量遮色片、群組（含群組遮罩）。
+   還能改的東西（v478）：文字圖層 L.text、純色形狀 L.shape、圖層樣式 L.fx、智慧型物件的原檔 L.smart、參考線、路徑、存起來的選取範圍（Alpha 色版）。
+   調整圖層（RGB 檔）：看 readAdj()。自然飽和度、色彩平衡、相片濾鏡是大概的（算法跟 Photoshop 不同），會寫進 notes。
+   讀不到的一定寫進 notes，讓畫面照實告訴使用者。 */
 (function(){
 'use strict';
 const BM={'norm':'source-over','pass':'source-over','mul ':'multiply','scrn':'screen','over':'overlay','dark':'darken','lite':'lighten','div ':'color-dodge','idiv':'color-burn','hLit':'hard-light','sLit':'soft-light','diff':'difference','smud':'exclusion','lddg':'lighter','lLit':'linear-light','hue ':'hue','sat ':'saturation','colr':'color','lum ':'luminosity'};
+const X=window.rabyPsdX;
 const ADJ={brit:1,levl:1,curv:1,expA:1,hue2:1,blnc:1,blwh:1,phfl:1,mixr:1,clrL:1,nvrt:1,post:1,thrs:1,grdm:1,selc:1,vibA:1,SoCo:1,GdFl:1,PtFl:1};
 
 function cv(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w);c.height=Math.max(1,h);return c;}
@@ -25,10 +25,14 @@ function unpack(src,p,end,out,o,len){
 function undoPred(raw,w,h,bpp){
   if(bpp===1){for(let y=0;y<h;y++){const b=y*w;for(let x=1;x<w;x++)raw[b+x]=(raw[b+x]+raw[b+x-1])&255;}}
   else{for(let y=0;y<h;y++){const b=y*w*2;for(let x=1;x<w;x++){const i=b+x*2,pr=b+(x-1)*2;const v=(((raw[i]<<8)|raw[i+1])+((raw[pr]<<8)|raw[pr+1]))&65535;raw[i]=v>>8;raw[i+1]=v&255;}}}}
+/* 32 位元的預測：每一列先拆成四個位元組平面再相減 */
+function undoPred32(raw,w,h){const o=new Uint8Array(w*h*4),rb=w*4;for(let y=0;y<h;y++){const b=y*rb;for(let x=1;x<rb;x++)raw[b+x]=(raw[b+x]+raw[b+x-1])&255;for(let x=0;x<w;x++)for(let k=0;k<4;k++)o[b+x*4+k]=raw[b+x+w*k];}return o;}
+/* 32 位元是線性光的小數；lin＝false（透明度、遮罩）直接乘 255 */
+function f32to8(raw,n,lin){const d=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),o=new Uint8ClampedArray(n);for(let i=0;i<n;i++){const v=Math.max(0,Math.min(1,d.getFloat32(i*4)||0));o[i]=255*(lin===false?v:v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055);}return new Uint8Array(o.buffer);}
 /* 讀一個頻道，回傳 w*h 個 0~255 的值 */
-async function readChannel(u8,pos,end,w,h,depth,psb){
+async function readChannel(u8,pos,end,w,h,depth,psb,lin){
   if(w<=0||h<=0)return new Uint8Array(0);
-  if(depth!==8&&depth!==16)throw new Error('不支援 '+depth+' 位元的 PSD');
+  if(depth!==8&&depth!==16&&depth!==32)throw new Error('不支援 '+depth+' 位元的 PSD');
   const bpp=depth/8,rb=w*bpp,comp=(u8[pos]<<8)|u8[pos+1];pos+=2;let raw;
   if(comp===0){raw=u8.subarray(pos,pos+rb*h);}
   else if(comp===1){
@@ -36,21 +40,24 @@ async function readChannel(u8,pos,end,w,h,depth,psb){
     for(let y=0;y<h;y++){counts[y]=cs===2?((u8[p]<<8)|u8[p+1]):(u8[p]*16777216+(u8[p+1]<<16)+(u8[p+2]<<8)+u8[p+3]);p+=cs;}
     raw=new Uint8Array(rb*h);
     for(let y=0;y<h;y++){unpack(u8,p,p+counts[y],raw,y*rb,rb);p+=counts[y];}}
-  else if(comp===2||comp===3){raw=await inflate(u8.subarray(pos,end));if(raw.length<rb*h){const t=new Uint8Array(rb*h);t.set(raw);raw=t;}if(comp===3)undoPred(raw,w,h,bpp);}
+  else if(comp===2||comp===3){raw=await inflate(u8.subarray(pos,end));if(raw.length<rb*h){const t=new Uint8Array(rb*h);t.set(raw);raw=t;}if(comp===3){if(bpp===4)raw=undoPred32(raw,w,h);else undoPred(raw,w,h,bpp);}}
   else throw new Error('不認得的壓縮方式 '+comp);
   if(raw.length<rb*h){const t=new Uint8Array(rb*h);t.set(raw);raw=t;}
   if(bpp===1)return raw.subarray(0,w*h);
+  if(bpp===4)return f32to8(raw,w*h,lin);
   const out=new Uint8Array(w*h);for(let i=0;i<out.length;i++)out[i]=raw[i*2];return out;}
 
 function u16(d,p){return d.getUint16(p);}
 function str4(u8,p){return String.fromCharCode(u8[p],u8[p+1],u8[p+2],u8[p+3]);}
 function utf16(d,p,n){let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(d.getUint16(p+i*2));return s.replace(/\0+$/,'');}
 
-/* 把頻道合成 RGBA。mode：1 灰階、3 RGB、4 CMYK */
-function toRGBA(ch,w,h,mode){
+/* 把頻道合成 RGBA。mode：1 灰階（8 雙色調當灰階）、2 索引色（pal＝色盤）、3 RGB、4 CMYK、9 Lab */
+function toRGBA(ch,w,h,mode,pal){
   const n=w*h,o=new Uint8ClampedArray(n*4),a=ch.a;
   if(mode===3){const R=ch[0],G=ch[1],B=ch[2];for(let i=0,j=0;i<n;i++,j+=4){o[j]=R?R[i]:0;o[j+1]=G?G[i]:0;o[j+2]=B?B[i]:0;o[j+3]=a?a[i]:255;}}
-  else if(mode===1){const K=ch[0];for(let i=0,j=0;i<n;i++,j+=4){const v=K?K[i]:0;o[j]=o[j+1]=o[j+2]=v;o[j+3]=a?a[i]:255;}}
+  else if(mode===2){const I=ch[0];for(let i=0,j=0;i<n;i++,j+=4){const k=I?I[i]:0;o[j]=pal[k];o[j+1]=pal[k+256];o[j+2]=pal[k+512];o[j+3]=k===pal.tr?0:a?a[i]:255;}}
+  else if(mode===9){const L=ch[0],A=ch[1],B=ch[2],M=new Map();for(let i=0,j=0;i<n;i++,j+=4){const q=(L[i]<<16)|(A[i]<<8)|B[i];let v=M.get(q);if(v===undefined){const c=X.lab(L[i]/2.55,A[i]-128,B[i]-128);v=(Math.round(c[0])<<16)|(Math.round(c[1])<<8)|Math.round(c[2]);if(M.size<3e5)M.set(q,v);}o[j]=v>>16;o[j+1]=v>>8&255;o[j+2]=v&255;o[j+3]=a?a[i]:255;}}
+  else if(mode===1||mode===8){const K=ch[0];for(let i=0,j=0;i<n;i++,j+=4){const v=K?K[i]:0;o[j]=o[j+1]=o[j+2]=v;o[j+3]=a?a[i]:255;}}
   else if(mode===4){const C=ch[0],M=ch[1],Y=ch[2],K=ch[3];for(let i=0,j=0;i<n;i++,j+=4){const k=K?K[i]:255;o[j]=(C?C[i]:255)*k/255;o[j+1]=(M?M[i]:255)*k/255;o[j+2]=(Y?Y[i]:255)*k/255;o[j+3]=a?a[i]:255;}}
   return o;}
 function canvasOf(rgba,w,h){const c=cv(w,h);c.getContext('2d').putImageData(new ImageData(rgba,w,h),0,0);return c;}
@@ -72,11 +79,13 @@ function readDesc(dv,u8,p){
     if(t==='VlLs'){const n=dv.getUint32(p);p+=4;const a=[];for(let i=0;i<n;i++){const tt=String.fromCharCode(u8[p],u8[p+1],u8[p+2],u8[p+3]);p+=4;a.push(val(tt));}return a;}
     if(t==='comp'){p+=8;return 0;}
     if(t==='type'||t==='GlbC'){ustr();return id();}
-    if(t==='tdta'||t==='alis'){const n=dv.getUint32(p);p+=4+n;return null;}
+    if(t==='tdta'||t==='alis'){const n=dv.getUint32(p);p+=4+n;return t==='tdta'?u8.subarray(p-n,p):null;}
+    if(t==='ObAr'){p+=4;ustr();id();const n=dv.getUint32(p);p+=4;const o={};for(let i=0;i<n;i++){const k=id();p+=8;const m=dv.getUint32(p);p+=4;const a=[];for(let j=0;j<m;j++){a.push(dv.getFloat64(p));p+=8;}o[k]=a;}return o;}
+    if(t==='obj '){const n=dv.getUint32(p);p+=4;for(let i=0;i<n;i++){const k=String.fromCharCode(u8[p],u8[p+1],u8[p+2],u8[p+3]);p+=4;if(k==='prop'){ustr();id();id();}else if(k==='Clss'){ustr();id();}else if(k==='Enmr'){ustr();id();id();id();}else if(k==='rele'){ustr();id();p+=4;}else if(k==='name'){ustr();id();ustr();}else p+=4;}return null;}
     throw new Error('desc '+t);};
   const obj=()=>{ustr();id();const n=dv.getUint32(p);p+=4;const o={};for(let i=0;i<n;i++){const k=id();const t=String.fromCharCode(u8[p],u8[p+1],u8[p+2],u8[p+3]);p+=4;o[k]=val(t);}return o;};
-  return obj();}
-function descOf(raw){const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);return readDesc(dv,raw,4);}
+  const r=obj();readDesc.end=p;return r;}
+function descOf(raw,at){const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);return readDesc(dv,raw,at==null?4:at);}
 /* 回傳芮比 PS 的調整 {k,p}；純色填滿回傳 {fill}；不支援回傳 null。part：只讀到一部分時的說明 */
 function readAdj(key,raw,cged){
   const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),i16=o=>dv.getInt16(o),u16=o=>dv.getUint16(o);
@@ -109,27 +118,55 @@ function readAdj(key,raw,cged){
   if(key==='selc'){const v={};['re','ye','gr','cy','bl','ma','wh','ne','bk'].forEach((n,j)=>{v[n]=[0,1,2,3].map(c=>i16(12+j*8+c*2));});return{k:'sc',p:{abs:!!u16(2),v}};}
   if(key==='grdm'){const ver=u16(0);if(ver!==1&&ver!==3)return null;let o=4+(ver===3?4:0);o+=4+dv.getUint32(o)*2;const n=u16(o);o+=2;const st=[];for(let i=0;i<n;i++,o+=20){if(u16(o+8)!==0)return null;st.push([dv.getUint32(o)/4096,'#'+[10,12,14].map(c=>(u16(o+c)>>8).toString(16).padStart(2,'0')).join('')]);}
     if(st.length<2)return null;return{k:'gm',p:{st,rev:!!raw[2]}};}
-  if(key==='SoCo'){const o=descOf(raw),c=o['Clr ']||{};const ch=v=>Math.max(0,Math.min(255,Math.round(v||0)));
-    if(c['Rd  ']==null)return null;return{fill:'rgb('+ch(c['Rd  '])+','+ch(c['Grn '])+','+ch(c['Bl  '])+')'};}
+  if(key==='vibA'){const o=descOf(raw);return{k:'vib',p:{vib:o.vibrance||0,sat:o.Strt||0},about:1};}
+  if(key==='blnc'){const v=i=>i16(i*2);return{k:'cb',p:{sr:v(0),sg:v(1),sb:v(2),mr:v(3),mg:v(4),mb:v(5),hr:v(6),hg:v(7),hb:v(8),pl:!!raw[18]},about:1};}
+  if(key==='phfl'){const ver=u16(0);let c,o;if(ver===3){const f=k=>dv.getInt32(2+k*4)/32768;const XX=f(0),Y=f(1),Z=f(2),g=v=>255*(v<=.0031308?12.92*v:1.055*Math.pow(Math.max(0,v),1/2.4)-.055);c=[g(3.1338561*XX-1.6168667*Y-.4906146*Z),g(-.9787684*XX+1.9161415*Y+.033454*Z),g(.0719453*XX-.2289914*Y+1.4052427*Z)];o=14;}
+    else{const sp=u16(2),v=i=>i16(4+i*2);if(sp===0)c=[u16(4)/257,u16(6)/257,u16(8)/257];else if(sp===7)c=X.lab(v(0)/100,v(1)/100,v(2)/100);else return null;o=12;}
+    const h='#'+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');return{k:'pf',p:{col:h,den:dv.getUint32(o),pl:!!raw[o+4]},about:1};}
   return null;}
+
+/* 文字圖層：版本、矩陣、文字描述、變形描述 */
+function readText(u8,d,q){const m=[0,1,2,3,4,5].map(i=>d.getFloat64(q+2+i*8)),dv=new DataView(u8.buffer,u8.byteOffset);const o=readDesc(dv,u8,q+56),t=X.text(o,m);let w=null;try{w=readDesc(dv,u8,readDesc.end+6);}catch(e){}t.warp=!!(w&&w.warpStyle&&w.warpStyle!=='warpNone');return t;}
+/* 影像資源：解析度、參考線、全域光源、存起來的路徑、Alpha 色版名稱 */
+function readResources(u8,d,p,end,W,H){const r={guides:[],paths:[],names:[],light:{a:120,h:30}};
+  while(p+12<=end&&str4(u8,p)==='8BIM'){const id=u16(d,p+4),nl=u8[p+6];let nm='';for(let i=0;i<nl;i++)nm+=String.fromCharCode(u8[p+7+i]);p+=7+nl+(nl%2?0:1);const n=d.getUint32(p);p+=4;const b=u8.subarray(p,p+n);
+    try{
+      if(id===1005)r.ppi=d.getUint32(p)/65536;
+      else if(id===1032){const c=d.getUint32(p+12);for(let i=0;i<c;i++){const v=d.getInt32(p+16+i*5)/32;r.guides.push({o:u8[p+20+i*5]?'h':'v',p:v});}}
+      else if(id===1037)r.light.a=d.getInt32(p);else if(id===1049)r.light.h=d.getInt32(p);
+      else if(id===1047)r.trans=u16(d,p);
+      else if(id===1045){let q=p;while(q+4<=p+n){const c=d.getUint32(q);r.names.push(utf16(d,q+4,c));q+=4+c*2;}}
+      else if(id===1053){r.ids=n/4;}
+      else if(id===1025||id>=2000&&id<=2997){try{nm=new TextDecoder('utf-8',{fatal:true}).decode(u8.subarray(p-4-nl-(nl%2?0:1),p-4-(nl%2?0:1)));}catch(e){}const P=X.path(b,W,H,0);if(P.subs.length)r.paths.push({name:id===1025?'工作路徑':nm||'路徑',subs:P.subs});}
+    }catch(e){}
+    p+=n+n%2;}
+  return r;}
+/* 智慧型物件的原檔：檔名、內容照編號記著 */
+function readLinked(u8,d,p,end,M){while(p+16<end){const n=Number(d.getBigUint64(p)),e=p+8+n;let q=p+8;const type=str4(u8,q);q+=8;const il=u8[q];let id='';for(let i=0;i<il;i++)id+=String.fromCharCode(u8[q+1+i]);q+=1+il;const c=d.getUint32(q);const name=utf16(d,q+4,c);q+=4+c*2;q+=8;const len=Number(d.getBigUint64(q));q+=8;const has=u8[q++];if(has){readDesc(new DataView(u8.buffer,u8.byteOffset),u8,q+4);q=readDesc.end;}
+    if(type==='liFD'&&q+len<=end)M[id]={name,bytes:u8.subarray(q,q+len)};p=e+(4-e%4)%4;if(!(n>0))break;}}
 
 async function parse(buf){
   const u8=new Uint8Array(buf),d=new DataView(buf),notes=[];
   if(u8.length<30||str4(u8,0)!=='8BPS')throw new Error('這不是 PSD 檔（開頭不對）');
   const ver=u16(d,4);if(ver!==1&&ver!==2)throw new Error('不認得的 PSD 版本');
   const psb=ver===2,nch=u16(d,12),H=d.getUint32(14),W=d.getUint32(18),depth=u16(d,22),mode=u16(d,24);
-  if(!(mode===1||mode===3||mode===4)){const nm={0:'點陣圖',2:'索引色',7:'多色調',8:'雙色調',9:'Lab'}[mode]||('模式 '+mode);throw new Error('這個 PSD 是「'+nm+'」色彩模式，目前只能讀 RGB、灰階、CMYK。請在 Photoshop 先轉成 RGB 再存');}
-  if(depth!==8&&depth!==16)throw new Error('這個 PSD 是 '+depth+' 位元，目前只能讀 8 或 16 位元');
+  if(![0,1,2,3,4,8,9].includes(mode))throw new Error('這個 PSD 是「多色版」色彩模式，目前讀不到。請在 Photoshop 先轉成 RGB 再存');
+  if(depth!==8&&depth!==16&&depth!==32&&!(mode===0&&depth===1))throw new Error('這個 PSD 是 '+depth+' 位元，目前讀不到');
   if(W*H>150e6)throw new Error('畫布太大（'+W+'×'+H+'），瀏覽器吃不下');
   let p=26;
+  const pal=u8.subarray(30,30+768);
   p+=4+d.getUint32(p);                   /* 色彩模式資料 */
+  const res=readResources(u8,d,p+4,p+4+d.getUint32(p),W,H);if(mode===2&&res.trans!=null)pal.tr=res.trans;
   p+=4+d.getUint32(p);                   /* 影像資源 */
   const lmLen=psb?Number(d.getBigUint64(p)):d.getUint32(p);p+=psb?8:4;
   const lmEnd=p+lmLen;
-  const layers=[];let mergedAlpha=false;
+  const layers=[];let mergedAlpha=false;const linked={};
   if(lmLen>0){
-    const liLen=psb?Number(d.getBigUint64(p)):d.getUint32(p);p+=psb?8:4;
-    const liEnd=p+liLen;
+    let liLen=psb?Number(d.getBigUint64(p)):d.getUint32(p);p+=psb?8:4;
+    /* 後面的附加區塊：16／32 位元檔的圖層放在 Lr16／Lr32，智慧型物件的原檔放在 lnk2 */
+    {let q=p+liLen;const li=p;if(q+4<=lmEnd)q+=4+d.getUint32(q);while(q+12<=lmEnd){const sg=str4(u8,q);if(sg!=='8BIM'&&sg!=='8B64'){q++;continue;}const key=str4(u8,q+4),big=psb&&/^(LMsk|Lr16|Lr32|Layr|Mt16|Mt32|Mtrn|Alph|FMsk|lnk2|lnkE|FEid|FXid|PxSD|cinf)$/.test(key),n=big?Number(d.getBigUint64(q+8)):d.getUint32(q+8);q+=big?16:12;
+        if((key==='Lr16'||key==='Lr32'||key==='Layr')&&!liLen){p=q;liLen=n;}else if(/^lnk/.test(key)){try{readLinked(u8,d,q,q+n,linked);}catch(e){}}q+=n;}
+      if(!liLen)p=li;}
     if(liLen>0){
       let cnt=d.getInt16(p);p+=2;if(cnt<0){cnt=-cnt;mergedAlpha=true;}
       const recs=[],stack=[];let idx=0;
@@ -147,18 +184,26 @@ async function parse(buf){
         const nl=u8[p];let nm='';for(let k=0;k<nl;k++)nm+=String.fromCharCode(u8[p+1+k]);
         try{nm=new TextDecoder('utf-8',{fatal:true}).decode(u8.subarray(p+1,p+1+nl));}catch(e){}
         r.name=nm;p+=1+nl;p+=(4-((1+nl)%4))%4;
-        r.sect=0;r.fx=false;r.text=false;r.adj=false;r.smart=false;
+        r.sect=0;r.fx=null;r.text=false;r.adj=false;r.smart=false;
         while(p+12<=exEnd){
           const sg=str4(u8,p);if(sg!=='8BIM'&&sg!=='8B64')break;
           const key=str4(u8,p+4);let bl=d.getUint32(p+8);let q=p+12;
           if(key==='luni'&&bl>=4){const n=d.getUint32(q);if(n>0&&n<=bl/2)r.name=utf16(d,q+4,n);}
           else if(key==='lsct'&&bl>=4){r.sect=d.getUint32(q);if(bl>=12&&str4(u8,q+4)==='8BIM')r.sectBlend=str4(u8,q+8);}
           else if(key==='iOpa'&&bl>=1)r.fill=u8[q];
-          else if(key==='lfx2'||key==='lrFX')r.fx=true;
-          else if(key==='TySh'||key==='tySh')r.text=true;
+          else if(key==='lfx2'||key==='lmfx'){try{const o=descOf(u8.subarray(q,q+bl),8);if(key==='lmfx'||!r.fx)r.fx=o;}catch(e){r.fxBad=true;}}
+          else if(key==='TySh'){r.text=true;try{r.ty=readText(u8,d,q);}catch(e){}}
+          else if(key==='tySh')r.text=true;
+          else if(key==='vmsk'||key==='vsms')r.vm=X.path(u8.subarray(q,q+bl),W,H);
+          else if(key==='vstk'){try{r.stk=descOf(u8.subarray(q,q+bl));}catch(e){}}
+          else if(key==='vscg'){try{r.vscg=str4(u8,q);r.vsD=descOf(u8.subarray(q+4,q+bl));}catch(e){}}
+          else if(key==='vogk'){try{r.org=descOf(u8.subarray(q,q+bl),8);}catch(e){}}
+          else if(key==='lyvr'||key==='lspf'){if(key==='lspf')r.lock=d.getUint32(q);}
+          else if(key==='clbl')r.clbl=u8[q];
           else if(key==='CgEd')r.cged=u8.subarray(q,q+bl);
           else if(ADJ[key]){r.adj=true;r.adjKey=key;r.adjRaw=u8.subarray(q,q+bl);}
-          else if(key==='SoLd'||key==='PlLd'||key==='plLd'||key==='lnkD'||key==='lnk2')r.smart=true;
+          else if(key==='SoLd'||key==='SoLE'){r.smart=true;try{r.sold=descOf(u8.subarray(q,q+bl),12);}catch(e){}}
+          else if(key==='PlLd'||key==='plLd')r.smart=true;
           q+=bl;
           /* 長度會補到偶數或 4 的倍數，兩種都試 */
           if(q<exEnd&&str4(u8,q)!=='8BIM'&&str4(u8,q)!=='8B64'){let t=q;for(let k=1;k<=3;k++){if(str4(u8,q+k)==='8BIM'||str4(u8,q+k)==='8B64'){t=q+k;break;}}q=t;}
@@ -181,85 +226,109 @@ async function parse(buf){
         const chans={};let ok=true;
         for(const c of r.ch){
           const cstart=cp,cend=cp+c.len;cp=cend;
-          if(r.divider||r.header||c.len<2)continue;
+          if(r.divider||c.len<2||r.header&&c.id!==-2)continue;
           if(c.id===-2||c.id===-3){
             if(c.id===-3)continue;
             const m=r.mask;if(!m)continue;const mw=m.right-m.left,mh=m.bottom-m.top;if(mw<=0||mh<=0)continue;
-            try{chans.m=await readChannel(u8,cstart,cend,mw,mh,depth,psb);}catch(e){notes.push('圖層「'+r.name+'」的遮罩讀不出來：'+e.message);}
+            try{chans.m=await readChannel(u8,cstart,cend,mw,mh,depth,psb,false);}catch(e){notes.push('圖層「'+r.name+'」的遮罩讀不出來：'+e.message);}
             continue;}
           if(w<=0||h<=0)continue;
           if(w*h>64e6){ok=false;continue;}
-          try{const v=await readChannel(u8,cstart,cend,w,h,depth,psb);if(c.id===-1)chans.a=v;else chans[c.id]=v;}catch(e){ok=false;notes.push('圖層「'+r.name+'」的像素讀不出來：'+e.message);}
+          try{const v=await readChannel(u8,cstart,cend,w,h,depth,psb,c.id!==-1);if(c.id===-1)chans.a=v;else chans[c.id]=v;}catch(e){ok=false;notes.push('圖層「'+r.name+'」的像素讀不出來：'+e.message);}
         }
         r.data=ok?chans:null;
       }
-      let blendLost=0,fxN=0,textN=0,adjN=0,smartN=0,maskOff=0,empty=0,big=0;const adjLost={},adjPart=[];
+      let blendLost=0,textN=0,adjN=0,smartN=0,maskOff=0,empty=0,big=0,about=[],shapeN=0;const adjLost={},adjPart=[],fxLost={};
       let gseq=0;const keyOf=g=>g?(g.key||(g.key='g'+(++gseq))):null;
       /* 遮罩：回傳跟畫布同尺寸（或圖層同尺寸）的畫布，不透明＝顯示 */
-      const maskCanvas=(r,ox,oy,w,h)=>{if(!r.data||!r.data.m||!r.mask)return null;if(r.mask.flags&2){maskOff++;return null;}
+      const maskCanvas=(r,ox,oy,w,h)=>{let k=pixMask(r,ox,oy,w,h);
+        /* 向量遮色片：照路徑畫成一般遮罩，跟圖層遮罩一起作用 */
+        const v=!(k&&r.mask.flags&8)&&r.vm;if(v&&!v.off&&(v.subs.length||v.inv)){const m=X.mask(v,W,H,ox,oy,w,h);if(!k)return m;const x=k.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='destination-in';x.drawImage(m,0,0);}return k;};
+      const pixMask=(r,ox,oy,w,h)=>{if(!r.data||!r.data.m||!r.mask)return null;if(r.mask.flags&2){maskOff++;return null;}
         const m=r.mask,mw=m.right-m.left,mh=m.bottom-m.top,mask=cv(w,h),mx=mask.getContext('2d');
-        mx.fillStyle='rgba(255,255,255,'+(m.def/255)+')';mx.fillRect(0,0,w,h);
-        const mr=new Uint8ClampedArray(mw*mh*4);for(let i=0,j=0;i<mw*mh;i++,j+=4){mr[j]=mr[j+1]=mr[j+2]=255;mr[j+3]=r.data.m[i];}
+        mx.fillStyle='rgba(255,255,255,'+((r.mask.flags&4?255-m.def:m.def)/255)+')';mx.fillRect(0,0,w,h);
+        const iv=r.mask.flags&4?255:0,mr=new Uint8ClampedArray(mw*mh*4);for(let i=0,j=0;i<mw*mh;i++,j+=4){mr[j]=mr[j+1]=mr[j+2]=255;mr[j+3]=r.data.m[i]^iv;}
         mx.clearRect(m.left-ox,m.top-oy,mw,mh);mx.drawImage(canvasOf(mr,mw,mh),m.left-ox,m.top-oy);return mask;};
+      const fxFor=(r,L)=>{if(!r.fx){return;}let f;try{f=X.effects(r.fx,res.light);}catch(e){fxLost['樣式']=(fxLost['樣式']||0)+1;return;}f.lost.forEach(n=>fxLost[n]=(fxLost[n]||0)+1);if(f.sh||f.ol||Object.keys(f.fx).length)L.fx=f;};
+      /* 填滿圖層和形狀：能用一個顏色＋一條路徑表示的變成可以改的形狀，其他畫成圖片 */
+      const fillLayer=(r,a,base,maskOf)=>{const v=r.vm&&!r.vm.off?r.vm:null,bm=BM[r.key]||'source-over';let col=a&&a.fill||null,fillOn=true,st=null;
+        if(r.stk){const q=r.stk;if(q.fillEnabled===false)fillOn=false;if(q.strokeEnabled){const c=q.strokeStyleContent||{};st={w:q.strokeStyleLineWidth||0,color:X.color(c['Clr ']),op:(q.strokeStyleOpacity==null?100:q.strokeStyleOpacity)/100,al:q.strokeStyleLineAlignment,dash:(q.strokeStyleLineDashSet||[]).length>0,solid:!!c['Clr ']};}}
+        if(col&&v&&v.subs.length&&!v.fill0&&!v.off&&!v.inv&&(X.simple(v,W,H)||(v.ops=true)&&!(st&&st.w))&&!(r.mask&&r.data&&r.data.m&&!(r.mask.flags&10))&&!(st&&st.w&&(!st.solid||st.op<.99||st.dash||st.w>2&&st.al!=='strokeStyleAlignCenter'&&!X.basic(v.subs))))return{kind:'shape',...base,blend:bm,shape:{subs:v.subs,ops:!!v.ops,fill:col,fillOn,stroke:st,org:r.org}};
+        let c=null;if(col){c=cv(W,H);const x=c.getContext('2d');x.fillStyle=col;x.fillRect(0,0,W,H);}
+        else if(r.adjKey==='GdFl'){let o=null;try{o=descOf(r.adjRaw);}catch(e){}if(!o)return null;let b=null;if(v&&v.subs.length&&o.Algn!==false){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;v.subs.forEach(s=>s.p.forEach(q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}));b={x:x0,y:y0,w:x1-x0,h:y1-y0};}c=X.gradient(o,W,H,b);}
+        if(!c)return null;const m=maskOf(r,0,0,W,H);
+        if(!fillOn)c.getContext('2d').clearRect(0,0,W,H);
+        if(m){const x=c.getContext('2d');x.globalCompositeOperation='destination-in';x.drawImage(m,0,0);x.globalCompositeOperation='source-over';}
+        if(st&&v&&st.w){const x=c.getContext('2d'),t=cv(W,H),y=t.getContext('2d');y.beginPath();X.trace(y,v.subs);y.lineWidth=st.w*(st.al==='strokeStyleAlignCenter'?1:2);y.strokeStyle=st.color;y.stroke();if(st.al!=='strokeStyleAlignCenter'){y.globalCompositeOperation=st.al==='strokeStyleAlignInside'?'destination-in':'destination-out';y.drawImage(X.mask(v,W,H),0,0);}x.globalAlpha=st.op;x.drawImage(t,0,0);}
+        return{kind:'pixel',...base,left:0,top:0,w:W,h:H,blend:bm,canvas:c,mask:null};};
       for(const r of recs){
         if(r.divider)continue;
         if(r.header){/* 群組照原本的層次（v460 起小群組也留著） */
           const g=groups.find(x=>x.hdr===r);if(!g)continue;
           const bm=g.blend==='pass'?'source-over':(BM[g.blend]||'source-over');if(g.blend!=='pass'&&!BM[g.blend])blendLost++;
-          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass'});continue;}
-        const nm=r.name||('圖層 '+(r.idx+1)),base={name:nm,opacity:r.opacity/255*(r.fill==null?1:r.fill/255),visible:!(r.flags&2),clip:r.clipping===1,gid:keyOf(r.group)};
+          layers.push({kind:'group',key:keyOf(g),gid:keyOf(g.parent),name:g.name||'群組',opacity:g.opacity/255,blend:bm,visible:g.visible,iso:g.blend!=='pass',amask:maskCanvas(r,0,0,W,H)});continue;}
+        const nm=r.name||('圖層 '+(r.idx+1)),base={name:nm,opacity:r.opacity/255,fill:r.fill==null?1:r.fill/255,lock:r.lock||0,visible:!(r.flags&2),clip:r.clipping===1,gid:keyOf(r.group)};
         if(r.adj){
-          let a=null;try{a=mode===3?readAdj(r.adjKey,r.adjRaw,r.cged):null;}catch(e){a=null;}
-          if(!a){adjN++;const n=ADJNAME[r.adjKey]||r.adjKey;adjLost[n]=(adjLost[n]||0)+1;continue;}
-          if(a.part)adjPart.push('「'+nm+'」'+a.part);
-          const amask=maskCanvas(r,0,0,W,H);
-          if(a.fill){/* 純色填滿圖層 → 畫成整張圖片圖層 */
-            const c=cv(W,H),x=c.getContext('2d');x.fillStyle=a.fill;x.fillRect(0,0,W,H);
-            layers.push({kind:'pixel',...base,left:0,top:0,w:W,h:H,blend:BM[r.key]||'source-over',canvas:c,mask:amask});continue;}
+          let a=null;try{a=r.adjKey==='SoCo'?{fill:X.color(descOf(r.adjRaw)['Clr '])}:mode===3?readAdj(r.adjKey,r.adjRaw,r.cged):null;}catch(e){a=null;}
+          const fillKey=r.adjKey==='SoCo'||r.adjKey==='GdFl'||r.adjKey==='PtFl',L=fillKey?fillLayer(r,a,base,maskCanvas):null;
+          if(L){if(L.shape)shapeN++;fxFor(r,L);if(!BM[r.key])blendLost++;layers.push(L);continue;}
+          if(fillKey&&r.right>r.left&&r.data&&(r.data[0]||r.data.a)&&!r.vm)r.adj=false;/* 圖樣填滿：用檔案裡存的像素 */
+          else if(!a){adjN++;const n=ADJNAME[r.adjKey]||r.adjKey;adjLost[n]=(adjLost[n]||0)+1;continue;}}
+        if(r.adj){let a=null;try{a=readAdj(r.adjKey,r.adjRaw,r.cged);}catch(e){}
+          if(a.part)adjPart.push('「'+nm+'」'+a.part);if(a.about)about.push(ADJNAME[r.adjKey]);
+          const amask=maskCanvas(r,0,0,W,H);base.opacity*=base.fill;
           if(r.key!=='norm'&&r.key!=='pass')blendLost++;
           layers.push({kind:'adjust',...base,adj:{k:a.k,p:a.p},amask});continue;}
         const w=r.right-r.left,h=r.bottom-r.top;
+        if((w<=0||h<=0)&&r.ty&&r.ty.text){layers.push({kind:'pixel',...base,blend:BM[r.key]||'source-over',text:r.ty});fxFor(r,layers[layers.length-1]);continue;}
         if(w<=0||h<=0){empty++;continue;}
         if(!r.data){big++;continue;}
-        const canvas=canvasOf(toRGBA(r.data,w,h,mode),w,h);
+        const canvas=canvasOf(toRGBA(r.data,w,h,mode,pal),w,h);
         const mask=maskCanvas(r,r.left,r.top,w,h);
         const bm=BM[r.key];if(!bm)blendLost++;
-        if(r.fx)fxN++;if(r.text)textN++;if(r.smart)smartN++;
         /* 混合範圍（如果混合）：拆開的滑桿取中間，寬度當柔和 */
         const g=r.rng,bif=g?{tl:(g[0]+g[1])/2,th:(g[2]+g[3])/2,ul:(g[4]+g[5])/2,uh:(g[6]+g[7])/2,soft:Math.max(g[1]-g[0],g[3]-g[2],g[5]-g[4],g[7]-g[6])/2.55}:null;
         layers.push({kind:'pixel',...base,left:r.left,top:r.top,w,h,blend:bm||'source-over',canvas,mask,bif});
+        const L=layers[layers.length-1];fxFor(r,L);if(r.ty)L.text=r.ty;else if(r.text)textN++;
+        if(r.smart){const q=r.sold,f=q&&linked[q.Idnt];if(f&&q.Trnf&&q.Trnf.length===8)L.smart={name:f.name,bytes:f.bytes,quad:q.Trnf.slice()};else smartN++;}
       }
       /* 沒有成員的群組不要留 */
       for(let more=true;more;){more=false;const used=new Set(layers.map(l=>l.gid));for(let i=layers.length-1;i>=0;i--)if(layers[i].kind==='group'&&!used.has(layers[i].key)){layers.splice(i,1);more=true;}}
       if(adjN)notes.push(adjN+' 個調整圖層沒有讀進來（'+(mode!==3?'目前只有 RGB 檔能讀調整圖層：':'')+Object.entries(adjLost).map(([k,v])=>k+(v>1?' ×'+v:'')).join('、')+'），顏色會跟 Photoshop 不一樣');
       adjPart.slice(0,4).forEach(x=>notes.push(x));if(adjPart.length>4)notes.push('還有 '+(adjPart.length-4)+' 個調整圖層只讀到一部分設定');
-      if(fxN)notes.push(fxN+' 個圖層的樣式（陰影、外框、光暈…）沒有讀進來');
-      if(textN)notes.push(textN+' 個文字圖層變成圖片了（看得到字，但不能再改字）');
-      if(smartN)notes.push(smartN+' 個智慧型物件只讀到預覽圖，不能回去改原檔');
+      if(about.length)notes.push('「'+[...new Set(about)].join('、')+'」有讀進來，但算法跟 Photoshop 不同，顏色只是接近');
+      const fl=Object.entries(fxLost);if(fl.length)notes.push('這些圖層樣式這裡沒有，沒帶進來：'+fl.slice(0,8).map(([k,v])=>k+(v>1?' ×'+v:'')).join('、'));
+      const cb=recs.filter((r,i)=>r.clbl===0&&!r.header&&!r.divider&&r.clipping===0&&r.key!=='norm'&&recs[i+1]&&recs[i+1].clipping===1).length;if(cb)notes.push(cb+' 個剪裁群組在 Photoshop 關掉了「將剪裁圖層混合成群組」，這裡一律混成群組，顏色會有一點不同');
+      if(textN)notes.push(textN+' 個很舊格式的文字圖層變成圖片了（看得到字，但不能再改字）');
+      if(smartN)notes.push(smartN+' 個智慧型物件的原檔在別的地方，只讀到預覽圖');
       if(blendLost)notes.push(blendLost+' 個圖層的混合模式這裡沒有，改成「正常」');
       if(maskOff)notes.push(maskOff+' 個圖層遮罩在 PSD 裡是停用的，已略過');
       if(big)notes.push(big+' 個圖層太大或壞掉，已略過');
     }
   }
   /* 合併後的完整影像（沒有圖層，或當預覽用） */
-  let merged=null;
+  let merged=null;const sels=[];
   try{
     const ip=lmEnd;
-    const bpp=depth/8,rb=W*bpp,comp=(u8[ip]<<8)|u8[ip+1];let q=ip+2;
+    const bpp=depth/8,rb=depth===1?(W+7)>>3:W*bpp,comp=(u8[ip]<<8)|u8[ip+1];let q=ip+2;
     const total=nch*H;let raw;
     if(comp===0)raw=u8.subarray(q,q+rb*total);
     else if(comp===1){const cs=psb?4:2,counts=new Array(total);for(let i=0;i<total;i++){counts[i]=cs===2?((u8[q]<<8)|u8[q+1]):d.getUint32(q);q+=cs;}
       raw=new Uint8Array(rb*total);for(let i=0;i<total;i++){unpack(u8,q,q+counts[i],raw,i*rb,rb);q+=counts[i];}}
     else if(comp===2||comp===3){raw=await inflate(u8.subarray(q));if(comp===3){for(let c=0;c<nch;c++)undoPred(raw.subarray(c*rb*H,(c+1)*rb*H),W,H,bpp);}}
     if(raw){
-      const need=mode===1?1:mode===3?3:4;
+      const need=mode===3||mode===9?3:mode===4?4:1,one=c=>{const s=raw.subarray(c*rb*H,(c+1)*rb*H);if(bpp===1)return s;if(depth===32)return f32to8(s,W*H,c<need);const o=new Uint8Array(W*H);if(depth===1){for(let y=0;y<H;y++)for(let x=0;x<W;x++)o[y*W+x]=s[y*rb+(x>>3)]>>(7-(x&7))&1?0:255;}else for(let i=0;i<o.length;i++)o[i]=s[i*2];return o;};
       if(raw.length>=rb*H*Math.min(nch,need)&&nch>=need){
-        const ch={};for(let c=0;c<need;c++){const s=raw.subarray(c*rb*H,(c+1)*rb*H);if(bpp===1)ch[c]=s;else{const o=new Uint8Array(W*H);for(let i=0;i<o.length;i++)o[i]=s[i*2];ch[c]=o;}}
-        merged=canvasOf(toRGBA(ch,W,H,mode),W,H);}}
+        const ch={};for(let c=0;c<need;c++)ch[c]=one(c);
+        merged=canvasOf(toRGBA(ch,W,H,mode===0?1:mode,pal),W,H);
+        /* 多出來的色版：第一個可能是整張的透明度，其他是使用者存的選取範圍 */
+        const extra=nch-need-(mergedAlpha?1:0);for(let i=0;i<extra&&i<20;i++){const c=need+(mergedAlpha?1:0)+i;if(raw.length<rb*H*(c+1))break;const m=one(c),o=new Uint8ClampedArray(W*H*4);for(let k=0,j=0;k<m.length;k++,j+=4){o[j]=o[j+1]=o[j+2]=255;o[j+3]=m[k];}sels.push({name:res.names[mergedAlpha?i+1:i]||res.names[i]||'Alpha '+(i+1),cv:canvasOf(o,W,H)});}
+      }}
   }catch(e){}
   if(!layers.length&&!merged)throw new Error('這個 PSD 裡讀不到任何圖層或影像');
   if(!layers.length&&merged)notes.push('這個 PSD 裡沒有圖層，只有合併後的一張圖，所以只能當一張圖打開');
-  return{w:W,h:H,mode,depth,layers,merged,notes};
+  if(depth>8)notes.push('原檔是 '+depth+' 位元，這裡用 8 位元編輯'+(depth===32?'（很亮的部分會切掉）':''));
+  return{w:W,h:H,ppi:res.ppi,guides:res.guides,paths:res.paths,sels,mode,depth,layers,merged,notes};
 }
-window.rabyPsd={parse};
+window.rabyPsd=Object.assign(window.rabyPsd||{},{parse});
 })();

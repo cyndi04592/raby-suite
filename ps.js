@@ -90,7 +90,7 @@ function source(l){
       else if(l.kind==='path'&&window.psVecTrace){psVecTrace(x,l,pad);}
       else if(l.kind==='line'){lineShape(x,l,pad);c={key,cv,pad};cache.set(l.id,c);return{cv:c.cv,dw:l.w+c.pad*2,dh:l.h+c.pad*2};}
       else x.roundRect(pad,pad,l.w,l.h,clamp(l.radius,0,Math.min(l.w,l.h)/2));
-      if(l.fillOn&&!(l.kind==='path'&&l.vp&&!l.vp.some(q=>q.c))){x.fillStyle=l.fill;if(l.kind==='path')x.fill('evenodd');else x.fill();}
+      if(l.fillOn&&!(l.kind==='path'&&l.vp&&!l.vp.some(q=>q.c))){x.fillStyle=l.fill;if(l.kind==='path'&&l.vp&&l.vp.some(q=>q.op!=null))psVecFill(x,l,pad);else if(l.kind==='path')x.fill('evenodd');else x.fill();}
       if(l.strokeW>0){x.lineWidth=l.strokeW;x.strokeStyle=l.stroke;x.stroke();}
     }
     c={key,cv,pad};cache.set(l.id,c);
@@ -376,8 +376,8 @@ const kidsOf=g=>S.layers.filter(x=>x.parent===g.id);
 function renderList(c,cv,k,L){
   for(let i=0;i<L.length;i++){const l=L[i];
     if(l.type==='group'){if(!l.visible)continue;const mem=kidsOf(l);if(!mem.length)continue;
-      if(l.opacity>=1&&l.blend==='source-over'&&!l.iso){renderList(c,cv,k,mem);continue;}
-      const[tmp,tc]=subCv(c.canvas,k);renderList(tc,tmp,k,mem);putSub(c,tmp,l.opacity,l.blend);continue;}
+      if(l.opacity>=1&&l.blend==='source-over'&&!l.iso&&!l.amask){renderList(c,cv,k,mem);continue;}
+      const[tmp,tc]=subCv(c.canvas,k);renderList(tc,tmp,k,mem);if(l.amask){tc.globalCompositeOperation='destination-in';tc.drawImage(l.amask,0,0,S.doc.w,S.doc.h);tc.globalCompositeOperation='source-over';}putSub(c,tmp,l.opacity,l.blend);continue;}
     if(l.type==='adjust'){if(l.visible)applyAdjust(c,l);continue;}
     const grp=[];let j=i+1;while(j<L.length&&L[j].clip&&L[j].type!=='group'){grp.push(L[j]);j++;}
     if(!grp.length){if(l.visible)drawLayer(c,l,k);continue;}
@@ -531,7 +531,7 @@ let srcFile=null;async function loadImageFile(f){try{const im=await decodeFile(f
 async function importFiles(files){for(const f of files){if(/\.ps[bd]$/i.test(f.name)){await openPsd(f);continue;}if(f.type.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp|avif|svg)$/i.test(f.name))await loadImageFile(f);}}
 function psdNotes(list,head,foot){const old=document.getElementById('psdNote');if(old)old.remove();const b=el('div');b.id='psdNote';
   b.style.cssText='position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:60;max-width:min(520px,92vw);background:#2b2b33;color:#fff;border:1px solid #ffb84d;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.7;box-shadow:0 8px 30px #0008';
-  const t=el('div','',head||'這個 PSD 有些東西沒辦法完整讀進來：');t.style.cssText='font-weight:700;color:#ffb84d;margin-bottom:4px';b.append(t);
+  const t=el('div','',head||'PSD 打開了，有幾件事先知道：');t.style.cssText='font-weight:700;color:#ffb84d;margin-bottom:4px';b.append(t);
   list.forEach(x=>b.append(el('div','','・'+x)));const f=el('div','',foot||'圖層的位置、透明度、遮罩和像素都有保留。');f.style.cssText='opacity:.75;margin-top:4px';b.append(f);
   const c=el('button','btn','知道了');c.style.cssText='margin-top:8px';c.onclick=()=>b.remove();b.append(c);document.body.append(b);}
 /* 開啟 Photoshop 的 PSD：讀圖層、透明度、混合模式、遮罩。讀不到的東西（調整圖層、樣式…）會照實告訴使用者 */
@@ -544,15 +544,17 @@ async function openPsd(src){
   const oldN=document.getElementById('psdNote');if(oldN)oldN.remove();
   const had=S.layers.length>0;
   if(window.psTabs)psTabs.fresh(name);const hadTab=!!window.psTabs;S.savedSels=[];S.doc={w:r.w,h:r.h,bg:'#ffffff',bgOn:false};S.layers=[];S.sel=null;S.selA=null;S.crop=null;cache.clear();
+  await psPsdIn.prep(r);
   if(r.layers.length){const gids={},pend=[];
     for(const L of r.layers){let l;
-      if(L.kind==='group'){l=newLayer('group',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,iso:!!L.iso});gids[L.key]=l.id;}
+      if(L.kind==='group'){l=newLayer('group',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,iso:!!L.iso});if(L.amask)l.amask=L.amask;gids[L.key]=l.id;}
       else if(L.kind==='adjust'){l=newLayer('adjust',{w:r.w,h:r.h,name:L.name.slice(0,60),opacity:L.opacity,visible:L.visible,clip:L.clip,adj:{k:L.adj.k,p:Object.assign(adjDefaults(L.adj.k),L.adj.p)}});if(L.amask)l.amask=L.amask;}
-      else{l=newLayer('image',{bmp:L.canvas,w:L.w,h:L.h,x:L.left+L.w/2,y:L.top+L.h/2,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});if(L.mask)l.mask=L.mask;if(L.bif)l.bif=L.bif;}
-      if(L.gid)pend.push([l,L.gid]);S.layers.push(l);}
+      else if(L.kind==='shape'||L.text)l=psPsdIn.layer(L,r);
+      else{l=newLayer('image',{bmp:L.canvas,w:L.w,h:L.h,x:L.left+L.w/2,y:L.top+L.h/2,name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});if(L.mask)l.mask=L.mask;if(L.bif)l.bif=L.bif;if(L.smart)l._smart=L.smart;}
+      psPsdIn.look(l,L);if(L.gid)pend.push([l,L.gid]);S.layers.push(l);}
     pend.forEach(([l,g])=>{l.parent=gids[g]||null;});}
   else{S.layers.push(newLayer('image',{bmp:r.merged,w:r.w,h:r.h,name:name}));}
-  S.sel=S.layers[S.layers.length-1].id;S.noWelcome=true;commit();buildProps();fit();
+  await psPsdIn.doc(r);S.sel=S.layers[S.layers.length-1].id;S.noWelcome=true;commit();buildProps();fit();
   const msg='已打開 PSD：'+r.w+'×'+r.h+'，'+S.layers.length+' 個圖層'+(had?(hadTab?'（放在新的分頁，原本那份還在）':'（原本的畫面可以按復原找回）'):'');
   toast(msg);
   if(r.notes.length)psdNotes(r.notes);
@@ -6076,4 +6078,69 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
   reg('file.savePsd','存成 PSD（Photoshop 圖層檔，2012 年的舊版也能開）','name（檔名）, scale（倍率，預設 1＝原尺寸）, noDownload',async a=>{const r=await save(a||{});window.__psPsdLast=r.blob;return{nocommit:true,result:{name:r.name,w:r.w,h:r.h,bytes:r.blob.size,notes:r.notes}};});
   const sel=$('#eFmt');if(sel)sel.append(new Option('PSD（Photoshop，保留圖層，舊版也能開）','psd'));
   const ok=$('#eOk'),old=ok&&ok.onclick;if(ok)ok.onclick=function(){if($('#eFmt').value!=='psd')return old.apply(this,arguments);const o={name:$('#eName').value,scale:parseFloat($('#eScale').value)};$('#dExp').close();save(o).catch(e=>toast(e.message));};
+})();
+
+/* ===== v478 打開 PSD：文字、形狀、樣式、智慧型物件、參考線、路徑、色版都還能改（讀檔在 shared/psd.js、psdx.js）=====
+   文字圖層 `l.tc={cv,k,ps}`：cv＝Photoshop 自己畫好的樣子，字沒改過就一直用它（跟原檔一模一樣，電腦沒有那個字型也沒關係）；k＝當時的文字設定（tcKey），改了字、字型、大小、顏色就自動換成我們重新排的字。
+   字型用 PostScript 名稱找這台電腦的（@font-face local()），css 名字是「psf 名稱」，每次打開頁面用 psFace() 重新登記；找不到就用黑體／明體代替並說一聲。
+   群組的 amask＝群組遮罩（跟畫布同尺寸，renderList 用）。 */
+/* 路徑有 op（Photoshop 的 1 合併、2 減去、3 交集、0 排除、-1 跟上一條同一組）時一組一組疊著填；沒有 op 的照舊「重疊挖空」 */
+function psVecFill(x,l,pad){const G=[];l.vp.forEach(s=>{if(s.op===-1&&G.length)G[G.length-1].s.push(s);else G.push({op:s.op,s:[s]});});x.save();if(G.length&&G[0].op===2)x.fillRect(pad,pad,l.w,l.h);
+  for(const g of G){x.globalCompositeOperation=g.op===2?'destination-out':g.op===3?'destination-in':g.op===0?'xor':'source-over';x.beginPath();psVecTrace(x,{...l,vp:g.s},pad);x.fill('evenodd');}
+  x.restore();x.beginPath();psVecTrace(x,l,pad);}
+const psPsdIn=(function(){
+  const tcKey=l=>JSON.stringify([l.text,l.font,l.size,l.weight,l.italic,l.color,l.stroke,l.strokeW,l.align,l.lh,l.ls,l.bw||0,!!l.vt,l.tw||0,l.tp?1:0]);
+  const faces={};/* PostScript 名稱 → true 有、false 沒有 */
+  async function psFace(n){if(!n||n in faces)return faces[n];const m=n.replace(/["\\]/g,'');try{const f=new FontFace('psf '+m,'local("'+m+'")');await f.load();document.fonts.add(f);faces[n]=true;}catch(e){faces[n]=false;}return faces[n];}
+  const weightOf=n=>/black|heavy|ultra/i.test(n)?'900':/semi|demi/i.test(n)?'700':/bold/i.test(n)?'700':/light|thin/i.test(n)?'300':'400';
+  const fallback=n=>/kai|標楷|楷/i.test(n)?FONTS[2][1]:/serif|ming|song|mincho|times|georgia|garamond|playfair|bodoni|didot|caslon|baskerville|roman/i.test(n)&&!/sans/i.test(n)?FONTS[1][1]:/courier|mono/i.test(n)?'"Courier New",monospace':FONTS[0][1];
+  const nice=n=>n.replace(/-/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').replace(/ (Regular|Roman)$/,'');
+  const cssOf=n=>'"psf '+n.replace(/["\\]/g,'')+'",'+fallback(n);
+  function addFont(n){const css=cssOf(n);if(!FONTS.some(f=>f[1]===css))FONTS.push([nice(n)+(faces[n]?'':'（這台電腦沒有）'),css]);return css;}
+  const common=L=>({name:L.name.slice(0,60),opacity:L.opacity,blend:L.blend,visible:L.visible,clip:L.clip});
+  function shape(L){const q=L.shape,b=rabyPsdX.basic(q.subs),st=q.stroke&&q.stroke.w>0?q.stroke:null,o={...common(L),fill:q.fill,fillOn:q.fillOn,stroke:st?st.color:'#000000',strokeW:st?st.w:0,radius:0,rot:0};
+    if(b){/* 我們的外框線畫在邊上（一半裡一半外），裡面／外面的線把形狀縮或放半條線就一樣 */
+      const g=!st||st.al==='strokeStyleAlignCenter'?0:st.al==='strokeStyleAlignOutside'?st.w/2:-st.w/2;return newLayer('shape',{...o,kind:b.k,x:b.x+b.w/2,y:b.y+b.h/2,w:Math.max(1,b.w+g*2),h:Math.max(1,b.h+g*2),radius:b.r?Math.max(0,b.r+g):0});}
+    let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const c=document.createElement('canvas').getContext('2d');
+    /* 外框要照曲線實際的範圍算（把手會跑到外面） */
+    q.subs.forEach(s=>{const P=s.p,n=P.length,add=(x,y)=>{x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);};P.forEach((a,i)=>{add(a.x,a.y);if(i===n-1&&!s.c)return;const d=P[(i+1)%n];if(!a.o&&!d.i)return;const b=a.o||a,e=d.i||d;for(let t=.05;t<1;t+=.05){const u=1-t;add(u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*e.x+t*t*t*d.x,u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*e.y+t*t*t*d.y);}});});
+    const w=Math.max(1,x1-x0),h=Math.max(1,y1-y0),f=q=>q&&{x:(q.x-x0)/w,y:(q.y-y0)/h};
+    return newLayer('shape',{...o,kind:'path',vp:q.subs.map(s=>({c:s.c,...(q.ops?{op:s.op}:{}),p:s.p.map(a=>({x:(a.x-x0)/w,y:(a.y-y0)/h,i:f(a.i),o:f(a.o)}))})),x:x0+w/2,y:y0+h/2,w,h});}
+  function text(L){const t=L.text,has=faces[t.ps],m=t.m,rot=Math.atan2(m[1],m[0]),l=newLayer('text',{...common(L),text:t.text,font:t.ps?addFont(t.ps):FONTS[0][1],size:Math.max(1,Math.round(t.size*100)/100),weight:has?(t.bold?'700':'400'):t.bold?'700':weightOf(t.ps),italic:t.italic||(!has&&/italic|oblique/i.test(t.ps)),color:t.color,stroke:'#ffffff',strokeW:0,align:t.align,lh:Math.round(t.lead/t.size*1000)/1000||1.2,ls:Math.round(t.ls*100)/100,rot,w:0,h:0});
+    const sc=Math.hypot(m[0],m[1])||1;if(t.box&&t.box.w>0&&!t.vt)l.bw=t.box.w*sc;if(t.vt)l.vt=true;measureText(l);
+    /* 位置：第一行的基準線（矩陣的位移）對到同一點 */
+    mctx.font=fontStr(l);mctx.textBaseline='middle';const base=l.size*l.lh/2-(mctx.measureText('國Hx').alphabeticBaseline||-l.size*.35);mctx.textBaseline='alphabetic';
+    let x=l.align==='left'?l.w/2:l.align==='right'?-l.w/2:0,y=l.h/2-base;if(t.vt){x=l.size*l.lh/2-l.w/2;y=l.align==='left'?l.h/2:l.align==='right'?-l.h/2:0;}
+    else if(t.box){x=t.box.x*sc+l.w/2;const a=mctx.measureText('國').fontBoundingBoxAscent||l.size*.88;y=t.box.y*sc+Math.min(a,l.size*.9)-base+l.h/2;}
+    const co=Math.cos(rot),si=Math.sin(rot);l.x=m[4]+x*co-y*si;l.y=m[5]+x*si+y*co;
+    if(L.canvas){let cv=L.canvas;if(L.mask){cv=cloneCv(cv);const x=cv.getContext('2d');x.globalCompositeOperation='destination-in';x.drawImage(L.mask,0,0);}
+      /* 換成以圖層中心為準、沒有旋轉的座標 */
+      const q=rot?2:1,ps=[[L.left,L.top],[L.left+L.w,L.top],[L.left,L.top+L.h],[L.left+L.w,L.top+L.h]].map(([X,Y])=>{const a=X-l.x,b=Y-l.y;return[a*co+b*si,-a*si+b*co];}),hw=Math.ceil(Math.max(...ps.map(p=>Math.abs(p[0]))))+1,hh=Math.ceil(Math.max(...ps.map(p=>Math.abs(p[1]))))+1;
+      /* 沒旋轉時像素要對齊，中心的小數補回來 */
+      const fx=rot?0:l.x-hw-Math.floor(l.x-hw),fy=rot?0:l.y-hh-Math.floor(l.y-hh);l.x-=fx;l.y-=fy;const c=mk(hw*2*q,hh*2*q),x2=c.getContext('2d');x2.scale(q,q);x2.translate(hw,hh);x2.rotate(-rot);x2.translate(-l.x,-l.y);x2.drawImage(cv,L.left,L.top);l.tc={cv:c,w:hw*2,h:hh*2,k:tcKey(l),ps:has?'':t.ps,mixed:t.mixed,warp:t.warp};}
+    return l;}
+  /* 圖層樣式、填滿、鎖定 */
+  function look(l,L){if(l.type==='group'||l.type==='adjust')return;const f=L.fx;if(L.fill!=null&&L.fill<1){if(f)l.fillO=L.fill;else l.opacity*=L.fill;}
+    if(f){if(f.sh)l.sh=f.sh;if(f.ol)l.ol=f.ol;for(const k in f.fx)l.fx[k]=Object.assign({},FXD[k],f.fx[k]);}
+    const k=L.lock|0;if(k&(1<<31))l.locked=true;else{if(k&1&&l.type==='image')l.lockA=true;if(k&2&&l.type==='image')l.lockPx=true;if(k&4)l.lockPos=true;}}
+  async function smart(l){const q=l._smart;delete l._smart;if(!q)return;const b=q.bytes;let src=null;
+    if(b[0]===0x38&&b[1]===0x42&&b[2]===0x50&&b[3]===0x53){const r=await rabyPsd.parse(b.slice().buffer);src=r.merged;}
+    else{const t=b[0]===0x89?'image/png':b[0]===0xff?'image/jpeg':b[0]===0x47?'image/gif':b[0]===0x52?'image/webp':'';if(t){const bm=await createImageBitmap(new Blob([b],{type:t}));src=mk(bm.width,bm.height);src.getContext('2d').drawImage(bm,0,0);}}
+    if(!src)return false;const p=[0,2,4,6].map(i=>({x:q.quad[i],y:q.quad[i+1]})),xs=p.map(a=>a.x),ys=p.map(a=>a.y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);if(!(x1-x0>.5&&y1-y0>.5))return false;l.so={src,pts:p,box:{x:(x0+x1)/2,y:(y0+y1)/2,w:x1-x0,h:y1-y0}};return true;}
+  async function doc(r){if(r.ppi>1&&Math.abs(r.ppi-72)>.5)S.doc.ppi=Math.round(r.ppi*100)/100;if(r.guides&&r.guides.length)S.doc.guides=r.guides.slice();
+    if(r.paths&&r.paths.length)S.doc.paths=r.paths.flatMap(p=>p.subs.map((s,i)=>({id:uid++,name:p.name+(p.subs.length>1?' '+(i+1):''),closed:s.c,pts:s.p})));
+    (r.sels||[]).forEach(q=>S.savedSels.push({name:q.name,cv:q.cv}));let bad=0;for(const l of S.layers)if(l._smart){let ok=false;try{ok=await smart(l);}catch(e){}if(!ok)bad++;}
+    if(bad)r.notes.push(bad+' 個智慧型物件的原檔格式讀不到，只能換掉、不能編輯內容');
+    const T=r.layers.filter(L=>L.text),miss=[...new Set(T.flatMap(L=>L.text.fonts).filter(n=>n&&faces[n]===false))];
+    if(miss.length)r.notes.push('這台電腦沒有字型：'+miss.slice(0,6).map(nice).join('、')+(miss.length>6?'…':'')+'。沒改字時看起來一樣，一改字就會換成相近的字型');
+    const mx=T.filter(L=>L.text.mixed).length;if(mx)r.notes.push(mx+' 段文字裡面有好幾種樣式：沒改字時看起來一樣，一改字就會變成同一種樣式');
+    const w=T.filter(L=>L.text.warp).length;if(w)r.notes.push(w+' 段文字有彎曲變形：一改字就會變回平的');}
+  async function prep(r){await Promise.all([...new Set(r.layers.filter(L=>L.text).flatMap(L=>L.text.fonts))].map(psFace));}
+  const _so=source;source=function(l){const t=l.tc;if(t&&l.type==='text'){if(t.k===tcKey(l))return{cv:t.cv,dw:t.w,dh:t.h};
+      delete l.tc;if(t.ps||t.mixed||t.warp){const why=t.ps?'這台電腦沒有「'+nice(t.ps)+'」這個字型，改過以後用相近的字型代替':t.warp?'這段字原本有彎曲，改過以後變回平的':'這段字原本有好幾種樣式，改過以後變成同一種';setTimeout(()=>toast(why),60);}}return _so.apply(this,arguments);};
+  /* 存檔、重開 */
+  const _se=serialize;serialize=function(){const s=_se.apply(this,arguments);if(!S.layers.some(l=>l.tc))return s;const d=JSON.parse(s);d.layers.forEach(o=>{const l=S.layers.find(x=>x.id===o.id);if(l&&l.tc){o.tc={...l.tc,src:bmpURL(l.tc.cv)};delete o.tc.cv;}});return JSON.stringify(d);};
+  const _sa=serializeAuto;serializeAuto=async function(){const ls=S.layers,out=await _sa.apply(this,arguments);for(const o of out.layers){const l=ls.find(x=>x.id===o.id);if(l&&l.tc){o.tc={...l.tc,src:await cvBlob(l.tc.cv)};delete o.tc.cv;}}return out;};
+  const _de=deserialize;deserialize=async function(txt){const d=typeof txt==='string'?JSON.parse(txt):txt;if(d&&Array.isArray(d.layers))for(const o of d.layers){if(o.tc){if(o.tc.src){const{src,...t}=o.tc;o.tc={...t,cv:await toCv(src)};}else if(!o.tc.cv)delete o.tc;}const m=/^"psf ([^"]+)"/.exec(o.font||'');if(m){await psFace(m[1]);addFont(m[1]);}}return _de.call(this,d);};
+  return{layer:L=>L.kind==='shape'?shape(L):text(L),look,doc,prep,tcKey,psFace,faces};
 })();
