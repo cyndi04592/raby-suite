@@ -1210,3 +1210,8 @@
   - EPS 跟 PDF 用同一套 `page()` 指令，前面放一段小字典 PROLOG；`page()` 新加的指令要記得在 PROLOG 補。`opt.flat`＝EPS 沒有半透明，半透明、陰影、混合模式和下面的畫面合成一塊不透明圖（`flatten()`），上面的東西照樣是向量。漸層、花紋是 PostScript 3 的寫法。
   - 指令 `export.ai`、`export.eps`（cmyk、bleed）。測試 handoff/tests-v544（t.mjs＝用 Ghostscript 畫出來跟畫面逐點比；flow／w／x＝修圖、文件、試算表的真實流程）。
   - 修圖預設前景色改成黑色（以前是粉紅，打字、畫形狀都變粉紅）。
+- v545 調色：Canon CR2、Nikon NEF 自己沖（shared/raw.js 的 parse／decode，相機色彩表 CANON／NIKON、別名 CALIAS）：
+  - Canon＝無失真 JPEG 分條（0xC640），黑位取左邊遮住的那幾排，白平衡在 0x4001；Nikon＝`nikon()` 六張碼表（12／14 位元，有損、有損後半、無損）、沒壓縮。飽和值 `whiteOf()` 看照片。
+  - **沒有拿到真的 CR2、NEF**：照格式自己做測試檔，跟 LibRaw 解出來的逐點一樣（差 0）。所以打開時 `odd()` 會跟相機自己的 JPG 比明暗分布和顏色，不像就退回 JPG，不會給錯的顏色。
+  - 還是用相機 JPG 的：CR3、Canon 小型 RAW（sRAW／mRAW）、Nikon 高效率壓縮（Z8／Z9 預設）、Fuji、其他廠牌、不認得的型號。
+  - 測試 handoff/tests-v545（gen.py 做檔＋LibRaw 對答案，real.py 用真的感光資料包成 CR2／NEF，t.mjs 整條流程）。
