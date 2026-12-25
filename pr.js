@@ -1095,16 +1095,23 @@ window.duckK=duckK;
 (function(){
   const KFV=['x','y','scale','rot','op'],KFT=['x','y','size'],NAMES={x:'左右',y:'上下',scale:'縮放',rot:'旋轉',op:'不透明',size:'大小'};
   const kfProps=c=>c.kind==='text'?KFT:KFV;
-  const smooth=u=>u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
   /* 關鍵影格 c.kf=[{t(片段內秒數),x,y,...}]，每次改都換新陣列（復原才不會壞） */
   function kfAt(c,lt){const K=c.kf;if(!K||!K.length)return null;const ps=kfProps(c),o={};
     if(lt<=K[0].t){ps.forEach(p=>o[p]=K[0][p]);return o;}const L=K[K.length-1];if(lt>=L.t){ps.forEach(p=>o[p]=L[p]);return o;}
-    let i=0;while(i<K.length-2&&K[i+1].t<=lt)i++;const a=K[i],b=K[i+1];let u=(lt-a.t)/Math.max(1e-6,b.t-a.t);if(c.kfE!=='linear')u=smooth(u);
-    ps.forEach(p=>{const va=+a[p]||0,vb=+b[p]||0;o[p]=va+(vb-va)*u;});return o;}
+    let i=0;while(i<K.length-2&&K[i+1].t<=lt)i++;const a=K[i],b=K[i+1];let u=(lt-a.t)/Math.max(1e-6,b.t-a.t);u=rabyEase.at(a.e||c.kfE,u);/* v528：每一格可以有自己的快慢 k.e，沒有就用整段的 c.kfE */
+    ps.forEach(p=>{const va=+a[p]||0,vb=+b[p]||0;let v=va+(vb-va)*u;if(p==='op')v=clamp(v,Math.min(va,vb),Math.max(va,vb));else if(p==='scale'||p==='size')v=Math.max(0,v);o[p]=v;});return o;}
   const tol=()=>.5/(P.fps||30);
-  function upsert(c,lt,vals){const K=(c.kf||[]).filter(k=>Math.abs(k.t-lt)>tol());const k={t:Math.round(lt*1000)/1000};kfProps(c).forEach(p=>k[p]=+vals[p]||0);K.push(k);K.sort((a,b)=>a.t-b.t);return K;}
+  function upsert(c,lt,vals){const K=(c.kf||[]).filter(k=>Math.abs(k.t-lt)>tol());const k={t:Math.round(lt*1000)/1000},was=(c.kf||[]).find(k=>Math.abs(k.t-lt)<=tol());if(was&&was.e)k.e=was.e;kfProps(c).forEach(p=>k[p]=+vals[p]||0);K.push(k);K.sort((a,b)=>a.t-b.t);return K;}
   const curVals=c=>{const o={};kfProps(c).forEach(p=>o[p]=p==='rot'?(c.rot||0):+c[p]||0);return o;};
   window.kfAt=kfAt;
+  /* 倒過來：快慢記在每一段的開頭那格，所以要往後搬一格 */
+  window.kfRev=(K,D)=>K.map((k,i)=>{const n={...k,t:Math.round((D-k.t)*1000)/1000},e=i?K[i-1].e:null;if(e)n.e=rabyEase.rev(e);else delete n.e;return n;}).reverse();
+  /* 播放頭這一格（位置大小、還有特效遮罩那些）的快慢；at 不給＝播放頭，all＝整段都一樣 */
+  function keyEase(c,e,o){o=o||{};if(!c)throw new Error('先點選一個片段');if(!rabyEase.ok(e))throw new Error('沒有這種快慢');const lt=o.at!=null?o.at-c.start:P.t-c.start;let n=0;const hit=k=>o.all||Math.abs(k.t-lt)<=tol(),
+      f=K=>K.map(k=>{if(!hit(k))return k;n++;const q={...k};if(o.all||e==null)delete q.e;else q.e=e;return q;});const kf=c.kf&&f(c.kf),ek=c.ek&&Object.fromEntries(Object.entries(c.ek).map(([p,K])=>[p,f(K)]));
+    if(!n)throw new Error(c.kf||c.ek?'播放頭沒有停在關鍵影格上（按 ◀ ▶ 跳過去）':'這個片段還沒有關鍵影格');if(kf)c.kf=kf;if(ek)c.ek=ek;if(o.all)c.kfE=e||'smooth';lastObj=null;return n;}
+  const keyNow=c=>{const lt=P.t-c.start,H=[...(c.kf||[]),...Object.values(c.ek||{}).flat()].filter(k=>Math.abs(k.t-lt)<=tol());return H.length?H:null;};
+  window.prKeyEase=keyEase;
   /* 畫的時候用插出來的數值；選取中、停著、畫的是播放頭那一格時用面板上的數值（拖滑桿立刻看得到） */
   const live=(c,t)=>c.id===P.sel&&!P.playing&&!exporting&&Math.abs(t-P.t)<1e-4;
   const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(c&&c.kf&&c.kf.length&&!live(c,t))c={...c,...kfAt(c,t-c.start)};return _rc.call(this,x,W,H,c,src,sw,sh,t,sp);};
@@ -1141,7 +1148,9 @@ window.duckK=duckK;
     const c=cmdClip(a),act=a.action||'add';if(a.at!=null){pause();seek(numv(a.at,0,7200,P.t));}
     if(act==='add')for(const p of kfProps(c))if(a[p]!=null)c[p]=+a[p];if(a.ease)c.kfE=a.ease==='linear'?'linear':'smooth';kfCmd(c,act);return{keys:(c.kf||[]).length};});
   /* 屬性面板：「動畫（關鍵影格）」段落 */
-  const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel(),B=$('#props');if(!c||!B||kindOf(c)==='a')return;
+  let kfEaseUp=null;{const _sy2=sync;sync=function(){if(kfEaseUp&&!P.playing)kfEaseUp();return _sy2.apply(this,arguments);};}
+  reg('clip.keyEase','關鍵影格的快慢（從那一格變到下一格）','clip, at（時間軸秒數，預設播放頭）, ease（'+rabyEase.NAMES.map(n=>n[0]).join('、')+'）或 curve（[x1,y1,x2,y2]）, all（true＝整段每一格都一樣）',a=>{let e=a.ease;if(a.curve){if(!Array.isArray(a.curve)||a.curve.length!==4||!a.curve.every(v=>isFinite(+v)))throw new Error('curve 要 4 個數字');e=rabyEase.str(a.curve);}if(!e||!rabyEase.ok(e))throw new Error('ease 要是：'+rabyEase.NAMES.map(n=>n[0]).join('、'));return{keys:keyEase(cmdClip(a),e,{at:a.at==null?null:+a.at,all:!!a.all})};});
+  const _bp=buildProps;buildProps=function(){kfEaseUp=null;_bp.apply(this,arguments);const c=sel(),B=$('#props');if(!c||!B||kindOf(c)==='a')return;
     const sec=el('div','psec'),h=el('h4','','動畫（關鍵影格）');sec.dataset.sec=h.textContent;if(secClosed.has(h.textContent))sec.classList.add('shut');h.title='點一下收起來／打開';h.onclick=()=>{if(sec.classList.toggle('shut'))secClosed.add(h.textContent);else secClosed.delete(h.textContent);};sec.append(h);
     const info=el('p','hint');const n=(c.kf||[]).length;
     info.textContent=n?`有 ${n} 個關鍵影格。把播放頭移到別的時間，再改上面的${c.kind==='text'?'位置、大小':'縮放、位移、旋轉、不透明'}，會自動記一個新的。`:`做法：播放頭移到開始的地方按「◆ 記下這一格」，再移到後面改${c.kind==='text'?'位置、大小':'縮放、位移、旋轉、不透明'}，畫面就會從前一格慢慢變過去。`;
@@ -1150,7 +1159,12 @@ window.duckK=duckK;
     const row=el('div','btns');row.style.cssText='display:flex;gap:4px;flex-wrap:wrap';row.append(bPrev,bAdd,bNext);
     if(n){const bDel=uiBtn('刪掉這一格',()=>{try{kfCmd(c,'remove');commit();}catch(e){toast(e.message);}});bDel.disabled=!here;const bClr=uiBtn('全部清掉',()=>{kfCmd(c,'clear');commit();toast('已清掉關鍵影格，片段回到不會動');});row.append(bDel,bClr);}
     sec.append(info,uiRow('',row));
-    if(n){sec.append(uiRow('變化方式',uiSelect(()=>c.kfE==='linear'?'linear':'smooth',v=>c.kfE=v,[['smooth','慢進慢出（自然）'],['linear','等速']])));
+    if(n||c.ek){const row=el('div','kfEase'),fill=()=>{const H=keyNow(c),cur=H?H[0].e||c.kfE||'smooth':c.kfE||'smooth',own=!H&&[...(c.kf||[]),...Object.values(c.ek||{}).flat()].some(k=>k.e);row.textContent='';const s=el('select');s.id='kfEaseSel';if(own)s.append(new Option('每一格不一樣',''));for(const[v,t]of rabyEase.NAMES)s.append(new Option(t,v));if(!own&&![...s.options].some(o=>o.value===cur))s.append(new Option(rabyEase.label(cur),cur));s.value=own?'':cur;
+        const go=(e,all)=>{try{keyEase(c,e,{all});P._lbl='快慢：'+rabyEase.label(e);commit();buildProps();}catch(x){toast(x.message);}};s.onchange=()=>{if(s.value)go(s.value,!H);};
+        const b=uiBtn('曲線…',()=>{const kf=c.kf,ek=c.ek,ke=c.kfE;rabyEase.edit({e:cur,title:H?'速度曲線（這一格到下一格）':'速度曲線（整段每一格）',live:e=>{try{keyEase(c,e,{all:!H});draw();}catch(x){}},done:e=>{c.kf=kf;if(ek)c.ek=ek;c.kfE=ke;if(!kf)delete c.kf;if(ke===undefined)delete c.kfE;if(e)go(e,!H);else draw();}});});b.title='拖曲線自己調快慢';
+        const r=uiRow(H?'這格快慢':'整段快慢',s,b);r.title=H?'從這一格變到下一格的快慢':'播放頭停在某一格時，可以只改那一格';row.append(r);if(H&&(c.kf||[]).length+Object.values(c.ek||{}).flat().length>2){const a=uiBtn('每一格都用這個',()=>go(cur,true));row.append(uiRow('',a));}row.dataset.k=H?H[0].t+'|'+cur:'';};fill();sec.append(row);
+      kfEaseUp=()=>{if(!row.isConnected)return;const H=keyNow(c),k=H?H[0].t+'|'+(H[0].e||c.kfE||'smooth'):'';if(k!==row.dataset.k&&!row.contains(document.activeElement))fill();};}
+    if(n){
       const ls=el('div','kfList');ls.style.cssText='display:flex;flex-wrap:wrap;gap:4px;margin:4px 0';c.kf.forEach(k=>{const b=el('button','',tcStr(c.start+k.t));b.title=kfProps(c).map(p=>NAMES[p]+' '+R(k[p])).join('、');if(Math.abs(k.t-(P.t-c.start))<=tol())b.classList.add('on');b.onclick=()=>{pause();seek(c.start+k.t);};ls.append(b);});sec.append(ls);}
     const after=[...B.querySelectorAll('.psec')].find(s=>/^(畫面|字幕)/.test(s.dataset.sec||''));if(after)after.after(sec);else B.append(sec);};
   /* 拉到影片結尾：Logo、字幕、音樂一鍵跟主影片一樣長 */
@@ -3828,7 +3842,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
     n.trimL=(n.trimL||0)/f;n.trimR=(n.trimR||0)/f;ts(n);n.dur/=f;n.speed=Math.round(sp*1e6)/1e6;place(n,ms);}
   function place(n,ms){const d=n.start-(Math.min(...ms.map(m=>m.start))+(n.trimL||0));ms.forEach(m=>m.start+=d);n._s=n.start;n._d=n.dur;}
   function nestRev(n){const ms=P.clips.filter(c=>c.nest===n.id);if(!ms.length)return;if(ms.some(m=>m.vr||m.ramp))throw new Error('巢狀裡有變速曲線的片段，不能整組倒轉');const s0=Math.min(...ms.map(m=>m.start)),e0=Math.max(...ms.map(m=>m.start+m.dur));
-    for(const m of ms){m.start=s0+e0-(m.start+m.dur);if(isSrc(m)&&(mediaOf(m)||{}).kind!=='image'&&window.prReverse)prReverse(m,!m.rev);const D=m.dur;if(Array.isArray(m.kf))m.kf=m.kf.map(k=>({...k,t:D-k.t})).reverse();if(m.ek){m.ek=prEk.map(m.ek,t=>D-t);for(const p in m.ek)m.ek[p].reverse();}[m.fadeIn,m.fadeOut]=[m.fadeOut||0,m.fadeIn||0];}
+    for(const m of ms){m.start=s0+e0-(m.start+m.dur);if(isSrc(m)&&(mediaOf(m)||{}).kind!=='image'&&window.prReverse)prReverse(m,!m.rev);const D=m.dur;if(Array.isArray(m.kf))m.kf=kfRev(m.kf,D);if(m.ek){m.ek={...m.ek};for(const p in m.ek)m.ek[p]=kfRev(m.ek[p],D);}[m.fadeIn,m.fadeOut]=[m.fadeOut||0,m.fadeIn||0];}
     [n.trimL,n.trimR]=[n.trimR||0,n.trimL||0];if(n.nrev)delete n.nrev;else n.nrev=true;place(n,ms);}
   const list=()=>{const m=window.prMulti&&prMulti.all();const L=m&&m.length?m:[sel()].filter(Boolean);return L;};
   function apply(clips,o){o=o||{};clips=clips.filter(Boolean);if(!clips.length)throw new Error('先選一段片段');const out=[],skip=[];
@@ -4809,7 +4823,7 @@ function prMenus(C,before,A){
 })();
 
 /* v468 遮罩、特效、調色……的數值和顏色也能做動畫：c.ek={路徑:[{t（片段內秒數，跟 c.kf 一樣）,v（數字或 #rrggbb）,e}]}，換新陣列。
-   路徑例：'fx.blur'（特效強度，用種類名）、'msk.0.x'、'f.br'、'f.cw.sh.2'、'hsl.red.1'、'key.tol'、'color'。快慢用 c.kfE（這一格 e:'linear' 就等速，追蹤用）。
+   路徑例：'fx.blur'（特效強度，用種類名）、'msk.0.x'、'f.br'、'f.cw.sh.2'、'hsl.red.1'、'key.tol'、'color'。快慢用這一格的 e，沒有就用 c.kfE（rabyEase，v528）。
    畫：draw() 前把每一段換成那一刻的值、畫完換回來（預覽、輸出、疊層預做都走這裡）；選取中停著的那段直接用面板上的值（拖滑桿立刻看得到）。
    存：commit 前值跟剛才寫進去的不一樣＝使用者改了 → 在播放頭記一格；存進復原記錄的一律是第一格的值。
    碼表跟動態（AE）一樣自動長：試撥滑桿看哪個值跟著變。沒有滑桿的（遮罩位置、色輪）在元素上寫 data-ek="路徑 路徑"、data-ekn="名稱"。 */
@@ -4825,7 +4839,7 @@ function prMenus(C,before,A){
   const paths=c=>c&&c.ek?Object.keys(c.ek):[];
   const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),mix=(a,b,u)=>{const p=rgb(a),q=rgb(b);return'#'+p.map((v,i)=>Math.round(v+(q[i]-v)*u).toString(16).padStart(2,'0')).join('');};
   const RND=/^(hsl|hq|f)\./;
-  function at(c,p,lt){const K=c.ek[p],L=K[K.length-1];if(lt<=K[0].t)return K[0].v;if(lt>=L.t)return L.v;let i=0;while(i<K.length-2&&K[i+1].t<=lt)i++;const a=K[i],b=K[i+1];let u=(lt-a.t)/Math.max(1e-6,b.t-a.t);if(a.e!=='linear'&&c.kfE!=='linear')u=u*u*(3-2*u);
+  function at(c,p,lt){const K=c.ek[p],L=K[K.length-1];if(lt<=K[0].t)return K[0].v;if(lt>=L.t)return L.v;let i=0;while(i<K.length-2&&K[i+1].t<=lt)i++;const a=K[i],b=K[i+1];let u=(lt-a.t)/Math.max(1e-6,b.t-a.t);u=rabyEase.at(a.e||c.kfE,u);if(!/^msk\.\d+\.[xy]$/.test(p))u=clamp(u,0,1);/* 只有位置可以衝過頭，其他數值超出範圍會壞掉 */
     if(typeof a.v==='string')return mix(a.v,b.v,u);let d=b.v-a.v;const hue=/^f\.cw\.\w+\.0$/.test(p);if(hue)d=((d+540)%360)-180;let v=a.v+d*u;if(hue)v=(v+360)%360;return RND.test(p)?Math.round(v):Math.round(v*1000)/1000;}
   const tol=()=>.5/(P.fps||30);
   function key(c,p,v,lt,e){const K=(c.ek&&c.ek[p]||[]).slice(),i=K.findIndex(k=>Math.abs(k.t-lt)<=tol());const k={t:Math.round(lt*1000)/1000,v};if(e||i>=0&&K[i].e)k.e=e||K[i].e;if(i>=0)K[i]=k;else K.push(k);K.sort((a,b)=>a.t-b.t);c.ek={...(c.ek||{}),[p]:K};}
