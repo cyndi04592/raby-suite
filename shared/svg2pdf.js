@@ -1,7 +1,9 @@
 /* SVG 轉 PDF（v44，自己寫的，不用套件）：rabySvgPdf.make(svg文字,{dpi}) → Promise<Blob>
    - 形狀（path、rect、circle、ellipse、line、polyline、polygon）用「向量」寫進 PDF：純色填色、外框、透明度、虛線、端點樣式都照原本。
-   - 做不到向量的（文字、圖片、漸層、模糊陰影、剪裁遮色片裡的東西）會把那一個物件轉成高解析圖片（預設 300dpi）放在原位，
-     印刷看起來一樣，但文字不能在 PDF 裡改。回傳的 blob 有 rasterCount（幾個物件變成圖片）。
+   - v483：漸層（含色標透明度、外框漸層）寫成 PDF 的漸層，剪裁寫成剪裁，混合模式也帶；文字用字型原本的曲線（shared/fonts.js，
+     先叫過 rabyFonts.ready() 而且使用者允許讀字型才有），所以在別的向量軟體打開還是一塊一塊的形狀。
+   - 做不到向量的（讀不到字型的文字、花紋、模糊陰影、不透明度遮色片）會把那一個物件轉成高解析圖片（預設 300dpi）放在原位，
+     印刷看起來一樣，但不能在 PDF 裡改。回傳的 blob 有 rasterCount（幾個物件變成圖片）、outlined（幾段文字變成線條）。
    - 1 個 SVG 單位＝1 像素＝0.75pt（96dpi）；opt.ppi（或每頁 opt.ppis、出血 opt.bleeds）可改，例如名片 300＝每英寸 300 個單位，決定印出來的實際大小。 */
 (function(){
   const enc=new TextEncoder();
@@ -47,6 +49,11 @@
       if(k===0xE1&&u[p+4]===0x45&&u[p+5]===0x78){const t=p+10,le=u[t]===0x49,r2=q=>le?u[q]|u[q+1]<<8:u[q]<<8|u[q+1],r4=q=>le?r2(q)|r2(q+2)<<16:r2(q)<<16|r2(q+2),d=t+r4(t+4),c=r2(d);for(let i=0;i<c&&d+2+i*12+10<p+n+2;i++)if(r2(d+2+i*12)===0x112&&r2(d+2+i*12+8)>1)return null;}
       if(k===0xEE&&u[p+4]===0x41&&u[p+5]===0x64&&u[p+15]===0)return null;/* RGB 直接存的 JPG */
       if((k>=0xC0&&k<=0xCF)&&k!==0xC4&&k!==0xC8&&k!==0xCC){if(u[p+4]!==8||u[p+9]!==3)return null;h=u[p+5]<<8|u[p+6];w=u[p+7]<<8|u[p+8];return w&&h?{w,h}:null;}if(k===0xDA)return null;p+=2+n;}return null;}
+  const BM={multiply:'Multiply',screen:'Screen',overlay:'Overlay',darken:'Darken',lighten:'Lighten','color-dodge':'ColorDodge','color-burn':'ColorBurn','hard-light':'HardLight','soft-light':'SoftLight',difference:'Difference',exclusion:'Exclusion',hue:'Hue',saturation:'Saturation',color:'Color',luminosity:'Luminosity'};
+  /* 漸層的顏色函式：每兩個色標一段，接起來 */
+  function fnOf(st,val){const seg=[],bd=[];for(let i=0;i+1<st.length;i++){if(st[i+1].o-st[i].o<1e-6&&st.length>2)continue;if(seg.length)bd.push(st[i].o);seg.push(`<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [${val(st[i]).map(num).join(' ')}] /C1 [${val(st[i+1]).map(num).join(' ')}] >>`);}if(!seg.length){const v=val(st[0]).map(num).join(' ');return`<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [${v}] /C1 [${v}] >>`;}
+    return seg.length===1?seg[0]:`<< /FunctionType 3 /Domain [0 1] /Functions [${seg.join(' ')}] /Bounds [${bd.map(v=>v.toFixed(5)).join(' ')}] /Encode [${seg.map(()=>'0 1').join(' ')}] >>`;}
+  const shOf=(p,cs,val)=>`<< /ShadingType ${p.lin?2:3} /ColorSpace /${cs} /Coords [${p.a.map(v=>+v.toFixed(5)).join(' ')}] /Function ${fnOf(p.st,val)} /Extend [true true] >>`;
   const VEC=new Set(['path','rect','circle','ellipse','line','polyline','polygon']);
   function blobToBytes(b){return b.arrayBuffer().then(x=>new Uint8Array(x));}
   async function deflate(u8){const cs=new CompressionStream('deflate'),w=cs.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(cs.readable).arrayBuffer());}
@@ -55,9 +62,22 @@
     host.innerHTML=svgText.replace(/^<\?xml[^>]*>/,'');document.body.append(host);const svg=host.querySelector('svg');
     try{const vb=(svg.getAttribute('viewBox')||`0 0 ${svg.getAttribute('width')} ${svg.getAttribute('height')}`).split(/[\s,]+/).map(Number),[bx,by,bw,bh]=vb;
       svg.setAttribute('width',bw);svg.setAttribute('height',bh);const rootM=svg.getScreenCTM().inverse(),defs=[...svg.querySelectorAll('defs')].map(d=>d.outerHTML).join('');
-      const ops=[],gs=[],imgs=[];let rasterCount=0;const gsOf=(ca,CA)=>{const k=num(ca)+'/'+num(CA);let i=gs.findIndex(g=>g.k===k);if(i<0){gs.push({k,ca,CA});i=gs.length-1;}return'/G'+i+' gs ';};
+      const ops=[],gs=[],imgs=[],pats=[],gc=new Map();let rasterCount=0,outlined=0;const gsOf=(ca,CA,bm)=>{bm=BM[bm]||'';const k=num(ca)+'/'+num(CA)+bm;let i=gc.get(k);if(i==null){i=gs.push({ca,CA,bm})-1;gc.set(k,i);}return'/G'+i+' gs ';};
+      const byU=v=>{const m=String(v||'').match(/url\(["']?#([^"')]+)["']?\)/);return m?svg.querySelector('#'+CSS.escape(m[1])):null;};
+      /* 漸層 → {i: 第幾個花紋, sm: 要先套的透明遮罩}；做不到（反射、重複）回傳 null */
+      const gradOf=(v,el)=>{const g0=byU(v);if(!g0||!/gradient$/i.test(g0.tagName))return null;const ch=[g0];for(let q=g0;ch.length<8;){const h=q.getAttribute('href')||q.getAttribute('xlink:href')||'';if(h[0]!=='#')break;q=svg.querySelector('#'+CSS.escape(h.slice(1)));if(!q||ch.includes(q))break;ch.push(q);}
+        const at=(n,d)=>{for(const q of ch)if(q.hasAttribute(n))return q.getAttribute(n);return d;},sp=at('spreadMethod','pad');if(sp!=='pad')return null;const lin=/^linear/i.test(g0.tagName),obj=at('gradientUnits','')!=='userSpaceOnUse';let last=0;
+        const st=[...(ch.find(q=>q.querySelector('stop'))||g0).querySelectorAll('stop')].map(q=>{const c=getComputedStyle(q),o=q.getAttribute('offset')||'0',k=color(c.stopColor)||{r:0,g:0,b:0,a:1};last=Math.max(last,Math.min(1,Math.max(0,/%/.test(o)?parseFloat(o)/100:parseFloat(o)||0)));const so=parseFloat(c.stopOpacity);return{o:last,c:k,a:k.a*(isNaN(so)?1:so)};});if(!st.length)return null;
+        if(st.length===1)st.push({...st[0],o:1});if(st[0].o>0)st.unshift({...st[0],o:0});if(st[st.length-1].o<1)st.push({...st[st.length-1],o:1});
+        const V=(n,d,L)=>{const v=at(n,d);return/%/.test(v)?parseFloat(v)/100*(obj?1:L):parseFloat(v);},bb=obj?el.getBBox():null;if(obj&&!(bb.width>0&&bb.height>0))return null;
+        let a;if(lin)a=[V('x1','0%',bw),V('y1','0%',bh),V('x2','100%',bw),V('y2','0%',bh)];else{const cx=V('cx','50%',bw),cy=V('cy','50%',bh),R=V('r','50%',Math.sqrt((bw*bw+bh*bh)/2));a=[at('fx')!=null?V('fx','',bw):cx,at('fy')!=null?V('fy','',bh):cy,at('fr')!=null?V('fr','',bw):0,cx,cy,R];}
+        let M=new DOMMatrix(mOf(el));if(obj)M=M.multiply(new DOMMatrix([bb.width,0,0,bb.height,bb.x,bb.y]));const t=ch.find(q=>q.hasAttribute('gradientTransform')),tm=t&&t.gradientTransform.baseVal.consolidate();if(tm){const q=tm.matrix;M=M.multiply(new DOMMatrix([q.a,q.b,q.c,q.d,q.e,q.f]));}
+        const i=pats.push({lin,a,st,M:[M.a,M.b,M.c,M.d,M.e,M.f]})-1;let sm='';if(st.some(q=>q.a<.999))sm='/G'+(gs.push({ca:1,CA:1,sm:i})-1)+' gs ';return{i,sm};};
+      /* 剪裁：遮色片只有一個形狀時寫成真的剪裁 */
+      const clipOf=(v,el)=>{const c=byU(v);if(!c||c.tagName.toLowerCase()!=='clippath'||c.getAttribute('clipPathUnits')==='objectBoundingBox'||c.getAttribute('clip-path'))return null;const k=[...c.children].filter(q=>!/^(title|desc)$/i.test(q.tagName));if(k.length!==1||!VEC.has(k[0].tagName.toLowerCase())||k[0].getAttribute('clip-path'))return null;const segs=shapeD(k[0]);if(!segs||!segs.length)return null;
+        const t=k[0].transform.baseVal.consolidate();let M=new DOMMatrix(mOf(el));if(t){const q=t.matrix;M=M.multiply(new DOMMatrix([q.a,q.b,q.c,q.d,q.e,q.f]));}const P=(x,y)=>num(M.a*x+M.c*y+M.e)+' '+num(M.b*x+M.d*y+M.f);let d='';for(const g of segs)d+=g[0]==='Z'?'h ':g[0]==='C'?`${P(g[1],g[2])} ${P(g[3],g[4])} ${P(g[5],g[6])} c `:`${P(g[1],g[2])} ${g[0]==='M'?'m':'l'} `;const ro=k[0].getAttribute('clip-rule')||k[0].getAttribute('fill-rule')||getComputedStyle(k[0]).clipRule;return'q '+d+(ro==='evenodd'?'W* n':'W n');};
       const mOf=el=>{const m=rootM.multiply(el.getScreenCTM());return[m.a,m.b,m.c,m.d,m.e-bx,m.f-by];};
-      async function raster(el,op){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;let pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);try{const sw=parseFloat(getComputedStyle(el).strokeWidth)||0,m=el.getScreenCTM&&el.getScreenCTM();if(sw&&m)pad+=sw*Math.hypot(m.a,m.b);}catch(e){}
+      async function raster(el,op,bm){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;let pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);try{const sw=parseFloat(getComputedStyle(el).strokeWidth)||0,m=el.getScreenCTM&&el.getScreenCTM();if(sw&&m)pad+=sw*Math.hypot(m.a,m.b);}catch(e){}
         const p1=new DOMPoint(r.left,r.top).matrixTransform(inv),p2=new DOMPoint(r.right,r.bottom).matrixTransform(inv);let x=Math.min(p1.x,p2.x)-pad,y=Math.min(p1.y,p2.y)-pad,w=Math.abs(p2.x-p1.x)+pad*2,h=Math.abs(p2.y-p1.y)+pad*2;
         x=Math.max(x,bx);y=Math.max(y,by);w=Math.min(w,bx+bw-x);h=Math.min(h,by+bh-y);if(w<=0||h<=0)return;
         const k=Math.max(1,dpi/(opt.ppi||96)),W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
@@ -65,50 +85,60 @@
         const im=await loadImg(one),cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.drawImage(im,0,0,W,H);const d=c.getImageData(0,0,W,H).data,rgb=new Uint8Array(W*H*(opt.cmyk?4:3)),al=new Uint8Array(W*H);let anyA=false;
         if(opt.cmyk){for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b);if(!mx){rgb[j+3]=255;continue;}rgb[j]=Math.round((mx-r)*255/mx);rgb[j+1]=Math.round((mx-g)*255/mx);rgb[j+2]=Math.round((mx-b)*255/mx);rgb[j+3]=255-mx;}}
         else for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
-        imgs.push({W,H,cmyk:!!opt.cmyk,rgb:await deflate(rgb),al:anyA?await deflate(al):null});ops.push(`q ${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
+        imgs.push({W,H,cmyk:!!opt.cmyk,rgb:await deflate(rgb),al:anyA?await deflate(al):null});ops.push(`q ${op<1||BM[bm]?gsOf(op,op,bm):''}${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
       /* v435：沒有特效、沒被剪裁的 JPG 照片直接把原檔放進 PDF（畫質跟原檔一樣、檔案小很多）；手機直拍要轉正的、四色的照舊點陣化 */
-      async function jpegIn(el,o){const h=el.getAttribute('href')||el.getAttribute('xlink:href')||'';if(opt.cmyk||!/^data:image\/jpe?g;base64,/i.test(h)||(el.getAttribute('preserveAspectRatio')||'')!=='none')return false;const g=k=>parseFloat(el.getAttribute(k))||0,w=g('width'),hh=g('height');if(!(w>0&&hh>0))return false;
+      async function jpegIn(el,o,bm){const h=el.getAttribute('href')||el.getAttribute('xlink:href')||'';if(opt.cmyk||!/^data:image\/jpe?g;base64,/i.test(h)||(el.getAttribute('preserveAspectRatio')||'')!=='none')return false;const g=k=>parseFloat(el.getAttribute(k))||0,w=g('width'),hh=g('height');if(!(w>0&&hh>0))return false;
         let u=new Uint8Array(await(await fetch(h)).arrayBuffer());const inf=jpgInfo(u);if(!inf)return false;
         const m=mOf(el),sc=Math.max(Math.hypot(m[0],m[1])*w/inf.w,Math.hypot(m[2],m[3])*hh/inf.h),max=(opt.ppi||96)/dpi/1.5;/* 解析度比輸出高很多（超過 1.5 倍）才縮小重存 */
         if(sc<max){const f=Math.max(sc*dpi/(opt.ppi||96),.05),im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=h;}),c=document.createElement('canvas');c.width=Math.max(1,Math.round(inf.w*f));c.height=Math.max(1,Math.round(inf.h*f));const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.93));if(b&&b.size<u.length){u=new Uint8Array(await b.arrayBuffer());inf.w=c.width;inf.h=c.height;}}
-        imgs.push({W:inf.w,H:inf.h,jpg:u});ops.push(`q ${m.map(num).join(' ')} cm ${gsOf(o,1)}${num(w)} 0 0 ${num(-hh)} ${num(g('x'))} ${num(g('y')+hh)} cm /I${imgs.length-1} Do Q`);return true;}
-      async function walk(el,op){for(const ch of el.children){const t=ch.tagName.toLowerCase();if(t==='defs'||t==='title'||t==='desc'||t==='clippath'||t==='lineargradient'||t==='radialgradient'||t==='filter'||t==='mask'||t==='symbol')continue;
+        imgs.push({W:inf.w,H:inf.h,jpg:u});ops.push(`q ${m.map(num).join(' ')} cm ${gsOf(o,1,bm)}${num(w)} 0 0 ${num(-hh)} ${num(g('x'))} ${num(g('y')+hh)} cm /I${imgs.length-1} Do Q`);return true;}
+      async function walk(el,op,bm0){for(const ch of el.children){const t=ch.tagName.toLowerCase();if(t==='defs'||t==='title'||t==='desc'||t==='clippath'||t==='lineargradient'||t==='radialgradient'||t==='filter'||t==='mask'||t==='symbol')continue;
           const cs=getComputedStyle(ch);if(cs.display==='none'||cs.visibility==='hidden')continue;const o=op*(parseFloat(cs.opacity)||(cs.opacity==='0'?0:1));if(o<=0)continue;
           const hasClip=cs.clipPath&&cs.clipPath!=='none',hasFx=cs.filter&&cs.filter!=='none',hasMask=cs.mask&&cs.mask!=='none'&&cs.maskImage!=='none';
-          if(t==='g'||t==='a'){if(hasClip||hasFx||hasMask)await raster(ch,o);else await walk(ch,o);continue;}
-          if(t==='image'&&!hasClip&&!hasFx&&!hasMask&&(!cs.mixBlendMode||cs.mixBlendMode==='normal')&&await jpegIn(ch,o))continue;
-          if(!VEC.has(t)||hasClip||hasFx||hasMask){await raster(ch,o);continue;}
-          const fc=color(cs.fill),sc=color(cs.stroke),sw=parseFloat(cs.strokeWidth)||0;if(fc==='url'||sc==='url'){await raster(ch,o);continue;}
-          const segs=shapeD(ch);if(!segs||!segs.length)continue;const fo=(parseFloat(cs.fillOpacity)||(cs.fillOpacity==='0'?0:1))*o*(fc?fc.a:1),so=(parseFloat(cs.strokeOpacity)||(cs.strokeOpacity==='0'?0:1))*o*(sc?sc.a:1);
+          const bm=cs.mixBlendMode&&cs.mixBlendMode!=='normal'?cs.mixBlendMode:bm0;/* op＝外面幾層的透明度，o＝連自己的 */
+          if(t==='g'||t==='a'){if(hasFx||hasMask){await raster(ch,op,bm);continue;}if(hasClip){const c=clipOf(cs.clipPath,ch);if(!c){await raster(ch,op,bm);continue;}ops.push(c);await walk(ch,o,bm);ops.push('Q');continue;}await walk(ch,o,bm);continue;}
+          let cq='';if(hasClip&&!hasFx&&!hasMask)cq=clipOf(cs.clipPath,ch)||'';if(cq){ops.push(cq);await one(ch,t,cs,op,o,bm);ops.push('Q');}else await one(ch,t,cs,op,o,bm,hasClip||hasFx||hasMask);}}
+      async function one(ch,t,cs,op,o,bm,no){do{
+          if(no){await raster(ch,op,bm);continue;}
+          if(t==='image'){if(await jpegIn(ch,o,bm))continue;await raster(ch,op,bm);continue;}
+          let runs=null;if(t==='text'&&window.rabyFonts){runs=rabyFonts.glyphs(ch);if(runs)outlined++;}
+          if(!VEC.has(t)&&!runs){await raster(ch,op,bm);continue;}
+          let ok=true;for(const q of runs||[{el:ch,segs:shapeD(ch)}])ok=ok&&draw(ch,t,q.el===ch?cs:getComputedStyle(q.el),o,bm,q.segs);if(!ok)await raster(ch,op,bm);}while(0);}
+      function draw(ch,t,cs,o,bm,segs){do{
+          let fc=color(cs.fill),sc=color(cs.stroke);const sw=parseFloat(cs.strokeWidth)||0;let gf=null,gk=null;if(fc==='url'){gf=gradOf(cs.fill,ch);if(!gf)return false;fc={r:0,g:0,b:0,a:1};}if(sc==='url'){if(!(sw>0))sc=null;else{gk=gradOf(cs.stroke,ch);if(!gk)return false;sc={r:0,g:0,b:0,a:1};}}
+          if(!segs||!segs.length)continue;const fo=(parseFloat(cs.fillOpacity)||(cs.fillOpacity==='0'?0:1))*o*(fc?fc.a:1),so=(parseFloat(cs.strokeOpacity)||(cs.strokeOpacity==='0'?0:1))*o*(sc?sc.a:1);
           const doF=fc&&fo>0&&t!=='line'&&t!=='polyline'||(t==='polyline'&&fc&&fo>0),doS=sc&&so>0&&sw>0;if(!doF&&!doS)continue;
-          const m=mOf(ch);let s='q '+m.map(num).join(' ')+' cm '+gsOf(doF?fo:1,doS?so:1);
-          if(doF)s+=opt.cmyk?`${cmykOf(fc).map(num).join(' ')} k `:`${num(fc.r)} ${num(fc.g)} ${num(fc.b)} rg `;
-          if(doS){s+=(opt.cmyk?`${cmykOf(sc).map(num).join(' ')} K`:`${num(sc.r)} ${num(sc.g)} ${num(sc.b)} RG`)+` ${num(sw)} w ${({butt:0,round:1,square:2})[cs.strokeLinecap]||0} J ${({miter:0,round:1,bevel:2})[cs.strokeLinejoin]||0} j ${num(parseFloat(cs.strokeMiterlimit)||4)} M `;
+          const m=mOf(ch);let pre='q ',s=m.map(num).join(' ')+' cm '+gsOf(doF?fo:1,doS?so:1,bm);
+          if(doF)s+=gf?`/Pattern cs /P${gf.i} scn `:opt.cmyk?`${cmykOf(fc).map(num).join(' ')} k `:`${num(fc.r)} ${num(fc.g)} ${num(fc.b)} rg `;
+          if(doS){s+=(gk?`/Pattern CS /P${gk.i} SCN`:opt.cmyk?`${cmykOf(sc).map(num).join(' ')} K`:`${num(sc.r)} ${num(sc.g)} ${num(sc.b)} RG`)+` ${num(sw)} w ${({butt:0,round:1,square:2})[cs.strokeLinecap]||0} J ${({miter:0,round:1,bevel:2})[cs.strokeLinejoin]||0} j ${num(parseFloat(cs.strokeMiterlimit)||4)} M `;
             const da=cs.strokeDasharray;if(da&&da!=='none'){const a=da.split(/[\s,]+/).map(parseFloat).filter(v=>!isNaN(v));if(a.length)s+=`[${a.map(num).join(' ')}] ${num(parseFloat(cs.strokeDashoffset)||0)} d `;}}
           let pth='';for(const g of segs)pth+=g[0]==='Z'?'h ':g[0]==='C'?`${g.slice(1).map(num).join(' ')} c `:`${num(g[1])} ${num(g[2])} ${g[0]==='M'?'m':'l'} `;
-          const eo=cs.fillRule==='evenodd';if(doF&&doS&&/^stroke/.test(cs.paintOrder||''))s+=pth+'S '+pth+(eo?'f*':'f');else s+=pth+(doF&&doS?(eo?'B*':'B'):doF?(eo?'f*':'f'):'S');ops.push(s+' Q');}}
+          const eo=cs.fillRule==='evenodd'&&t!=='text',sf=gf&&gf.sm,sk=gk&&gk.sm;if(doF&&doS&&(sf||sk)){/* 有透明漸層：填色和外框分開畫，各自套遮罩 */const F='q '+(sf||'')+s+pth+(eo?'f*':'f')+' Q',K='q '+(sk||'')+s+pth+'S Q';ops.push(/^stroke/.test(cs.paintOrder||'')?K+' '+F:F+' '+K);continue;}pre+=(doF?sf:sk)||'';
+          if(doF&&doS&&/^stroke/.test(cs.paintOrder||''))s+=pth+'S '+pth+(eo?'f*':'f');else s+=pth+(doF&&doS?(eo?'B*':'B'):doF?(eo?'f*':'f'):'S');ops.push(pre+s+' Q');}while(0);return true;}
       await walk(svg,1);
-      return{bw,bh,ops,gs,imgs,rasterCount};
+      return{bw,bh,ops,gs,imgs,pats,rasterCount,outlined};
     }finally{host.remove();}}
 
   async function make(svgs,opt){if(!Array.isArray(svgs))svgs=[svgs];opt=opt||{};const ppiOf=i=>(opt.ppis&&+opt.ppis[i])||+opt.ppi||96;const P=[];for(let i=0;i<svgs.length;i++)P.push(await page(svgs[i],{...opt,ppi:ppiOf(i)}));
-    const objs=[];const add=s=>{objs.push(s);return objs.length;};const cat=add(null),pages=add(null),kids=[];let rasterCount=0,vectorCount=0;
+    const objs=[];const add=s=>{objs.push(s);return objs.length;};let outlined=0;const cat=add(null),pages=add(null),kids=[];let rasterCount=0,vectorCount=0;
     const bl0=+opt.bleed||0;let pi=0;/* 出血（SVG 已經多畫了出血範圍）、裁切線放在外面一圈 */
-    for(const pg of P){const U=72/ppiOf(pi),bl=(opt.bleeds?+opt.bleeds[pi]||0:bl0)*U,sl=opt.marks?bl+20:0;pi++;rasterCount+=pg.rasterCount;vectorCount+=pg.ops.length-pg.rasterCount;const W=pg.bw*U,H=pg.bh*U;
+    for(const pg of P){const U=72/ppiOf(pi),bl=(opt.bleeds?+opt.bleeds[pi]||0:bl0)*U,sl=opt.marks?bl+20:0;pi++;outlined+=pg.outlined;rasterCount+=pg.rasterCount;vectorCount+=pg.ops.filter(q=>/ Q$/.test(q)).length-pg.rasterCount;const W=pg.bw*U,H=pg.bh*U;
       let mk='';if(sl){const x0=sl+bl,y0=sl+bl,x1=sl+W-bl,y1=sl+H-bl,g=bl+3,L=14;mk='\nq '+(opt&&opt.cmyk?'1 1 1 1 K':'0 0 0 RG')+' 0.25 w ';for(const[x,y,sx,sy]of[[x0,y0,-1,-1],[x1,y0,1,-1],[x0,y1,-1,1],[x1,y1,1,1]]){mk+=`${num(x+sx*g)} ${num(y)} m ${num(x+sx*(g+L))} ${num(y)} l S ${num(x)} ${num(y+sy*g)} m ${num(x)} ${num(y+sy*(g+L))} l S `;}mk+='Q\n';}
       const cz=await deflate(enc.encode('q '+(sl?`1 0 0 1 ${num(sl)} ${num(sl)} cm `:'')+(bl||sl?`0 0 ${num(W)} ${num(H)} re W n `:'')+`${num(U)} 0 0 ${num(-U)} 0 ${num(H)} cm\n`+pg.ops.join('\n')+'\nQ'+mk));
-      const gsRefs=pg.gs.map((g,i)=>[i,add(enc.encode(`<< /Type /ExtGState /ca ${num(g.ca)} /CA ${num(g.CA)} >>`))]),imRefs=[];
+      /* 花紋的座標是相對整頁的，所以要乘上這一頁的換算 */const PM=[U,0,0,-U,sl,sl+H],mm=(a,b)=>[a[0]*b[0]+a[1]*b[2],a[0]*b[1]+a[1]*b[3],a[2]*b[0]+a[3]*b[2],a[2]*b[1]+a[3]*b[3],a[4]*b[0]+a[5]*b[2]+b[4],a[4]*b[1]+a[5]*b[3]+b[5]],fx=a=>a.map(v=>+v.toFixed(6)).join(' ');
+      const ptRefs=pg.pats.map((p,i)=>[i,add(enc.encode(`<< /Type /Pattern /PatternType 2 /Matrix [${fx(mm(p.M,PM))}] /Shading ${opt.cmyk?shOf(p,'DeviceCMYK',q=>cmykOf(q.c)):shOf(p,'DeviceRGB',q=>[q.c.r,q.c.g,q.c.b])} >>`))]);
+      const gsRefs=pg.gs.map((g,i)=>{let sm='';if(g.sm!=null){const p=pg.pats[g.sm],c=enc.encode(`${fx(p.M)} cm /S0 sh`),f=add([enc.encode(`<< /Type /XObject /Subtype /Form /BBox [0 0 ${num(pg.bw)} ${num(pg.bh)}] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /Shading << /S0 ${shOf(p,'DeviceGray',q=>[q.a])} >> >> /Length ${c.length} >>\nstream\n`),c,enc.encode('\nendstream')]);sm=`/SMask << /Type /Mask /S /Luminosity /G ${f} 0 R >>`;return[i,add(enc.encode(`<< /Type /ExtGState ${sm} >>`))];}return[i,add(enc.encode(`<< /Type /ExtGState /ca ${num(g.ca)} /CA ${num(g.CA)}${g.bm?` /BM /${g.bm}`:''} >>`))];}),imRefs=[];
       for(let i=0;i<pg.imgs.length;i++){const im=pg.imgs[i];let sm=null;if(im.jpg){imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.jpg.length} >>\nstream\n`),im.jpg,enc.encode('\nendstream')])]);continue;}if(im.al)sm=add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${im.al.length} >>\nstream\n`),im.al,enc.encode('\nendstream')]);
         imRefs.push([i,add([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${im.W} /Height ${im.H} /ColorSpace /${im.cmyk?'DeviceCMYK':'DeviceRGB'} /BitsPerComponent 8 /Filter /FlateDecode${sm?` /SMask ${sm} 0 R`:''} /Length ${im.rgb.length} >>\nstream\n`),im.rgb,enc.encode('\nendstream')])]);}
       const cont=add([enc.encode(`<< /Length ${cz.length} /Filter /FlateDecode >>\nstream\n`),cz,enc.encode('\nendstream')]);
-      const res=`<< /ExtGState << ${gsRefs.map(([i,r])=>`/G${i} ${r} 0 R`).join(' ')} >> /XObject << ${imRefs.map(([i,r])=>`/I${i} ${r} 0 R`).join(' ')} >> >>`;
+      const res=`<< /ExtGState << ${gsRefs.map(([i,r])=>`/G${i} ${r} 0 R`).join(' ')} >> /XObject << ${imRefs.map(([i,r])=>`/I${i} ${r} 0 R`).join(' ')} >>${ptRefs.length?` /Pattern << ${ptRefs.map(([i,r])=>`/P${i} ${r} 0 R`).join(' ')} >>`:''} >>`;
       const MB=[0,0,W+sl*2,H+sl*2],boxes=bl||sl?` /BleedBox [${num(sl)} ${num(sl)} ${num(sl+W)} ${num(sl+H)}] /TrimBox [${num(sl+bl)} ${num(sl+bl)} ${num(sl+W-bl)} ${num(sl+H-bl)}]`:'';
-      kids.push(add(enc.encode(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [${MB.map(num).join(' ')}]${boxes} /Resources ${res} /Contents ${cont} 0 R >>`)));}
+      kids.push(add(enc.encode(`<< /Type /Page /Parent ${pages} 0 R /Group << /S /Transparency /CS /${opt.cmyk?'DeviceCMYK':'DeviceRGB'} >> /MediaBox [${MB.map(num).join(' ')}]${boxes} /Resources ${res} /Contents ${cont} 0 R >>`)));}
     objs[cat-1]=enc.encode(`<< /Type /Catalog /Pages ${pages} 0 R >>`);objs[pages-1]=enc.encode(`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`);
     const parts=[enc.encode('%PDF-1.4\n%\u00e2\u00e3\n')];let off=parts[0].length;const xref=[];
     objs.forEach((o,i)=>{xref.push(off);const head=enc.encode(`${i+1} 0 obj\n`),tail=enc.encode('\nendobj\n'),body=Array.isArray(o)?o:[o];parts.push(head,...body,tail);off+=head.length+body.reduce((a,b)=>a+b.length,0)+tail.length;});
     parts.push(enc.encode(`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root ${cat} 0 R /Info << /Producer (raby studio) >> >>\nstartxref\n${off}\n%%EOF\n`));
-    const blob=new Blob(parts,{type:'application/pdf'});blob.rasterCount=rasterCount;blob.vectorCount=vectorCount;return blob;}
+    const blob=new Blob(parts,{type:'application/pdf'});blob.rasterCount=rasterCount;blob.vectorCount=vectorCount;blob.outlined=outlined;return blob;}
   /* 一張點陣圖直接做成一頁 PDF（PS 匯出用）。ppi＝每英寸幾個像素，決定印出來的大小；cmyk＝轉成印刷四色（簡單換算）。 */
   async function image(cv,opt){opt=opt||{};const W=cv.width,H=cv.height,ppi=opt.ppi||300,d=cv.getContext('2d').getImageData(0,0,W,H).data,cm=!!opt.cmyk,px=new Uint8Array(W*H*(cm?4:3)),al=new Uint8Array(W*H);let anyA=false;
     for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2];if(cm){const mx=Math.max(r,g,b);if(!mx){px[j+3]=255;continue;}px[j]=Math.round((mx-r)*255/mx);px[j+1]=Math.round((mx-g)*255/mx);px[j+2]=Math.round((mx-b)*255/mx);px[j+3]=255-mx;}else{px[i*3]=r;px[i*3+1]=g;px[i*3+2]=b;}}

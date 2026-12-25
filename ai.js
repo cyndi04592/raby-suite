@@ -281,7 +281,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const list=sel
     P.append(uiRow('字距',uiRange(()=>o.ls||0,v=>o.ls=v,-200,1000,5)));P.append(uiRow('行距',uiRange(()=>o.lh||1.25,v=>o.lh=v,.6,3,.05)));
     P.append(uiRow('',uiCheck(()=>o.italic,v=>o.italic=v,'斜體'),uiCheck(()=>o.ul,v=>o.ul=v,'底線')));
     if(tpOf(o)){P.append(uiRow('路徑起點',uiRange(()=>o.po||0,v=>o.po=v,0,100,1)));P.append(uiRow('',uiBtn('脫離路徑',()=>{try{textOffPath(o);commit();}catch(e){toast(e.message);}})));}
-    P.append(uiRow('',uiBtn('轉成外框',()=>{try{outlineText(o);commit();toast('已轉成外框，可以用錨點工具改字形');}catch(e){toast(e.message);}},'Ctrl+Shift+O：變成可以改形狀的路徑')));}
+    P.append(uiRow('',uiBtn('轉成外框',()=>outlineSelText(),'Ctrl+Shift+O：變成可以改形狀的路徑')));}
   if(paintable.length){const p=paintable[0],ap=f=>paintable.forEach(f);
     P.append(el('h4','','填色'));
     P.append(uiRow('類型',uiSelect(()=>p.fill.t,v=>{ap(x=>x.fill.t=v);setTimeout(buildProps);},[['solid','單色'],['lin','線性漸層'],['rad','放射漸層'],['none','無'],['free','自由漸層（拖圓點）'],['mesh','漸層網格（拖網格點）'],...(p.fill.t==='pat'?[['pat','花紋（在下面「花紋填色」調）']]:[])])));
@@ -929,10 +929,11 @@ function delBoard(id){if(id===0)throw new Error('第一個畫板不能刪');S.do
 async function exportPDF(bd,po){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd:curBoard()];if(!window.rabySvgPdf)return toast('PDF 元件還在載入，請再按一次');
   if(!po){const v=await rabyChoose('匯出 PDF',[['screen','一般','看、傳給客戶、辦公室列印'],['print3','印刷用（出血 3mm＋裁切線）','背景、滿版圖要先拉到畫板外 3mm，印刷廠裁切才不會留白邊'],['print5','印刷用（出血 5mm＋裁切線）','大型輸出、海報、布條常用']],{def:0,check:['印刷用的顏色轉成印刷四色（CMYK）',true]});if(!v)return;po=v.value==='screen'?{}:{bleed:v.value==='print3'?3:5,marks:true,cmyk:v.checked};}
   const ppis=list.map(boardPpi),bls=ppis.map(p=>(+po.bleed||0)/25.4*p);toast('正在做 PDF…');
+  await fontsFor(S.objs.filter(o=>o.type==='text'&&V(o)),!po.quiet);
   const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map((b,i)=>toSVG(b,bls[i])),{dpi:300,ppis,bleeds:bls,marks:!!po.marks,cmyk:!!po.cmyk});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
   const b0=list[0];download(blob,`raby-ai-${list.length>1?'all':(b0.name?b0.name.replace(/[\\/:*?"<>|]/g,'')+'-':'')}${stamp()}.pdf`);
   const bl=bls[0],pw=(bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}${po.cmyk?'，印刷四色 CMYK':''}）`:po.cmyk?'（印刷四色 CMYK）':'');const cn=po.cmyk?'。CMYK 是簡單換算，不是印刷廠的色彩描述檔，顏色以打樣為準':'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
-  toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀是向量；有 ${blob.rasterCount} 個物件（文字、圖片、漸層或特效）轉成 300dpi 圖片，印刷沒問題，但在 PDF 裡不能改字${cn}`:`PDF 已下載${pw}（${list.length} 頁），全部是向量${cn}`);return blob;}
+  toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀和漸層是向量${blob.outlined?`，${blob.outlined} 段文字變成清楚的線條`:''}；有 ${blob.rasterCount} 個物件（圖片、特效，或讀不到字型的文字）放成 300dpi 圖片，印刷沒問題${cn}`:`PDF 已下載${pw}（${list.length} 頁），全部是向量${blob.outlined?'（文字變成清楚的線條，不能再改字）':''}${cn}`);return blob;}
 async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();
   all.forEach(b=>{const r=el('div','brow'+(b.id===cb.id?' cur':''));const nm=el('input');nm.value=b.name;nm.onchange=()=>{setBoard(b.id,{name:nm.value});commit();};
@@ -1080,10 +1081,10 @@ addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTARE
 
 /* --- 選單補上新功能 --- */
 (function(){const M=Object.fromEntries(MENUS.map(([n,it])=>[n,it]));
-  M['文字'].push(null,['文字沿路徑（選一個文字和一條路徑）','',()=>{const l=selObjs(),t=l.find(o=>o.type==='text'),p=l.find(o=>o.type!=='text'&&o.type!=='image');textOnPath(t,p);commit();}],['脫離路徑','',()=>{textOffPath(txtSel()[0]);commit();}],['轉成外框（變成可以改的形狀）','Ctrl+Shift+O',()=>{const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(outlineText);commit();toast('已轉成外框');}]);
+  M['文字'].push(null,['文字沿路徑（選一個文字和一條路徑）','',()=>{const l=selObjs(),t=l.find(o=>o.type==='text'),p=l.find(o=>o.type!=='text'&&o.type!=='image');textOnPath(t,p);commit();}],['脫離路徑','',()=>{textOffPath(txtSel()[0]);commit();}],['轉成外框（變成可以改的形狀）','Ctrl+Shift+O',()=>{outlineSelText();}]);
   M['物件'].push(null,['新增圖層','',()=>{addLayer();commit();}],['移到目前圖層','',()=>{toLayer(S.curL);commit();}],['新增畫板…','',addBoardUI],['全部畫板匯出 PNG','',()=>exportAllBoards('png')],['全部畫板匯出 SVG','',()=>exportAllBoards('svg')],['匯出選取的物件（每個一個檔）…','',()=>window.assetUI&&assetUI()]);
   M['檢視'].push(null,['筆刷','B',()=>setTool('brush')],['橡皮擦','E',()=>setTool('eraser')],['剪刀','C',()=>setTool('scissors')],['形狀組合','Shift+M',()=>setTool('builder')]);})();
-addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&rabyKey(e)==='o'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();e.stopImmediatePropagation();try{const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(outlineText);commit();toast('已轉成外框');}catch(er){toast(er.message);}}},true);
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&rabyKey(e)==='o'&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();e.stopImmediatePropagation();try{outlineSelText();}catch(er){toast(er.message);}}},true);
 
 /* --- 指令 --- */
 reg('layer.add','新增圖層（之後新畫的東西放這層）','name, parent（給圖層 id 或名稱＝做成它的子圖層）',a=>{let pid=null;if(a.parent!=null){const P=S.doc.layers.find(x=>x.id===+a.parent||x.name===a.parent);if(!P)throw new Error('找不到上層圖層');pid=P.id;}return addLayer(a.name,pid).id;});
@@ -1096,7 +1097,7 @@ reg('artboard.select','切換目前畫板','board（id 或名稱）',a=>{const b
 reg('artboard.edit','修改畫板','board, name, w, h, x, y',a=>{const b=boardsAll().find(x=>x.id===+a.board||x.name===a.board);if(!b)throw new Error('找不到畫板');setBoard(b.id,a);});
 reg('artboard.delete','刪除畫板（物件留著）','board',a=>{const b=boardsAll().find(x=>x.id===+a.board||x.name===a.board);if(!b)throw new Error('找不到畫板');delBoard(b.id);});
 reg('fill.gradient','多色漸層','object, type（lin、rad）, angle, stops（[[位置0-1,"#色碼",不透明0-1],…]）',a=>{const o=cmdObj(a);if(o.type==='image')throw new Error('圖片不能填漸層');if(!Array.isArray(a.stops)||a.stops.length<2)throw new Error('stops 至少 2 個');o.fill.t=a.type==='rad'?'rad':'lin';if(a.angle!=null)o.fill.a=numv(a.angle,0,360,0);o.fill.st=a.stops.map(q=>[numv(q[0],0,1,0),hexOk(q[1],'#000000'),q[2]==null?1:numv(q[2],0,1,1)]);syncSt(o.fill);});
-reg('text.outline','文字轉外框','object',a=>{outlineText(cmdObj(a));});
+reg('text.outline','文字轉外框','object',async a=>{const o=cmdObj(a);if(o.type!=='text')throw new Error('先選文字');await fontsFor([o],true);const n=outlineText(o),ex=!!n._ex;delete n._ex;return{object:n.id,exact:ex};});
 reg('text.onPath','文字沿路徑','object（文字 id）, path（路徑或形狀 id）, offset（起點 0-100）',a=>{const t=cmdObj(a);textOnPath(t,byId(+a.path));if(a.offset!=null)t.po=numv(a.offset,0,100,0);});
 reg('text.offPath','文字脫離路徑','object',a=>{textOffPath(cmdObj(a));});
 reg('brush.stroke','用筆刷畫一筆','points（[[x,y],…] 畫板像素）, size, kind（taper 尖頭、uniform 均勻、callig 書法、blob 點滴：碰到同色的形狀會合併成一塊）, color',a=>{if(!Array.isArray(a.points)||a.points.length<2)throw new Error('points 至少 2 點');const s0=[S.bsize,S.bkind,S.style.stroke,S.zoom];S.bsize=numv(a.size,1,400,12);S.bkind=['taper','uniform','callig','blob'].includes(a.kind)?a.kind:'taper';S.style.stroke=hexOk(a.color,S.style.stroke);S.zoom=1;try{makeBrush(a.points.map(p=>({x:+p[0],y:+p[1],p:0})));}finally{[S.bsize,S.bkind,S.style.stroke,S.zoom]=s0;}});
@@ -1290,7 +1291,7 @@ function outlineStroke(o){if(!o||!['rect','ellipse','path'].includes(o.type))thr
   mapSubs(n,n,(px,py)=>[X0+px/k,Y0+py/k]);n.fill={...n.fill,t:'solid',c:o.stroke.c};delete n.fill.st;n.stroke={...n.stroke,on:false};n.opacity=o.opacity;n.L=o.L;n.name='線條形狀 '+n.id;if(o.clipBy)n.clipBy=o.clipBy;
   const i=S.objs.indexOf(o),hasFill=o.fill&&o.fill.t&&o.fill.t!=='none';if(hasFill){o.stroke={...o.stroke,on:false};S.objs.splice(i+1,0,n);return[o.id,n.id];}S.objs.splice(i,1,n);return[n.id];}
 function outlineSelStroke(){const l=selObjs().filter(o=>['rect','ellipse','path'].includes(o.type)&&o.stroke&&o.stroke.on);if(!l.length)throw new Error('先選有線條（外框）的形狀或路徑');const ids=[];l.forEach(o=>ids.push(...outlineStroke(o)));setSel(ids);commit();toast('已把線條轉成形狀（是高解析描出來的近似形狀）');}
-function outlineSelText(){const l=txtSel();if(!l.length)throw new Error('先選文字');l.forEach(outlineText);commit();toast('已轉成外框（用畫出來的字描成形狀，是近似外框）');}
+function outlineSelText(){const l=txtSel();if(!l.length)throw new Error('先選文字');return fontsFor(l,true).then(()=>{const ids=[];let ex=0;try{for(const o of l){if(!S.objs.includes(o))continue;const n=outlineText(o);ids.push(n.id);if(n._ex)ex++;delete n._ex;}}catch(e){toast(e.message);if(!ids.length)return;}S.sel=ids;S._lbl='文字轉外框';commit();toast(ex===ids.length?'已轉成外框，用的是字型原本的曲線':'已轉成外框（讀不到這套字型的檔案，用畫出來的字描成形狀，是近似外框）');});}
 reg('stroke.outline','線條轉成形狀（外框化筆畫）：把選取物件的線條變成可以填色的形狀','無（作用在選取的物件）',()=>{outlineSelStroke();return 'nocommit';});
 
 /* v39：畫面上按右鍵＝常用功能選單（跟專業軟體一樣，不用去上方選單找） */
@@ -2435,9 +2436,10 @@ function arrowD(o){const st=o.stroke,w=Math.max(.5,st.w||1),k=(st.asz||100)/100,
   const toU=(o,x,y)=>{const b=B(o),p=b.rot?rotP(x,y,b.cx,b.cy,-rad(b.rot)):[x,y];return[(p[0]-b.x)/b.w,(p[1]-b.y)/b.h];};
   const toW=(o,u,v)=>{const b=B(o),x=b.x+u*b.w,y=b.y+v*b.h;return b.rot?rotP(x,y,b.cx,b.cy,rad(b.rot)):[x,y];};
   const loc=(o,u,v)=>{const b=B(o);return[b.x+u*b.w,b.y+v*b.h];};
-  const _gd=gradDefs;gradDefs=function(){let s=_gd.apply(this,arguments);for(const o of S.objs){const g=gl(o);if(!g||!V(o)||o.type==='image')continue;const[x1,y1]=loc(o,g.x1,g.y1),[x2,y2]=loc(o,g.x2,g.y2);
-      if(o.fill.t==='lin')s=s.replace(new RegExp(`<linearGradient id="g${o.id}"[^>]*>`),`<linearGradient id="g${o.id}" gradientUnits="userSpaceOnUse" x1="${R(x1)}" y1="${R(y1)}" x2="${R(x2)}" y2="${R(y2)}">`);
-      else if(o.fill.t==='rad')s=s.replace(new RegExp(`<radialGradient id="g${o.id}"[^>]*>`),`<radialGradient id="g${o.id}" gradientUnits="userSpaceOnUse" cx="${R(x1)}" cy="${R(y1)}" r="${R(Math.max(.5,Math.hypot(x2-x1,y2-y1)))}">`);}return s;};
+  /* v483：一次換完（漸層很多的檔案以前每個都從頭找）；gl.ra＝放射漸層壓扁的比例（短軸÷長軸），長軸是中心到邊緣那條線 */
+  const _gd=gradDefs;gradDefs=function(){const s=_gd.apply(this,arguments),T=new Map();for(const o of S.objs){const g=gl(o);if(!g||!V(o)||o.type==='image'||(o.fill.t!=='lin'&&o.fill.t!=='rad'))continue;const[x1,y1]=loc(o,g.x1,g.y1),[x2,y2]=loc(o,g.x2,g.y2);
+      const an=Math.atan2(y2-y1,x2-x1)*180/Math.PI;T.set('g'+o.id,o.fill.t==='lin'?`gradientUnits="userSpaceOnUse" x1="${R(x1)}" y1="${R(y1)}" x2="${R(x2)}" y2="${R(y2)}"`:`gradientUnits="userSpaceOnUse" cx="${R(x1)}" cy="${R(y1)}" r="${R(Math.max(.5,Math.hypot(x2-x1,y2-y1)))}"`+(g.ra?` gradientTransform="translate(${R(x1)} ${R(y1)}) rotate(${R(an)}) scale(1 ${g.ra}) rotate(${R(-an)}) translate(${R(-x1)} ${R(-y1)})"`:''));}
+    return T.size?s.replace(/<(linear|radial)Gradient id="(g\d+)"[^>]*>/g,(m,k,id)=>T.has(id)?`<${k}Gradient id="${id}" ${T.get(id)}>`:m):s;};
   const stops=o=>o.fill.st&&o.fill.st.length>1?o.fill.st.map(q=>[q[0],q[1],q[2]==null?1:q[2]]):[[0,o.fill.c,1],[1,o.fill.c2||'#ffffff',1]];
   const setStops=(o,st)=>{st=st.slice().sort((a,b)=>a[0]-b[0]);o.fill={...o.fill,st,c:st[0][1],c2:st[st.length-1][1]};};
   const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),toHex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
@@ -4584,3 +4586,16 @@ if(window.rabyDock)rabyDock.init({tool:'ai',flex:1,col:2,panels:[['props','#prop
 reg('file.open','打開 .ai、PDF、SVG，變成可以改的形狀','url 或 file, pages（"1-3" 或 "all"）, text（edit 可以改字／shape 保持原樣）, into（new 新畫板／here 放進目前畫板）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔案');const b=await r.blob();f=new File([b],decodeURIComponent(String(a.name||a.url).split('/').pop().split('?')[0])||'檔案.pdf',{type:b.type});}
   if(/\.svg$/i.test(f.name)){const n=S.objs.length;importSVG(await f.text(),a.into==='here');return{nocommit:true,result:{objects:S.objs.length-n}};}
   return{nocommit:true,result:await rabyVecIn.openPdf(f,{pages:a.pages,text:a.text,into:a.into,quiet:true})};});
+
+/* ===== v483 文字轉外框用字型原本的曲線（shared/fonts.js） =====
+   fontsFor(文字物件,要不要問使用者)：先把字型讀進來；讀不到就照舊用描的。outlineText 是同步的（彎曲、封套、立體…十幾個地方在用），
+   所以選到文字時先在背景讀好（只有使用者允許過才讀）。沿路徑、直排、放進形狀的文字都用畫面上那個元素的字的位置。 */
+const fontItems=l=>l.map(o=>({font:o.font,weight:o.weight,italic:!!o.italic,text:o.text||''}));
+async function fontsFor(l,ask){if(!l.length||!window.rabyFonts)return false;try{return await rabyFonts.ready(fontItems(l),{ask});}catch(e){return false;}}
+{const _ot=outlineText;outlineText=function(o){const n=exact(o);return n||_ot.apply(this,arguments);};
+  function exact(o){if(!o||o.type!=='text'||!window.rabyFonts||!rabyFonts.on||!S.objs.includes(o))return null;let e=els.get(o.id);if(!e){render();e=els.get(o.id);}if(!e||!V(o))return null;const G=rabyFonts.glyphs(e);if(!G||!G.length)return null;
+    const t=e.transform.baseVal.consolidate(),m=t?t.matrix:null,d=G.flatMap(q=>q.segs).map(q=>q[0]+q.slice(1).join(' ')).join('');const subs=parseD(d).filter(s=>s.nodes.length>1);if(!subs.length)return null;
+    const n={...clone(o),type:'path',subs,rule:'nonzero',name:'外框 '+String(o.text).replace(/\n/g,' ').slice(0,12)};['x','y','size','font','weight','anchor','text','ls','lh','italic','ul','vt','bw','ish','isi','ithr','_thr','_ovf','pi','pl','pr','ps','jus','tp','po','ts'].forEach(k=>delete n[k]);n.rot=0;if(m)mapSubs(n,n,(x,y)=>[m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f]);
+    if(o.stroke.on&&o.fill.t!=='none')n.stroke={...o.stroke,al:'out',w:o.stroke.w/2};/* 文字的線畫在字後面，只看得到外面一半 */
+    S.objs[S.objs.indexOf(o)]=n;S.sel=[n.id];Object.defineProperty(n,'_ex',{value:true,configurable:true,enumerable:false});return n;}
+  let pt=0;const _c=commit;commit=function(){const r=_c.apply(this,arguments);clearTimeout(pt);pt=setTimeout(async()=>{const l=selObjs().filter(o=>o.type==='text');if(l.length&&window.rabyFonts&&await rabyFonts.state()==='granted')fontsFor(l,false);},400);return r;};}

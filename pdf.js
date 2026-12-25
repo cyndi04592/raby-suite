@@ -262,7 +262,7 @@ async function getFn(doc,v){v=doc.res(v);if(Array.isArray(v)){const fs=[];for(co
   if(T===4&&v instanceof Stream){const code=psCompile(latin.decode(await sBytes(doc,v)||new Uint8Array(0)));return x=>{const st=x.map((y,i)=>cl(y,i));try{psRun(code,st);}catch(e){}const n=rng?rng.length/2:st.length;return clR(st.slice(Math.max(0,st.length-n)).map(y=>+y||0));};}
   return x=>x;}
 /* ---------- 字型：自己讀字形外框 ---------- */
-function sfnt(b){if(b.length<12)return null;const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);let base=0;if(latin.decode(b.subarray(0,4))==='ttcf')base=dv.getUint32(12);
+function sfnt(b,face){if(b.length<12)return null;const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);let base=0;if(latin.decode(b.subarray(0,4))==='ttcf')base=face||dv.getUint32(12);
   const n=dv.getUint16(base+4),T={};for(let i=0;i<n;i++){const p=base+12+16*i;if(p+16>b.length)break;T[latin.decode(b.subarray(p,p+4))]={o:dv.getUint32(p+8),l:dv.getUint32(p+12)};}
   return{dv,T,b,otto:latin.decode(b.subarray(base,base+4))==='OTTO'};}
 function readCmaps(s){const{dv,T}=s,out={};if(!T.cmap)return out;const c0=T.cmap.o;try{const n=dv.getUint16(c0+2);
@@ -274,7 +274,7 @@ function readCmaps(s){const{dv,T}=s,out={};if(!T.cmap)return out;const c0=T.cmap
     else if(fmt===6){const f=dv.getUint16(off+6),cnt=dv.getUint16(off+8);for(let k=0;k<cnt;k++){const g=dv.getUint16(off+10+2*k);if(g)m.set(f+k,g);}}
     else if(fmt===12){const ng=dv.getUint32(off+12);for(let k=0;k<ng&&k<70000;k++){const p=off+16+12*k,a=dv.getUint32(p),e=dv.getUint32(p+4),g=dv.getUint32(p+8);for(let ch=a;ch<=e&&ch-a<70000;ch++)m.set(ch,g+ch-a);}}
     else continue;out[key]=m;}}catch(e){}return out;}
-function parseTT(b){const s=sfnt(b);if(!s)return null;const{dv,T}=s;
+function parseTT(b,face){const s=sfnt(b,face);if(!s)return null;const{dv,T}=s;
   if(s.otto&&T['CFF ']){const cff=parseCFF(b.subarray(T['CFF '].o,T['CFF '].o+T['CFF '].l));if(cff)cff.cmaps=readCmaps(s);return cff;}
   if(!T.glyf||!T.loca||!T.head)return null;const upm=dv.getUint16(T.head.o+18)||1000,lf=dv.getInt16(T.head.o+50),ng=T.maxp?dv.getUint16(T.maxp.o+4):0,loca=[];
   const cnt=lf?T.loca.l/4:T.loca.l/2;for(let i=0;i<cnt;i++)loca.push(lf?dv.getUint32(T.loca.o+4*i):dv.getUint16(T.loca.o+2*i)*2);
@@ -505,6 +505,8 @@ async function decodeImage(R,st,res,inl){const doc=R.doc;let dict=st?st.dict:new
   return{img,w,h,smaskSrc:ms===sm};}
 async function getImage(R,st,res){const c=R.doc._ic||(R.doc._ic=new WeakMap());if(c.has(st))return c.get(st);const p=decodeImage(R,st,res,null).catch(()=>null);c.set(st,p);return p;}
 /* 半透明遮罩（ExtGState 的 SMask，例如網頁陰影）：先把遮罩畫成一張透明度圖 */
+/* v483：假畫布（向量匯入）看得懂的透明遮罩（一個漸層）直接變成有透明度的漸層，不用變成圖片 */
+const maskOf=async(R,sm)=>R.ctx.__sm&&await R.ctx.__sm(R,sm)?null:getMask(R,sm);
 async function getMask(R,sm){const doc=R.doc,key=sm;R._mk=R._mk||new Map();if(R._mk.has(key))return R._mk.get(key);let out=null;
   try{const d=sm.d,G=doc.res(d.get('G'));if(G instanceof Stream){const lum=!nameIs(doc.res(d.get('S')),'Alpha'),c=mkCanvas(R.W,R.H),x=c.getContext('2d');
       if(lum){const bc=narr(doc,d.get('BC'));x.fillStyle=bc&&bc.length===1?rgbCss([bc[0],bc[0],bc[0]]):bc&&bc.length===3?rgbCss(bc):'#000';x.fillRect(0,0,R.W,R.H);}
@@ -527,9 +529,14 @@ async function shadeStyle(R,sh){const doc=R.doc;sh=doc.res(sh);const d=sh instan
   if((t===2||t===3)&&fn){const g=t===2?R.ctx.createLinearGradient(co[0],co[1],co[2],co[3]):R.ctx.createRadialGradient(co[0],co[1],Math.max(0,co[2]),co[3],co[4],Math.max(0,co[5]));for(let i=0;i<=32;i++){const u=i/32;g.addColorStop(u,css(fn([dom[0]+(dom[1]-dom[0])*u])));}return g;}
   R.notes.add('有特殊漸層用單色近似顯示');const bg=narr(doc,d.get('Background'));if(bg)return css(bg);if(fn)return css(fn([(dom[0]+dom[1])/2]));return'#ccc';}
 function devBounds(R,M){const iv=minv(M),pts=[[0,0],[R.W,0],[0,R.H],[R.W,R.H]].map(p=>mapp(iv,p[0],p[1])),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);return[Math.min(...xs),Math.min(...ys),Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)];}
+/* 漸層又有透明遮罩：先畫在暫存的畫布，乘上遮罩再放回來（以前遮罩沒作用，整塊都是不透明的） */
+async function shadeMasked(R,sh,M,mk){const t=mkCanvas(R.W,R.H),x=t.getContext('2d'),st=await shadeStyle(Object.assign({},R,{ctx:x}),sh);if(!st)return;maskInto(R,c=>{c.globalAlpha=R.gs.fa*(R.gm||1);c.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);c.fillStyle=st;const b=devBounds(R,M);c.fillRect(b[0],b[1],b[2],b[3]);},mk);}
+/* 線條用漸層（v483，以前一律灰色）：漸層的點換到目前的座標；花紋線條還是灰色 */
+async function strokePat(R){const{gs,doc}=R,p=gs.spat,pd=p.obj instanceof Stream?p.obj.dict:p.obj;if(nnum(doc.res(pd.get('PatternType')),1)!==2)return null;const sh=doc.res(pd.get('Shading')),d=sh instanceof Stream?sh.dict:sh,t=d instanceof Map?nnum(doc.res(d.get('ShadingType')),2):0,co=narr(doc,d&&d.get('Coords'));if((t!==2&&t!==3)||!co)return null;
+  const M=mmul(mmul(nmatrix(doc,pd.get('Matrix'))||MID,mmul(R.patBase,R.base)),minv(mmul(gs.ctm,R.base))),k=Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2])),n=t===2?[...mapp(M,co[0],co[1]),...mapp(M,co[2],co[3])]:[...mapp(M,co[0],co[1]),co[2]*k,...mapp(M,co[3],co[4]),co[5]*k];const nd=new Map(d);nd.set('Coords',n);return shadeStyle(R,nd);}
 async function fillPattern(R,rule,stroke){const{ctx,gs,doc}=R,p=gs.pat;if(!p)return;const pd=p.obj instanceof Stream?p.obj.dict:p.obj,pt=nnum(doc.res(pd.get('PatternType')),1),pm=nmatrix(doc,pd.get('Matrix'))||MID,M=mmul(pm,mmul(R.patBase,R.base));
   ctx.save();if(rule)ctx.clip(rule);ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;
-  if(pt===2){const st=await shadeStyle(R,pd.get('Shading'));if(st){ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);ctx.fillStyle=st;const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);}}
+  if(pt===2){const mk=gs.smask?await maskOf(R,gs.smask):null;if(mk){await shadeMasked(R,pd.get('Shading'),M,mk);ctx.restore();return;}const st=await shadeStyle(R,pd.get('Shading'));if(st){ctx.setTransform(M[0],M[1],M[2],M[3],M[4],M[5]);ctx.fillStyle=st;const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);}}
   else if(p.obj instanceof Stream&&(R.pdepth||0)<3){const bb=narr(doc,pd.get('BBox'))||[0,0,1,1],xs=Math.abs(nnum(doc.res(pd.get('XStep')),bb[2]-bb[0]))||1,ys=Math.abs(nnum(doc.res(pd.get('YStep')),bb[3]-bb[1]))||1;
     let k=Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]));k=Math.min(k,2048/xs,2048/ys);if(k*xs<1||k*ys<1)k=Math.max(1/xs,1/ys);const cw=Math.max(1,Math.round(xs*k)),ch=Math.max(1,Math.round(ys*k)),cell=mkCanvas(cw,ch);
     const sub=Object.assign({},R,{ctx:cell.getContext('2d'),base:[k,0,0,-k,-bb[0]*k,ch+bb[1]*k],W:cw,H:ch,depth:R.depth+1,pdepth:(R.pdepth||0)+1,collect:false,uncolored:nnum(doc.res(pd.get('PaintType')),1)===2?gs.fcss:null});
@@ -576,8 +583,8 @@ async function setColor(R,stroke,args,op){const gs=R.gs;if(R.uncolored)return;le
 function initCol(cs){if(cs.none)return null;if(cs===CSCMYK)return cs.rgb([0,0,0,1]);if(cs===CSG||cs===CSRGB||cs.lab||cs.indexed||cs.pat)return cs.rgb([0,0,0]);return cs.rgb(new Array(cs.n).fill(1));}
 function lwFix(R){const M=mmul(R.gs.ctm,R.base),s=Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))||1,lw=R.gs.lw;return lw*s<1?1/s:lw;}
 async function doPaint(R,fill,stroke,eo,close){const{ctx,gs}=R;if(close)ctx.closePath();
-  if(!R.hide){if(fill){const rule=eo?'evenodd':'nonzero';if(gs.pat&&!R.uncolored)await fillPattern(R,rule);else{const col=R.uncolored||gs.fcss;if(col){const mk=gs.smask?await getMask(R,gs.smask):null;if(mk){ctx.save();ctx.clip(rule);maskInto(R,x=>{x.setTransform(1,0,0,1,0,0);x.globalAlpha=gs.fa*(R.gm||1);x.fillStyle=col;x.fillRect(0,0,R.W,R.H);},mk);ctx.restore();}else{ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=col;ctx.fill(rule);}}}}
-    if(stroke){const col=R.uncolored||gs.scss;if(col){ctx.globalAlpha=gs.sa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.strokeStyle=gs.spat?'#888':col;ctx.lineWidth=lwFix(R);ctx.lineCap=['butt','round','square'][gs.lc]||'butt';ctx.lineJoin=['miter','round','bevel'][gs.lj]||'miter';ctx.miterLimit=Math.max(1,gs.ml);
+  if(!R.hide){if(fill){const rule=eo?'evenodd':'nonzero';if(gs.pat&&!R.uncolored)await fillPattern(R,rule);else{const col=R.uncolored||gs.fcss;if(col){const mk=gs.smask?await maskOf(R,gs.smask):null;if(mk){ctx.save();ctx.clip(rule);maskInto(R,x=>{x.setTransform(1,0,0,1,0,0);x.globalAlpha=gs.fa*(R.gm||1);x.fillStyle=col;x.fillRect(0,0,R.W,R.H);},mk);ctx.restore();}else{ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=col;ctx.fill(rule);}}}}
+    if(stroke){const col=R.uncolored||gs.scss;if(col){ctx.globalAlpha=gs.sa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.strokeStyle=gs.spat?(await strokePat(R)||'#888'):col;ctx.lineWidth=lwFix(R);ctx.lineCap=['butt','round','square'][gs.lc]||'butt';ctx.lineJoin=['miter','round','bevel'][gs.lj]||'miter';ctx.miterLimit=Math.max(1,gs.ml);
         const ok=gs.dash.length&&gs.dash.every(v=>v>=0)&&gs.dash.some(v=>v>0);ctx.setLineDash(ok?gs.dash:[]);ctx.lineDashOffset=gs.dph;ctx.stroke();}}}
   if(R.clip){ctx.clip(R.clip);R.clip=null;}ctx.beginPath();}
 async function doXObject(R,name,res){const{doc,gs,ctx}=R,xd=doc.res(res&&doc.res(res.get('XObject'))),x=xd instanceof Map?doc.res(xd.get(name)):null;if(!(x instanceof Stream))return;const st=doc.res(x.dict.get('Subtype'));
@@ -610,7 +617,7 @@ async function runOps(R,ops,res,ctm0,isTop){const{doc,ctx}=R;R.res=res;R.gs.ctm=
       case'CS':gs.scs=await getCS(doc,a[0],res);gs.scss=rgbCss(initCol(gs.scs));gs.spat=null;break;
       case'cs':gs.fcs=await getCS(doc,a[0],res);gs.fcss=rgbCss(initCol(gs.fcs));gs.pat=null;break;
       case'SC':case'SCN':case'G':case'RG':case'K':await setColor(R,true,a,op);break;case'sc':case'scn':case'g':case'rg':case'k':await setColor(R,false,a,op);break;
-      case'sh':if(!R.hide&&a[0]instanceof Name){const sd=doc.res(res&&doc.res(res.get('Shading'))),sh=sd instanceof Map?sd.get(a[0].s):null;if(sh){const st=await shadeStyle(R,sh);if(st){ctx.save();ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=st;const M=mmul(gs.ctm,R.base);const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);ctx.restore();}}}break;
+      case'sh':if(!R.hide&&a[0]instanceof Name){const sd=doc.res(res&&doc.res(res.get('Shading'))),sh=sd instanceof Map?sd.get(a[0].s):null;if(sh){const mk=gs.smask?await maskOf(R,gs.smask):null;if(mk){await shadeMasked(R,sh,mmul(gs.ctm,R.base),mk);break;}const st=await shadeStyle(R,sh);if(st){ctx.save();ctx.globalAlpha=gs.fa*(R.gm||1);ctx.globalCompositeOperation=gs.bm;ctx.fillStyle=st;const M=mmul(gs.ctm,R.base);const b=devBounds(R,M);ctx.fillRect(b[0],b[1],b[2],b[3]);ctx.restore();}}}break;
       case'Do':if(a[0]instanceof Name&&!R.hide){const top=isTop&&!R.depth,ix=top&&R.imgx?R.imgx.get(oi):undefined;if(ix==='del')break;R._oi=top?oi:-1;let sv=null;if(Array.isArray(ix)){sv=R.gs.ctm;R.gs.ctm=mmul(ix,R.gs.ctm);}try{await doXObject(R,a[0].s,res);}finally{if(sv)R.gs.ctm=sv;R._oi=-1;}}break;
       case'BI':if(!R.hide){const im=await decodeImage(R,null,res,a).catch(()=>null);drawImg(R,im,gs.smask?await getMask(R,gs.smask):null);}break;
       case'BT':R.tm=MID;R.tlm=MID;R.cur=isTop?R.runs:R.collect?R.runs:null;break;case'ET':setCT(R);break;

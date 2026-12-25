@@ -928,3 +928,8 @@
   - 修好 pdf.js 兩個舊錯：CFF 字形的 hvcurveto／vhcurveto 最後一點 x、y 寫反（OpenType 字型的彎曲處會歪）；CIDToGIDMap 對 CFF 字型沒作用（整段字不見）。被剪裁的物件混合模式以前沒作用，現在寫在外層 g。
   - 限制：很舊的 .ai（沒有 PDF 內容）和 .eps 打不開（有說明）；花紋填色變成圖片、網格漸層變成單色、外框漸層變成單色；Illustrator 的即時效果、符號、筆刷是展開後的樣子。
   - 測試 handoff/tests-v482：cmp.mjs（跟 pdftoppm 逐點比）、ui.mjs、ex.mjs（範例跟舊版比）。
+- v483 向量匯出 PDF 不再變圖片、文字轉外框用字型原本的曲線：
+  - `shared/fonts.js`（`rabyFonts`）：`queryLocalFonts` 讀電腦裡的字型檔（要使用者允許，Chrome／Edge 電腦版才有），借 pdf.js 的字型程式算外框，每個字的位置問瀏覽器，所以沿路徑、直排、段落都一樣。有一個字做不到（可變字型的其他粗細、電腦自己加粗弄斜、字型裡沒有）就整段回 null，呼叫的地方照舊用描的。`outlineText` 是同步的，字型要先 `fontsFor(物件,要不要問)` 讀好；選到文字時背景會先讀。
+  - `shared/svg2pdf.js`：漸層寫成 Pattern（色標有透明度用 SMask）、`<g clip-path>` 寫成真的剪裁、混合模式寫 BM；花紋、特效、不透明度遮色片還是圖片。印刷四色時漸層也是 CMYK。
+  - 讀 PDF（pdf.js、vecin.js）：漸層＋透明遮罩以前遮罩沒作用、線條的漸層以前是灰色，都修好；向量工具打開時會變成有透明度的漸層。放射漸層可以壓扁：`fill.gl.ra`。
+  - 測試 handoff/tests-v483：e.mjs（各種東西匯出再比對、文字轉外框前後比）、u.mjs（允許和不允許兩種）。測試要 `grantPermissions(['local-fonts'])`。
