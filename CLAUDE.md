@@ -1250,3 +1250,7 @@
   - 目錄（xref）指錯地方的物件，`findObj()` 在整份檔案裡找。
   - 表單寫 NeedAppearances 的，外觀不可信：`pdfStaleField()` 決定要不要照值重畫；匯出時補外觀，值不動。
   - 改 PDF 讀寫後要跑兩輪：tests-v549 的 sweep＋cmp（畫面跟 poppler 比）、tests-v551 的 ex＋exc（不改直接匯出，跟原檔比有沒有掉東西）。簽章外觀匯出後不見是故意的。
+- v552 簡報轉 PDF：拿 64 份真實 pptx 跟 LibreOffice 並排比（測試 handoff/tests-v552：get.py 抓檔、p.mjs 轉、c.py 並排、x.mjs 比新舊版的 Excel／Word 圖表）：
+  - 表格 `drawTable()`：先量每格的字要多高、列跟著變高，順序是底色 → 框線 → 字（以前邊畫邊往下，字會被下一列的底色蓋掉）；直向合併、格子邊界、上中下對齊、樣式的框線和首尾列欄都有。`textBox(…,cell)` 的 measure＝只量高度。
+  - 圖表 `rabyChart()`（簡報、Word、試算表共用，改了三個都要看）：字級照檔案的 txPr，沒寫 10 點；類別放不下先換行再斜 45 度；刻度最上面留空；沒有格線、隱藏的座標軸、反過來的類別、沒填色的長條、圓餅分開的一片。
+  - 嵌入的物件 `drawOle()` 畫它的預覽圖。還不行：WMF／EMF（灰框）、圖表的立體樣子和漸層、標記的形狀。
