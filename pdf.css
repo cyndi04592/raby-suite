@@ -89,7 +89,7 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .popBar{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.popBar button{padding:3px 8px}.popBar button.on{background:var(--acc2);color:#fff}.popBar input[type=color]{width:28px;height:24px}
 .popSt{color:var(--mut);font-size:12px;margin-top:5px;max-width:420px}
 .tabs{display:flex;gap:4px;margin-bottom:10px}.tabs button.on{background:var(--acc2);color:#fff;border-color:var(--acc2)}
-#sigPad{width:100%;max-width:640px;aspect-ratio:3/1;background:#fff;border-radius:8px;display:block;touch-action:none;cursor:crosshair}
+#sigPad{width:100%;aspect-ratio:3/1;background:#fff;border-radius:8px;display:block;touch-action:none;cursor:crosshair}
 #sigPrev,#stPrev,#stMk{display:block;max-width:100%;margin:8px auto;border-radius:6px;background:#fff}
 #sigColors button.on{outline:2px solid var(--acc2)}
 .lib{display:flex;flex-wrap:wrap;gap:10px;max-height:340px;overflow:auto;min-height:60px}
@@ -196,4 +196,4 @@ body:not(.showTxt).cmpUI #bgBox .hint{display:none}.cmpUI #opts #pnSkip{min-widt
 @media (min-width:821px) and (max-width:1150px){#edOpt{gap:4px;padding:0 4px}#edOpt button{padding:3px 6px}#edBar #edBack{font-size:0;margin-right:2px;gap:0}}
 
 /* v570：打字的框和打好的字對齊（以前按完成字會往左跳一點）；加文字的小工具列放上面、一排 */
-.popIn>input{margin-left:-6px;field-sizing:content}.popPane.up{top:auto;bottom:calc(100% + 8px)}#edPop .popPane:has(>.popBar:only-child){min-width:0;width:max-content}#edPop .popPane:has(>.popBar:only-child) .popBar{flex-wrap:nowrap}.popBar .popSt{margin:0;min-width:42px;text-align:center;white-space:nowrap}
+.popIn>input{margin-left:-6px;field-sizing:content}.popPane.up{top:auto;bottom:calc(100% + 8px)}#edPop .popPane:has(>.popBar:only-child){min-width:0;width:max-content}#edPop .popPane:has(>.popBar:only-child) .popBar{flex-wrap:nowrap}#edPage:has(#edPop) .mkdel{display:none}@media (min-width:821px){#edPop .popBar{flex-wrap:nowrap}#edPop .popBar button{white-space:nowrap}#edPop .popPane{min-width:0;width:max-content;max-width:330px}}.popBar .popSt{margin:0;min-width:42px;text-align:center;white-space:nowrap}
