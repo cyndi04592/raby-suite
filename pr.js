@@ -4685,51 +4685,44 @@ window.prVr=(function(){
   /* 下面那段：正在播放頭上的優先，沒有就找時間最近的 */
   function under(c,T){const m=c.pin&&c.pin.m;if(m==null)return null;let best=null,bd=1e9;for(const k of P.clips){if(k===c||k.mid!==m||nestOf(k)!==nestOf(c)||k.id===c.id)continue;const d=T<k.start?k.start-T:T>=k.start+k.dur?T-k.start-k.dur+1e-6:0;if(d<bd){bd=d;best=k;}}return best;}
   const map=(B,T)=>prTrackTools.mapOf(B.kf&&B.kf.length?{...B,...kfAt(B,clamp(T,B.start,B.start+B.dur)-B.start)}:B);
-  function homoAt(c,B,T){const p=c.pin;if(!p.tr||!p.tr.length||!B)return null;const s=srcAt(B,clamp(T,B.start,B.start+B.dur-1e-4))+1e-4,L=p.tr;let a=0,b=L.length-1;while(a<b){const m=(a+b+1)>>1;if(L[m][0]<=s)a=m;else b=m-1;}
-    let q=L[a];const n=L[a+1];if(n&&s>q[0]&&(p.skip||B.slow)){const u=clamp((s-q[0])/(n[0]-q[0]),0,1);q=q.map((v,i)=>v+(n[i]-v)*u);}return rabyPlanar.homo(p.q0,[1,3,5,7].map(i=>[q[i],q[i+1]]));}
+  const homoAt=(c,B,T)=>B?rabyPlanar.at(c.pin,srcAt(B,clamp(T,B.start,B.start+B.dur-1e-4)),!!B.slow):null;
   /* 那一刻四點在畫面上的位置（P.w×P.h 的像素） */
   function quadAt(c,T){const B=under(c,T),H=homoAt(c,B,T),q=H?c.pin.q.map(p=>rabyPlanar.ap(H,p[0],p[1])):c.pin.q;if(!B)return q.map(p=>[p[0]*P.w,p[1]*P.h]);const m=map(B,T);return q.map(p=>m.toScr(p[0],p[1]));}
   function fromScr(c,T,pts){const B=under(c,T);if(!B)return pts.map(p=>[p[0]/P.w,p[1]/P.h]);const m=map(B,T),H=homoAt(c,B,T),I=H&&rabyPlanar.inv(H);return pts.map(p=>{const u=m.toSrc(p[0],p[1]);return I?rabyPlanar.ap(I,u[0],u[1]):u;});}
-  const convex=q=>{let s=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4],z=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);if(Math.abs(z)<1e-9)return false;s+=Math.sign(z);}return Math.abs(s)===4;};
+  const convex=rabyPlanar.convex;
   const here=c=>clamp(P.t,c.start,c.start+c.dur-1e-3);
   function pin(c,o){o=o||{};if(!can(c))throw new Error('先點一段影片或圖片（要貼上去的那個）');if(o.off){delete c.pin;return null;}const T=here(c);
     if(!c.pin||o.corners){const B=c.pin?under(c,T):prTrackTools.videoUnder(c,T);let s=o.corners;if(s){if(!Array.isArray(s)||s.length!==4||!s.flat().every(v=>isFinite(+v)))throw new Error('corners 要是四個 [x,y]（畫面 %，左上、右上、右下、左下）');s=s.map(p=>[p[0]/100*P.w,p[1]/100*P.h]);}
       else{/* 預設：照素材比例放在中間 */const m=mediaOf(c),a=(m.w||16)/(m.h||9),h=Math.min(P.h*.5,P.w*.5/a),w=h*a,x=P.w/2+(c.x||0)*P.w/100,y=P.h/2+(c.y||0)*P.h/100;s=[[x-w/2,y-h/2],[x+w/2,y-h/2],[x+w/2,y+h/2],[x-w/2,y+h/2]];}
-      if(!convex(s))throw new Error('四個角的順序不對或交叉了（左上、右上、右下、左下）');const n={r:0,f:0,...(c.pin||{m:B?B.mid:null})};const k={...c,pin:n};n.q=pcts(fromScr(k,T,s));c.pin=n;}
-    if(o.radius!=null)c.pin={...c.pin,r:clamp(+o.radius||0,0,50)};if(o.soft!=null)c.pin={...c.pin,f:clamp(+o.soft||0,0,50)};return c.pin;}
+      if(!convex(s))throw new Error('四個角的順序不對或交叉了（左上、右上、右下、左下）');const n={r:0,f:0,fit:'cover',...(c.pin||{m:B?B.mid:null})};const k={...c,pin:n};n.q=pcts(fromScr(k,T,s));c.pin=n;}
+    if(o.radius!=null)c.pin={...c.pin,r:clamp(+o.radius||0,0,50)};if(o.fit){if(!['fill','cover','contain'].includes(o.fit))throw new Error('fit 要是 fill、cover、contain');c.pin={...c.pin,fit:o.fit};}if(o.soft!=null)c.pin={...c.pin,f:clamp(+o.soft||0,0,50)};return c.pin;}
   let job=null;
   async function follow(c,o){o=o||{};if(!c||!c.pin)throw new Error('先按「貼到四個角」，把四個角拖到要貼的地方');if(job)throw new Error('正在跟，等它做完或按「停止」');const T=here(c),B=under(c,T);if(!B||mediaOf(B).kind!=='video'||T<B.start||T>=B.start+B.dur)throw new Error('播放頭的位置下面沒有影片可以跟');const m=mediaOf(B);if(m.missing)throw new Error('下面的影片素材不見了');
-    const q0=pcts((()=>{const H=homoAt(c,B,T);return H?c.pin.q.map(p=>rabyPlanar.ap(H,p[0],p[1])):c.pin.q;})()),J=job={stop:false},v=rabyVid.el({w:960});v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.url;
-    try{await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('讀不到這支影片'));setTimeout(()=>rej(new Error('讀取影片太久')),20000);});
-      /* 每一張畫面的時間：拆得開的檔案照真的時間，拆不開就每 1/30 秒 */let F;try{F=Array.from((await rabyVid.info(m.url)).T);}catch(e){F=Array.from({length:Math.ceil((m.dur||1)*30)},(_,i)=>i/30);}
-      const a=Math.max(c.start,B.start),z=Math.min(c.start+c.dur,B.start+B.dur)-1e-3;let s0=Infinity,s1=-Infinity;for(let i=0;i<=40;i++){const s=srcAt(B,a+(z-a)*i/40);s0=Math.min(s0,s);s1=Math.max(s1,s);}const fps=F.length>1?(F.length-1)/(F[F.length-1]-F[0]):30,skip=Math.max(1,Math.floor(fps/50));
-      const ix=s=>{let l=0,r=F.length-1;while(l<r){const k=(l+r+1)>>1;if(F[k]<=s+1e-4)l=k;else r=k-1;}return l;},i0=ix(s0),i1=ix(s1),ref=ix(srcAt(B,T)),order=[];for(let k=ref;k<=i1;k+=skip)order.push(k);for(let k=ref-skip;k>=i0;k-=skip)order.push(k);if(order.length<2)throw new Error('重疊的時間太短');if(order.length>6000)throw new Error('太長了（一次最多約 3 分鐘），先把片段切短');
-      const w=640*Math.min(1,v.videoWidth/v.videoHeight*1.2)|0,W=Math.max(200,w),H=Math.max(16,Math.round(W*v.videoHeight/v.videoWidth)),k=document.createElement('canvas');k.width=W;k.height=H;const x=k.getContext('2d',{willReadFrequently:true});
-      const grab=async i=>{const mid=F[i+1]!=null?(F[i]+F[i+1])/2:F[i]+.4/fps;await new Promise(r=>{v.onseeked=r;v.currentTime=mid;setTimeout(r,2500);});x.drawImage(v,0,0,W,H);const d=x.getImageData(0,0,W,H).data,g=new Float32Array(W*H);for(let j=0,p=0;j<g.length;j++,p+=4)g[j]=.299*d[p]+.587*d[p+1]+.114*d[p+2];return{g,w:W,h:H};};
-      const r=await rabyPlanar.track({grab,ref,order,quad:q0.map(p=>[p[0]*W-.5,p[1]*H-.5]),onProgress:o.onProgress,stop:()=>J.stop||!P.clips.includes(c)||!c.pin});if(r.stopped)throw new Error('已停止，沒有改到東西');
-      if(r.quads.size<2)throw new Error('跟不住：第一格就認不出來。把四個角對準有邊框的地方，從沒被手擋住的那一格開始');
-      c.pin={...c.pin,q0,q:q0,skip:skip>1,tr:[...r.quads].sort((a,b)=>a[0]-b[0]).map(([i,q])=>[+F[i].toFixed(5),...q.flatMap(p=>[+((p[0]+.5)/W).toFixed(5),+((p[1]+.5)/H).toFixed(5)])])};
-      const at=i=>{if(i==null)return null;let best=null;for(let t=a;t<=z;t+=1/30)if(best==null&&(B.rev?srcAt(B,t)<=F[i]:srcAt(B,t)>=F[i]))best=t;return best==null?null:+best.toFixed(2);};return{frames:r.quads.size,total:order.length,lostAfter:at(r.lost[1]),lostBefore:at(r.lost[-1])};
-    }finally{job=null;v.removeAttribute('src');try{v.load();}catch(e){}}}
+    const q0=pcts((()=>{const H=homoAt(c,B,T);return H?c.pin.q.map(p=>rabyPlanar.ap(H,p[0],p[1])):c.pin.q;})()),J=job={stop:false};
+    try{const a=Math.max(c.start,B.start),z=Math.min(c.start+c.dur,B.start+B.dur)-1e-3;let s0=Infinity,s1=-Infinity;for(let i=0;i<=40;i++){const s=srcAt(B,a+(z-a)*i/40);s0=Math.min(s0,s);s1=Math.max(s1,s);}
+      const r=await rabyPlanar.follow({url:m.url,dur:m.dur,s0,s1,sref:srcAt(B,T),quad:q0,onProgress:o.onProgress,stop:()=>J.stop||!P.clips.includes(c)||!c.pin});c.pin={...c.pin,q0,q:q0,skip:r.skip,tr:r.tr};
+      const at=s=>{if(s==null)return null;for(let t=a;t<=z;t+=1/30)if(B.rev?srcAt(B,t)<=s:srcAt(B,t)>=s)return+t.toFixed(2);return null;},L=r.lost.map(at);if(B.rev)L.reverse();return{frames:r.frames,total:r.total,lostBefore:L[0],lostAfter:L[1]};
+    }finally{job=null;}}
+  const asp=(c,t)=>{const B=under(c,t),m=B&&mediaOf(B);return rabyPlanar.aspect(c.pin.q,m?m.w||16:P.w,m?m.h||9:P.h);};
   /* 畫 */
-  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(!c||!c.pin||!src||!(sw>0&&sh>0))return _rc.apply(this,arguments);const T=x.getTransform(),k=Math.max(.05,Math.min(4,Math.hypot(T.a,T.b)||1)),w=Math.max(2,Math.round(W*k)),h=Math.max(2,Math.round(H*k)),F=rabyPlanar.draw(src,sw,sh,w,h,quadAt(c,t).map(p=>[p[0]*w/P.w,p[1]*h/P.h]),c.pin);if(!F)return;
+  const _rc=renderClip;renderClip=function(x,W,H,c,src,sw,sh,t,sp){if(!c||!c.pin||!src||!(sw>0&&sh>0))return _rc.apply(this,arguments);const T=x.getTransform(),k=Math.max(.05,Math.min(4,Math.hypot(T.a,T.b)||1)),w=Math.max(2,Math.round(W*k)),h=Math.max(2,Math.round(H*k)),F=rabyPlanar.draw(src,sw,sh,w,h,quadAt(c,t).map(p=>[p[0]*w/P.w,p[1]*h/P.h]),{...c.pin,A:asp(c,t)});if(!F)return;
     return _rc.call(this,x,W,H,{...c,pin:null,fit:'cover',x:0,y:0,scale:1,rot:0,flipH:false,cropL:0,cropR:0,cropT:0,cropB:0,mask:'none',border:0,kb:'none',kf:undefined,stab:undefined},F,w,h,t,sp);};
   /* 畫面上的四個角 */
   const show=()=>{const c=sel();return c&&c.pin&&!P.playing&&!exporting&&P.t>=c.start&&P.t<c.start+c.dur?c:null;};
   const _dr=draw;draw=function(){const r=_dr.apply(this,arguments),c=show();if(!c||window.fullDraw&&fullDraw.on)return r;const q=quadAt(c,P.t),u=P.w/Math.max(1,cv.getBoundingClientRect().width||P.w);ctx.save();ctx.setTransform(RK,0,0,RK,0,0);ctx.lineWidth=1.5*u;ctx.strokeStyle='#ffd400';ctx.beginPath();q.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.stroke();
     q.forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],6*u,0,7);ctx.fillStyle='rgba(0,0,0,.35)';ctx.fill();ctx.stroke();ctx.fillStyle='#ffd400';ctx.fillRect(p[0]-1.2*u,p[1]-1.2*u,2.4*u,2.4*u);});ctx.restore();return r;};
   addEventListener('pointerdown',e=>{if(e.target!==cv||e.button)return;const c=show();if(!c||job)return;const r=cv.getBoundingClientRect(),S=ev=>[(ev.clientX-r.left)/r.width*P.w,(ev.clientY-r.top)/r.height*P.h],p0=S(e),q0=quadAt(c,P.t),tol=(window.rabyTch?26:13)/r.width*P.w;let i=-1,bd=tol;q0.forEach((q,k)=>{const d=Math.hypot(q[0]-p0[0],q[1]-p0[1]);if(d<bd){bd=d;i=k;}});
-    if(i<0){/* 框裡面＝整個移動 */let s=0;for(let k=0;k<4;k++){const a=q0[k],b=q0[(k+1)%4];s+=Math.sign((b[0]-a[0])*(p0[1]-a[1])-(b[1]-a[1])*(p0[0]-a[0]));}if(Math.abs(s)!==4){e.stopImmediatePropagation();return;}}
+    if(i<0){/* 框裡面＝整個移動 */if(!rabyPlanar.inside(q0,p0)){e.stopImmediatePropagation();return;}}
     e.preventDefault();e.stopImmediatePropagation();cv.setPointerCapture(e.pointerId);let moved=false;const mv=ev=>{const p=S(ev),dx=p[0]-p0[0],dy=p[1]-p0[1];if(!moved&&Math.hypot(dx,dy)*r.width/P.w<2)return;const q=q0.map((v,k)=>i<0||k===i?[v[0]+dx,v[1]+dy]:v);if(!convex(q))return;moved=true;c.pin={...c.pin,q:pcts(fromScr(c,P.t,q))};draw();};
     const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);if(moved){P._lbl=i<0?'移動四個角':'拖角落';commit();}};addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);},true);
   window.prPin={pin,follow,quadAt,stop(){if(job)job.stop=true;}};
-  reg('clip.cornerPin','貼到四個角：把影片或圖片貼到下面影片裡的手機螢幕、電視、看板上（透視變形）','clip, corners（[[x,y],[x,y],[x,y],[x,y]] 畫面 %，左上、右上、右下、左下；不給＝放中間自己拖）, radius（圓角 0-50）, soft（邊緣柔和 0-50）, off（true＝拿掉）',a=>{const c=cmdClip(a),r=pin(c,a);return r?{q:r.q}:{off:true};});
+  reg('clip.cornerPin','貼到四個角：把影片或圖片貼到下面影片裡的手機螢幕、電視、看板上（透視變形）','clip, corners（[[x,y],[x,y],[x,y],[x,y]] 畫面 %，左上、右上、右下、左下；不給＝放中間自己拖）, radius（圓角 0-50）, soft（邊緣柔和 0-50）, fit（cover 裁切填滿、contain 整張放進、fill 拉滿）, off（true＝拿掉）',a=>{const c=cmdClip(a),r=pin(c,a);return r?{q:r.q}:{off:true};});
   reg('clip.planarTrack','貼上去的四個角跟著影片動（從播放頭這一格往前往後找，連角度、遠近一起）','clip, at（從時間軸第幾秒開始，預設播放頭）',async a=>{const c=cmdClip(a);if(a.at!=null)seek(+a.at);return follow(c,a);});
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel(),B=$('#props');if(!B||!can(c))return;const sec=el('div','psec pinBox'),h=el('h4','','貼到四個角（手機螢幕、看板）');sec.dataset.sec=h.textContent;if(secClosed.has(h.textContent))sec.classList.add('shut');h.onclick=()=>{if(sec.classList.toggle('shut'))secClosed.add(h.textContent);else secClosed.delete(h.textContent);};sec.append(h);
     const run=(f,l)=>{try{f();P._lbl=l;commit();buildProps();draw();}catch(e){toast(e.message);}};
     if(!c.pin){const b=uiBtn('貼到四個角',()=>{run(()=>pin(c),'貼到四個角');toast('把畫面上四個黃色圓點拖到螢幕的四個角，再按「跟著影片動」');});b.id='bPin';sec.append(el('p','hint','換掉下面影片裡的手機螢幕、電視、看板：這段會照四個角變形貼上去。'),uiRow('',b));}
     else{const b=uiBtn(c.pin.tr?'從這一格重新跟':'跟著影片動',async()=>{if(job){prPin.stop();return;}const t=b.textContent;try{const r=await follow(c,{onProgress:p=>{b.textContent='停止（'+Math.round(p*100)+'%）';}});P._lbl='四個角跟著動';commit();const w=[r.lostBefore!=null?r.lostBefore+' 秒以前':'',r.lostAfter!=null?r.lostAfter+' 秒以後':''].filter(Boolean).join('、');toast(w?'跟好了，但 '+w+' 認不出來（被擋住或跑出畫面），會停在最後的位置':'跟好了，整段 '+r.frames+' 格都有跟到');}catch(e){toast(e.message);}b.textContent=t;buildProps();draw();});b.id='bPinTr';b.title='播放頭停在螢幕看得最清楚、沒被手擋住的那一格再按';
-      const o=uiBtn('拿掉',()=>run(()=>pin(c,{off:true}),'拿掉四個角'));sec.append(uiRow('',b,o),uiRow('圓角',uiRange(()=>c.pin.r||0,v=>{c.pin={...c.pin,r:v};},0,30,.5)),uiRow('邊緣柔和',uiRange(()=>c.pin.f||0,v=>{c.pin={...c.pin,f:v};},0,30,.5)),el('p','hint',c.pin.tr?'已經跟著動了。角落有偏就停在那一格拖一下，整段會一起修正。':'把畫面上四個黃色圓點拖到螢幕的四個角（拖框裡面＝整個移動），停在沒被手擋住的那一格按「跟著影片動」。'));}
+      const o=uiBtn('拿掉',()=>run(()=>pin(c,{off:true}),'拿掉四個角'));sec.append(uiRow('',b,o),uiRow('比例',uiSelect(()=>c.pin.fit||'fill',v=>{c.pin={...c.pin,fit:v};},[['cover','裁切填滿（不變形）'],['contain','整張放進（旁邊留空）'],['fill','拉滿（會變形）']])),uiRow('圓角',uiRange(()=>c.pin.r||0,v=>{c.pin={...c.pin,r:v};},0,30,.5)),uiRow('邊緣柔和',uiRange(()=>c.pin.f||0,v=>{c.pin={...c.pin,f:v};},0,30,.5)),el('p','hint',c.pin.tr?'已經跟著動了。角落有偏就停在那一格拖一下，整段會一起修正。':'把畫面上四個黃色圓點拖到螢幕的四個角（拖框裡面＝整個移動），停在沒被手擋住的那一格按「跟著影片動」。'));}
     const after=[...B.querySelectorAll('.psec')].find(s=>s.dataset.sec==='畫面');if(after)after.after(sec);else B.append(sec);refreshProps();};
 })();
 
