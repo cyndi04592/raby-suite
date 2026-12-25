@@ -491,8 +491,9 @@ function importSVG(txt,fitIn){const docu=new DOMParser().parseFromString(txt,'im
   if(fitIn){render();fitObjs(ids,.62);}else if(S.objs.length===ids.length){S.doc.w=Math.round(W);S.doc.h=Math.round(H);}
   S.sel=ids;setTool('select');commit();fit();toast(`已匯入 ${ids.length} 個物件${notes.size?'（'+[...notes].join('、')+'）':''}`);}
 function importImage(f){const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,S.doc.w/im.naturalWidth,S.doc.h/im.naturalHeight),w=im.naturalWidth*s,h=im.naturalHeight*s;const o=newObj('image',{x:(S.doc.w-w)/2,y:(S.doc.h-h)/2,w,h,href:rd.result});o.name=f.name;S.objs.push(o);S.sel=[o.id];setTool('select');commit();};im.src=rd.result;};rd.readAsDataURL(f);}
-async function importFiles(files){for(const f of files){if(/\.(ai|pdf|ait|eps|epsf|ps)$/i.test(f.name)||f.type==='application/pdf'){toast('正在打開 '+f.name+'…');try{await rabyVecIn.openPdf(f);}catch(e){console.warn(e);toast(e.message);}}
-    else if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml')importSVG(await f.text());else if(f.type.startsWith('image/'))importImage(f);}}
+async function importFiles(files){for(const f of files){if(/\.(ai|pdf|ait|eps|epsf|ps)$/i.test(f.name)||f.type==='application/pdf'){toast('正在打開 '+f.name+'…');try{const old=S.doc;await rabyVecIn.openPdf(f);if(S.doc!==old)setFname(f.name);}catch(e){console.warn(e);toast(e.message);}}
+    else if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml'){const was=S.objs.length;importSVG(await f.text());if(!was&&!S.doc.fname)setFname(f.name);}else if(f.type.startsWith('image/'))importImage(f);}}
+function setFname(n){n=String(n||'').replace(/\.[^.]+$/,'').trim().slice(0,80);S.doc={...S.doc,fname:n||undefined};if(hist[hi])hist[hi].doc.fname=S.doc.fname;autosave();if(!S.sel.length)buildProps();}
 
 /* ---------- 匯出與存檔 ---------- */
 function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(o)&&!o.isMask).map(aiLe.P).map(o=>{const{tag,a}=spec(o);delete a['xml:space'];const cm=clipOf(o),W=x=>cm?`<g ${cm.om?'mask':'clip-path'}="url(#c${cm.id})"${o.blend&&o.blend!=='normal'?` style="mix-blend-mode:${o.blend}"`:''}>${x}</g>`:x;
@@ -504,7 +505,8 @@ function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(
     return(`<${tag} ${at}/>`);};
     return W((o.ap||[]).map(q=>mk1(apAttrs(a,q),1)).join('')+mk1(a)+(window.aiBrushSVG?aiBrushSVG(o):'')+(hasWp(o)?`<path d="${wpD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:'')+(window.aiDashSVG?aiDashSVG(o,a):'')+(typeof hasArrow==='function'&&hasArrow(o)?`<path d="${arrowD(o)}" fill="${esc(wpPaint(o))}" fill-rule="nonzero"${o.opacity<1?` opacity="${o.opacity}"`:''}${a.transform?` transform="${a.transform}"`:''}/>`:''));}).join('\n  ');
   const g=gradDefs();return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bd.w+bl*2}" height="${bd.h+bl*2}" viewBox="${bd.x-bl} ${bd.y-bl} ${bd.w+bl*2} ${bd.h+bl*2}">\n${g?'  <defs>'+g+'</defs>\n':''}${S.doc.bgOn?`  <rect x="${bd.x-bl}" y="${bd.y-bl}" width="${bd.w+bl*2}" height="${bd.h+bl*2}" fill="${S.doc.bg}"/>\n`:''}  ${body}\n</svg>\n`;}
-function download(blob,name){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+/* v541 文件名稱 S.doc.fname（打開檔案時自動帶檔名，畫板屬性可以改），下載時用它取代 raby-ai */
+function download(blob,name){if(S.doc.fname)name=String(name).replace(/^raby-ai(-(?=all|\d{8}|[^-]))?/,(m,d)=>S.doc.fname.replace(/[\\/:*?"<>|]/g,'_')+(d||'')).replace(/^(.+)-\1-/,'$1-');const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 const stamp=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');return`${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}`;};
 function exportSVG(bd){if(!bd||!bd.w)bd=curBoard();download(new Blob([toSVG(bd)],{type:'image/svg+xml'}),`raby-ai-${bd.name?bd.name.replace(/[\\/:*?"<>|]/g,'')+'-':''}${stamp()}.svg`);}
 function askScale(bd){return rabyChoose('匯出 PNG',[[1,'原尺寸',`${bd.w} × ${bd.h} 像素`],[2,'兩倍（推薦）',`${bd.w*2} × ${bd.h*2} 像素，印刷、高解析螢幕用`],[4,'四倍',`${bd.w*4} × ${bd.h*4} 像素，大圖輸出`]],{def:1,check:['透明背景（Logo、去背圖用，畫板底色不會輸出）',!S.doc.bgOn]}).then(r=>{if(!r)return null;S.pngClear=r.checked;return r.value;});}
@@ -956,6 +958,7 @@ function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=c
     const go=uiBtn('看',()=>{S.curB=b.id;fit();buildProps();},'切到這個畫板（匯出、符合視窗都以它為準）');r.append(go,nm);
     if(b.id)r.append(uiBtn('✕',async()=>{if(S.objs.length&&!await rabyConfirm('刪掉畫板「'+b.name+'」？上面的物件會留著',{ok:'刪除',danger:true}))return;delBoard(b.id);commit();fit();},'刪除畫板'));P.append(r);});
   const num=k=>uiNum(()=>curBoard()[k],v=>{setBoard(cb.id,{[k]:k==='w'||k==='h'?Math.max(16,Math.round(v)):v});},{u:1,nice:k==='w'||k==='h'});
+  {const i=el('input');i.type='text';i.id='docName';i.value=S.doc.fname||'';i.placeholder='匯出的檔名';i.style.flex='1';i.onchange=()=>setFname(i.value);i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')i.blur();};P.append(uiRow('文件名稱',i));}
   P.append(uiRow('尺寸',num('w'),num('h'),el('span','uLab',unitOf())));{const us=el('select');UNITS.forEach(([v,n])=>us.append(new Option(n,v)));us.value=unitOf();us.onchange=()=>setUnit(us.value);us.title='這份文件的尺寸用什麼單位顯示';P.append(uiRow('單位',us));}if(cb.id)P.append(uiRow('位置 X/Y',num('x'),num('y')));
   P.append(uiRow('背景',uiColor(()=>S.doc.bg,v=>S.doc.bg=v),uiCheck(()=>!S.doc.bgOn,v=>S.doc.bgOn=!v,'透明')));
   {const sel=el('select');[[96,'螢幕用（96）'],[150,'150'],[300,'印刷用（300）'],[350,'350']].forEach(([v,n])=>sel.append(new Option(n,v)));const pp=boardPpi(cb);if(![96,150,300,350].includes(pp))sel.append(new Option(String(pp),pp));sel.value=pp;sel.title='每英寸幾個單位：決定匯出 PDF 印出來的實際大小';sel.onchange=()=>{setPpi(cb,+sel.value);commit();};
@@ -1132,7 +1135,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
   $('#bNew').onclick=()=>{ps.value='';nPx=[S.doc.w,S.doc.h];{const p=docPpi();if(![...np.options].some(o=>+o.value===p))np.append(new Option(p,p));np.value=p;}nu.value=unitOf();show();$('#dNew').showModal();};
   $('#nOk').onclick=()=>{S.noWelcome=true;S.curB=0;const N=aiNewSize();S.doc={w:N.w,h:N.h,unit:N.unit,bg:$('#nBg').value,bgOn:!$('#nTrans').checked,ppi:N.ppi};S.objs=[];S.sel=[];S.edit=S.node=S.pen=null;$('#dNew').close();commit();fit();};
   $('#bImport').onclick=()=>$('#fImp').click();$('#fImp').onchange=e=>{importFiles([...e.target.files]);e.target.value='';};
-  $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());toast('專案已開啟');}catch(err){toast('開啟失敗：'+err.message);}};
+  $('#bLoad').onclick=()=>$('#fPrj').click();$('#fPrj').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{deserialize(await f.text());setFname(f.name);toast('專案已開啟');}catch(err){toast('開啟失敗：'+err.message);}};
   $('#bSave').onclick=()=>{download(new Blob([serialize()],{type:'application/json'}),`raby-ai-${stamp()}.json`);toast('專案已下載');};
   $('#bSvg').onclick=exportSVG;$('#bPng').onclick=exportPNG;if($('#bPdf'))$('#bPdf').onclick=()=>exportPDF();$('#bUndo').onclick=undo;$('#bRedo').onclick=redo;$('#bFit').onclick=fit;$('#bHelp').onclick=()=>window.rabyShowKeys&&rabyShowKeys();
   $('#lTop').onclick=()=>order('top');$('#lUp').onclick=()=>order('up');$('#lDown').onclick=()=>order('down');$('#lBot').onclick=()=>order('bot');$('#lDup').onclick=()=>duplicate(selObjs());$('#lDel').onclick=delSel;

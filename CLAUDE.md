@@ -1196,3 +1196,4 @@
   - 修好：Alt 拖曳複製文字後 Ctrl+D 會疊在同一個位置（tboxes 照 id 記，複本查到同一個外框；要比文字的新舊位置直接看 o.x、o.y）。只移動沒複製時，Ctrl+D＝再移一次。
   - 文字工具打的字預設黑色（`S.style.text`），不跟形狀的填色。
   - 測試 handoff/tests-v540（flow.mjs＝做菜單的流程）。
+- v541 匯出的檔名：PDF 跟著第一個檔案（`autoName()`）、剪輯用序列名稱或第一支影片（`prAutoName()`）、向量用文件名稱 `S.doc.fname`（打開檔案時帶進來，畫板屬性「文件名稱」可以改，`download()` 會換掉開頭的 raby-ai）。使用者自己打過的檔名不會被改（用 input._auto 判斷）。測試 handoff/tests-v541（c.html＝假合約，flow.mjs＝改合約流程）。
