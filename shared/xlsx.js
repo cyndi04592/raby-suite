@@ -19,12 +19,17 @@ const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main',RNS='http:/
 
 /* ============ ZIP ============ */
 const pipe=async(d,s)=>new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(s)).arrayBuffer());
+/* v559 「嚴格」格式的 Office 檔（另存成 Strict Open XML）：名稱空間不同、長度寫成 72pt 這種帶單位的，先換成一般的寫法再讀 */
+function strict(s){if(!s||s.indexOf('purl.oclc.org/ooxml/')<0)return s;const U={pt:1,in:72,cm:72/2.54,mm:72/25.4,pc:12,pi:12};
+  s=s.replace(/http:\/\/purl\.oclc\.org\/ooxml\/(\w+)\/([\w\/]+)/g,(m,a,b)=>`http://schemas.openxmlformats.org/${a}/2006/${b==='extendedProperties'?'extended-properties':b==='customProperties'?'custom-properties':b}`);
+  s=s.replace(/(<(?:\w+:)?(\w+)\b)([^<>]*?="-?[\d.]+(?:pt|in|cm|mm|pc|pi|%)"[^<>]*)>/g,(m,h,t,at)=>h+at.replace(/(\s(?:\w+:)?(\w+))="(-?[\d.]+)(pt|in|cm|mm|pc|pi|%)"/g,(q,n,k,v,u)=>{if(u==='%')return/^(tblW|tcW|tblInd)$/.test(t)?q:`${n}="${Math.round(v*1000)}"`;const p=v*U[u];return`${n}="${Math.round(/^(sz|szCs|kern|position)$/.test(t)?p*2:/^(x|y|cx|cy|l|t|r|b|w|h|dist\w)$/.test(k)&&!/^\s?w:/.test(n.trim())?p*12700:p*20)}"`;})+'>');
+  /* 試算表的日期寫成文字（2024-05-01T00:00:00）→ 序號 */return s.replace(/<c\b([^>]*?)\st="d"([^>]*)>([\s\S]*?)<v>([^<]+)<\/v>/g,(m,a,b,c,v)=>{const d=Date.parse(/T/.test(v)?v.replace(/Z?$/,'Z'):v+'T00:00:00Z');return isNaN(d)?m:`<c${a}${b}>${c}<v>${+(d/864e5+25569).toFixed(8)}</v>`;});}
 async function unzip(buf){const u=new Uint8Array(buf),dv=new DataView(u.buffer,u.byteOffset,u.byteLength);let e=-1;for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break;}
   if(e<0)throw new Error(u[0]===0xd0&&u[1]===0xcf?'這是舊版格式或有密碼的檔案，請先在 Office 另存成新格式（.xlsx／.docx、不加密碼）':'檔案壞掉了，打不開');
   const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out=new Map(),td=new TextDecoder(),jobs=[];
   for(let k=0;k<n&&p+46<=u.length;k++){if(dv.getUint32(p,true)!==0x02014b50)break;const m=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),name=td.decode(u.subarray(p+46,p+46+nl)).replace(/^\//,'').replace(/\\/g,'/');p+=46+nl+xl+cl;
     if(name.endsWith('/'))continue;const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),d=u.subarray(ds,ds+cs);out.set(name,null);jobs.push((m===8?pipe(d,new DecompressionStream('deflate-raw')):Promise.resolve(d.slice())).then(b=>out.set(name,b)));}
-  await Promise.all(jobs);return out;}
+  await Promise.all(jobs);for(const[k,b]of out)if(b&&/\.(xml|rels)$/i.test(k)&&b.length<3e7){const h=td.decode(b.subarray(0,Math.min(b.length,4000)));if(h.includes('purl.oclc.org/ooxml/'))out.set(k,new TextEncoder().encode(strict(td.decode(b))));}return out;}
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})(),crc=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;};
 async function zip(parts,type){const enc=new TextEncoder(),out=[],cen=[];let off=0;const D=new Date(),dt=((D.getFullYear()-1980)<<9)|((D.getMonth()+1)<<5)|D.getDate(),tm=(D.getHours()<<11)|(D.getMinutes()<<5);
   /* [Content_Types].xml 放第一個（有些軟體會挑） */const L=[...parts].sort((a,b)=>(b[0]==='[Content_Types].xml')-(a[0]==='[Content_Types].xml'));
@@ -560,6 +565,6 @@ async function oleAt(sheet,path,text){const L=desc(sheet,'oleObject');if(!L.leng
     if(!V){V=[];for(const r of R.values())if(r.type==='vmlDrawing'){let t=await text(r.path)||'';let d=xml(t);if(!d||desc(d,'parsererror').length)d=xml(t.replace(/<br>/gi,'<br/>'));if(d)V.push([d,await relOf(r.path)]);}}
     for(const[d,vr]of V){const s=desc(d,'shape').find(s=>(s.getAttribute('id')||'').replace(/^.*_s/,'')===id);if(!s)continue;const g=desc(s,'imagedata')[0],k=g&&[...g.attributes].find(a=>a.localName==='relid'),p=k&&vr.get(k.value),a=desc(s,'Anchor')[0],n=a&&a.textContent.split(',').map(Number);if(p&&n&&n.length===8&&n.every(isFinite)){seen.add(id);out.push({c0:n[0],x0:n[1],r0:n[2],y0:n[3],c1:n[4],x1:n[5],r1:n[6],y1:n[7],path:p.path});}break;}}
   return out;}
-window.rabyXlsx={oleAt,parseTb,tbText,tbRange,toFile,fromFile,tintC,hook:LAMC,BUILTIN,W,KEY,RMAX,CMAX,colName,colNum,a1,rng,pRef,pRng,unzip,zip,rels,relsOf,relPath,txt,xml,ser,kid,kids,desc,rid,esc,NS,RNS,PR,CT,HD,RELS:rels,
+window.rabyXlsx={strict,oleAt,parseTb,tbText,tbRange,toFile,fromFile,tintC,hook:LAMC,BUILTIN,W,KEY,RMAX,CMAX,colName,colNum,a1,rng,pRef,pRng,unzip,zip,rels,relsOf,relPath,txt,xml,ser,kid,kids,desc,rid,esc,NS,RNS,PR,CT,HD,RELS:rels,
   fmt,gen,isDate,comp,parseInput,typed,ser2,toSer,lex,parse,mapRefs,reSheet,refStr,shiftRel,opRange,quoteSh,F,recalc,evalAt,valOf,isE,cmp,cfAt,styleId,chartXml,chartData,load,save,newFns,blank,csv,dsv,csvRows,newSheet,used,drawings,px,unpx};
 })();
