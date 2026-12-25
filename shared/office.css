@@ -149,3 +149,12 @@ p.flash{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}
 
 /* v508 更多圖形 */
 .shMoB{display:block;width:100%;margin:-4px 0 10px}.shMo{max-height:min(200px,24vh);overflow:auto;margin:-2px 0 10px;padding-right:4px}.shMo b{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:6px 0 5px}.shMo .shTy{grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:4px;margin-bottom:6px}.shMo .shTy button{padding:6px 0 4px;font-size:11px;border-color:transparent}.shMo[hidden]{display:none}
+
+/* v571 一頁一頁的文件（docpage.js） */
+.dcPg.pgv{background:none;box-shadow:none}.pgv>.dcWm,.pgv>.dcOv>.dcLn{display:none}.dcBk{position:absolute;inset:0;user-select:none;-webkit-user-select:none}.dcSh{position:absolute;left:0;right:0;background:#fff;box-shadow:0 3px 16px #0008;cursor:text}
+.pgv>.dcHF{z-index:1;background:#fff}.pgv>.dcHF:not(:focus-within){opacity:0;pointer-events:none}.dcC1{cursor:text;opacity:.72}.dcC1 *{pointer-events:none}.dcC1.emp{opacity:1}
+.pgv .dcEd p{orphans:2;widows:2}.pgv .dcEd p.pbb,.pgv .dcEd p.sbr+*{break-before:column}.pgv .dcEd p.kn{break-after:avoid}.pgv .dcEd p.kl,.pgv .dcEd p.hd{break-inside:avoid}
+.pgv .at.pb{height:0;line-height:12px;margin:0;break-after:column;overflow:visible;opacity:.8}.pgv .dcEd p.sec[data-sec]::after{height:0;margin:0;overflow:visible}
+.dcTb{position:absolute;height:0}.dcPg:not(.pgv)>.dcOv>.dcTb{display:none}
+.dcHF.emp.hv::before{content:'點一下加頁首';color:#a0a4ac;font-size:12px;display:block;text-align:center}.dcF.emp.hv::before{content:'點一下加頁尾'}.dcC1.hv:not(.emp){box-shadow:0 0 0 1px #9fd8c3}
+.pgv .dcEd::before{content:'';display:block;height:var(--fp,0px)}

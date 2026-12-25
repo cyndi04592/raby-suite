@@ -1346,3 +1346,10 @@
   - 選到東西時 `S.style` 跟著變（`follow()`），新形狀同色；「沒有填色」只有用手畫（`S.hand`）才沿用，指令和範例不受影響。矩形、橢圓工具點一下＝輸入寬高（`.szDlg`）。
   - 開始畫面 `#wNew` 八種尺寸；`shared/nav.js`：有「先用空白」的工具，按 Esc 或工具字母鍵會關掉開始畫面。
 - v570 PDF（拿一份合約從打開填到簽名）：新檔 `shared/pdfview.js`（`window.pdfView`，pdf.html 在 pdf.js 後面載入，word／excel 沒有）。①連續捲動：`#edPage` 還是唯一能編輯的那一頁，上下 `#edUp`／`#edDn` 放陪襯頁 `.gp`（最多快取 8 張）；捲停 110ms 後中間那頁換成可編輯，滑過 130ms 或點陪襯頁也會換並把點擊補送一次；座標用 `pdfView.layout[i]`（top、w、h、s）。drawEditor 走 `pdfView.take/mark/place`。②選取工具（V）可選字：拖曳、點兩下選詞、點三下選行、Shift 點、Ctrl+A 整頁、Ctrl+C，浮出小列（複製／改字／螢光筆／底線／刪除線），同一段換行會接起來；指令 `text.copy`；不能跨頁選。③沒有欄位的表單：文字工具按 Tab／Shift+Tab 跳到下一條空白底線（`pdfView.next`，用 `window.pdfBlanks`＝自動找欄位的 `detect`），點小方框（畫的或 □☐▢）打勾／取消。④單獨一個檔放進空的工具，直接進頁面（有欄位＝`form`，沒有＝`move`）；好幾個檔或按「合併」（`A.noRead`）留在縮圖。`page.edit` 指令在 move 時會換成改字。⑤打字中按 Esc 會留字（以前會丟掉），沒動過的「在這裡打字」才拿掉。⑥`compose()` 排隊執行（`composeQ`），以前兩次同時跑會把字畫兩遍變粗。手機單指拖曳有慣性。測試 handoff/tests-v570（mk.mjs 做合約、a.mjs 1／2／3、x.mjs 填寫匯出、y.mjs 表單蓋章手機、big.pdf 是 300 頁要自己產生）。還沒驗證：真手機手指、真 Acrobat 開輸出檔。
+- v571 文件：一頁一頁顯示（`shared/docpage.js` 的 `rabyDocPage`，doc.js 裡叫 `PV`；三個 html 都在 doc.js 前面載入）：
+  - 做法：`.dcEd` 還是同一個可打字區塊，用瀏覽器分欄 `column-wrap:wrap`＋`column-height`＝一頁內文高、`row-gap`＝下邊界＋間隔 16＋上邊界，自動切頁（表格的列也會切）。**不改 DOM**，所以復原、存檔、比對都不受影響。紙、別頁的頁首頁尾分身、浮水印畫在 `.dcBk`（不能打字）；真正能改的 hd／ft 平常透明，點哪一頁就搬到哪一頁（`at`）。頁和頁中間的空白也是 .dcEd 的一部分，點擊用座標 `spot()` 判斷。
+  - 不支援的瀏覽器（舊 Chrome、Safari）`able=false`，照舊一整張＋虛線。開關在「檢視 → 一頁一頁顯示」（localStorage raby-doc-page，手機預設關），`ctl.pageView(v)`／`pageOn`／`pageN`。
+  - 每一節自己的頁首頁尾、第一頁不同、單雙頁不同都會畫（`plan()`，用檔案裡的 part 畫，只能看）；第一頁的頁首比較高時第一頁內文往下讓（`--fp`）。註腳統一放最後一頁底部，放不下另外一張（匯出 PDF 才會放在各頁）。每一節紙張大小不同時，畫面都用最後一節的大小。
+  - 行高：`struts()` 照 docxPages 的 hOf 公式算（`rabyLineK`、對齊格線 docGrid），段落的 `data-lh`＝行距種類|行距|對齊格線|字型|大小，每次 commit 由 `nums()` 更新，不會進比對（keyP 不看）。151 份真實 Word 檔 143 份頁數跟 LibreOffice 一樣（pc.mjs）。
+  - 剛打的字還沒記成一步就刪除、按 Enter、改樣子，復原會連剛打的字一起不見：`typed()` 先記起來。插入圖片、目錄後會捲過去（`showIt`）。
+  - 測試 handoff/tests-v571：a.mjs（流程）、perf.mjs（180 頁打字速度）、pc.mjs i/n（頁數比對，要有 v559 的檔）、look.mjs 檔名（並排圖）、nb.mjs（瀏覽器不支援時）。
