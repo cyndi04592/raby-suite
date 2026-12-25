@@ -2587,7 +2587,7 @@ var aePcReset;
     else if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&rabyKey(e)==='a'){e.preventDefault();e.stopImmediatePropagation();setSel(C.layers.filter(l=>!l.lock&&!(C.shy&&l.shy)).map(l=>l.id).reverse());refresh();toast('已選 '+ids().length+' 個圖層');}},true);
   /* 屬性面板 */
   const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);clean();try{if(M.size&&sel()){const P=$('#props'),box=el('div','msBox');box.style.cssText='border:1px solid var(--line);border-radius:var(--r3,12px);padding:8px;margin-bottom:10px;background:var(--panel2)';
-      box.append(el('h4','','已選 '+ids().length+' 個圖層'),el('div','hint','拖其中一個＝全部一起移。時間軸名字 Ctrl 點加減、Shift 點連續選；畫面上 Shift 點加減。'));
+      box.append(el('h4','','已選 '+ids().length+' 個圖層'),...(window.aeMultiEdit?[aeMultiEdit.ui()]:[]),el('div','hint','拖其中一個＝全部一起移。時間軸名字 Ctrl 點加減、Shift 點連續選；畫面上 Shift 點加減。'));
       const cmp=el('label','');cmp.style.cssText='display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0';const ck=document.createElement('input');ck.type='checkbox';ck.id='msComp';ck.checked=!!window.__aeMsComp;ck.onchange=()=>{window.__aeMsComp=ck.checked;};cmp.append(ck,document.createTextNode('對齊畫面（不是彼此對齊）'));box.append(cmp);
       const row=(list)=>{const d=el('div','srow');list.forEach(([t,how,ti])=>{const b=el('button','',t);b.dataset.ms=how;b.title=ti;b.onclick=()=>{try{const res=align(how,{to:window.__aeMsComp?'comp':''});C._lbl='對齊 '+res.moved+' 個圖層';commit();if(res.skipped)toast(res.skipped+' 個圖層這個時間看不到，沒有動');}catch(er){toast(er.message);}};d.append(b);});box.append(d);};
       row([['靠左','left','左邊對齊'],['水平置中','center','水平置中'],['靠右','right','右邊對齊']]);row([['靠上','top','上緣對齊'],['垂直置中','middle','垂直置中'],['靠下','bottom','下緣對齊']]);
@@ -3584,4 +3584,15 @@ if(window.rabyDock)rabyDock.init({tool:'ae',flex:0,col:1,panels:[['props','#prop
   const _se=startExport;startExport=async function(){const v=ef.value;if(v!=='amov'&&v!=='awebm')return _se.apply(this,arguments);$('#dExp').close();try{await run({format:v.slice(1),fps:+$('#eSeqFps').value,scale:+$('#eSeqSc').value});}catch(e){toast(e.message==='cancel'?'已取消匯出':e.message);}};
   reg('export.alphaVideo','匯出透明背景的影片','format（mov／webm）, fps, from, to, scale, name, noDownload',a=>run(a));
   window.aeAlphaVideo=run;
+})();
+/* v519 選了好幾個圖層：屬性面板改一個設定＝全部一起改（shared/multiedit.js）。
+   位置用相對移動；大小、旋轉、不透明、進出場、效果給全部；字型、顏色、外框這種只給同一種圖層；有關鍵影格的欄位不動。 */
+(function(){
+  const COM=/^(x|y|ax|ay|scale|rot|op|rx|ry|z|anIn|inDur|anOut|outDur|loop|fx|bm|mb|wg|dst|glt|rbl|sty|pxf|ray|cfx|echo|sweep|wpF|wpN|pst|boil|rn|rdx|rdy|rrot|rsc|rdl)$/;
+  const kf=(l,k)=>Object.keys(l.kf||{}).some(p=>p===k||p.startsWith(k+'.'));
+  window.aeMultiEdit=rabyMultiEdit({key:'raby_ae_multiedit',box:()=>$('#props'),main:()=>sel(),others:()=>aeMulti.ids().filter(i=>i!==C.sel).map(i=>C.layers.find(l=>l.id===i)).filter(l=>l&&!l.lock),prev:id=>hist[hi]&&hist[hi].layers.find(l=>l.id===id),
+    skip:/^(id|type|name|text|in|out|img|vid|aud|vfile|mdur|vin|spd|rev|tr|trS|slow|kf|kn|ex|par|parRef|masks|matte|pin|pp|pkf|pc|adj|gen|spec|flr|cam|ap|fz|key|trk|tpl|cnt|scr|stk|ta|tp|tpo|ar|nul|hid|solo|lock|shy|lab|mps|ao|tbx|pfx)$/,
+    ok(k,c,t){if(kf(c,k)||kf(t,k))return false;return COM.test(k)||c.type===t.type&&(c.type!=='shape'||k!=='kind');},
+    put(t,k,v,old){if(!/^[xy]$/.test(k)||typeof v!=='number')return false;t[k]=(+t[k]||0)+v-(+old||0);return true;}});
+  const _c=commit;commit=function(){let n=0;try{n=aeMultiEdit.before(C._lbl);}catch(e){console.warn(e);}const r=_c.apply(this,arguments);if(n){try{draw();}catch(e){}}return r;};
 })();
