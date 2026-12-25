@@ -191,3 +191,6 @@ body.noPrev #prevWrap{display:none}body.noPrev #opts{max-height:none;flex:1}
 .cmpUI #edHlOpts [data-hc]{width:26px;padding:0;font-size:0;display:grid;place-items:center}.cmpUI #edHlOpts [data-hc]::before{content:'';width:13px;height:13px;border-radius:50%;background:var(--dot);display:block}#edHlOpts [data-hc=yellow]{--dot:#ffd43b}#edHlOpts [data-hc=green]{--dot:#69db7c}#edHlOpts [data-hc=pink]{--dot:#ff8fc0}#edHlOpts [data-hc=blue]{--dot:#74c0fc}
 body:not(.showTxt).cmpUI #bgBox .hint{display:none}.cmpUI #opts #pnSkip{min-width:0;flex:1 1 60px!important;width:60px}
 .fdPan2[hidden]{display:none!important}
+/* v527：窄的筆電視窗，上面那列工具選項要放得下（以前螢光筆的「藍」被縮放按鈕蓋住） */
+.cmpUI #edOpt{justify-content:safe center}
+@media (min-width:821px) and (max-width:1150px){#edOpt{gap:4px;padding:0 4px}#edOpt button{padding:3px 6px}#edBar #edBack{font-size:0;margin-right:2px;gap:0}}
