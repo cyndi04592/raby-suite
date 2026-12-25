@@ -158,3 +158,5 @@ p.flash{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}
 .dcTb{position:absolute;height:0}.dcPg:not(.pgv)>.dcOv>.dcTb{display:none}
 .dcHF.emp.hv::before{content:'點一下加頁首';color:#a0a4ac;font-size:12px;display:block;text-align:center}.dcF.emp.hv::before{content:'點一下加頁尾'}.dcC1.hv:not(.emp){box-shadow:0 0 0 1px #9fd8c3}
 .pgv .dcEd::before{content:'';display:block;height:var(--fp,0px)}
+.shPan .shCd{height:28px;margin:3px 4px;flex:none}
+.shPan .shCi{display:flex;gap:0}.shPan .shCi input{flex:1;min-width:0}.shPan .shCi input[hidden]{display:none}
