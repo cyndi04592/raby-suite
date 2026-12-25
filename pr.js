@@ -2478,15 +2478,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
    現在匯出時，速度不是 1 而且沒有勾掉「保持音調」的片段，先用 WSOLA（找最像的接點再重疊相加）把那一段聲音拉長／壓短成新的聲音，再用 1 倍速混音。
    片段 `c.pitch`：沒設定＝保持音調（跟預覽一樣），'shift'＝跟著速度變音調（預覽也照這樣播）。倒轉片段（v192 自己處理）不動。 */
 (function(){
-  /* WSOLA：frame 40 毫秒、輸出每次前進半個 frame，輸入照速度前進，在 ±12 毫秒內找跟「上一段自然接下去」最像的位置（先在 1/4 取樣找，再細修） */
-  function wsola(chs,sr,speed){const N=Math.round(sr*.04)&~1,H=N/2,D=Math.round(sr*.012),len=chs[0].length,outLen=Math.max(1,Math.floor(len/speed)),out=chs.map(()=>new Float32Array(outLen+N)),wsum=new Float32Array(outLen+N);
-    const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/N);
-    const mono=new Float32Array(len);for(const c of chs)for(let i=0;i<len;i++)mono[i]+=c[i]/chs.length;
-    let prev=0;for(let o=0,k=0;o<outLen;o+=H,k++){const nom=Math.round(k*H*speed);let pos=nom;
-      if(k>0){const tgt=prev+H;let best=-Infinity,bp=nom;const corr=(p,st)=>{let s=0;for(let i=0;i<H;i+=st){const a=tgt+i,b=p+i;if(a>=len||b>=len||b<0)break;s+=mono[a]*mono[b];}return s;};
-        for(let d=-D;d<=D;d+=4){const p=nom+d;if(p<0||p+N>len)continue;const s=corr(p,4);if(s>best){best=s;bp=p;}}for(let d=-3;d<=3;d++){const p=bp+d;if(p<0||p+N>len)continue;const s=corr(p,1);if(s>best){best=s;bp=p;}}pos=bp;}
-      pos=Math.max(0,Math.min(len-1,pos));for(let ci=0;ci<chs.length;ci++){const src=chs[ci],dst=out[ci];for(let i=0;i<N;i++){const j=pos+i;if(j>=len)break;dst[o+i]+=src[j]*win[i];}}for(let i=0;i<N;i++)wsum[o+i]+=win[i];prev=pos;}
-    for(let ci=0;ci<out.length;ci++){const d=out[ci];for(let i=0;i<outLen;i++)if(wsum[i]>1e-3)d[i]/=wsum[i];}return out.map(d=>d.subarray(0,outLen));}
+  const wsola=rabyAud.stretch;/* 拉長壓短聲音的做法搬到 shared/bigaudio.js（AE 也用） */
   window.prWsola=wsola;
   const CACHE=new Map();
   async function stretched(c,m,src){const M=1.5,a=Math.max(0,c.in-M*c.speed),b=Math.min(src.duration,c.in+(c.dur+M)*c.speed),key=[m.id,c.dn||0,c.speed,Math.round(a*1000),Math.round(b*1000)].join('|');if(CACHE.has(key))return CACHE.get(key);
@@ -4489,23 +4481,9 @@ window.prFlow=(function(){
   const needs=(c,fps)=>{const m=vid(c);if(!m||c.slow!=='flow'||c.off)return false;const q=FPS.get(m.id);return!q||q.f*step(c,fps)<.97;};
   function find(c,fps){const m=vid(c);if(!m)return null;const[a,b]=rng(c,m),s=step(c,fps);let best=null;for(const f of FL)if(f.mid===m.id&&f.a<=a+1e-3&&f.b>=b-1e-3&&f.step<=s*1.02&&(!best||f.step>best.step))best=f;return best;}
   const _so=srcOf;srcOf=function(m,c){if(c&&c.slow==='flow'&&m.kind==='video'){const f=find(c);if(f)return f.url;}return _so.apply(this,arguments);};
-  async function enc(W,H){for(const codec of['avc1.640034','avc1.640033','avc1.640028','avc1.4d0034','avc1.42E034','avc1.42E01F']){const c={codec,width:W,height:H,bitrate:Math.round(Math.min(9e7,Math.max(6e6,W*H*30*.18))),framerate:30,avc:{format:'avc'}};try{const r=await VideoEncoder.isConfigSupported(c);if(r&&r.supported)return r.config||c;}catch(e){}}throw new Error('這個瀏覽器不能編 H.264');}
   const idle=async()=>{while(P.playing||exporting)await sleep(150);};
-  async function bake(c,fps,o){const m=vid(c),[a,b]=rng(c,m),st=step(c,fps),{I}=await srcFps(m),W=I.w&~1,H=I.h&~1,n=Math.max(1,Math.ceil((b-a)/st-1e-6)+1),F=rabyFlow.open(W,H),e=rabyVid.el({}),x=document.createElement('canvas');x.width=W;x.height=H;const xg=x.getContext('2d');let er=null,ve=null;
-    const V={kind:'v',ts:90000,w:W,h:H,fpsInt:30,samples:[],dts:[],cts:[],key:[],desc:null,lastDelta:3000},parts=[];
-    try{await new Promise((r,j)=>{e.onloadeddata=r;e.onerror=()=>j(new Error('讀不到影片'));e.src=m.url;});
-      const at=t=>{let l=0,r=I.N-1;while(l<r){const q=l+r+1>>1;if(I.T[q]<=t+1e-4)l=q;else r=q-1;}return l;};
-      /* 照原檔的每一對畫面分組 */const G=[];for(let i=0;i<n;i++){const t=Math.min(m.dur,a+i*st),k=at(t),k1=Math.min(I.N-1,k+1),u=k1>k?Math.min(1,Math.max(0,(t-I.T[k])/(I.T[k1]-I.T[k]))):0,g=G[G.length-1];if(g&&g.k===k)g.ts.push(u);else G.push({k,k1,ts:[u]});}
-      const fr=new Map(),grab=async k=>{if(!fr.has(k)){const t=I.T[k]+((I.T[Math.min(I.N-1,k+1)]-I.T[k])||.02)*.4;if(Math.abs(e.currentTime-t)>1e-6||e.seeking)await new Promise((r,j)=>{e.onseeked=r;e.onerror=()=>j(new Error('讀不到影片'));e.currentTime=t;});xg.drawImage(e,0,0,W,H);fr.set(k,F.frame(x));}return fr.get(k);};
-      const cfg=await enc(W,H);ve=new VideoEncoder({output:(q,md)=>{const d=new Uint8Array(q.byteLength);q.copyTo(d);V.samples.push(d);V.key.push(q.type==='key');const z=md&&md.decoderConfig&&md.decoderConfig.description;if(z&&!V.desc)V.desc=new Uint8Array(z instanceof ArrayBuffer?z.slice(0):z.buffer.slice(z.byteOffset,z.byteOffset+z.byteLength));},error:q=>er=q});ve.configure(cfg);
-      const ahead=Math.max(2,Math.min((navigator.hardwareConcurrency||4)+1,Math.floor(4e8/(W*H*4))));let i=0,p=0;const Q=[];
-      const fill=async()=>{while(p<G.length&&Q.length<ahead){const g=G[p++];g.A=await grab(g.k);g.B=await grab(g.k1);const mid=g.ts.some(t=>t>.02&&t<.98);g.r=mid?F.pair(g.A,g.B,g.ts):Promise.resolve({cut:true});g.r.catch(()=>{});Q.push(g);}};
-      while(true){if(o.cancelled&&o.cancelled())throw new Error('cancel');if(!o.force)await idle();if(er)throw er;await fill();const g=Q.shift();if(!g)break;const r=await g.r;for(let j=0;j<g.ts.length;j++){const t=g.ts[j]<=.02?0:g.ts[j]>=.98?1:g.ts[j],cv0=F.draw(g.A,g.B,r,j,t),vf=new VideoFrame(cv0,{timestamp:Math.round(i*1e6/30),alpha:'discard'});ve.encode(vf,{keyFrame:i%15===0});vf.close();V.dts.push(i?Math.round((a+i*st)*90000):0);V.cts.push(0);i++;}
-        for(const[k,f]of fr)if(k<g.k1){F.drop(f);fr.delete(k);}while(ve.encodeQueueSize>8)await sleep(3);o.onP&&o.onP(i/n);await new Promise(r=>setTimeout(r));}
-      await ve.flush();if(er)throw er;if(!V.desc||V.samples.length!==V.dts.length)throw new Error('編碼沒有完成');
-      V.lastDelta=Math.max(1500,Math.round(m.dur*90000)-V.dts[V.dts.length-1]);const url=URL.createObjectURL(rabyFast._build(V,null)),f={mid:m.id,a,b:a+(n-1)*st>=b?b:b,step:st,url};FL.push(f);URLSET.add(url);
-      /* 沒有片段在用的舊份，最多留 6 份（復原時不用重做） */const old=FL.filter(q=>q!==f&&!P.clips.some(k=>k.slow==='flow'&&find(k)===q));while(old.length>6){const q=old.shift();FL.splice(FL.indexOf(q),1);URLSET.delete(q.url);URL.revokeObjectURL(q.url);}return f;
-    }finally{if(ve&&ve.state!=='closed')ve.close();e.removeAttribute('src');F.close();}}
+  async function bake(c,fps,o){const m=vid(c),[a,b]=rng(c,m),st=step(c,fps),{I}=await srcFps(m),{url}=await rabyFlow.bake({url:m.url,info:I,dur:m.dur,a,b,step:st,idle:o.force?null:idle,cancelled:o.cancelled,onP:o.onP}),f={mid:m.id,a,b,step:st,url};FL.push(f);URLSET.add(url);
+      /* 沒有片段在用的舊份，最多留 6 份（復原時不用重做） */const old=FL.filter(q=>q!==f&&!P.clips.some(k=>k.slow==='flow'&&find(k)===q));while(old.length>6){const q=old.shift();FL.splice(FL.indexOf(q),1);URLSET.delete(q.url);URL.revokeObjectURL(q.url);}return f;}
   const bk=(c,m)=>[m.id,rng(c,m).map(v=>v.toFixed(3)),step(c).toFixed(6)].join();
   async function todo(fps){const L=[];for(const c of P.clips){const m=vid(c);if(!m||c.slow!=='flow'||c.off)continue;try{await srcFps(m);}catch(e){BAD.set(bk(c,m),'這支影片的格式不能補格，請先轉成 MP4');continue;}if(needs(c,fps)&&!find(c,fps)&&!BAD.has(bk(c,m)))L.push(c);}return L.sort((x,y)=>Math.abs(x.start-P.t)-Math.abs(y.start-P.t));}
   const pct=c=>job&&job.id===c.id?job.p:null;
