@@ -396,7 +396,7 @@ function ioSpec(T,k,isIn,W,H){const n=sp=>sp?Object.keys(sp).length:0,na=T.a?n(T
 const LEGT=new Set(['fade','slideL','slideU','zoom','wipe']);
 const BLENDS={normal:'source-over',multiply:'multiply',screen:'screen',overlay:'overlay',darken:'darken',lighten:'lighten',dodge:'color-dodge',burn:'color-burn',hard:'hard-light',soft:'soft-light',diff:'difference',add:'lighter'};
 const BLN=[['normal','正常'],['multiply','變暗疊加（白色消失）'],['screen','變亮疊加（黑色消失）'],['overlay','加強對比疊加'],['soft','柔和疊加'],['hard','強烈疊加'],['darken','只留較暗的'],['lighten','只留較亮的'],['dodge','提亮'],['burn','壓暗'],['add','相加（發光）'],['diff','差異']];
-function drawText(c,X,TT){X=X&&X.save?X:ctx;const T0=typeof TT==="number"?TT:P.t;const lines=c.text.split('\n'),lh=c.size*1.3,x=c.x*P.w/100,y=c.y*P.h/100;X.save();X.globalAlpha=fadeK(c,T0);X.font=`${c.weight} ${c.size}px ${c.font}`;X.textAlign='center';X.textBaseline='middle';X.lineJoin='round';
+function drawText(c,X,TT){X=X&&X.save?X:ctx;const T0=typeof TT==="number"?TT:P.t;if(c.rich&&c.rich.length&&window.prRich){prRich.draw(c,X,T0);return;}const lines=c.text.split('\n'),lh=c.size*1.3,x=c.x*P.w/100,y=c.y*P.h/100;X.save();X.globalAlpha=fadeK(c,T0);X.font=`${c.weight} ${c.size}px ${c.font}`;X.textAlign='center';X.textBaseline='middle';X.lineJoin='round';
   if(c.bgOn){let w=0;lines.forEach(s=>w=Math.max(w,X.measureText(s).width));const pd=c.size*.35;X.fillStyle=c.bg;X.globalAlpha*=.75;X.beginPath();X.roundRect(x-w/2-pd,y-lines.length*lh/2-pd*.5,w+pd*2,lines.length*lh+pd,c.size*.2);X.fill();X.globalAlpha=fadeK(c,T0);}
   lines.forEach((s,i)=>{const yy=y+(i-(lines.length-1)/2)*lh;if(c.strokeW>0){X.lineWidth=c.strokeW*2;X.strokeStyle=c.stroke;X.strokeText(s,x,yy);}X.fillStyle=c.color;X.fillText(s,x,yy);});X.restore();}
 function drawPair(A,B){const T=TRX[B.tr.type]||TRX.dissolve,k=trK(B),W=P.w,H=P.h,sa=T.a?T.a(k,W,H):null,sb=T.b?T.b(k,W,H):null;
@@ -422,7 +422,7 @@ function draw(){if(P.playing&&!exporting&&!fullDraw.on&&window.pvc&&pvc.paint())
   const gl=ghostPairs(),gA=new Set(gl.map(g=>g[0].id));for(const tr of vTracksUp().filter(t=>!t.hide).map(t=>t.id)){act.filter(c=>c.track===tr&&!c.nest).forEach(c=>{const g=gl.find(q=>q[1]===c);if(g)drawPair(g[0],c);else if(!gA.has(c.id))drawVisual(c);});}
   act.filter(c=>c.kind==='text'&&!c.nest).forEach(drawText);
   if(t0&&PQ==='auto'&&!fullDraw.on){pkN=performance.now()-t0>20?pkN+1:Math.max(0,pkN-.5);if(pkN>=8&&window.pvc)pvc.slow();if(pkN>=8&&PK>.5){PK=PK>.8?.7:.5;pkN=0;}}
-  const s=sel();if(s&&!P.playing&&!exporting&&act.includes(s)&&s.kind==='text'){ctx.save();ctx.strokeStyle='#ffffff88';ctx.setLineDash([10,8]);ctx.lineWidth=2;ctx.font=`${s.weight} ${s.size}px ${s.font}`;let w=0;const ls=s.text.split('\n');ls.forEach(q=>w=Math.max(w,ctx.measureText(q).width));const h=ls.length*s.size*1.3;ctx.strokeRect(s.x*P.w/100-w/2-10,s.y*P.h/100-h/2-6,w+20,h+12);ctx.restore();}}
+  const s=sel();if(s&&!P.playing&&!exporting&&act.includes(s)&&s.kind==='text'){ctx.save();ctx.strokeStyle='#ffffff88';ctx.setLineDash([10,8]);ctx.lineWidth=2;ctx.font=`${s.weight} ${s.size}px ${s.font}`;let w=0;const ls=s.text.split('\n');ls.forEach(q=>w=Math.max(w,ctx.measureText(q).width));let h=ls.length*s.size*1.3;if(s.rich&&s.rich.length&&window.prRich)[w,h]=prRich.size(s);ctx.strokeRect(s.x*P.w/100-w/2-10,s.y*P.h/100-h/2-6,w+20,h+12);ctx.restore();}}
 function play(){if(P.playing)return;if(!total())return toast('時間軸上還沒有片段');if(P.t>=total()-.02)P.t=0;if(actx&&actx.state!=='running')actx.resume();P.playing=true;PK=1;pkN=0;lastNow=performance.now();$('#bPlay').textContent='暫停';}
 function pause(){clearInterval(window.__rev);window.__rev=0;P.rate=1;P.revK=0;P.playing=false;$('#bPlay').textContent='播放';}
 function seek(t){P.t=clamp(t,0,Math.max(total(),0));}
@@ -1376,7 +1376,7 @@ reg('audio.normalize','音量統一：把聲音片段調到差不多一樣大聲
 /* v87：步驟記錄（F9／「步驟」按鈕，shared/history.js）：用 rabyHist.diff 猜這一步做了什麼，完全沒改到東西就不記。 */
 (function(){
   const nm=c=>c.kind==='text'?(c.text||'字幕'):c.kind==='nest'?(c.name||'巢狀'):((mediaOf(c)||{}).name||'片段');
-  const KEYS=[[c=>c.text,'改字'],[c=>[c.start,c.track],'移動'],[c=>[c.in,c.dur,c.speed,c.trimL,c.trimR],'剪輯長度'],[c=>JSON.stringify([c.kf||null,c.ek||null]),'關鍵影格'],[c=>[c.x,c.y,c.scale,c.rot,c.fit,c.cropL,c.cropR,c.cropT,c.cropB],'位置大小'],
+  const KEYS=[[c=>c.text,'改字'],[c=>JSON.stringify(c.rich||null),'單獨改幾個字'],[c=>[c.start,c.track],'移動'],[c=>[c.in,c.dur,c.speed,c.trimL,c.trimR],'剪輯長度'],[c=>JSON.stringify([c.kf||null,c.ek||null]),'關鍵影格'],[c=>[c.x,c.y,c.scale,c.rot,c.fit,c.cropL,c.cropR,c.cropT,c.cropB],'位置大小'],
     [c=>[c.vol,c.mute,JSON.stringify(c.vk||null),JSON.stringify(c.duck||null),c.dlg,c.fadeIn,c.fadeOut],'聲音'],[c=>[c.br,c.ct,c.sa,c.tp,c.tn,c.hi,c.sh,JSON.stringify(c.lut||null),JSON.stringify(c.f||null),JSON.stringify(c.hsl||null)],'調色'],[c=>[c.inT,c.outT,c.tr,c.trD],'轉場'],[c=>JSON.stringify(c),'修改']];
   function label(a,b){if(!a)return'開始';let t=window.rabyHist?rabyHist.diff(a.clips,b.clips,c=>c.id,nm,KEYS):'編輯';if(t)return t;
     if(a.w!==b.w||a.h!==b.h)return'改畫面比例';if(JSON.stringify(a.tracks)!==JSON.stringify(b.tracks))return'改軌道';if(JSON.stringify(a.markers||[])!==JSON.stringify(b.markers||[]))return'標記';return null;}
@@ -3362,7 +3362,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
     const XX=X&&X.save?X:ctx,t=typeof TT==='number'?TT:P.t,k=c.kara,N=total(c);if(!N)return _dt.apply(this,arguments);
     const p=clamp((t-c.start)/Math.max(.1,c.dur*(k.r||.92)),0,1),pos=p*N;/* pos＝念到第幾「格」（加權） */
     const base=norm(c.color),hc=k.col||'#ffe600',orig=XX.fillText;let used=0;
-    XX.fillText=function(s,x,y,mw){orig.call(this,s,x,y,mw);if(this.fillStyle!==base)return;
+    XX.fillText=function(s,x,y,mw){orig.call(this,s,x,y,mw);if(this.fillStyle!==base&&!this.__rich)return;
       const us=units(String(s)),al=this.textAlign,W=this.measureText(s).width,L=al==='center'?x-W/2:al==='right'||al==='end'?x-W:x,me=q=>this.measureText(String(s).slice(0,q)).width;
       const fh=parseFloat(this.font.match(/(\d+(\.\d+)?)px/)?.[1]||40);
       let acc=used;for(const u of us){const a0=acc,a1=acc+u.w;acc=a1;if(!u.w)continue;
@@ -4298,7 +4298,7 @@ const isShpClip=c=>!!c&&!!c.shp&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     for(const c of list){if(stop())throw new Error('cancel');prog(done/list.length,'整理第 '+(done+1)+' 段');done++;const sp=span(c);if(!sp)continue;const[a,z]=sp,dur=z-a,nest=c.nest&&P.clips.find(k=>k.id===c.nest),tk=trackOf(c.track),visible=!c.off&&!(nest&&nest.off)&&!(tk&&tk.hide)&&!(nest&&(trackOf(nest.track)||{}).hide);
       const sub=(f,k)=>prog((done-1+f)/list.length,k);
       if(c.kind==='text'){if(!c.text||!String(c.text).trim())continue;const s={text:c.text,start:a,dur,size:Math.max(1,+(c.size/(Math.min(W,H)/1080)/10*(o.text||1)).toFixed(2)),color:c.color,bold:(+c.weight||400)>=700,x:(c.x-50)/50,y:(50-c.y)/50,visible,kf:{}};
-        if(c.strokeW>0)s.stroke={c:c.stroke,w:Math.min(.2,c.strokeW/c.size)};if(c.bgOn)s.bg={c:c.bg,a:.75};
+        if(c.rich&&c.rich.length)s.runs=prRich.runs(c);if(c.strokeW>0)s.stroke={c:c.stroke,w:Math.min(.2,c.strokeW/c.size)};if(c.bgOn)s.bg={c:c.bg,a:.75};
         if(c.kf&&c.kf.length){const T=[],X=[],Y=[],S=[],n=Math.min(5400,Math.round(dur*30));for(let i=0;i<=n;i++){const u=dur*i/n,q=kfAt(c,a-c.start+u);T.push(u);X.push((q.x-50)/50);Y.push((50-q.y)/50);S.push(q.size/c.size);}s.x=X[0];s.y=Y[0];s.sx=S[0];if(!flat(X,.002))s.kf.x=rdp(T,X,.003);if(!flat(Y,.002))s.kf.y=rdp(T,Y,.003);if(!flat(S,.002))s.kf.sx=rdp(T,S,.003);}
         const d=Math.max(.1,c.animD||.5);s.anim=c.anim&&c.anim!=='none'?[c.anim,d]:c.fadeIn>0?['fade',c.fadeIn]:null;s.out=c.animOut&&c.animOut!=='none'?[c.animOut,d]:c.fadeOut>0?['fade',c.fadeOut]:null;
         if(c.kara)notes.add('字幕逐字變色沒有帶過去（剪映裡可以自己選一個）');notes.add('字幕是可以改的文字，字型會變成剪映的預設字型');place(txt,s);continue;}
@@ -4521,9 +4521,53 @@ window.prFlow=(function(){
   const fam=c=>c.ramp?P.clips.filter(k=>k.ramp&&k.ramp.g===c.ramp.g):[c];
   function set(list,on){let n=0,slow=0;for(const c0 of list)for(const c of fam(c0)){if(!vid(c))continue;if(on)c.slow='flow';else delete c.slow;n++;if(sp(c)<1)slow++;}if(!n)throw new Error('先點選一段影片');P._lbl=on?'慢動作補格':'不補格';commit();buildProps();return{clips:n,slow};}
   const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);const c=P.clips.find(k=>k.id===P.sel);if(!c||!vid(c))return r;const host=[...document.querySelectorAll('#props .psec')].find(s=>s.dataset.sec==='時間');if(!host||host.querySelector('#cSlow'))return r;
-    const w=uiCheck(()=>c.slow==='flow',v=>{const q=set([c],v);if(v&&!q.slow)toast('把速度調慢（低於 1 倍）就會自動補格');},'慢動作補格（放慢也順）');w.id='cSlow';w.title='放慢時自動算出中間的畫面，不會一格一格停。在背景做，做好前可以先剪；匯出一定會先做完。動作太快、互相遮住的地方邊緣可能有一點糊';const st=document.createElement('div');st.className='flSt hint';st.textContent=state(c);const bx=document.createElement('div');bx.className='slowBox';bx.append(w,st);const v0=[...host.querySelectorAll('.row')].find(r=>(r.querySelector('label')||{}).textContent==='速度');v0?v0.after(bx):host.append(bx);w.querySelector('input').checked=c.slow==='flow';return r;};
+    const w=uiCheck(()=>c.slow==='flow',v=>{const q=set([c],v);if(v&&!q.slow)toast('把速度調慢（低於 1 倍）就會自動補格');},'慢動作補格（放慢也順）');w.id='cSlow';w.title='放慢時自動算出中間的畫面，不會一格一格停。在背景做，做好前可以先剪；匯出一定會先做完。動作太快、互相遮住的地方邊緣可能有一點糊';const st=document.createElement('div');st.className='flSt';st.style.cssText='font-size:11px;color:var(--mut);margin:2px 0 4px';st.textContent=state(c);const bx=document.createElement('div');bx.className='slowBox';bx.append(w,st);const v0=[...host.querySelectorAll('.row')].find(r=>(r.querySelector('label')||{}).textContent==='速度');v0?v0.after(bx):host.append(bx);w.querySelector('input').checked=c.slow==='flow';return r;};
   reg('clip.smoothSlow','慢動作補格：放慢時算出中間的畫面，不會一頓一頓','clips（不給＝選取的）, on（false＝不要）',a=>{a=a||{};const l=a.clips?(a.clips==='all'?P.clips.slice():P.clips.filter(c=>[].concat(a.clips).includes(c.id))):[cmdClip(a)];const r=set(l,a.on!==false);return{nocommit:true,result:r};});
   return{own:u=>URLSET.has(u),key:c=>c.slow==='flow'&&find(c)?'f':'',state,find,todo,run,busy:()=>job,list:FL};
+})();
+
+/* v489 一句字幕裡單獨改幾個字的顏色、大小、粗細、字型：c.rich=[{a,b,col,sc 大小 %,w 粗細,f 字型}]（第幾個字到第幾個字，換新陣列）、c.richT＝設定當下的字。
+   改了字之後 `fit()` 用「前後沒變的部分」把範圍移過去；打字機動畫只露出前面幾個字時範圍照舊。畫在 drawText 最裡面，所以進出場、逐字亮起、關鍵影格、軌道遮罩都照用。 */
+window.prRich=(function(){
+  const K=['col','sc','w','f'];
+  /* 舊的字 → 新的字，範圍跟著移 */
+  function shift(R,o,n){if(o===n||o.startsWith(n))return R;let p=0;while(p<o.length&&p<n.length&&o[p]===n[p])p++;let q=0;while(q<o.length-p&&q<n.length-p&&o[o.length-1-q]===n[n.length-1-q])q++;const oe=o.length-q,ne=n.length-q,mv=(x,end)=>x<p||x===p&&(!end||oe>p&&0)?x:x>=oe?x+ne-oe:end?ne:Math.min(x,ne);return R.map(r=>({...r,a:mv(r.a,false),b:r.b<=p?r.b:mv(r.b,true)})).filter(r=>r.b>r.a);}
+  const ranges=c=>shift(c.rich||[],c.richT==null?String(c.text):c.richT,String(c.text));
+  function fit(c){if(!c.rich)return;const t=String(c.text);if(c.richT!==t){c.rich=ranges(c);c.richT=t;}if(!c.rich.length){delete c.rich;delete c.richT;}}
+  /* 切成一段一段（[a,b) 內樣式都一樣） */
+  function runs(c){const t=String(c.text),R=ranges(c),at=new Set([0,t.length]);for(const r of R){at.add(Math.min(t.length,r.a));at.add(Math.min(t.length,r.b));}const L=[...at].sort((a,b)=>a-b),o=[];for(let i=0;i+1<L.length;i++){const s={a:L[i],b:L[i+1],col:c.color,sc:100,w:c.weight,f:c.font};for(const r of R)if(r.a<=s.a&&r.b>=s.b)for(const k of K)if(r[k]!=null)s[k]=r[k];o.push(s);}return o;}
+  function set(c,a,b,v){fit(c);const t=String(c.text);a=clamp(a|0,0,t.length);b=clamp(b|0,a,t.length);if(b<=a)throw new Error('先在上面的框裡選幾個字');const W={col:v.col,sc:v.sc,w:v.w,f:v.f};const N=[];for(const r of c.rich||[]){const hit=r.a<b&&r.b>a;if(!hit){N.push(r);continue;}if(r.a<a)N.push({...r,b:a});if(r.b>b)N.push({...r,a:b});if(!v.clear){const m={...r,a:Math.max(a,r.a),b:Math.min(b,r.b)};for(const k of K)if(W[k]!==undefined)delete m[k];if(K.some(k=>m[k]!=null))N.push(m);}}
+    if(!v.clear){const m={a,b};for(const k of K)if(W[k]!=null)m[k]=W[k];if(m.sc===100)delete m.sc;if(K.some(k=>m[k]!=null))N.push(m);}
+    N.sort((x,y)=>x.a-y.a);if(N.length){c.rich=N;c.richT=t;}else{delete c.rich;delete c.richT;}}
+  function size(c){const x=document.createElement('canvas').getContext('2d'),R=runs(c);let W=0,H=0,i=0;for(const s of String(c.text).split('\n')){const a=i,b=i+s.length;i=b+1;let w=0,m=0;for(const r of R)if(r.a<b&&r.b>a){const px=c.size*r.sc/100;x.font=`${r.w} ${px}px ${r.f}`;w+=x.measureText(String(c.text).slice(Math.max(a,r.a),Math.min(b,r.b))).width;m=Math.max(m,px);}W=Math.max(W,w);H+=(m||c.size)*1.3;}return[W,H];}
+  function draw(c,X,T0){const t=String(c.text),R=runs(c),lines=[];let i=0;for(const s of t.split('\n')){const a=i,b=i+s.length;i=b+1;const seg=R.filter(r=>r.a<b&&r.b>a).map(r=>({...r,s:t.slice(Math.max(a,r.a),Math.min(b,r.b)),px:c.size*r.sc/100}));lines.push(seg.length?seg:[{s:'',px:c.size,w:c.weight,f:c.font,col:c.color}]);}
+    X.save();const al=fadeK(c,T0);X.globalAlpha=al;X.textAlign='left';X.lineJoin='round';const font=r=>{X.font=`${r.w} ${r.px}px ${r.f}`;};let H=0,W=0;
+    for(const L of lines){L.mx=0;L.w=0;for(const r of L){font(r);X.textBaseline='alphabetic';r.wd=X.measureText(r.s).width;L.w+=r.wd;if(r.px>=L.mx){L.mx=r.px;X.textBaseline='middle';L.bl=X.measureText('H').actualBoundingBoxDescent;}}L.h=L.mx*1.3;H+=L.h;W=Math.max(W,L.w);}
+    const x=c.x*P.w/100,y=c.y*P.h/100;X.textBaseline='alphabetic';
+    if(c.bgOn){const pd=c.size*.35;X.fillStyle=c.bg;X.globalAlpha=al*.75;X.beginPath();X.roundRect(x-W/2-pd,y-H/2-pd*.5,W+pd*2,H+pd,c.size*.2);X.fill();X.globalAlpha=al;}
+    let yy=y-H/2;for(const L of lines){const b=yy+L.h/2+L.bl;yy+=L.h;if(c.strokeW>0){let q=x-L.w/2;X.strokeStyle=c.stroke;for(const r of L){font(r);X.lineWidth=c.strokeW*2*Math.sqrt(r.sc/100||1);X.strokeText(r.s,q,b);q+=r.wd;}}let q=x-L.w/2;X.__rich=true;for(const r of L){font(r);X.fillStyle=r.col;X.fillText(r.s,q,b);q+=r.wd;}X.__rich=false;}X.restore();}
+  const _c=commit;commit=function(){for(const c of P.clips)if(c.rich)fit(c);return _c.apply(this,arguments);};
+  /* 介面：在字幕框選幾個字，下面這一列就是改選到的字 */
+  let SEL={id:0,a:0,b:0};
+  const _bp=buildProps;buildProps=function(){const r0=_bp.apply(this,arguments);const c=P.clips.find(k=>k.id===P.sel);const ta=document.querySelector('#props #pText');if(!c||c.kind!=='text'||!ta||document.querySelector('#props .richBox'))return r0;
+    const bx=el('div','richBox');bx.style.cssText='display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:6px 0';const nm=el('span','richTip');nm.style.cssText='width:100%;font-size:11px;color:var(--mut)';
+    if(SEL.id!==c.id)SEL={id:c.id,a:0,b:0};
+    const has=()=>SEL.b>SEL.a,cur=()=>{const R=runs(c).filter(r=>r.a<SEL.b&&r.b>SEL.a);return R[0]||{col:c.color,sc:100,w:c.weight,f:c.font};};
+    const go=v=>{try{set(c,SEL.a,SEL.b,v);}catch(e){toast(e.message);return;}P._lbl='單獨改幾個字';draw_();commit();sync_();};const draw_=()=>{window.draw&&(window.draw.ok=false);};
+    const col=el('input');col.type='color';col.id='richCol';col.title='選到的字的顏色';col.onchange=()=>go({col:col.value});
+    const sz=el('select');sz.id='richSz';sz.title='選到的字的大小（跟其他字比）';[60,80,100,120,140,160,200,250].forEach(v=>sz.append(new Option(v===100?'一樣大':v+'%',v)));sz.onchange=()=>go({sc:+sz.value});
+    const wt=el('select');wt.id='richW';wt.title='粗細';[['400','一般'],['700','粗'],['900','特粗']].forEach(([v,n])=>wt.append(new Option(n,v)));wt.onchange=()=>go({w:wt.value});
+    const ft=el('select');ft.id='richF';ft.title='字型';ft.style.maxWidth='92px';FONTS.forEach(([n,v])=>ft.append(new Option(n,v)));ft.onchange=()=>go({f:ft.value});
+    const cl=el('button','','還原');cl.id='richClr';cl.title='選到的字變回跟其他字一樣';cl.onclick=()=>go({clear:true});
+    const Q=['#ffe600','#ff3b5c','#3dff7a','#38b6ff'].map(v=>{const b=el('button');b.type='button';b.className='richQ';b.dataset.c=v;b.title='換成這個顏色';b.style.cssText='width:20px;height:20px;min-width:0;padding:0;border-radius:50%;background:'+v;b.onclick=()=>go({col:v});return b;});
+    bx.append(nm,...Q,col,sz,wt,ft,cl);
+    const sync_=()=>{const h=has(),r=cur();nm.textContent=h?'選到的字：「'+String(c.text).slice(SEL.a,SEL.b).replace(/\n/g,' ')+'」':'在上面選幾個字，可以單獨換顏色、大小';for(const e of[...Q,col,sz,wt,ft,cl])e.style.display=h?'':'none';if(h){col.value=/^#[0-9a-f]{6}$/i.test(r.col)?r.col:'#ffffff';if(![...sz.options].some(o=>+o.value===r.sc))sz.append(new Option(r.sc+'%',r.sc));sz.value=r.sc;wt.value=r.w;ft.value=r.f;}};
+    const rd=()=>{if(document.activeElement!==ta)return;SEL={id:c.id,a:ta.selectionStart,b:ta.selectionEnd};sync_();};for(const e of['select','keyup','mouseup','input'])ta.addEventListener(e,rd);ta.addEventListener('pointerup',()=>setTimeout(rd));
+    ta.after(bx);sync_();return r0;};
+  document.addEventListener('selectionchange',()=>{const t=document.activeElement;if(t&&t.id==='pText')t.dispatchEvent(new Event('select'));});
+  reg('text.range','字幕裡單獨改幾個字的顏色、大小、粗細、字型','clip, find（要改的字，全部符合的都改）或 from, to（第幾個字，從 0）, color, size（跟其他字比的 %，40-400）, weight（400／700／900）, font（字型名稱）, clear（true＝還原）',a=>{const c=cmdClip(a);if(c.kind!=='text')throw new Error('請選一段字幕');const t=String(c.text),L=[];if(a.find!=null){const f=String(a.find);if(!f)throw new Error('find 要給字');for(let i=t.indexOf(f);i>=0;i=t.indexOf(f,i+f.length))L.push([i,i+f.length]);if(!L.length)throw new Error('這句字幕裡沒有「'+f+'」');}else L.push([+a.from||0,a.to!=null?+a.to:t.length]);
+    const v={};if(a.clear)v.clear=true;if(a.color!=null){v.col=hexOk(a.color,null);if(!v.col)throw new Error('顏色要寫成 #rrggbb');}if(a.size!=null)v.sc=Math.round(numv(a.size,40,400,100));if(a.weight!=null)v.w=String(a.weight);if(a.font!=null){const f=FONTS.find(x=>x[0]===a.font||x[1]===a.font);if(!f)throw new Error('沒有這個字型');v.f=f[1];}if(!Object.keys(v).length)throw new Error('要給 color、size、weight、font 或 clear');for(const[x,y]of L)set(c,x,y,v);P._lbl='單獨改幾個字';commit();return{nocommit:true,result:{changed:L.length,rich:c.rich||[]}};});
+  return{draw,size,runs,set,fit,shift};
 })();
 
 /* v423 精簡介面（跟 PS v419–v421、AI v422 同一套，共用做法在 shared/compact.js；對照 RA 桌面上的 Premiere）：
@@ -4629,7 +4673,7 @@ function prMenus(C,before,A){
     const co=S('調色');if(co){const k=[...co.children],at=x=>k.indexOf(x),q=s=>co.querySelector(s),lut=R(co,'LUT'),wheelT=k.find(e=>/^色輪（/.test(e.textContent)),cv=R(co,'曲線'),wr=btn('色輪曲線歸零',co),cp=btn('複製調色',co),rs=btn('重設調色',co),all=q('#bAutoColorAll');hide(all);if(rs&&rs.closest('.row')){const st=R(co,'一鍵風格');rs.textContent='重設';rs.title='重設調色';if(st)st.firstElementChild.textContent='風格';const o=rs.closest('.row'),ac=q('.acRow');if(ac){ac.append(rs);if(o!==ac&&!o.querySelector('button'))o.remove();}}
       const wl=wheelT?k.slice(at(wheelT),at(cv)>0?at(cv):at(wheelT)+2):[];fold('c1','創意：LUT、自然飽和度、銳利化',[lut,q('.vsBox')]);fold('c2','色輪和曲線',[...wl,cv,wr&&wr.closest('.row')]);fold('c3','只調某個顏色',[q('.hslBox'),q('.hqBox')]);fold('c4','比對、複製調色',[q('.cmBox'),cp&&cp.closest('.row')]);}
     if(c.kind==='text'){const tx=S('字幕');if(tx){const ta=tx.querySelector('textarea'),ff=R(tx,'字型'),sz=R(tx,'大小'),cl=R(tx,'文字色'),st=R(tx,'描邊'),bg=R(tx,'底色'),x=R(tx,'左右位置'),y=R(tx,'上下位置');[sz,st,x,y].forEach(nums);if(sz&&cl)join(sz,cl,'');if(x&&y){x.firstElementChild.textContent='位置';x.title='左右、上下 %';join(x,y,'');}const tp=[...tx.children].find(e=>/^文字模板/.test(e.textContent.trim())),kr=tx.querySelector('.karaBox');if(ta)tx.querySelector('h4').after(ta);
-      const qs=R(tx,'快速樣式'),all=btn('這個樣式套用到全部字幕',tx);const o=[ff,sz,st,bg,x].filter(Boolean);if(ta)ta.after(...o);fold('s1','文字模板和動畫',[tp]);fold('s2','逐字亮起（卡拉 OK）',[kr]);fold('s3','快速樣式、套到全部字幕',[qs,all&&all.closest('.row')]);}}
+      const qs=R(tx,'快速樣式'),all=btn('這個樣式套用到全部字幕',tx);const o=[ff,sz,st,bg,x].filter(Boolean);if(ta)ta.after(...[tx.querySelector('.richBox')].filter(Boolean),...o);fold('s1','文字模板和動畫',[tp]);fold('s2','逐字亮起（卡拉 OK）',[kr]);fold('s3','快速樣式、套到全部字幕',[qs,all&&all.closest('.row')]);}}
   }
   /* 正在打字時點段落標題：打完字會重畫面板，那一下點擊就不見了，所以按下去的當下先做 */
   {let sk=0;$('#props').addEventListener('pointerdown',e=>{const a=document.activeElement,h=e.target.closest('.cmpAdvB,h4.cmpH');if(!h||e.target.closest('.inf')||!a||a===e.target||!$('#props').contains(a)||!/^(INPUT|TEXTAREA)$/.test(a.tagName))return;sk=Date.now();h.onclick&&h.onclick(e);},true);$('#props').addEventListener('click',e=>{if(Date.now()-sk<600&&e.target.closest('.cmpAdvB,h4.cmpH')){e.stopPropagation();e.preventDefault();}sk=0;},true);}
