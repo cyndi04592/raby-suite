@@ -8,17 +8,17 @@
 <meta property="og:title" content="向量 AI（類 Illustrator）｜RiDEA 芮點">
 <meta property="og:description" content="RiDEA 芮點的向量工具（AI），功能類似 Illustrator：畫 Logo、圖示、插圖，匯出 SVG 和 PDF，放大不失真。打開瀏覽器就能用，不用安裝。">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="shared/icons/suite.png?v=568" sizes="64x64" type="image/png">
-<link rel="icon" href="shared/icons/suite.svg?v=568" type="image/svg+xml">
-<link rel="apple-touch-icon" href="shared/icon-192.png?v=568">
+<link rel="icon" href="shared/icons/suite.png?v=569" sizes="64x64" type="image/png">
+<link rel="icon" href="shared/icons/suite.svg?v=569" type="image/svg+xml">
+<link rel="apple-touch-icon" href="shared/icon-192.png?v=569">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="ai.css?v=568">
-<link rel="stylesheet" href="shared/theme.css?v=568">
+<link rel="stylesheet" href="ai.css?v=569">
+<link rel="stylesheet" href="shared/theme.css?v=569">
 </head>
 <body>
 <div id="app">
   <div id="top">
-    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/ai.svg?v=568" alt=""><b>向量</b></a>
+    <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/ai.svg?v=569" alt=""><b>向量</b></a>
     <span id="menus"></span>
     <button id="bTpl" class="pri">圖形庫／AI 畫圖</button>
     <button id="bNew">新增</button>
@@ -65,14 +65,15 @@
     </svg>
     <div id="welcome"><div class="wbox">
       <button class="wx" id="wClose" title="關閉">✕</button>
-      <h2>想畫什麼？</h2>
-      <div style="color:var(--mut)">描述你要的圖示或 Logo，AI 會畫成可以編輯的向量圖。</div>
-      <div class="wai"><input id="wPrompt" placeholder="例如：簡約的咖啡杯圖示，暖色系，圓角風格"><button class="pri" id="wGo">AI 幫我畫</button></div>
+      <h2>開新檔案</h2>
+      <div id="wNew" class="wnew"></div>
+      <div class="wrow" style="margin-top:10px"><button id="wOpen">打開檔案（.ai、.eps、PDF、SVG、圖片）</button><button id="wBlank">先用空白的 1080×1080</button></div>
+      <div class="wsub">或描述你要的圖示、Logo，AI 會畫成可以編輯的向量圖</div>
+      <div class="wai" style="margin-top:0"><input id="wPrompt" placeholder="例如：簡約的咖啡杯圖示，暖色系，圓角風格"><button class="pri" id="wGo">AI 幫我畫</button></div>
       <div class="wsub">或從範例作品開始（每一塊都是可以改的向量）</div>
       <div id="wEx" class="wgrid ex"></div>
       <div class="wsub">或從圖形庫點一個放到畫板上（可以改顏色、大小、形狀）</div>
       <div id="wTpl" class="wgrid shapes"></div>
-      <div class="wrow"><button id="wOpen">打開 .ai、.eps、PDF、SVG 或圖片</button><button id="wBlank">自己從空白開始畫</button></div>
     </div></div>
   </div>
   <div id="side">
@@ -111,23 +112,24 @@
   <div class="foot"><button class="pri" data-close>知道了</button></div>
 </dialog>
 
-<script src="shared/mobile.js?v=568"></script>
-<script src="shared/canvasfilter.js?v=568"></script>
-<script src="shared/products.js?v=568"></script>
-<script src="shared/printshop.js?v=568"></script>
-<script src="shared/ai-connect.js?v=568"></script>
-<script src="shared/ai-setup.js?v=568"></script>
-<script src="shared/ai-live.js?v=568"></script>
-<script src="shared/nav.js?v=568"></script>
-<script src="shared/compact.js?v=568"></script>
-<script src="shared/dock.js?v=568"></script>
-<script src="shared/inpaint.js?v=568"></script>
-<script src="shared/vecin.js?v=568"></script>
-<script src="shared/eps.js?v=568"></script>
-<script src="shared/fonts.js?v=568"></script>
-<script src="shared/trace.js?v=568"></script>
-<script src="ai.js?v=568"></script>
-<script src="shared/phone.js?v=568"></script>
-<script src="shared/phonequick.js?v=568"></script>
+<script src="shared/mobile.js?v=569"></script>
+<script src="shared/canvasfilter.js?v=569"></script>
+<script src="shared/products.js?v=569"></script>
+<script src="shared/printshop.js?v=569"></script>
+<script src="shared/ai-connect.js?v=569"></script>
+<script src="shared/ai-setup.js?v=569"></script>
+<script src="shared/ai-live.js?v=569"></script>
+<script src="shared/nav.js?v=569"></script>
+<script src="shared/compact.js?v=569"></script>
+<script src="shared/dock.js?v=569"></script>
+<script src="shared/inpaint.js?v=569"></script>
+<script src="shared/pathbool.js?v=569"></script>
+<script src="shared/vecin.js?v=569"></script>
+<script src="shared/eps.js?v=569"></script>
+<script src="shared/fonts.js?v=569"></script>
+<script src="shared/trace.js?v=569"></script>
+<script src="ai.js?v=569"></script>
+<script src="shared/phone.js?v=569"></script>
+<script src="shared/phonequick.js?v=569"></script>
 </body>
 </html>
