@@ -79,8 +79,9 @@ function icc(){const be=(a,v,n)=>{for(let i=n-1;i>=0;i--)a.push((v>>>(i*8))&255)
   for(const[s,b]of T){while(data.length%4)data.push(0);ent.push([s,base+data.length,b.length]);for(const x of b)data.push(x);}const t=ent[ent.length-1];ent.push(['gTRC',t[1],t[2]],['bTRC',t[1],t[2]]);while(data.length%4)data.push(0);
   const h=[];be(h,base+data.length,4);be(h,0,4);be(h,0x02100000,4);st(h,'mntrRGB XYZ ');[2026,1,1,0,0,0].forEach(v=>be(h,v,2));st(h,'acsp');for(let i=0;i<28;i++)h.push(0);fx(h,.9642);fx(h,1);fx(h,.8249);while(h.length<128)h.push(0);be(h,ent.length,4);
   for(const[s,o,n]of ent){st(h,s);be(h,o,4);be(h,n,4);}return Uint8Array.from(h.concat(data));}
-function resources(ppi){const o=W(),add=(id,b)=>{o.s('8BIM').u16(id).u16(0).u32(b.length).raw(b);if(b.length%2)o.u8(0);},fx=R(ppi*65536);
-  add(1005,W().u32(fx).u16(1).u16(2).u32(fx).u16(1).u16(2).out());add(1039,icc());add(1057,W().u32(1).u8(1).uni('Raby PS').uni('Raby PS').u32(1).out());return o.out();}
+function resources(ppi,more){const o=W(),add=(id,b)=>{o.s('8BIM').u16(id).u16(0).u32(b.length).raw(b);if(b.length%2)o.u8(0);},fx=R(ppi*65536);
+  add(1005,W().u32(fx).u16(1).u16(2).u32(fx).u16(1).u16(2).out());add(1039,icc());add(1057,W().u32(1).u8(1).uni('Raby PS').uni('Raby PS').u32(1).out());
+  (more||[]).forEach(([id,b,name])=>{if(!name)return add(id,b);const u=unescape(encodeURIComponent(name)).slice(0,250);o.s('8BIM').u16(id).u8(u.length).s(u);if(u.length%2===0)o.u8(0);o.u32(b.length).raw(b);if(b.length%2)o.u8(0);});return o.out();}
 
 async function write(o){
   const{w,h}=o;if(!(w>0&&h>0)||w>30000||h>30000)throw new Error('PSD 每一邊最多 30000 像素，這份是 '+w+'×'+h);
@@ -97,14 +98,14 @@ async function write(o){
     const bk=l.end?'norm':KEY[l.blend]||'norm',key=l.kind==='group'&&l.pass?'pass':bk,add=l.kind==='pixel'&&bk==='lddg';
     head.s('8BIM').s(key).u8(l.end||add?255:cl((l.opacity??1)*255,0,255)).u8(l.clip?1:0).u8((l.visible===false?2:0)|8|(l.kind==='pixel'?0:16)).u8(0);
     const e=W();
-    if(m)e.u32(20).i32(m.top|0).i32(m.left|0).i32((m.top|0)+m.canvas.height).i32((m.left|0)+m.canvas.width).u8(m.def===0?0:255).u8(0).u16(0);else e.u32(0);
+    if(m)e.u32(20).i32(m.top|0).i32(m.left|0).i32((m.top|0)+m.canvas.height).i32((m.left|0)+m.canvas.width).u8(m.def===0?0:255).u8(m.flags||0).u16(0);else e.u32(0);
     e.u32(40);const r=l.range||[0,0,255,255,0,0,255,255];r.forEach(v=>e.u8(cl(v,0,255)));for(let i=0;i<8;i++)e.u8(0).u8(0).u8(255).u8(255);
     const nm=l.end?'</Layer group>':String(l.name||'圖層').slice(0,200),a=ascii(nm,n);e.u8(a.length).s(a).pad(4);
     const blk=(k,b)=>e.s('8BIM').s(k).u32(b.length).raw(b);
-    if(l.adj)l.adj.forEach(([k,b])=>blk(k,b));
+    if(l.adj)l.adj.forEach(([k,b])=>blk(k,b));if(l.tags)l.tags.forEach(([k,b])=>blk(k,b));
     /* 半透明的算法要跟瀏覽器一樣（Photoshop 27 實測）：這三種模式要關掉「透明度形成圖層形狀」，線性加亮要改用填滿不透明度 */
     if(l.kind==='pixel'&&(bk==='idiv'||bk==='div '||bk==='diff'))blk('tsly',new Uint8Array(4));
-    if(add)blk('iOpa',new Uint8Array([cl((l.opacity??1)*255,0,255),0,0,0]));
+    if(add||l.fill!=null&&l.fill<1)blk('iOpa',new Uint8Array([cl((l.fill??1)*(add?l.opacity??1:1)*255,0,255),0,0,0]));
     blk('luni',W().uni(nm).pad(4).out());blk('lyid',W().u32(++id).out());
     if(l.end)blk('lsct',W().u32(3).out());else if(l.kind==='group')blk('lsct',W().u32(1).s('8BIM').s(key).out());
     const eb=e.out();head.u32(eb.length).raw(eb);}
@@ -114,7 +115,7 @@ async function write(o){
   const mc=(clear?[0,1,2,3]:[0,1,2]).map(i=>rle(P[i],w,h));
   const hb=head.out();new DataView(hb.buffer).setInt16(0,clear?-recs.length:recs.length);
   let li=hb.length;data.forEach(b=>li+=b.length);const odd=li%4?4-li%4:0,none=!recs.length;
-  const top=W();top.s('8BPS').u16(1).u32(0).u16(0).u16(clear?4:3).u32(h).u32(w).u16(8).u16(3).u32(0);const rs=resources(o.ppi||72);top.u32(rs.length).raw(rs);
+  const top=W();top.s('8BPS').u16(1).u32(0).u16(0).u16(clear?4:3).u32(h).u32(w).u16(8).u16(3).u32(0);const rs=resources(o.ppi||72,o.res);top.u32(rs.length).raw(rs);
   if(none)top.u32(0);else top.u32(4+li+odd+4).u32(li+odd);
   const parts=[top.out()];if(!none)parts.push(hb,...data,new Uint8Array(odd+4));
   parts.push(new Uint8Array([0,1]),...mc.map(q=>q.cnt),...mc.map(q=>q.data));

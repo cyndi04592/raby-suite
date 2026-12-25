@@ -78,8 +78,8 @@ function effects(d,light){const out={sh:null,ol:null,fx:{},lost:[]};if(!d||d.mas
   if((e=first('GrFl','gradientFillMulti'))){const G=e.Grad||{},c=(G.Clrs||[]).slice().sort((a,b)=>(a.Lctn||0)-(b.Lctn||0));let a=color(c.length&&c[0]['Clr ']),b=color(c.length&&c[c.length-1]['Clr ']);if(e.Rvrs)[a,b]=[b,a];
     out.fx.go={on:true,c1:a,c2:b,angle:+(e.Angl||90),alpha:op(e),mode:md(e)};if(c.length>2)lost('漸層覆蓋中間的顏色');if(e.Type&&e.Type!=='Lnr ')lost('不是直線的漸層覆蓋');if((G.Trns||[]).some(t=>(t.Opct==null?100:t.Opct)<99))lost('漸層覆蓋的透明');}
   if((e=first('FrFX','frameFXMulti'))){const w=(e['Sz  ']||0)*k,c=color(e['Clr ']||(e.Grad&&e.Grad.Clrs&&e.Grad.Clrs[0]&&e.Grad.Clrs[0]['Clr ']));
-    if(e.Styl==='InsF')lost('畫在裡面的描邊');else{out.ol={on:true,color:c,w:e.Styl==='CtrF'?w/2:w};if(e.Styl==='CtrF')lost('描邊畫在裡面的那一半');}
-    if(e.PntT&&e.PntT!=='SClr')lost('描邊的漸層或圖樣');if(op(e)<.99)lost('描邊的透明度');}
+    out.ol={on:true,color:c,w,pos:{InsF:'in',CtrF:'mid'}[e.Styl]||'out',op:op(e)};
+    if(e.PntT&&e.PntT!=='SClr'){lost('描邊的漸層或圖樣');out.ol.odd=1;}}
   if((e=first('ebbl'))){const st={InrB:'inner',OtrB:'outer',Embs:'emboss',PlEb:'pillow'}[e.bvlS];if(!st)lost('描邊浮雕');else out.fx.bv={on:true,style:st,tech:e.bvlT==='SfBL'?'smooth':'hard',dir:e.bvlD==='Out '?'down':'up',depth:Math.min(300,e.srgR||100),size:(e.blur||0)*k,soften:(e.Sftn||0)*k,angle:e.uglg?light.a:(e.lagl||0),alt:e.uglg?light.h:(e.Lald||30),hc:color(e.hglC),hm:md(e,'hglM'),ho:op(e,'hglO'),sc:color(e.sdwC),sm:md(e,'sdwM'),so:op(e,'sdwO')};if(e.useTexture)lost('浮雕的紋理');}
   if((e=first('ChFX')))out.fx.sa={on:true,color:color(e['Clr ']),mode:md(e),alpha:op(e),angle:+(e.lagl||0),dist:(e.Dstn||0)*k,size:(e.blur||0)*k,inv:!!e.Invr};
   if(first('patternFill'))lost('圖樣覆蓋');
