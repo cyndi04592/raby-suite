@@ -7,3 +7,9 @@
   - 修好：照片框的「放入照片」「換照片」和點兩下空框，v447 以後會把照片開成新分頁；現在放進框裡（`psTabs.place=true`）。
   - `FONTS` 多「雜誌襯線」（Didot／Bodoni MT／Georgia）。字型還是用電腦裡的，Windows 的明體會是新細明體，質感會掉；要不要內建開放授權字型等 RA 決定。
   - 測試 /mnt/project-files/handoff/tests-v557：t.mjs（12 款 × 四種尺寸出圖）、u.mjs（滑鼠：套用、改字、換照片、復原、存 PSD、重開）、v.mjs（照片框按鈕、AI 參考、手機）。無頭 Playwright 的選檔事件偶爾收不到（程式有呼叫、有使用者動作），是測試工具的問題。
+- v558 剪輯、動態可以直接放攝影機的影片：`shared/tsin.js`（說明在檔頭）。AVCHD 的 .mts／.m2ts、錄影軟體的 .ts 只換包裝成 MP4，畫面不重新壓縮；聲音 AAC 原樣、AC-3（自己照 ATSC A/52 寫的解碼器）和藍光 PCM 變成沒壓縮的。由 `rabyMovIn.fix()` 呼叫。
+  - 600MB 以上寫到瀏覽器的私有暫存區（OPFS，檔名 raby-ts-…，用 navigator.locks 記住有沒有分頁在用，沒人用的下次開啟時刪掉）：Chrome 的 Blob 在記憶體裡超過 2GB 會讀不出來。無痕視窗不能寫硬碟，所以測大檔要用 launchPersistentContext，一般的測試視窗會說空間不夠。
+  - 交錯掃描（1080i）：素材 `m.il`，畫之前把上下兩行混在一起（pr.js 最後 v558 區塊，指令 `media.deinterlace`）。動態工具沒有這個，會照實說。
+  - 只有聲音的 MP4 當聲音放（`rabyTs.audioOnly`）。
+  - 還沒有：MPEG-2（HDV、DVD、電視錄影）、H.265 的 .ts、AVI、WMV、FLV，都會說明原因。
+  - 測試 handoff/tests-v558：get.py 抓 228 份真實影音檔、ref.py＋cmp.mjs（跟 ffprobe 比）、ts.mjs（轉換）、ac3.mjs（聲音跟 ffmpeg 比）、ui.mjs（放進來到匯出）、sz.mjs／big.mjs（大檔）、clean.mjs。
