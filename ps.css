@@ -98,3 +98,6 @@ body.noPanels #tools,body.noPanels #side{overflow:hidden;border:0;padding:0}
 .asI canvas,.asI i{width:52px;height:52px;border-radius:7px;display:block;background:var(--panel3)}.asI span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--mut)}
 .asE{padding:50px 10px;text-align:center;line-height:1.9;color:var(--mut)}
 body.ph .asPan{left:8px;right:8px;width:auto;top:60px;height:auto;bottom:80px}
+
+/* v509 Alt 點圖層交界＝剪裁 */
+.layer.clipCur{cursor:alias}
