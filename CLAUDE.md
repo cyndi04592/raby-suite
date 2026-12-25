@@ -954,3 +954,7 @@
   - 測試 handoff/tests-v488：gen.py、t.mjs（跟答案比）、pr.mjs、pr3.mjs（操作、60 格匯出、切開、復原）、an.py（看每格移動平不平均）。
 - v489 剪輯一句字幕裡單獨改幾個字（pr.js 的 `prRich`）：`c.rich=[{a,b,col,sc 大小 %,w,f}]`＋`c.richT`（設定當下的字，改字後照前後沒變的部分移動範圍）。畫在 drawText 最裡面，進出場、逐字亮起、關鍵影格照用；送到剪映也帶過去。介面＝字幕框選字後下面那一列；指令 `text.range`。精簡介面會把 class `hint` 的字藏起來，要一直看得到的說明不要用 hint。測試 handoff/tests-v488/v489.mjs。
 - v490 調色遮罩：每個遮罩能調 16 項（清單在 `window.lrMkKeys`，加新的要同時改 `MKA`、著色器的 mG／mH 和 draw() 的 G_／H_），最多 12 個遮罩、8 個筆刷（筆刷 `ch` 4-7 放在第二張貼圖 mtex2）。遮罩的份量在著色器最前面（降噪之前）先算好；以前沒有遮罩的照片畫面一點都沒變。測試 handoff/tests-v490/m.mjs（跟舊版比、每個滑桿的作用）。
+- v491 PDF 的掃描圖（`shared/scanimg.js` 的 `rabyScan`：ccitt 傳真 G3／G4、jbig2、jpx＝JPEG 2000，全部自己寫）：pdf.js 的 `scanImg()` 用到才載入（向量工具讀 PDF 也會用到），把它們變成一般的點資料，後面照普通圖片走。大張 JPEG 2000 分給 Worker 解。
+  - 核對：傳真、JBIG2（含標準附錄 H 三頁：霍夫曼、網點、細化都有）逐點一樣；JPEG 2000 13 種設定跟 OpenJPEG 差 0～1。ROI（某塊特別清楚）那種差到 7。
+  - 限制：JPEG 2000 一律變 8 位元；3000×3000 約 2 秒（測試機）。
+  - 測試 handoff/tests-v491：d.mjs、j.mjs（解碼核對）、mk.py（做 PDF）、pdf.mjs。

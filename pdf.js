@@ -475,14 +475,22 @@ async function buildFont(doc,fd){const R=v=>doc.res(v),sub=(R(fd.get('Subtype'))
 const IABBR={W:'Width',H:'Height',BPC:'BitsPerComponent',CS:'ColorSpace',D:'Decode',F:'Filter',DP:'DecodeParms',IM:'ImageMask',I:'Interpolate',L:'Length'};
 const CSABBR={G:'DeviceGray',RGB:'DeviceRGB',CMYK:'DeviceCMYK',I:'Indexed'};
 function mkCanvas(w,h){const c=document.createElement('canvas');c.width=Math.max(1,w|0);c.height=Math.max(1,h|0);return c;}
+/* v491：傳真 G3／G4、JBIG2、JPEG 2000 的圖（shared/scanimg.js，用到才載入）→ 變成一般的點資料，後面照普通圖片處理 */
+let scanP=null;function needScan(){if(window.rabyScan)return Promise.resolve();if(!scanP)scanP=new Promise((ok,no)=>{const e=document.createElement('script'),v=[...document.scripts].map(x=>/\?v=\d+/.exec(x.src)).find(Boolean);e.src='shared/scanimg.js'+(v?v[0]:'');e.onload=ok;e.onerror=()=>{scanP=null;no(new Error('讀不到 scanimg.js'));};document.head.append(e);});return scanP;}
+async function scanImg(R,df,dict,w,h){await needScan();const doc=R.doc,p=df.parms,g=(k,d)=>{const v=p?doc.res(p.get(k)):undefined;return v==null?d:v;};
+  if(df.img==='CCITTFaxDecode')return{data:rabyScan.ccitt(df.data,{K:nnum(g('K'),0),Columns:nnum(g('Columns'),1728),Rows:h||nnum(g('Rows'),0),BlackIs1:g('BlackIs1',false)===true,EncodedByteAlign:g('EncodedByteAlign',false)===true}).data,img:null,bpc:1,cols:nnum(g('Columns'),1728)};
+  if(df.img==='JBIG2Decode'){const G=p&&doc.res(p.get('JBIG2Globals'));let gb=null;if(G instanceof Stream)gb=(await decodeFull(G)).data;return{data:rabyScan.jbig2(df.data,gb,w,h).data,img:null,bpc:1};}
+  const j=await rabyScan.jpx(df.data);return{data:j.data,img:null,bpc:8,jpx:j};}
 async function decodeImage(R,st,res,inl){const doc=R.doc;let dict=st?st.dict:new Map([...inl[0]].map(([k,v])=>[IABBR[k]||k,v instanceof Name&&CSABBR[v.s]?new Name(CSABBR[v.s]):v]));
   const g=k=>doc.res(dict.get(k)),w=nnum(g('Width'),0)|0,h=nnum(g('Height'),0)|0;if(w<=0||h<=0||w*h>6e7)return null;
-  const isMask=g('ImageMask')===true,bpc=isMask?1:nnum(g('BitsPerComponent'),8),dec0=narr(doc,dict.get('Decode'));
-  const df=await decodeFull(st||{data:inl[1]},dict);
-  if(df.img==='JPXDecode'||df.img==='CCITTFaxDecode'||df.img==='JBIG2Decode'){R.notes.add(df.img==='JPXDecode'?'有 JPEG2000 格式的圖片目前畫不出來（以灰色框代替）':'有傳真／黑白壓縮格式的掃描圖目前畫不出來（以灰色框代替）');const c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#ddd';x.fillRect(0,0,2,2);return{img:c,w,h};}
+  const isMask=g('ImageMask')===true,dec0=narr(doc,dict.get('Decode'));let bpc=isMask?1:nnum(g('BitsPerComponent'),8);
+  let df=await decodeFull(st||{data:inl[1]},dict);
+  let jp=null;if(df.img==='JPXDecode'||df.img==='CCITTFaxDecode'||df.img==='JBIG2Decode'){const nm=df.img;try{df=await scanImg(R,df,dict,w,h);bpc=df.bpc;jp=df.jpx||null;if(jp&&(jp.w!==w||jp.h!==h)){/* 檔案寫的大小跟圖不一樣：照圖的 */const o=new Uint8Array(w*h*jp.n);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const q=(Math.floor(y*jp.h/h)*jp.w+Math.floor(x*jp.w/w))*jp.n;for(let k=0;k<jp.n;k++)o[(y*w+x)*jp.n+k]=jp.data[q+k];}df.data=o;}if(df.cols&&df.cols!==w){/* 傳真的一列比圖寬 */const a=(df.cols+7)>>3,b=(w+7)>>3,o=new Uint8Array(b*h);for(let y=0;y<h;y++)o.set(df.data.subarray(y*a,y*a+Math.min(a,b)),y*b);df.data=o;}}
+    catch(e){console.warn(nm,e);R.notes.add('有一張 '+({JPXDecode:'JPEG 2000',CCITTFaxDecode:'傳真',JBIG2Decode:'JBIG2'})[nm]+' 格式的圖片壞掉或太特別，畫不出來（以灰色框代替）');const c=mkCanvas(2,2),x=c.getContext('2d');x.fillStyle='#ddd';x.fillRect(0,0,2,2);return{img:c,w,h};}}
   if(isMask){const inv=dec0&&dec0[0]===1,c=mkCanvas(w,h),x=c.getContext('2d'),id=x.createImageData(w,h),rb=(w+7)>>3,d=df.data;
     for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const bit=((d[y*rb+(xx>>3)]||0)>>(7-(xx&7)))&1;if((bit===0)!==inv)id.data[(y*w+xx)*4+3]=255;}x.putImageData(id,0,0);return{img:c,w,h,mask:true};}
-  let cs=await getCS(doc,dict.get('ColorSpace')||new Name('DeviceGray'),res);let img,c=null;
+  let cs=await getCS(doc,dict.get('ColorSpace')||new Name(jp?jp.n>=4&&jp.alpha<0?'DeviceCMYK':jp.n>=3?'DeviceRGB':'DeviceGray':'DeviceGray'),res);let img,c=null;const jn=jp?jp.n:0;
+  if(jp){if(jp.cs===18&&jn>=3){/* YCC */const d=df.data;for(let i=0;i<d.length;i+=jn){const y=d[i],u=d[i+1]-128,v=d[i+2]-128;d[i]=Math.max(0,Math.min(255,y+1.402*v));d[i+1]=Math.max(0,Math.min(255,y-.344*u-.714*v));d[i+2]=Math.max(0,Math.min(255,y+1.772*u));}}if(cs.n>jn)cs=await getCS(doc,new Name(jn>=3?'DeviceRGB':'DeviceGray'),res);if(jn>cs.n){/* 多的色版（透明）拿掉 */const o=new Uint8Array(w*h*cs.n);for(let i=0;i<w*h;i++)for(let k=0;k<cs.n;k++)o[i*cs.n+k]=df.data[i*jn+k];jp.al=jp.alpha>=0&&nnum(g('SMaskInData'),0)>0?df.data:null;df.data=o;}}
   if(df.img==='DCTDecode'){try{img=await createImageBitmap(new Blob([df.data],{type:'image/jpeg'}));}catch(e){return null;}
     if(cs===CSCMYK&&dec0&&dec0[0]===1){}}
   else{const n=cs.n,d=df.data,rb=Math.ceil(w*n*bpc/8),mx=(1<<bpc)-1;c=mkCanvas(w,h);const x=c.getContext('2d'),id=x.createImageData(w,h),o=id.data;
@@ -497,6 +505,7 @@ async function decodeImage(R,st,res,inl){const doc=R.doc;let dict=st?st.dict:new
         const p=(y*w+i)*4;o[p]=r[0]*255;o[p+1]=r[1]*255;o[p+2]=r[2]*255;o[p+3]=255;}}
     /* 指定顏色當透明（Mask 陣列） */
     const mk=doc.res(dict.get('Mask'));if(Array.isArray(mk)){const rg=mk.map(v=>nnum(doc.res(v),0));for(let y=0;y<h;y++)for(let i=0;i<w;i++){let hit=true;for(let k=0;k<n;k++){const v=rd(y,i*n+k);if(v<rg[2*k]||v>rg[2*k+1]){hit=false;break;}}if(hit)o[(y*w+i)*4+3]=0;}}
+    if(jp&&jp.al)for(let i=0;i<w*h;i++)o[i*4+3]=jp.al[i*jn+jp.alpha];
     x.putImageData(id,0,0);img=c;}
   /* 半透明遮罩（SMask）或黑白遮罩（Mask 圖） */
   const sm=doc.res(dict.get('SMask')),mk=doc.res(dict.get('Mask')),ms=sm instanceof Stream?sm:mk instanceof Stream?mk:null;
@@ -2535,7 +2544,7 @@ async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(
   const walkSh=async v=>{if(v instanceof Map){const c=await convShading(v);if(c)return c;let ch=false;const o=new Map();for(const[k,x]of v){const y=await walkSh(x);if(y!==x)ch=true;o.set(k,y);}return ch?o:v;}return v;};
   for(const[n,e]of doc.x){if(e.t!==1&&e.t!==2)continue;let v;try{v=doc.get(n);}catch(er){continue;}if(v==null)continue;
     if(v instanceof Stream&&nameIs(R(v.dict.get('Subtype')),'Image')&&!done.has(n)){const d=v.dict,cs=d.get('ColorSpace');if(R(d.get('ImageMask'))===true||!cs)continue;
-      const fl=[].concat(R(d.get('Filter'))||[]).map(x=>R(x)).map(x=>x instanceof Name?x.s:'');if(fl.some(x=>/JPX|CCITT|JBIG2/.test(x))){if(await isRGBcs(cs,null))notes.add('有 JPEG2000 等特殊格式的圖片保留 RGB');continue;}
+      const fl=[].concat(R(d.get('Filter'))||[]).map(x=>R(x)).map(x=>x instanceof Name?x.s:'');if(fl.some(x=>/CCITT|JBIG2/.test(x)))continue;
       const csv=R(cs);if(Array.isArray(csv)&&nameIs(R(csv[0]),'Indexed')&&await isRGBcs(csv[1],null)){const hi=nnum(R(csv[2]),255),lk0=R(csv[3]),lk=lk0 instanceof Str?strBytes(lk0.raw):lk0 instanceof Stream?(await sBytes(doc,lk0)||new Uint8Array(0)):new Uint8Array(0);
         const nl=new Uint8Array((hi+1)*4);for(let i=0;i<=hi;i++){const c=cmyk1((lk[i*3]||0)/255,(lk[i*3+1]||0)/255,(lk[i*3+2]||0)/255);for(let k=0;k<4;k++)nl[i*4+k]=Math.round(c[k]*255);}
         const nd=new Map(d);nd.set('ColorSpace',[new Name('Indexed'),new Name('DeviceCMYK'),hi,new Str(enc(hexOf(nl)))]);done.set(n,new Stream(nd,v.data));st.img++;continue;}
@@ -2657,7 +2666,6 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
           const plainJpg=fn.length&&/^(DCTDecode|DCT)$/.test(fn[fn.length-1])&&!g('SMask')&&!g('Mask')&&/^(DeviceRGB|DeviceGray|CalRGB|CalGray|ICCBased)$/.test(csn)&&!(csn==='ICCBased'&&nnum(doc.res(doc.res(cs[1])&&doc.res(cs[1]).dict&&doc.res(cs[1]).dict.get('N')),3)===4);
           k++;const base=`第${i+1}頁_圖${k}`;
           try{if(plainJpg){const df=await decodeFull(st,st.dict);if(df.img==='DCTDecode'){files.push({name:base+'.jpg',blob:new Blob([df.data],{type:'image/jpeg'}),w,h});continue;}}
-            if(fn.some(f=>/JPX|CCITT|JBIG2/.test(f))){notes.add('有 '+fn.join('、')+' 格式的圖片目前解不出來，已跳過');continue;}
             const im=await decodeImage(R,st,res,null);if(!im||!im.img)continue;const c=mkCanvas(im.w,im.h);c.getContext('2d').drawImage(im.img,0,0);const b=await new Promise(r=>c.toBlob(r,'image/png'));c.width=1;files.push({name:base+'.png',blob:b,w,h});}catch(e){notes.add('有一張圖片讀取失敗：'+e.message);}}};
       await walk(pg.inh.Resources,0);if(o.onProgress)o.onProgress(i+1,idx.length);}
     if(!files.length)throw new Error('這些頁面裡沒有找到圖片'+(skipped?'（有 '+skipped+' 個太小的圖示或線條遮罩已跳過）':'')+'；如果是掃描檔或整頁都是圖，可以用「轉成圖片」');
