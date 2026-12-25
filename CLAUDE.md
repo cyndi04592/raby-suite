@@ -13,3 +13,9 @@
   - 只有聲音的 MP4 當聲音放（`rabyTs.audioOnly`）。
   - 還沒有：MPEG-2（HDV、DVD、電視錄影）、H.265 的 .ts、AVI、WMV、FLV，都會說明原因。
   - 測試 handoff/tests-v558：get.py 抓 228 份真實影音檔、ref.py＋cmp.mjs（跟 ffprobe 比）、ts.mjs（轉換）、ac3.mjs（聲音跟 ffmpeg 比）、ui.mjs（放進來到匯出）、sz.mjs／big.mjs（大檔）、clean.mjs。
+- v559 Word 轉 PDF、文件編輯：拿 151 份真實 .docx 跟 LibreOffice 並排比（測試 handoff/tests-v559：get.py 抓檔、our.mjs 0/2 轉、cmp.py 排名、sheet.sh 並排圖、edit.mjs 編輯畫面、rt.mjs 存了再讀）：
+  - 表格欄寬一律走 `dxGrid()`（pdf.js，doc.js 也用）：沒寫或寫不夠欄的照每格寬度、字的長短補。底紋走 `dxShd()`（網點、斜線換成混色）。
+  - 頁首頁尾先量高度（`hfMeas`／`hfLay`），比邊界高就把內文往下讓（`setM`，S.mt0／mb0 是原本的邊界）；包在內容控制項裡的頁碼、頁首的框線底色會畫。編輯畫面用 `padT()`。
+  - 小型大寫、定位點跟樣式合併、編號靠右、清單裡的自動間距是 0、SVG 圖示優先用 SVG、沒寫紙張大小＝Letter。
+  - 「嚴格」格式（Strict Open XML）在 `rabyXlsx.strict()` 換成一般寫法，unzip 時就換，Excel、PowerPoint 也一樣。
+  - 電腦沒有 Aptos 時用替代字：整段先壓窄或拉寬，零頭以字為單位平均分（textOps）。
