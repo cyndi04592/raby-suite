@@ -37,7 +37,7 @@ function text(d,m){const E=engine(d.EngineData||new Uint8Array(0)),ed=E.EngineDi
   const vis=S.filter(x=>x.n>0);
   return{text:t,ps:ps(main),size,color:eColor(main.FillColor),ls:(main.Tracking||0)/1000*size,lead:auto?size*(pr.AutoLeading||1.2):(main.Leading||0)*sc,bold:!!main.FauxBold,italic:!!main.FauxItalic,
     align:['left','right','center'][pr.Justification||0]||(pr.Justification===4?'right':pr.Justification===5?'center':'left'),box:bb?{x:bb[0],y:bb[1],w:(bb[2]-bb[0]),h:(bb[3]-bb[1])}:null,
-    vt:g(ed,'Rendered','Shapes','WritingDirection')===2||(d.Ornt==='Vrtc'),m,fonts:[...new Set(vis.map(x=>ps(x.s)))],mixed:new Set(vis.map(x=>sig(x.s))).size>1,caps:main.FontCaps||0};}
+    vt:g(ed,'Rendered','Shapes','WritingDirection')===2||(d.Ornt==='Vrtc'),m,fonts:[...new Set(vis.map(x=>ps(x.s)))],mixed:new Set(vis.map(x=>sig(x.s))).size>1,runs:new Set(vis.map(x=>sig(x.s))).size>1?S.map(x=>({n:x.n,ps:ps(x.s),size:(x.s.FontSize||12)*sc,color:eColor(x.s.FillColor),bold:!!x.s.FauxBold,italic:!!x.s.FauxItalic,ls:(x.s.Tracking||0)/1000*(x.s.FontSize||12)*sc})):null,caps:main.FontCaps||0};}
 /* ---------- 向量路徑 ---------- */
 function path(u,W,H,head){const d=new DataView(u.buffer,u.byteOffset,u.byteLength),fl=head===0?0:d.getUint32(4),subs=[];let o=head==null?8:head,cur=null,fill0=false;
   for(;o+26<=u.length;o+=26){const t=d.getUint16(o);
