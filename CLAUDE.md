@@ -26,3 +26,9 @@
   - 小型大寫、定位點跟樣式合併、編號靠右、清單裡的自動間距是 0、SVG 圖示優先用 SVG、沒寫紙張大小＝Letter。
   - 「嚴格」格式（Strict Open XML）在 `rabyXlsx.strict()` 換成一般寫法，unzip 時就換，Excel、PowerPoint 也一樣。
   - 電腦沒有 Aptos 時用替代字：整段先壓窄或拉寬，零頭以字為單位平均分（textOps）。
+- v560 試算表、Excel 轉 PDF：拿 254 份真實 .xlsx 比（測試 handoff/tests-v560：get.py 抓檔、keep.mjs 重算的答案跟檔裡 Excel 存的比（最準）、cells.mjs 每格顯示的字跟 LibreOffice 比、rt.mjs 存了再讀、our.mjs＋cmp.py 轉 PDF）：
+  - `CIMap`：zip 裡的檔名不分大小寫（ERP 匯出的 sharedstrings.xml）；複製 parts 一律 `new CIMap(...)`，不要用 `new Map`，不然存檔時新的字會不見。
+  - 公式：要分清楚引數是「儲存格」還是直接打的值的函式（SUM、MAX、AND…）設 `F[k].rw=1`，儲存格裡的文字略過；錯誤要原樣往外傳（#REF! 不變成 #VALUE!）。INDIRECT 支援 R1C1。CEILING／FLOOR 各種版本規則不同。
+  - `uxs()`／`exs()`：Excel 的 _x000D_ 寫法；`isoN()`：日期格直接寫 ISO 日期。序號 0＝1900/1/0、60＝1900/2/29、星期照序號算。
+  - 轉 PDF：只走有資料的列（`nextR`），最後一列有一格也不會當掉；`hidden="true"` 也算隱藏。
+  - 還差：ACCRINT 少數日期基準、BINOM 不合理引數的錯誤種類、CONVERT 少見單位、XLOOKUP 空白格找空白格。
