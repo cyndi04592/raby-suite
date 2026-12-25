@@ -2,24 +2,36 @@
 /* v550 印刷廠格式＋智能出血（向量、修圖、PDF 共用；三個工具各自定義 window.RABY_PRINT，畫面和檢查規則都在這裡）
    - SHOPS：每家印刷廠「官網公開寫的」數字。b＝四邊出血、s＝重要內容離裁切邊多遠（都是公釐）、line＝最細線（pt）、ink＝四色加起來最多幾 %、src＝哪一頁查到的。
      只能寫查得到出處的數字；官網沒寫的不要自己編，用 unsure 照實講。印刷廠改規格時改這裡，SEEN 換成重查的日期。
+     r＝在哪一區（REG，畫面上先選地區再選印刷廠）。
    - 使用者自己存的格式在 localStorage raby_printshops。
    - 格式物件 fmt：{shop,item,w,h（成品公釐）,b,s,line,ink}，跟著文件存（向量、修圖是 S.doc.pf）。
    - RABY_PRINT 要有：now() 目前的格式、size() 目前成品公釐或 null、create(fmt,{both})、apply(fmt)、items()＝[{id,name,k:text|image|shape|frame,box（公釐，成品左上角是 0,0）,g 群組,ppi,line,pt}]、
      bleed(id,邊,公釐)、move([{id,dx,dy}])、scale(ids,k,cx,cy)（公釐）、line(id,公釐)、done(步驟名稱)、out(fmt,種類)、kinds=[[值,名稱]]。 */
 (function(){
+  const REG=['中部','北部','南部','國際','不確定'];
   const SEEN='2026-12-25',KEY='raby_printshops',NAME90=['名片 9×5.4 公分',90,54];
   const COMMON=[NAME90,['名片 9×5.5 公分',90,55],['明信片 14.8×10 公分',148,100],['A6（10.5×14.8 公分）',105,148],['A5 傳單',148,210],['A4 傳單',210,297],['A3 海報',297,420],['A2 海報',420,594],['A1 海報',594,841]];
   const SHOPS=[
-    {id:'gainhow',n:'健豪印刷',url:'https://gainhow.tw/Content/doc/cht/faq/faq3_3.html',b:3,s:3,line:.25,items:[
+    {id:'gainhow',r:'中部',n:'健豪印刷',url:'https://gainhow.tw/Content/doc/cht/faq/faq3_3.html',b:3,s:3,line:.25,items:[
       {n:NAME90[0],w:90,h:54,b:1,s:3},{n:'A4 海報、傳單（100g 銅版）',w:210,h:297,b:1,s:5},{n:'明信片 14.8×10 公分',w:148,h:100,b:2,s:3}],
       tip:'名片送印檔是 92×56 公釐。明信片每邊出血 2 公釐。信封、資料夾要 3 公釐，數位貼紙 1.5 公釐，請選「其他尺寸」自己填。'},
-    {id:'blueco',n:'藍格印刷',url:'https://ec.blueco.com.tw/Page/PRINTING%20NOTICE',b:3,s:3,line:.25,ink:250,items:[
+    {id:'blueco',r:'中部',n:'藍格印刷',url:'https://ec.blueco.com.tw/Page/PRINTING%20NOTICE',b:3,s:3,line:.25,ink:250,items:[
       {n:NAME90[0],w:90,h:54,b:1,s:3},{n:'名片型貼紙 9×5.4 公分',w:90,h:54,b:1,s:4},{n:'酷卡、明信片 A6',w:148,h:105,b:1,s:3},{n:'A4 傳單',w:210,h:297,b:1,s:3},{n:'B3 海報 38×52 公分',w:380,h:520,b:1,s:3},{n:'A2 海報',w:420,h:594,b:1,s:3},{n:'A1 海報 59.4×84 公分',w:594,h:840,b:1,s:3}],
       tip:'收 AI、CDR、PDF、JPG，不收 TIF。文字要轉外框，四色加起來不要超過 250%（輸出時會自動壓好）。'},
-    {id:'baisha',n:'白紗科技印刷',url:'https://www.bsbs.com.tw/',b:3,s:3,line:.25,unsure:'白紗的官網沒有公開完稿數字，這裡先用最保險的通用值（出血 3 公釐）。送印前請跟白紗的業務確認，問到後可以改數字再按「存成我的格式」。',items:COMMON.map(q=>({n:q[0],w:q[1],h:q[2]}))},
-    {id:'jetprint',n:'捷可印',url:'https://vocus.cc/article/6a1696d1fd89780001ad8bcc',b:3,s:3,line:.25,items:[{n:NAME90[0],w:90,h:54,b:1,s:3}],tip:'名片送印檔是 92×56 公釐，其他品項常見 3 公釐。'},
-    {id:'alwayswell',n:'良信雲端印刷行',url:'https://www.alwayswell.com.tw/%E5%90%8D%E7%89%87%E5%AE%8C%E7%A8%BF%E8%A6%8F%E6%A0%BC/',b:3,s:3,line:.57,items:[{n:NAME90[0],w:90,h:54,b:1,s:3}],tip:'名片送印檔是 92×56 公釐。線最細 0.57pt，底色濃度不要低於 8%。'},
-    {id:'common',n:'不確定哪一家',url:'',b:3,s:3,line:.25,unsure:'出血 3 公釐是大部分印刷廠都收的做法。知道是哪一家之後再換過去就好。',items:COMMON.map(q=>({n:q[0],w:q[1],h:q[2]}))}];
+    {id:'baisha',r:'中部',n:'白紗科技印刷',url:'https://www.bsbs.com.tw/',b:3,s:3,line:.25,unsure:'白紗的官網沒有公開完稿數字，這裡先用最保險的通用值（出血 3 公釐）。送印前請跟白紗的業務確認，問到後可以改數字再按「存成我的格式」。',items:COMMON.map(q=>({n:q[0],w:q[1],h:q[2]}))},
+    {id:'jetprint',r:'北部',n:'捷可印',url:'https://jcolor.com.tw/blog_post/60ffe31734518d3c0056bbd6',b:1,s:3,line:.25,items:[{n:NAME90[0],w:90,h:54}],tip:'新北土城。官網寫成品四周各做 1 公釐出血。安全距離沒寫，這裡用 3 公釐。'},
+    {id:'regis',r:'北部',n:'瑞捷思印舖',url:'https://card.regis.com.tw/card_tip.asp',b:1,s:3,line:.25,ink:250,items:[{n:NAME90[0],w:90,h:54},{n:'窄名片 9×4.5 公分',w:90,h:45},{n:'大卡片 9×10 公分',w:90,h:100},{n:'卡片 10×15 公分',w:100,h:150}],tip:'台北，專做名片和卡片。四色加起來不要超過 250%（輸出時會自動壓好），底色不要低於 8%。'},
+    {id:'jingdian',r:'北部',n:'經典數位印刷',url:'https://www.jdprinting.com.tw/front/Knowledge/Details?Know_id=1227',b:1,s:2,line:.25,items:[{n:NAME90[0],w:90,h:54}],tip:'新北中和。字和 Logo 要離邊 2 公釐以上。'},
+    {id:'shunda',r:'北部',n:'順達印刷',url:'https://www.printing.url.tw/info-02P01.html',b:1,s:3,line:.25,items:[{n:NAME90[0],w:90,h:54}],tip:'台北內湖。安全距離官網沒寫，這裡用 3 公釐。'},
+    {id:'chengyi',r:'南部',n:'成毅印刷',url:'https://ci888.com.tw/index.php?pavo_post_id=27&route=extension%2Fpavoblog%2Fsingle',b:1,s:3,line:.57,items:[{n:NAME90[0],w:90,h:54},{n:'A4 傳單、海報',w:210,h:297},{n:'A3 海報',w:297,h:420}],tip:'高雄前金。書籍、紙盒、軋型要 3 公釐，請選「其他尺寸」自己改。線最細 0.57pt。安全距離官網沒寫，這裡用 3 公釐。'},
+    {id:'vista',r:'國際',n:'VistaPrint',url:'https://www.vistaprint.com/hub/business-card-dimensions',b:1.4,s:1.8,line:.25,items:[{n:'美國名片 3.5×2 吋',w:88.9,h:50.8}],tip:'送印檔 3.61×2.11 吋。他們另一頁範例寫每邊 0.125 吋，下單前請對一下那個商品的樣板。'},
+    {id:'moo',r:'國際',n:'MOO',url:'https://www.moo.com/uk/business-cards/design-guidelines',b:2,s:2,line:.25,items:[{n:'名片 8.4×5.5 公分',w:84,h:55},{n:'方形名片 6.5×6.5 公分',w:65,h:65},{n:'迷你名片 7×2.8 公分',w:70,h:28},{n:'傳單 A6',w:105,h:148},{n:'傳單 DL 9.9×21 公分',w:99,h:210},{n:'傳單 A5',w:148,h:210},{n:'傳單 A4',w:210,h:297}],tip:'英國站的尺寸，美國站不一樣。建議給 PDF，最大 50MB。'},
+    {id:'flyeralarm',r:'國際',n:'FLYERALARM',url:'https://flyeralarm.com/sheets/en/vk_mass_q_uvl.pdf',b:1,s:4,line:.25,items:[{n:'歐洲名片 8.5×5.5 公分',w:85,h:55,s:3},{n:'傳單 DL 9.8×21 公分',w:98,h:210}],tip:'歐洲。這些數字來自他們的商品樣板，其他商品請看各自的樣板。'},
+    {id:'onlineprinters',r:'國際',n:'Onlineprinters',url:'https://onlineprinters.ie/c/print-files/bleed',b:2,s:4,line:.25,items:[{n:'歐洲名片 8.5×5.5 公分',w:85,h:55},{n:'傳單 A6',w:105,h:148},{n:'傳單 A5',w:148,h:210},{n:'傳單 A4',w:210,h:297}],tip:'歐洲。沒特別註明的商品都是出血 2、離邊 4 公釐。'},
+    {id:'raksul',r:'國際',n:'Raksul（日本）',url:'https://raksul.com/guide/create-data/item/businesscard/guide/',b:3,s:3,line:.3,items:[{n:'日本名片 9.1×5.5 公分',w:91,h:55},{n:'歐美名片 8.9×5.1 公分',w:89,h:51},{n:'方形名片 5.5×5.5 公分',w:55,h:55},{n:'傳單 A5',w:148,h:210},{n:'傳單 A4',w:210,h:297},{n:'傳單 A3',w:297,h:420}],tip:'字至少 6pt，線至少 0.3pt。掛軸、易拉展另有規定。'},
+    {id:'eprint',r:'國際',n:'e-print（香港）',url:'https://www.e-print.com.hk/help_notes_to_completion',b:3,s:3,line:.25,items:[{n:NAME90[0],w:90,h:54,b:1},{n:'A4 海報',w:210,h:297,b:2},{n:'喜帖 15.2×15.2 公分',w:152,h:152}],tip:'底色每一色不要低於 5%。'},
+    {id:'alwayswell',r:'北部',n:'良信雲端印刷行',url:'https://www.alwayswell.com.tw/%E5%90%8D%E7%89%87%E5%AE%8C%E7%A8%BF%E8%A6%8F%E6%A0%BC/',b:3,s:3,line:.57,items:[{n:NAME90[0],w:90,h:54,b:1,s:3}],tip:'名片送印檔是 92×56 公釐。線最細 0.57pt，底色濃度不要低於 8%。'},
+    {id:'common',r:'不確定',n:'不確定哪一家',url:'',b:3,s:3,line:.25,unsure:'出血 3 公釐是大部分印刷廠都收的做法。知道是哪一家之後再換過去就好。',items:COMMON.map(q=>({n:q[0],w:q[1],h:q[2]}))}];
   const mine=()=>{try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a.filter(f=>f&&f.item&&+f.w>0&&+f.h>0):[];}catch(e){return[];}};
   const saveMine=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));}catch(e){throw new Error('這台電腦的瀏覽器存不進去');}};
   const r1=v=>Math.round(v*10)/10,r2=v=>Math.round(v*100)/100,host=()=>window.RABY_PRINT||null;
@@ -87,7 +99,7 @@
   /* ---------- 畫面 ---------- */
   const E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
   const say=m=>{if(typeof toast==='function')toast(m);};
-  const st=E('style');st.textContent=`.ppDlg{width:min(680px,94vw);max-height:92vh;overflow:auto;padding:18px 20px}.ppDlg h3{margin:0 0 12px}.ppShops{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.ppDlg button{width:auto}.ppShops button.on,.ppItems button.on{background:var(--acc);border-color:var(--acc);color:var(--onacc,#fff)}
+  const st=E('style');st.textContent=`.ppDlg{width:min(680px,94vw);max-height:92vh;overflow:auto;padding:18px 20px}.ppDlg h3{margin:0 0 12px}.ppReg{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px;padding:3px;background:var(--field);border-radius:var(--r2,10px);width:fit-content;max-width:100%}.ppReg button{background:none;border-color:transparent;box-shadow:none;color:var(--mut);padding:5px 14px}.ppReg button.on{background:var(--panel3);color:var(--tx)}.ppShops{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}.ppDlg button{width:auto}.ppShops button.on,.ppItems button.on{background:var(--acc);border-color:var(--acc);color:var(--onacc,#fff)}
 .ppMain{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:18px}.ppItems{display:flex;flex-direction:column;gap:5px;max-height:250px;overflow:auto;padding-right:4px}.ppItems button{text-align:left;padding:8px 12px;flex:none}
 .ppPic{background:var(--field);border-radius:var(--r2,10px);padding:10px}.ppPic svg{display:block;width:100%;height:auto}.ppNum{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;margin:14px 0 4px;font-size:13px}.ppNum label{display:inline-flex;gap:6px;align-items:center;width:auto}.ppNum input[type=number]{width:72px}
 .ppTip{font-size:12.5px;line-height:1.6;color:var(--mut);margin:8px 0 0}.ppTip.un{color:#ffb454}.ppTip a{color:inherit;text-decoration:underline}.ppFoot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px;align-items:center}.ppFoot .sp{flex:1}
@@ -99,14 +111,15 @@
   let D=null;const close=()=>{if(D){D.close();D.remove();D=null;}};
   function shell(title){close();const d=D=E('dialog','ppDlg');d.append(E('h3','',title));d.addEventListener('close',()=>{d.remove();if(D===d)D=null;});d.addEventListener('keydown',e=>e.stopPropagation());document.body.append(d);return d;}
   function pick(){const H=host();if(!H)return;const d=shell('印刷廠格式'),cur=H.now(),sz=H.size&&H.size();let last={};try{last=JSON.parse(localStorage.getItem('raby_printshop_last')||'{}');}catch(e){}
-    const M=mine(),L=[...SHOPS,...(M.length?[{id:'mine',n:'我的格式',items:M.map(f=>({...f,n:f.item,_m:f})),b:3,s:3,line:.25}]:[])];let shop=L.find(s=>s.n===(cur?cur.shop:last.shop))||L[0],f=null,free=false;
-    const sh=E('div','ppShops'),main=E('div','ppMain'),it=E('div','ppItems'),pc=E('div','ppPic'),nm=E('div','ppNum'),tip=E('div');main.append(it,pc);d.append(sh,main,nm,tip);
+    const M=mine(),L=[...SHOPS,...(M.length?[{id:'mine',r:'我的',n:'我的格式',items:M.map(f=>({...f,n:f.item,_m:f})),b:3,s:3,line:.25}]:[])];let shop=L.find(s=>s.n===(cur?cur.shop:last.shop))||L[0],f=null,free=false;
+    const rg=E('div','ppReg'),sh=E('div','ppShops'),main=E('div','ppMain'),it=E('div','ppItems'),pc=E('div','ppPic'),nm=E('div','ppNum'),tip=E('div');main.append(it,pc);d.append(rg,sh,main,nm,tip);
     const N={};[['w','寬'],['h','高'],['b','出血'],['s','安全距離']].forEach(([k,n])=>{const l=E('label','',n),i=E('input');i.type='number';i.step='any';i.min=0;i.dataset.k=k;i.oninput=()=>{f={...f,[k]:+i.value,...(k==='w'||k==='h'?{item:'其他尺寸'}:{})};free=free||k==='w'||k==='h';draw();};N[k]=i;l.append(i,document.createTextNode('公釐'));nm.append(l);});
     const rot=E('button','','⇄');rot.type='button';rot.title='直的、橫的對調';rot.onclick=()=>{f={...f,w:f.h,h:f.w};put();draw();};nm.append(rot);
     const both=E('label'),bc=E('input');bc.type='checkbox';bc.dataset.k='both';both.append(bc,document.createTextNode('正反兩面'));if(H.both)nm.append(both);
     const put=()=>['w','h','b','s'].forEach(k=>N[k].value=f[k]);
     const sel=x=>{free=!x;f=x?(x._m?check1(x._m):of(shop,x)):{shop:shop.id==='mine'?'自訂':shop.n,item:'其他尺寸',w:f?f.w:90,h:f?f.h:54,b:shop.b,s:shop.s,line:shop.line,ink:shop.ink};if(H.fixed&&sz&&x&&(f.w>=f.h)!==(sz.w>=sz.h))[f.w,f.h]=[f.h,f.w];bc.checked=/名片/.test(f.item);put();draw();};
-    const draw=()=>{sh.textContent='';L.forEach(s=>{const b=E('button',s===shop?'on':'',s.n);b.type='button';b.dataset.shop=s.id;b.onclick=()=>{const keep=f&&f.item;shop=s;sel(s.items.find(i=>i.n===keep)||s.items[0]);};sh.append(b);});
+    const to=x=>{const keep=f&&f.item;shop=x;sel(x.items.find(i=>i.n===keep)||x.items[0]);};
+    const draw=()=>{rg.textContent='';[...REG,...(M.length?['我的']:[])].forEach(r=>{const b=E('button',r===shop.r?'on':'',r);b.type='button';b.dataset.reg=r;b.onclick=()=>{if(r!==shop.r)to(L.find(x=>x.r===r));};rg.append(b);});sh.textContent='';sh.hidden=L.filter(x=>x.r===shop.r).length<2;L.filter(x=>x.r===shop.r).forEach(s=>{const b=E('button',s===shop?'on':'',s.n);b.type='button';b.dataset.shop=s.id;b.onclick=()=>to(s);sh.append(b);});
       const old=it.scrollTop;it.textContent='';shop.items.forEach(x=>{const b=E('button',!free&&f.item===x.n?'on':'',x.n);b.type='button';b.onclick=()=>sel(x);if(x._m){b.title='右鍵刪除';b.oncontextmenu=async e=>{e.preventDefault();saveMine(mine().filter(q=>!(q.shop===x._m.shop&&q.item===x._m.item)));pick();};}it.append(b);});{const b=E('button',free?'on':'','其他尺寸（自己填）');b.type='button';b.onclick=()=>{sel(null);N.w.focus();N.w.select();};it.append(b);}it.scrollTop=old;
       let err='';try{check1(f);pc.innerHTML=pic(f);}catch(e){err=e.message;}
       tip.textContent='';const a=E('p','ppTip');a.textContent=err||`送印的檔案是 ${r2(f.w+f.b*2)}×${r2(f.h+f.b*2)} 公釐，裁切後是 ${r2(f.w)}×${r2(f.h)} 公釐。`;tip.append(a);
@@ -132,8 +145,8 @@
   const fname=(f,n)=>((n||'').replace(/[\\/:*?"<>|]/g,'_').replace(/\.[a-z0-9]{2,4}$/i,'')||'印刷稿')+`-${f.shop}-成品${r2(f.w)}x${r2(f.h)}mm-出血${f.b}mm`;
   /* 三個工具都一樣的指令 */
   function regs(reg){const need=()=>{const H=host(),f=H.now();if(!f)throw new Error('先用 print.format 選印刷廠格式');return[H,f];};
-    reg('print.shops','列出內建的台灣印刷廠格式（成品、出血、安全距離，公釐）','',()=>({nocommit:true,result:[...SHOPS.map(s=>({shop:s.n,confirmed:!s.unsure,source:s.url,items:s.items.map(i=>({item:i.n,w:i.w,h:i.h,bleed:i.b??s.b,safe:i.s??s.s}))})),...mine().map(m=>({shop:'我的格式',items:[{item:m.item,w:m.w,h:m.h,bleed:m.b,safe:m.s}]}))]}));
-    reg('print.format','選印刷廠格式：尺寸、出血、安全距離自動設好','shop（健豪、藍格、白紗、捷可印、良信…）, item（名片、A4…）, w, h, b 出血, s 安全距離（公釐，可以自己改）, landscape, mode（new 開新的／apply 套到目前這份）, both（正反兩面）',async a=>{const H=host(),f=find(a);if(H.create&&(a&&a.mode)!=='apply')await H.create(f,{both:!!(a&&a.both),quiet:true});else await H.apply(f);return{nocommit:true,result:H.now()};});
+    reg('print.shops','列出內建的印刷廠格式（台灣各區和國際）（成品、出血、安全距離，公釐）','',()=>({nocommit:true,result:[...SHOPS.map(s=>({shop:s.n,region:s.r,confirmed:!s.unsure,source:s.url,items:s.items.map(i=>({item:i.n,w:i.w,h:i.h,bleed:i.b??s.b,safe:i.s??s.s}))})),...mine().map(m=>({shop:'我的格式',items:[{item:m.item,w:m.w,h:m.h,bleed:m.b,safe:m.s}]}))]}));
+    reg('print.format','選印刷廠格式：尺寸、出血、安全距離自動設好','shop（健豪、藍格、白紗、捷可印、成毅、MOO、Raksul…）, item（名片、A4…）, w, h, b 出血, s 安全距離（公釐，可以自己改）, landscape, mode（new 開新的／apply 套到目前這份）, both（正反兩面）',async a=>{const H=host(),f=find(a);if(H.create&&(a&&a.mode)!=='apply')await H.create(f,{both:!!(a&&a.both),quiet:true});else await H.apply(f);return{nocommit:true,result:H.now()};});
     reg('print.check','印刷檢查：哪裡沒出血、哪些字太靠邊、線太細、照片不夠大','',async()=>{const[H]=need();if(H.ready)await H.ready();return{nocommit:true,result:all().map(q=>({type:q.t,ids:q.ids,msg:q.msg,canFix:!!q.fix}))};});
     if(!host().fixed)reg('print.fix','智能出血：滿版的東西自動延伸到出血、太靠邊的字往裡移、太細的線加粗','only（bleed／safe／line，不給＝全部）',a=>{need();return{nocommit:true,result:fix(a&&a.only)};});
     reg('print.export','照印刷廠格式輸出（印刷四色、含出血、不加裁切線）','kind（'+host().kinds.map(k=>k[0]).join('／')+'）, noDownload',async a=>{const[H,f]=need();a=a||{};const m=await H.out(f,a.kind||H.kinds[0][0],a);return{nocommit:true,result:a.noDownload?H.last:m};});
