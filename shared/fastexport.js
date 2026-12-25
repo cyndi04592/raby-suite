@@ -55,11 +55,11 @@
 
   /* 把影像、聲音的樣本排成一秒一份交錯放進 mdat，再寫出整個 MP4 */
   function buildMP4(V,A){
-    const tracks=[V];if(A)tracks.push(A);
+    /* V 沒有＝只有聲音的 .m4a（v513） */const tracks=V?[V]:[];if(A)tracks.push(A);
     for(const t of tracks){t.sizes=t.samples.map(s=>s.length??s.size);t.lastDelta=t.lastDelta||(t.dts.length>1?t.dts[t.dts.length-1]-t.dts[t.dts.length-2]:1);}
-    V.per=Math.max(1,Math.round(V.fpsInt));A&&(A.per=Math.max(1,Math.round(A.ts/(A.opus?960:1024))));
-    const ftyp=box('ftyp',str('isom'),u32(512),str('isom'),str('iso2'),str('avc1'),str('mp41'));
-    const order=[];const nv=Math.ceil(V.samples.length/V.per),na=A?Math.ceil(A.samples.length/A.per):0;
+    if(V)V.per=Math.max(1,Math.round(V.fpsInt));A&&(A.per=Math.max(1,Math.round(A.ts/(A.opus?960:1024))));
+    const ftyp=box('ftyp',str(V?'isom':'M4A '),u32(512),...(V?[]:[str('M4A ')]),str('isom'),str('iso2'),str('avc1'),str('mp41'));
+    const order=[];const nv=V?Math.ceil(V.samples.length/V.per):0,na=A?Math.ceil(A.samples.length/A.per):0;
     for(let i=0;i<Math.max(nv,na);i++){if(i<nv)order.push([V,i]);if(A&&i<na)order.push([A,i]);}
     const sizeOfChunk=(t,i)=>{let n=0;for(let k=i*t.per;k<Math.min(t.sizes.length,(i+1)*t.per);k++)n+=t.sizes[k];return n;};
     const mk=(base)=>{let o=base;tracks.forEach(t=>t.chunkOff=[]);for(const [t,i] of order){t.chunkOff.push(o);o+=sizeOfChunk(t,i);}return o;};
@@ -71,7 +71,7 @@
     const mdatHead=new Uint8Array(big?16:8),dv=new DataView(mdatHead.buffer);dv.setUint32(0,big?1:total+8);mdatHead.set(str('mdat'),4);if(big){dv.setUint32(8,Math.floor((total+16)/4294967296));dv.setUint32(12,(total+16)%4294967296);}
     const parts=[ftyp,moov,mdatHead];
     for(const [t,i] of order)for(let k=i*t.per;k<Math.min(t.sizes.length,(i+1)*t.per);k++)parts.push(t.samples[k]);
-    return new Blob(parts,{type:'video/mp4'});
+    return new Blob(parts,{type:V?'video/mp4':'audio/mp4'});
   }
 
   const CODECS=(w,h)=>(w*h>2100000)?['avc1.640033','avc1.4d0033','avc1.640032']:['avc1.640028','avc1.4d0028','avc1.42E01F'];
@@ -94,6 +94,38 @@
     const a=await pickAudio(48000,2,192000);if(!a)return{why:'這個瀏覽器不能編 AAC 也不能編 Opus 聲音',audio:''};
     return{why:'',audio:a.opus?'opus':'aac'};
   }
+
+  /* 聲音編成 AAC（沒有才用 Opus），回傳可以放進 MP4 的聲音軌 */
+  async function encAudio(ab,o){
+      const sr=ab.sampleRate,ch=Math.min(2,ab.numberOfChannels),pk=await pickAudio(sr,ch,(o.kbps||192)*1000,o.noOpus);
+      if(!pk)throw new Error('這個瀏覽器不能編 AAC 也不能編 Opus 聲音');
+      const acfg=pk.cfg;
+      const A={kind:'a',ts:sr,ch,samples:[],dts:[],cts:[],key:[],desc:null,bitrate:(o.kbps||192)*1000,lastDelta:pk.opus?960:1024,opus:pk.opus,preSkip:312};
+      let aerr=null;const achunks=[];
+      const aenc=new AudioEncoder({output:(c,m)=>{const b=new Uint8Array(c.byteLength);c.copyTo(b);achunks.push({b,ts:c.timestamp,du:c.duration});if(m&&m.decoderConfig&&m.decoderConfig.description&&!A.desc){const d=m.decoderConfig.description;A.desc=new Uint8Array(d instanceof ArrayBuffer?d:d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength));}},error:e=>{aerr=e;}});
+      aenc.configure(acfg);
+      const total=ab.length,blk=sr;const chans=[];for(let c=0;c<ch;c++)chans.push(ab.getChannelData(c));
+      for(let p=0;p<total;p+=blk){
+        if(o.cancelled&&o.cancelled())throw new Error('cancel');
+        const n=Math.min(blk,total-p),data=new Float32Array(n*ch);for(let c=0;c<ch;c++)data.set(chans[c].subarray(p,p+n),c*n);
+        const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:ch,timestamp:Math.round(p*1e6/sr),data});
+        aenc.encode(ad);ad.close();
+        while(aenc.encodeQueueSize>8){await new Promise(r=>setTimeout(r,3));}
+        if(aerr)throw aerr;if(o.onP)o.onP(p/total);
+      }
+      await aenc.flush();aenc.close();if(aerr)throw aerr;
+      if(A.opus){/* 編碼器給的設定資料是 OpusHead（小端序），第 10、11 位元組是預先略過的樣本數 */
+        if(A.desc&&A.desc.length>=12&&String.fromCharCode(...A.desc.subarray(0,8))==='OpusHead')A.preSkip=A.desc[10]|(A.desc[11]<<8);
+        let t=0;achunks.forEach(c=>{const d=c.du?Math.round(c.du*sr/1e6):960;A.samples.push(c.b);A.dts.push(t);A.cts.push(0);A.key.push(true);t+=d;A.lastDelta=d;});
+      }else{
+      if(!A.desc){/* 沒給設定資料時，自己用 AAC-LC 的標準寫法算：類型 2、取樣率代號、聲道數 */
+        const rates=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350],ix=rates.indexOf(sr);
+        if(ix<0)throw new Error('聲音取樣率不支援');A.desc=Uint8Array.from([(2<<3)|(ix>>1),((ix&1)<<7)|(ch<<3)]);}
+      achunks.forEach((c,i)=>{A.samples.push(c.b);A.dts.push(i*1024);A.cts.push(0);A.key.push(true);});
+      }
+      return A;}
+  /* 只有聲音的 .m4a（v513） */
+  async function audioFile(ab,o={}){const A=await encAudio(ab,{...o,onP:o.onProgress});const b=buildMP4(null,A);b.audioCodec=A.opus?'opus':'aac';return b;}
 
   async function encode(o){
     const W=o.w&~1,H=o.h&~1,fps=o.fps,N=Math.max(1,Math.round(o.duration*fps));
@@ -123,32 +155,7 @@
     /* 聲音 */
     let A=null;
     if(o.audio){
-      const ab=o.audio,sr=ab.sampleRate,ch=Math.min(2,ab.numberOfChannels),pk=await pickAudio(sr,ch,192000,o.noOpus);
-      if(!pk)throw new Error('這個瀏覽器不能編 AAC 也不能編 Opus 聲音');
-      const acfg=pk.cfg;
-      A={kind:'a',ts:sr,ch,samples:[],dts:[],cts:[],key:[],desc:null,bitrate:192000,lastDelta:pk.opus?960:1024,opus:pk.opus,preSkip:312};
-      let aerr=null;const achunks=[];
-      const aenc=new AudioEncoder({output:(c,m)=>{const b=new Uint8Array(c.byteLength);c.copyTo(b);achunks.push({b,ts:c.timestamp,du:c.duration});if(m&&m.decoderConfig&&m.decoderConfig.description&&!A.desc){const d=m.decoderConfig.description;A.desc=new Uint8Array(d instanceof ArrayBuffer?d:d.buffer.slice(d.byteOffset,d.byteOffset+d.byteLength));}},error:e=>{aerr=e;}});
-      aenc.configure(acfg);
-      const total=ab.length,blk=sr;const chans=[];for(let c=0;c<ch;c++)chans.push(ab.getChannelData(c));
-      for(let p=0;p<total;p+=blk){
-        if(o.cancelled&&o.cancelled())throw new Error('cancel');
-        const n=Math.min(blk,total-p),data=new Float32Array(n*ch);for(let c=0;c<ch;c++)data.set(chans[c].subarray(p,p+n),c*n);
-        const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:ch,timestamp:Math.round(p*1e6/sr),data});
-        aenc.encode(ad);ad.close();
-        while(aenc.encodeQueueSize>8){await new Promise(r=>setTimeout(r,3));}
-        if(aerr)throw aerr;if(o.onProgress)o.onProgress(.92+.07*p/total);
-      }
-      await aenc.flush();aenc.close();if(aerr)throw aerr;
-      if(A.opus){/* 編碼器給的設定資料是 OpusHead（小端序），第 10、11 位元組是預先略過的樣本數 */
-        if(A.desc&&A.desc.length>=12&&String.fromCharCode(...A.desc.subarray(0,8))==='OpusHead')A.preSkip=A.desc[10]|(A.desc[11]<<8);
-        let t=0;achunks.forEach(c=>{const d=c.du?Math.round(c.du*sr/1e6):960;A.samples.push(c.b);A.dts.push(t);A.cts.push(0);A.key.push(true);t+=d;A.lastDelta=d;});
-      }else{
-      if(!A.desc){/* 沒給設定資料時，自己用 AAC-LC 的標準寫法算：類型 2、取樣率代號、聲道數 */
-        const rates=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350],ix=rates.indexOf(sr);
-        if(ix<0)throw new Error('聲音取樣率不支援');A.desc=Uint8Array.from([(2<<3)|(ix>>1),((ix&1)<<7)|(ch<<3)]);}
-      achunks.forEach((c,i)=>{A.samples.push(c.b);A.dts.push(i*1024);A.cts.push(0);A.key.push(true);});
-      }
+      A=await encAudio(o.audio,{cancelled:o.cancelled,noOpus:o.noOpus,onP:p=>o.onProgress&&o.onProgress(.92+.07*p)});
     }
     if(o.onProgress)o.onProgress(.995);
     const blob=buildMP4(V,A&&A.samples.length?A:null);blob.audioCodec=A&&A.samples.length?(A.opus?'opus':'aac'):'';return blob;
@@ -186,5 +193,5 @@
   }
   /* 快速匯出用不了時，退回錄影方式要選哪個格式：先選 H.264 的 MP4，再選 WebM；「編碼由瀏覽器決定」的 MP4 放最後 */
   function fallbackOption(sel){const os=[...sel.options].filter(x=>x.value!=='fast'&&x.value!=='gif');return os.find(x=>/avc1/.test(x.value))||os.find(x=>/webm/.test(x.value))||os[0]||null;}
-  window.rabyFast={check,encode,fixWebm,fallbackOption,_build:buildMP4};
+  window.rabyFast={audioFile,check,encode,fixWebm,fallbackOption,_build:buildMP4};
 })();

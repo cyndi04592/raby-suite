@@ -1057,3 +1057,8 @@
   - 修好：介面的字距（theme.css 的 body .01em）以前傳進畫布，向量畫面上的字比匯出的寬約 1%、連字也沒作用；現在 svg 一律 normal。
   - 指令 `text.features`（set／reset／list）、`text.paragraph` 的 before。
   - 限制：一段文字只能整段開；直排不能用；沒允許讀字型時轉外框會變回一般字形。
+- v513 剪輯：倒轉片段（pr.js 的 `prRv`，v489 前面；說明在檔頭）、M4A：
+  - 背景做「倒過來的影片（1280、只給預覽）＋倒過來的聲音」，播放時當成正著播的片段，所以順、有聲音；匯出聲音整段換成倒好的再走一般混音，降噪、等化器、左右聲道、音量點、保持音調都有作用。畫面匯出照舊取原檔。
+  - 修好：剪短、切開倒轉的片段時內容會跑掉（都是照正著播算入點）。`prRv.fix()` 在 commit 最裡面統一換算，所以新的修剪工具照「正著播」寫就好，不用管倒轉。
+  - `rabyFast.audioFile(buf,{kbps})` 存只有聲音的 .m4a（AAC）；`encAudio()` 從 encode 拆出來共用。
+  - 測試 handoff/tests-v513（素材亮度＝時間，可以逐格對）。這台 Linux 沒有 AAC 編碼器，M4A 用 Opus 檢查檔案結構，真的 AAC 要在 Windows／Mac 的 Chrome 確認。
