@@ -13,8 +13,8 @@
     if(v[0]==='#')return{r:parseInt(v.slice(1,3),16)/255,g:parseInt(v.slice(3,5),16)/255,b:parseInt(v.slice(5,7),16)/255,a:1};
     const m=v.match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(',').map(Number);return{r:p[0]/255,g:p[1]/255,b:p[2]/255,a:p[3]==null?1:p[3]};}
   /* 路徑：全部變成絕對座標的 M L C Z */
-  /* 印刷四色（簡單換算，跟選色面板顯示的「印刷約 C M Y K」同一套；不是 ICC 色彩描述檔） */
-  function cmykOf(c){const k=1-Math.max(c.r,c.g,c.b);if(k>=1)return[0,0,0,1];return[(1-c.r-k)/(1-k),(1-c.g-k)/(1-k),(1-c.b-k)/(1-k),k];}
+  /* 印刷四色：用 color.js 的對照表（v486，跟選色面板的「印刷約 C M Y K」同一套）；還沒載入時用簡單公式 */
+  function cmykOf(c){if(window.rabyColor&&rabyColor.toCmyk)return rabyColor.toCmyk(c.r,c.g,c.b);const k=1-Math.max(c.r,c.g,c.b);if(k>=1)return[0,0,0,1];return[(1-c.r-k)/(1-k),(1-c.g-k)/(1-k),(1-c.b-k)/(1-k),k];}
   function parseD(d){const t=(d||'').match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)||[];let i=0,cmd='',x=0,y=0,sx=0,sy=0,cx=0,cy=0,pc='';const out=[],n=()=>parseFloat(t[i++]);
     while(i<t.length){if(/[a-zA-Z]/.test(t[i]))cmd=t[i++];const rel=cmd===cmd.toLowerCase(),C=cmd.toUpperCase(),ox=rel?x:0,oy=rel?y:0;
       if(C==='M'){x=ox+n();y=oy+n();sx=x;sy=y;out.push(['M',x,y]);cmd=rel?'l':'L';}
@@ -83,7 +83,8 @@
         const k=Math.max(1,dpi/(opt.ppi||96)),W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
         const one=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="${x} ${y} ${w} ${h}">${defs}${el.outerHTML}</svg>`;
         const im=await loadImg(one),cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.drawImage(im,0,0,W,H);const d=c.getImageData(0,0,W,H).data,rgb=new Uint8Array(W*H*(opt.cmyk?4:3)),al=new Uint8Array(W*H);let anyA=false;
-        if(opt.cmyk){for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b);if(!mx){rgb[j+3]=255;continue;}rgb[j]=Math.round((mx-r)*255/mx);rgb[j+1]=Math.round((mx-g)*255/mx);rgb[j+2]=Math.round((mx-b)*255/mx);rgb[j+3]=255-mx;}}
+        if(opt.cmyk&&window.rabyColor&&rabyColor.cmykPixels){rabyColor.cmykPixels(d,rgb);for(let i=0,j=3;i<W*H;i++,j+=4){al[i]=d[j];if(d[j]<255)anyA=true;}}
+        else if(opt.cmyk){for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b);if(!mx){rgb[j+3]=255;continue;}rgb[j]=Math.round((mx-r)*255/mx);rgb[j+1]=Math.round((mx-g)*255/mx);rgb[j+2]=Math.round((mx-b)*255/mx);rgb[j+3]=255-mx;}}
         else for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
         imgs.push({W,H,cmyk:!!opt.cmyk,rgb:await deflate(rgb),al:anyA?await deflate(al):null});ops.push(`q ${op<1||BM[bm]?gsOf(op,op,bm):''}${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
       /* v435：沒有特效、沒被剪裁的 JPG 照片直接把原檔放進 PDF（畫質跟原檔一樣、檔案小很多）；手機直拍要轉正的、四色的照舊點陣化 */
@@ -142,6 +143,7 @@
   /* 一張點陣圖直接做成一頁 PDF（PS 匯出用）。ppi＝每英寸幾個像素，決定印出來的大小；cmyk＝轉成印刷四色（簡單換算）。 */
   async function image(cv,opt){opt=opt||{};const W=cv.width,H=cv.height,ppi=opt.ppi||300,d=cv.getContext('2d').getImageData(0,0,W,H).data,cm=!!opt.cmyk,px=new Uint8Array(W*H*(cm?4:3)),al=new Uint8Array(W*H);let anyA=false;
     for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2];if(cm){const mx=Math.max(r,g,b);if(!mx){px[j+3]=255;continue;}px[j]=Math.round((mx-r)*255/mx);px[j+1]=Math.round((mx-g)*255/mx);px[j+2]=Math.round((mx-b)*255/mx);px[j+3]=255-mx;}else{px[i*3]=r;px[i*3+1]=g;px[i*3+2]=b;}}
+    if(cm&&window.rabyColor&&rabyColor.cmykPixels)rabyColor.cmykPixels(d,px);
     const pz=await deflate(px),az=anyA?await deflate(al):null,pw=W/ppi*72,ph=H/ppi*72,cz=enc.encode(`q ${num(pw)} 0 0 ${num(ph)} 0 0 cm /I0 Do Q`);
     const objs=[enc.encode('<< /Type /Catalog /Pages 2 0 R >>'),enc.encode('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(pw)} ${num(ph)}] /Resources << /XObject << /I0 5 0 R >> >> /Contents 4 0 R >>`),
       [enc.encode(`<< /Length ${cz.length} >>\nstream\n`),cz,enc.encode('\nendstream')],

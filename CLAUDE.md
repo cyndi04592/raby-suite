@@ -941,3 +941,4 @@
   - 限制：透明效果在 EPS 裡本來就被切成很多塊和圖片條；網格漸層單色；中文 CID 內嵌字型（CIDFontType0）、圖片遮罩（ImageType 3）沒帶進來。
   - 測試 handoff/tests-v484：r.mjs（跟 Ghostscript 逐點比；素材：npm 的 devicon@2.2.0 有 118 個 Illustrator 存的 .eps，全部要打得開），要先 apt-get install ghostscript。
 - v485 修圖、剪輯、動態、調色直接放 .ai、.eps、PDF：`shared/vecfile.js`（nav.js 自動載入，跟 heic.js 一樣先攔下選檔和拖檔，轉好再送一次）。修圖拿到 SVG（向量物件），其他拿到長邊 3000 的 PNG（調色墊白底）。讀檔用 vecin.js／eps.js，用到才載入；`rabyVecIn.toSVG(筆,寬,高,倍數)` 把「筆」寫成 SVG。PDF 工具也有「送到」了（向量拿到 PDF、其他拿到那一頁的圖）。測試 handoff/tests-v484/v485.mjs。
+- v486 印刷四色換算更準：RGB → CMYK 一律用 `rabyColor.toCmyk(r,g,b,img)`（shared/color.js，17³ 對照表，用 pdf.js `cmykRgb` 那張正向表在 OKLab 反推，總油墨 ≤300%）和整張圖的 `rabyColor.cmykPixels(rgba,out)`。向量、修圖、PDF 匯出、輸出預覽、選色面板都走它。沒有顏色的灰和黑（文字、線條）只用黑墨；照片照表。不是印刷廠自己的描述檔，介面照實寫。測試 handoff/tests-v484/v486.mjs（匯出再用 Ghostscript 換回來比）。
