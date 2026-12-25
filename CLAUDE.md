@@ -1023,3 +1023,7 @@
   - 測試 handoff/tests-v504：run.mjs、cmp.py（跟 ffmpeg 的 LAME 比）、ui.mjs、au.mjs（12 種跟 ffmpeg 逐點比）。
 - v505 PS 筆刷紋理、雙重筆刷（v257 區塊的 `post()`、`gen2()`）：`BD.tex={k,sc,d,m,inv,br,ct}`（內建 5 種程式畫的無縫灰階圖 TEXN，照畫布位置貼住）、`BD.dual={tip,s 主筆刷的 %,sp,sc,cnt,m}`，畫好一塊後在暫存畫布上逐點改濃淡，混合方式在 `mixA`。新的筆刷樣式：蠟筆、油彩、水彩斑駁。素材庫的 .abr 會把紋理和第二筆尖一起帶進來（圖存在那個筆刷項目的 tex.b、dual.b）。
   - 限制：每一點各自套紋理（TxtC）、紋理深度跟筆壓變化沒有做；400 像素的大筆一筆約 0.3 秒（沒顯示卡）。測試 handoff/tests-v505。
+- v506 動態：圖層中心點、運動路徑的彎曲把手（ae.js 的 v506 區塊在 v425 前面，路徑把手寫在 v181 區塊裡；測試 handoff/tests-v506/t.mjs）：
+  - 中心點 `l.ax`／`l.ay`＝離圖層正中間多遠（畫面寬 %，沒放大沒轉之前），可做關鍵影格。`l.x`、`l.y` 變成「中心點」的位置；最外層 `state()` 換算回正中間（s.x、s.y），要中心點位置用 `aeAnc.at(state(l,t))`。改了 s.rot／s.sc（像重複排列）要叫 `aeAnc.fix(s)`。新的 state 包裝要放在 v506 前面。3D 翻轉、彈出、抖動、父子、重複排列（排成一圈）都繞中心點。
+  - 工具 Y、屬性面板「中心點」九宮格、指令 `layer.anchor`（改了圖層不會跑掉）。
+  - 位置關鍵影格多 `i`、`o`（進、出把手，畫面 %），在曲線上照長度走；拖橘色把手（Alt 只動一邊）、Alt 拖／點方塊。`layer.motionPath` 的 curve:auto／straight、key.in／out。

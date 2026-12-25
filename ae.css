@@ -109,3 +109,9 @@ body:not(.showTxt) #props .hint:is(p,div):not(.cmpS){display:none}#props .pcBox 
 .cmpUI .srow:has(>:nth-child(5)){flex-wrap:wrap}.cmpUI .srow>span{white-space:nowrap}
 .fxk{opacity:.38;flex:none}.srow:hover>.fxk,.fxk.on,.ph .fxk{opacity:1}.hasFxk:not(.srow){display:flex;align-items:center;gap:6px}
 .trow.sub .lbl .v.kc{width:26px;height:12px;border-radius:4px;flex:none;border:1px solid #ffffff40;padding:0}
+
+/* v506 中心點九宮格 */
+.ancG{display:grid;grid-template-columns:repeat(3,14px);gap:3px;padding:3px;border-radius:7px;background:var(--field)}
+.ancG button{width:14px;height:14px;min-width:0;min-height:0;padding:0;border:0;border-radius:4px;background:var(--panel3)}
+.ancG button:hover{background:var(--mut)}.ancG button.on{background:var(--acc)}
+body.ph .ancG{grid-template-columns:repeat(3,30px)}body.ph .ancG button{width:30px;height:30px}
