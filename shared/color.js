@@ -77,6 +77,9 @@
 #rabyColorPop .rc-g10{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}#rabyColorPop .rc-g10 .rc-sw{width:100%;height:20px;border-radius:4px;border:1px solid #ffffff1f}#rabyColorPop .rc-g10 .rc-sw:nth-child(-n+10){margin-bottom:3px}#rabyColorPop .rc-g10 .rc-sw.on{outline:2px solid var(--acc,#2dc06f);outline-offset:1px}#rabyColorPop .rc-sw:focus-visible{outline:2px solid #fff;outline-offset:1px}
 #rabyColorPop .rc-line{display:flex;align-items:center;gap:8px;width:100%;font:inherit;font-size:13px;color:#e6e7ea;background:none;border:0;box-shadow:none;border-radius:6px;padding:7px 6px;cursor:pointer;text-align:left}#rabyColorPop .rc-line:hover,#rabyColorPop .rc-line:focus-visible{background:#2f3038;outline:none}#rabyColorPop .rc-line i{width:18px;height:18px;border-radius:4px;border:1px solid #9a9ca6;flex:none}
 @media (pointer:coarse){#rabyColorPop.ofc{width:min(340px,calc(100vw - 16px))}#rabyColorPop .rc-g10 .rc-sw{height:28px}#rabyColorPop .rc-line{padding:11px 6px}}
+#rabyColorPop .rc-sv{position:relative;height:138px;border-radius:7px;cursor:crosshair;touch-action:none;background-image:linear-gradient(to top,#000,#0000),linear-gradient(to right,#fff,#fff0)}#rabyColorPop .rc-hue{position:relative;height:14px;border-radius:7px;margin:8px 0;cursor:pointer;touch-action:none;background:linear-gradient(to right,#f00,#ff0 16.67%,#0f0 33.33%,#0ff 50%,#00f 66.67%,#f0f 83.33%,#f00)}
+#rabyColorPop .rc-sv i,#rabyColorPop .rc-hue i{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0004;pointer-events:none;box-sizing:border-box}#rabyColorPop .rc-hue i{top:7px;width:18px;height:18px;margin:-9px 0 0 -9px}
+@media (pointer:coarse){#rabyColorPop .rc-sv{height:170px}#rabyColorPop .rc-hue{height:24px;border-radius:12px}#rabyColorPop .rc-hue i{top:12px}}
 #rabyColorPop .rc-note{font-size:11px;color:#7d7f89;line-height:1.5;margin-top:6px}`;
   let pop=null,target=null,cur='#000000',startVal=null;
   const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
@@ -88,9 +91,16 @@
     pop.innerHTML='';
     const top=mk('div','rc-top'),big=mk('div','rc-big'),inp=mk('input');inp.type='text';inp.id='rabyColorHex';inp.spellcheck=false;inp.placeholder='#322130 或色票名稱';inp.title='直接打色碼：#322130、322130、#321、50,33,48；或打存過的色票名稱，例如 186 C';
     top.append(big,inp);const msg=mk('div','rc-msg');
+    /* v583 拖曳選色：左右＝鮮豔、上下＝明暗，下面那條＝哪個顏色。拖的時候只送 input，關掉面板才算一步 */
+    const sv=mk('div','rc-sv'),hue=mk('div','rc-hue'),ds=mk('i'),dh=mk('i');sv.append(ds);hue.append(dh);sv.title='左右＝淡到鮮豔，上下＝亮到暗';hue.title='選色相';let hsv=[0,0,0];
+    const rgbHsv=c=>{const v=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255),M=Math.max(...v),m=Math.min(...v),d=M-m;let h=hsv[0];if(d)h=60*(M===v[0]?((v[1]-v[2])/d+6)%6:M===v[1]?(v[2]-v[0])/d+2:(v[0]-v[1])/d+4);return[h,M?d/M:hsv[1],M];},hsvHex=([h,q,v])=>{const f=n=>{const k=(n+h/60)%6;return Math.round((v-v*q*Math.max(0,Math.min(k,4-k,1)))*255);};return'#'+[f(5),f(3),f(1)].map(x=>x.toString(16).padStart(2,'0')).join('');};
+    const showHsv=()=>{sv.style.backgroundColor=hsvHex([hsv[0],1,1]);ds.style.left=hsv[1]*100+'%';ds.style.top=(1-hsv[2])*100+'%';ds.style.background=cur;dh.style.left=hsv[0]/360*100+'%';dh.style.background=hsvHex([hsv[0],1,1]);};
+    pop._hsv=()=>{if(hsvHex(hsv)!==cur)hsv=rgbHsv(cur);showHsv();};
+    const drag=(box,f)=>box.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();if(pop.contains(document.activeElement))document.activeElement.blur();box.setPointerCapture(e.pointerId);let raf=0,last=e;const go=()=>{raf=0;const r=box.getBoundingClientRect(),k=(v,n)=>Math.max(0,Math.min(1,v/n));f(k(last.clientX-r.left,r.width),k(last.clientY-r.top,r.height));apply(hsvHex(hsv),false);if(target)showHsv();},mv=q=>{last=q;if(!raf)raf=requestAnimationFrame(go);},up=()=>{box.removeEventListener('pointermove',mv);box.removeEventListener('pointerup',up);box.removeEventListener('pointercancel',up);if(raf){cancelAnimationFrame(raf);go();}};box.addEventListener('pointermove',mv);box.addEventListener('pointerup',up);box.addEventListener('pointercancel',up);go();say('');});
+    drag(sv,(x,y)=>{hsv=[hsv[0],x,1-y];});drag(hue,x=>{hsv=[Math.min(359.9,x*360),hsv[1],hsv[2]];});
     const acts=mk('div','rc-row');
     const eye=mk('button','rc-btn','從畫面吸色');eye.type='button';eye.title='點了以後，到畫面上任何地方點一下，就取那裡的顏色';
-    const more=mk('button','rc-btn','更多顏色');more.type='button';more.title='打開電腦內建的調色盤（可以拖曳選色）';
+    const more=mk('button','rc-btn','系統調色盤');more.type='button';more.title='打開電腦內建的調色盤（可以拖曳選色）';
     acts.append(eye,more);
     const rH=mk('div','rc-h');rH.append(mk('span','','最近用過'));const recent=mk('div','rc-grid');
     const bH=mk('div','rc-h');const mg=mk('button','rc-link','管理');mg.type='button';bH.append(mk('span','','我的品牌色票'),mg);
@@ -101,12 +111,12 @@
     const ta=mk('textarea');ta.placeholder='一行一個，名稱在前、色碼在後，例如：\nPantone 186 C #C8102E\n品牌深紫 322130';const bOk=mk('button','rc-btn','加入');bOk.type='button';bOk.style.marginTop='4px';bulk.append(ta,bOk);
     const note=mk('div','rc-note','Pantone 色號受版權保護，所以沒有內建整套色庫。請照品牌手冊或 Pantone 官網查到的色碼存一次，以後三個工具都能直接點。螢幕上的顏色和印刷出來會有些差別。');
     const pc=mk('div','rc-note');pc.id='rabyColorPrint';
-    pop.append(mk('div','rc-of'),top,msg,pc,acts,rH,recent,bH,brand,addRow,bulkL,fileL,bulk,note);
+    pop.append(mk('div','rc-of'),sv,hue,top,msg,pc,acts,rH,recent,bH,brand,addRow,bulkL,fileL,bulk);bH.firstChild.title=note.textContent;nm.title=note.textContent;
     const say=(t,bad)=>{msg.textContent=t||'';msg.className='rc-msg'+(bad?' bad':'');};
-    pop._paint=()=>{big.style.background=cur;{const q=printCheck(cur),k=cmyk(cur),pe=pop.querySelector('#rabyColorPrint');if(pe&&q){pe.textContent='';pe.append(mk('span','',`印刷約 C${k[0]} M${k[1]} Y${k[2]} K${k[3]}`));if(!q.ok){const w=mk('button','rc-link','　⚠ 印出來會偏暗偏灰，換成印得出來的');w.type='button';w.title='四色印刷印不出這麼鮮豔的顏色（約略判斷，正式以印刷廠打樣為準）';w.onclick=e=>{e.stopPropagation();apply(q.fix,true);say('已換成接近、印得出來的顏色');};pe.append(w);}}}if(document.activeElement!==inp)inp.value=cur.toUpperCase();inp.classList.remove('bad');
+    pop._paint=()=>{big.style.background=cur;pop._hsv();{const q=printCheck(cur),k=cmyk(cur),pe=pop.querySelector('#rabyColorPrint');if(pe&&q){pe.textContent='';pe.append(mk('span','',`印刷約 C${k[0]} M${k[1]} Y${k[2]} K${k[3]}`));if(!q.ok){const w=mk('button','rc-link','　⚠ 印出來會偏暗偏灰，換成印得出來的');w.type='button';w.title='四色印刷印不出這麼鮮豔的顏色（約略判斷，正式以印刷廠打樣為準）';w.onclick=e=>{e.stopPropagation();apply(q.fix,true);say('已換成接近、印得出來的顏色');};pe.append(w);}}}if(document.activeElement!==inp)inp.value=cur.toUpperCase();inp.classList.remove('bad');
       recent.textContent='';const rl=load(RK).filter(parse);if(!rl.length)recent.append(mk('span','rc-note','還沒有'));
       rl.forEach(c=>{const b=mk('button','rc-sw');b.type='button';b.style.background=c;b.title=c.toUpperCase();b.onclick=()=>{apply(c,true);say('');};recent.append(b);});
-      brand.textContent='';const sl=swatches();if(!sl.length)brand.append(mk('div','rc-note','還沒有色票。選好顏色、在下面打名稱，按「存成色票」。'));
+      brand.textContent='';const sl=swatches();if(!sl.length)brand.append(mk('div','rc-note','還沒有。選好顏色、打個名稱就能存。'));
       sl.forEach(s=>{const r=mk('div','rc-b'),i=mk('i');i.style.background=s.hex;const x=mk('button','rc-x','✕');x.type='button';x.title='刪掉這個色票';
         x.onclick=e=>{e.stopPropagation();removeSwatch(s.name);say('已刪掉「'+s.name+'」');pop._paint();};
         r.title=s.name+' '+s.hex.toUpperCase();r.append(i,mk('span','',s.name),mk('code','',s.hex.toUpperCase()),x);r.onclick=()=>{apply(s.hex,true);say('已套用「'+s.name+'」');};brand.append(r);});};
@@ -149,7 +159,7 @@ pop.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.sto
     if(t.dataset.pal==='hl')o.append(grid(HL));else{let T=null;try{T=t._theme&&t._theme();}catch(e){}T=(T&&T.length>=10?T.slice(0,10):TH).map(c=>String(c).replace('#','').toLowerCase());o.append(grid(T.concat(...[0,1,2,3,4].map(k=>T.map(c=>shade(c,TN(lum(c))[k]))))),head('標準顏色'),grid(STD));}
     const rl=load(RK).filter(parse).slice(0,10);if(rl.length)o.append(head('最近用過'),grid(rl));const sl=swatches().slice(0,20);if(sl.length){const g=grid(sl.map(s=>s.hex));[...g.children].forEach((b,i)=>b.title=sl[i].name+' '+sl[i].hex.toUpperCase());o.append(head('我的品牌色票'),g);}
     const m=mk('button','rc-line');m.type='button';const mi=mk('i');mi.style.background='conic-gradient(#e5484d,#f5a524,#46a758,#0091ff,#8e4ec6,#e5484d)';m.append(mi,mk('span','','更多顏色（色碼、吸色、色票）'));m.onclick=()=>{pop.classList.add('all');pop.classList.remove('ofc');place();const i=pop.querySelector('#rabyColorHex');i.focus();i.select();};o.append(m);}
-  function place(){const r=(target.closest('.shCol')||target).getBoundingClientRect(),W=pop.offsetWidth,H=pop.offsetHeight;let x=r.left,y=r.bottom+6;if(x+W>innerWidth-6)x=innerWidth-W-6;if(y+H>innerHeight-6)y=Math.max(6,r.top-H-6);pop.style.left=Math.max(6,x)+'px';pop.style.top=y+'px';}
+  function place(){const r=(target.closest('.shCol')||target).getBoundingClientRect(),W=pop.offsetWidth,H=pop.offsetHeight;let x=r.left,y=r.bottom+6;if(x+W>innerWidth-6)x=innerWidth-W-6;if(y+H>innerHeight-6){y=r.top-H-6;/* 上下都放不下：放在旁邊，不要蓋住正在改的東西 */if(y<6){y=Math.max(6,Math.min(r.top-40,innerHeight-H-6));const L=r.left-W-10;if(L>=6)x=L;else if(r.right+10+W<=innerWidth-6)x=r.right+10;}}pop.style.left=Math.max(6,x)+'px';pop.style.top=y+'px';}
   const office=t=>/\/(word|excel)(\.html)?$/.test(location.pathname)||!!t.closest('.shCol,.shDlg,.shBd');
   /* 方向鍵在格子裡移動 */
   function gridKey(e){const b=document.activeElement;if(!target||!pop||!pop.classList.contains('ofc')||!pop.contains(b))return;if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopImmediatePropagation();b.click();return;}const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-10,ArrowDown:10}[e.key];if(!d)return;const A=[...pop.querySelectorAll('.rc-of button')],i=A.indexOf(b);let n=Math.abs(d)===1?A[i+d]:null;if(!n){const r=b.getBoundingClientRect(),cx=r.left+r.width/2;n=A.filter(q=>d>0?q.getBoundingClientRect().top>r.top+4:q.getBoundingClientRect().top<r.top-4).map(q=>{const w=q.getBoundingClientRect();return[Math.abs(w.top-r.top)*20+Math.max(0,w.left-cx,cx-w.right),q];}).sort((x,y)=>x[0]-y[0]).map(q=>q[1])[0];}if(n)n.focus({focusVisible:true});e.preventDefault();e.stopImmediatePropagation();}
