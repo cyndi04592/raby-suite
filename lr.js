@@ -1667,7 +1667,7 @@ function autoUpright(p){const bm=p.bm,k=Math.min(1,700/Math.max(bm.width,bm.heig
   // 畫面 uv（目前）→ 模式開始時的貼圖 uv
   const toT=(x,y)=>{const p=cur(),s=p.s,dt=((s.str||0)-(G.s0.str||0))*Math.PI/180,q=F(x,y,A(s),Bv(s));return rot(q[0],q[1],-dt,G.asp,1/Sk(G,dt));};
   const toD=(x,y)=>{const p=cur(),s=p.s,dt=((s.str||0)-(G.s0.str||0))*Math.PI/180,q=rot(x,y,dt,G.asp,Sk(G,dt));return Fi(q[0],q[1],A(s),Bv(s));};
-  function start(){const p=cur();if(!p)throw new Error('先選一張照片');const v=$('#view');G={pr:Math.max(p.w/p.h,p.h/p.w),s0:{pv:p.s.pv||0,ph:p.s.ph||0,str:p.s.str||0},asp:(v.width||1)/(v.height||1),lines:[],snap:JSON.stringify(p.s)};ov.style.display='block';bar.style.display='flex';draw();}
+  function start(){const p=cur();if(!p)throw new Error('先選一張照片');if(window.lrStraightenLine)lrStraightenLine.stop();const v=$('#view');G={pr:Math.max(p.w/p.h,p.h/p.w),s0:{pv:p.s.pv||0,ph:p.s.ph||0,str:p.s.str||0},asp:(v.width||1)/(v.height||1),lines:[],snap:JSON.stringify(p.s)};ov.style.display='block';bar.style.display='flex';draw();}
   function stop(ok){const p=cur();if(G&&p){if(!ok){Object.assign(p.s,JSON.parse(G.snap));render();syncUI();}else if(G.lines.length)commit();}G=null;ov.style.display='none';bar.style.display='none';}
   const ov=document.createElementNS('http://www.w3.org/2000/svg','svg');ov.id='guOv';ov.style.cssText='position:fixed;z-index:6;display:none;cursor:crosshair;touch-action:none';document.body.append(ov);
   const bar=el('div');bar.className='guBar';bar.style.cssText='position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:30;background:#22303c;color:#fff;border:1px solid #4da3ff;border-radius:12px;padding:6px 10px;display:none;gap:8px;align-items:center;font-size:13px;box-shadow:0 6px 20px #0008';
@@ -3087,7 +3087,7 @@ window.lrRedEye=(function(){
     const {dev,axis}=devOf(dx,dy),old=p.s.str||0;let v=old-dev;const clipped=Math.abs(v)>15;v=Math.max(-15,Math.min(15,v));v=Math.round(v*10)/10;
     p.s.str=v;geoKey='';commit();render();syncUI();return{straighten:v,before:old,lineAngle:Math.round(dev*100)/100,axis,clipped};}
   function msg(r){toast(Math.abs(r.lineAngle)<.05?'這條線已經是'+(r.axis==='h'?'水平':'垂直')+'的了':('已照那條線轉成'+(r.axis==='h'?'水平':'垂直')+'：拉正 '+(r.straighten>0?'+':'')+r.straighten+'°'+(r.clipped?'（拉正最多 ±15°，還差一點）':'')));}
-  function start(){const p=cur();if(!p)return toast('先加入照片');if(L.pick&&window.stopPick)try{stopPick();}catch(_){}const r=area();if(!r||!r.width)return;mode=true;show(r);const b=$('#bStrLine');if(b)b.classList.add('pri');}
+  function start(){const p=cur();if(!p)return toast('先加入照片');if(window.lrGuided&&lrGuided.state)lrGuided.stop(true);if(L.pick&&window.stopPick)try{stopPick();}catch(_){}const r=area();if(!r||!r.width)return;mode=true;show(r);const b=$('#bStrLine');if(b)b.classList.add('pri');}
   function stop(){mode=false;drag=null;hide();const b=$('#bStrLine');if(b)b.classList.remove('pri');}
   function setLine(a,b,r){for(const e of [ln,ln2]){e.setAttribute('x1',a[0]);e.setAttribute('y1',a[1]);e.setAttribute('x2',b[0]);e.setAttribute('y2',b[1]);}
     const {dev}=devOf(b[0]-a[0],b[1]-a[1]);tx.setAttribute('x',b[0]+8);tx.setAttribute('y',b[1]-8);tx.textContent=(dev>0?'+':'')+dev.toFixed(1)+'°';}

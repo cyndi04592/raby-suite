@@ -129,3 +129,5 @@ dialog h3{margin-top:0;font-size:17px;font-weight:700;letter-spacing:.02em}
 #tools button span{opacity:.85;letter-spacing:.02em}
 #top button{padding:4px 10px}
 @media (min-width:821px) and (max-width:1700px){#top{gap:4px}#top button{padding:4px 8px}}
+/* 藏起來就一定要看不到：有些面板自己寫了 display:flex，會蓋過 hidden，按 ✕ 關不掉 */
+[hidden]{display:none!important}
