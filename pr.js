@@ -49,7 +49,7 @@ const cpClip=c=>({...c,f:c.f?{...c.f}:undefined,tr:c.tr?{...c.tr}:undefined,fx:c
 const tcStr=t=>{t=Math.max(0,t);const m=Math.floor(t/60),s=Math.floor(t%60),f=Math.floor((t%1)*P.fps+1e-6);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(f).padStart(2,'0');};
 
 /* ---------- 歷史 ---------- */
-function commit(){hist=hist.slice(0,hi+1);hist.push({clips:P.clips.map(cpClip),w:P.w,h:P.h,sel:P.sel,tracks:cpTracks(TRACKS)});if(hist.length>100)hist.shift();hi=hist.length-1;afterChange();}
+function commit(){if(window.prRv)prRv.fix();hist=hist.slice(0,hi+1);hist.push({clips:P.clips.map(cpClip),w:P.w,h:P.h,sel:P.sel,tracks:cpTracks(TRACKS)});if(hist.length>100)hist.shift();hi=hist.length-1;afterChange();}
 function restore(i){const h=hist[i];if(!h)return;hi=i;P.clips=h.clips.map(cpClip);P.sel=h.sel;if(h.tracks)TRACKS=cpTracks(h.tracks);setSize(h.w,h.h,true);afterChange();}
 function showWelcome(){const w=$('#welcome');if(w)w.style.display=(!P.clips.length&&!P.noWelcome)?'grid':'none';}
 function afterChange(){showWelcome();for(const id of[...elMap.keys()])if(!P.clips.some(c=>c.id===id))dropEl(id);if(P.selTrack&&!trackOf(P.selTrack))P.selTrack=null;buildTL();buildProps();buildSide();}
@@ -413,7 +413,7 @@ function drawFull(){fullDraw.on=true;draw.ok=false;sync();draw();fullDraw.on=fal
 function draw(){if(P.playing&&!exporting&&!fullDraw.on&&window.pvc&&pvc.paint())return;const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
   /* 影片還在找畫面（跳時間、剛開始播）時先留著上一張，不要畫成黑的，播放才不會一閃一閃 */
   /* v437：很多層一起播時，以前只要有一層還沒跟上，整個預覽就停住；現在播放中只等 0.12 秒，跟不上的那層先用它的上一張 */
-  const late=!exporting&&draw.ok?act.filter(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||Math.abs(r.el.currentTime-(c.rev?c.in+(c.start+c.dur-P.t)*c.speed:c.in+(P.t-c.start)*c.speed))>.45;}):[];
+  const late=!exporting&&draw.ok?act.filter(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||Math.abs(r.el.currentTime-(c.rev&&window.prRv&&prRv.at(c,r.el)!=null?prRv.at(c,r.el):c.rev?c.in+(c.start+c.dur-P.t)*c.speed:c.in+(P.t-c.start)*c.speed))>.45;}):[];
   if(late.length){const now=performance.now();if(!draw.fz)draw.fz=now;const up=vTracksUp().map(t=>t.id),low=act.filter(c=>c.kind!=='text'&&up.includes(c.track)).sort((a,b)=>up.indexOf(a.track)-up.indexOf(b.track))[0];
     if(!P.playing||now-draw.fz<120||late.some(c=>{const e=(elMap.get(c.id)||{}).el;return c===low&&!(e&&(e._snap||e.readyState>=2&&!e.seeking));})){lastDrawKey='';/* v476：這次沒畫成，下一格要再試，不然停著時會一直留著舊畫面 */return;}}else draw.fz=0;
   const t0=P.playing&&!exporting?performance.now():0;
@@ -1278,32 +1278,32 @@ window.duckK=duckK;
    時間軸：Ctrl 點片段＝在那裡加一點，上下拖點＝改音量、左右拖＝改時間，點兩下或 Alt 點＝刪 */
 (function(){
   const TOP=6,BOT=-40,yOf=db=>8+(TOP-db)/(TOP-BOT)*80,dbOfY=y=>clamp(TOP-(y-8)/80*(TOP-BOT),BOT,TOP);
-  const lt=(c,p)=>(p.m-c.in)/(c.speed||1);
-  function vkDb(c,t){const v=c.vk;if(!v||!v.length)return 0;const m=c.in+(t-c.start)*(c.speed||1);if(m<=v[0].m)return v[0].db;if(m>=v[v.length-1].m)return v[v.length-1].db;for(let i=1;i<v.length;i++)if(m<=v[i].m){const a=v[i-1],b=v[i],f=(m-a.m)/Math.max(1e-6,b.m-a.m);return a.db+(b.db-a.db)*f;}return 0;}
+  const lt=(c,p)=>c.rev?c.dur-(p.m-c.in)/(c.speed||1):(p.m-c.in)/(c.speed||1),srcT=(c,t)=>c.rev?c.in+(c.start+c.dur-t)*(c.speed||1):c.in+(t-c.start)*(c.speed||1);/* 倒轉的片段：畫面右邊＝素材比較前面（v513） */
+  function vkDb(c,t){const v=c.vk;if(!v||!v.length)return 0;const m=srcT(c,t);if(m<=v[0].m)return v[0].db;if(m>=v[v.length-1].m)return v[v.length-1].db;for(let i=1;i<v.length;i++)if(m<=v[i].m){const a=v[i-1],b=v[i],f=(m-a.m)/Math.max(1e-6,b.m-a.m);return a.db+(b.db-a.db)*f;}return 0;}
   const gainAt=(c,t)=>{const d=vkDb(c,t);return d<=BOT+.01?0:Math.pow(10,d/20);};
   window.vkGain=gainAt;
   const _dk=duckK;duckK=function(c,t){const k=_dk.apply(this,arguments);return c&&c.vk&&c.vk.length?k*gainAt(c,t):k;};
   const _dc=duckCurve;duckCurve=function(c,s,e){if(!(c.vk&&c.vk.length))return _dc.apply(this,arguments);const n=Math.max(2,Math.ceil((e-s)*40)+1),a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=duckK(c,s+(e-s)*i/(n-1));return a;};
   const sorted=v=>v.slice().sort((a,b)=>a.m-b.m);
-  function addPt(c,t,db){const m=c.in+(t-c.start)*(c.speed||1);const v=(c.vk||[]).filter(p=>Math.abs(p.m-m)>.02);v.push({m:+m.toFixed(3),db:+(db==null?vkDb(c,t):db).toFixed(1)});c.vk=sorted(v);}
+  function addPt(c,t,db){const m=srcT(c,t);const v=(c.vk||[]).filter(p=>Math.abs(p.m-m)>.02);v.push({m:+m.toFixed(3),db:+(db==null?vkDb(c,t):db).toFixed(1)});c.vk=sorted(v);}
   const audible=c=>c&&c.kind!=='text'&&c.kind!=='nest'&&hasSrc(c);
   reg('audio.volumeKey','音量關鍵影格（讓聲音在某個時間慢慢變大變小）','clip, action（add／remove／clear／list）, at（時間軸秒數，預設播放頭）, db（音量 dB，-40 到 6，0＝原本；-40＝無聲）',a=>{const c=cmdClip(a);if(!audible(c))throw new Error('這段沒有聲音');const act=a.action||'add',t=a.at!=null?+a.at:P.t;
     if(act==='list')return (c.vk||[]).filter(p=>{const x=lt(c,p);return x>=-1e-3&&x<=c.dur+1e-3;}).map(p=>({at:+(c.start+lt(c,p)).toFixed(3),db:p.db}));
     if(act==='clear'){c.vk=[];return 0;}
-    if(act==='remove'){const m=c.in+(t-c.start)*(c.speed||1);const v=c.vk||[];if(!v.length)throw new Error('沒有音量點');let bi=0;v.forEach((p,i)=>{if(Math.abs(p.m-m)<Math.abs(v[bi].m-m))bi=i;});c.vk=v.filter((_,i)=>i!==bi);return c.vk.length;}
+    if(act==='remove'){const m=srcT(c,t);const v=c.vk||[];if(!v.length)throw new Error('沒有音量點');let bi=0;v.forEach((p,i)=>{if(Math.abs(p.m-m)<Math.abs(v[bi].m-m))bi=i;});c.vk=v.filter((_,i)=>i!==bi);return c.vk.length;}
     if(t<c.start-1e-6||t>c.start+c.dur+1e-6)throw new Error('時間不在這段片段裡');addPt(c,t,a.db!=null?clamp(+a.db,BOT,TOP):null);return c.vk.length;});
   /* 時間軸畫線和點 */
   const _t=buildTL;buildTL=function(){_t.apply(this,arguments);for(const d of document.querySelectorAll('.clip')){const c=P.clips.find(k=>k.id===+d.dataset.id);if(!c||!c.vk||!c.vk.length)continue;draw(d,c);}};
   function draw(d,c){d.querySelectorAll('.vkLine,.vkDot').forEach(x=>x.remove());const ns='http://www.w3.org/2000/svg',sv=document.createElementNS(ns,'svg');sv.setAttribute('class','vkLine');sv.setAttribute('viewBox','0 0 1000 100');sv.setAttribute('preserveAspectRatio','none');
     sv.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible';const pl=document.createElementNS(ns,'polyline');const X=t=>clamp(t/c.dur,0,1)*1000;
-    let pts='0,'+yOf(vkDb(c,c.start)).toFixed(1)+' ';c.vk.forEach(p=>{const x=lt(c,p);if(x>=0&&x<=c.dur)pts+=X(x).toFixed(1)+','+yOf(p.db).toFixed(1)+' ';});pts+='1000,'+yOf(vkDb(c,c.start+c.dur)).toFixed(1);
+    let pts='0,'+yOf(vkDb(c,c.start)).toFixed(1)+' ';(c.rev?c.vk.slice().reverse():c.vk).forEach(p=>{const x=lt(c,p);if(x>=0&&x<=c.dur)pts+=X(x).toFixed(1)+','+yOf(p.db).toFixed(1)+' ';});pts+='1000,'+yOf(vkDb(c,c.start+c.dur)).toFixed(1);
     pl.setAttribute('points',pts);pl.setAttribute('vector-effect','non-scaling-stroke');pl.style.cssText='fill:none;stroke:#fff;stroke-width:1.5;opacity:.9';sv.append(pl);d.append(sv);
     c.vk.forEach((p,i)=>{const x=lt(c,p);if(x<-1e-6||x>c.dur+1e-6)return;const s=el('span','vkDot');s.dataset.i=i;s.title=p.db.toFixed(1)+' dB（上下拖改音量、左右拖改時間、點兩下刪掉）';s.style.cssText=`position:absolute;left:${x/c.dur*100}%;top:${yOf(p.db)}%;width:9px;height:9px;margin:-5px 0 0 -5px;border-radius:50%;background:#fff;border:1.5px solid #222;z-index:3;cursor:move`;d.append(s);});}
   document.addEventListener('pointerdown',e=>{const dot=e.target.closest&&e.target.closest('.vkDot');const cd=e.target.closest&&e.target.closest('.clip');if(!cd)return;const c=P.clips.find(k=>k.id===+cd.dataset.id);if(!c)return;
     if(dot){e.preventDefault();e.stopPropagation();const i=+dot.dataset.i;if(e.altKey){c.vk=c.vk.filter((_,j)=>j!==i);commit();return;}
       const r=cd.getBoundingClientRect(),v=c.vk.map(p=>({...p})),lo=i>0?v[i-1].m+.01:c.in,hi=i<v.length-1?v[i+1].m-.01:c.in+c.dur*(c.speed||1);let moved=false;
       const tip=el('div','vkTip');tip.style.cssText='position:fixed;z-index:99;background:#000c;color:#fff;font-size:11px;padding:2px 6px;border-radius:6px;pointer-events:none';document.body.append(tip);
-      const mv=ev=>{moved=true;const fx=clamp((ev.clientX-r.left)/r.width,0,1),fy=(ev.clientY-r.top)/r.height*100;v[i].m=+clamp(c.in+fx*c.dur*(c.speed||1),lo,hi).toFixed(3);v[i].db=+dbOfY(ev.shiftKey?yOf(v[i].db):fy).toFixed(1);c.vk=v;draw(cd,c);tip.textContent=(v[i].db<=BOT+.01?'無聲':(v[i].db>0?'+':'')+v[i].db.toFixed(1)+' dB');tip.style.left=ev.clientX+12+'px';tip.style.top=ev.clientY-24+'px';};
+      const mv=ev=>{moved=true;const fx=clamp((ev.clientX-r.left)/r.width,0,1),fy=(ev.clientY-r.top)/r.height*100;v[i].m=+clamp(srcT(c,c.start+fx*c.dur),lo,hi).toFixed(3);v[i].db=+dbOfY(ev.shiftKey?yOf(v[i].db):fy).toFixed(1);c.vk=v;draw(cd,c);tip.textContent=(v[i].db<=BOT+.01?'無聲':(v[i].db>0?'+':'')+v[i].db.toFixed(1)+' dB');tip.style.left=ev.clientX+12+'px';tip.style.top=ev.clientY-24+'px';};
       const up=()=>{removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);tip.remove();if(moved)commit();};addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);return;}
     if((e.ctrlKey||e.metaKey)&&audible(c)&&!e.target.closest('.hl,.hr')){e.preventDefault();e.stopPropagation();const r=cd.getBoundingClientRect(),t=c.start+clamp((e.clientX-r.left)/r.width,0,1)*c.dur;addPt(c,t,null);P.sel=c.id;commit();toast('已加音量點：上下拖改音量，點兩下刪掉');}},true);
   document.addEventListener('dblclick',e=>{const dot=e.target.closest&&e.target.closest('.vkDot');if(!dot)return;e.preventDefault();e.stopPropagation();const c=P.clips.find(k=>k.id===+dot.closest('.clip').dataset.id);if(!c)return;const i=+dot.dataset.i;c.vk=c.vk.filter((_,j)=>j!==i);commit();},true);
@@ -2323,7 +2323,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
 })();
 /* v192 倒轉播放（像剪輯軟體的「速度／持續時間 → 倒轉」）：片段 `c.rev`＝這段倒著播（畫面＋聲音）。
    畫面：時間對應改成 in＋(結尾−t)×速度；預覽播放時影片元件不能倒著播，改成每格跳到要的位置（會比較不順），停著、匯出一格一格都準。
-   聲音：預覽時倒轉的片段沒有聲音；匯出時用倒過來的 AudioBuffer 混進去（mixAudio 包一層：倒轉片段先拿掉，另外混好再加總）。 */
+   v513 起：背景會做倒過來的影片和聲音給預覽用、匯出聲音也走一般混音（看 prRv）；這裡是還沒做好時的做法。 */
 (function(){
   const revWant=c=>c.in+Math.max(0,(c.start+c.dur-P.t))*c.speed-.001;
   const _dr=drive;drive=function(e,c,active,want){
@@ -2348,7 +2348,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
   window.prReverse=setRev;
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const c=sel();if(!c||!hasSrc(c)||c.kind==='nest'||c.nest)return;const m=mediaOf(c);if(!m||m.kind==='image')return;
     const sec=[...$('#props').querySelectorAll('.psec')].find(s=>s.dataset.sec==='時間');if(!sec)return;
-    const ck=uiCheck(()=>c.rev,v=>{try{setRev(c,v);toast(v?'這段會倒著播（預覽播放時沒有聲音、畫面比較不順，匯出正常）':'恢復正著播');}catch(e){toast(e.message);c.rev=false;}},'倒著播放');ck.title='整段倒過來播（畫面和聲音），像倒帶';sec.append(uiRow('倒轉',ck));};
+    const ck=uiCheck(()=>c.rev,v=>{try{setRev(c,v);toast(v?'這段會倒著播（背景準備一下，預覽就會順，也有聲音）':'恢復正著播');}catch(e){toast(e.message);c.rev=false;}},'倒著播放');ck.title='整段倒過來播（畫面和聲音），像倒帶';sec.append(uiRow('倒轉',ck));};
   const _bt=buildTL;buildTL=function(){const r=_bt.apply(this,arguments);document.querySelectorAll('.clip[data-id]').forEach(d=>{const c=P.clips.find(k=>k.id===+d.dataset.id);let b=d.querySelector('.revTag');
       if(c&&c.rev){if(!b){b=el('span','revTag','◀◀');b.title='倒著播放';b.style.cssText='position:absolute;right:4px;top:2px;font-size:10px;padding:0 4px;border-radius:6px;background:#0008;color:#ffd166;pointer-events:none;z-index:3';d.append(b);}}else if(b)b.remove();});return r;};
   reg('clip.reverse','片段倒著播放（畫面＋聲音）','clip, on（true／false，不給＝切換）',a=>{const c=cmdClip(a);return setRev(c,a.on);});
@@ -2759,12 +2759,14 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)d[i]*=k;}return{buf,lufs:l,gain:g,limited:g===lim};}
   /* MP3（v504，編碼器在 shared/mp3.js）：混音是 48kHz，直接編 */
   const toMp3=(buf,o)=>rabyMp3.encode({sr:buf.sampleRate,ch:Array.from({length:Math.min(2,buf.numberOfChannels)},(_,c)=>buf.getChannelData(c))},o);
-  async function exportAudio(o){o=o||{};const bits=o.bits==24?24:16,mp3=o.format==='mp3',name=(o.name||($('#eName')&&$('#eName').value)||'raby-pr').replace(/\.(wav|mp3)$/i,'');const res=[];
+  /* M4A（AAC，v513）：Chrome、Edge 在 Windows、Mac 都能編；不能編的瀏覽器請改 MP3 */
+  async function toM4a(buf,o){const b=await rabyFast.audioFile(buf,{kbps:o.kbps||256,onProgress:o.onProgress,noOpus:!o.anyCodec}).catch(e=>{throw new Error(/AAC/.test(e.message)?'這個瀏覽器不能存 M4A，請改用 MP3':e.message);});return b;}
+  async function exportAudio(o){o=o||{};const bits=o.bits==24?24:16,mp3=o.format==='mp3',m4=o.format==='m4a',name=(o.name||($('#eName')&&$('#eName').value)||'raby-pr').replace(/\.(wav|mp3|m4a)$/i,'');const res=[];
     const tracks=o.stems?TRACKS.filter(t=>P.clips.some(c=>c.track===t.id&&c.kind!=='text'&&(mediaOf(c)||{}).kind!=='image')):[null];if(!tracks.length)throw new Error('時間軸上沒有聲音');
     const sv=TRACKS.map(t=>[t,t.solo,t.mute]);try{for(const t of tracks){if(t)TRACKS.forEach(x=>{x.solo=x===t;x.mute=false;});
         let buf=await expAudio();if(!buf){if(t)continue;throw new Error('時間軸上沒有聲音（或都靜音了）');}
         let info={};if(o.lufs!=null&&o.lufs!==''&&o.lufs!==false)info=await norm(buf,+o.lufs);
-        const nm=name+(t?'-'+(t.name||t.id):'')+(mp3?'.mp3':'.wav'),blob=mp3?await toMp3(buf,{kbps:o.kbps,title:o.title||name,onProgress:o.onProgress}):wav(buf,bits);res.push({name:nm,blob,sec:+(buf.length/buf.sampleRate).toFixed(2),lufs:info.lufs!=null?+info.lufs.toFixed(1):undefined,gain:info.gain!=null?+info.gain.toFixed(1):undefined,limited:info.limited});}}
+        const nm=name+(t?'-'+(t.name||t.id):'')+(m4?'.m4a':mp3?'.mp3':'.wav'),blob=m4?await toM4a(buf,o):mp3?await toMp3(buf,{kbps:o.kbps,title:o.title||name,onProgress:o.onProgress}):wav(buf,bits);res.push({name:nm,blob,sec:+(buf.length/buf.sampleRate).toFixed(2),lufs:info.lufs!=null?+info.lufs.toFixed(1):undefined,gain:info.gain!=null?+info.gain.toFixed(1):undefined,limited:info.limited});}}
     finally{sv.forEach(([t,s,m])=>{t.solo=s;t.mute=m;});}
     if(!res.length)throw new Error('沒有可以匯出的聲音');
     if(!o.noDownload){if(res.length>1&&o.zip!==false)download(await rabyZip(res.map(r=>({name:r.name,blob:r.blob}))),name+'-分軌.zip');else res.forEach(r=>download(r.blob,r.name));}
@@ -2777,10 +2779,10 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const dlg=$('#dExp');if(dlg){const ft=dlg.querySelector('.foot');const b1=el('button',null,'只匯出聲音…');b1.id='bAudOut';const b2=el('button',null,'YouTube 章節');b2.id='bChap';b2.title='把時間軸上的標記變成影片說明裡的章節（0:00 開場…）';
     ft.prepend(b2);ft.prepend(b1);ft.style.flexWrap='wrap';
     b1.onclick=async()=>{const r=await rabyChoose('只匯出聲音',[['mix','整段混音（一個檔）'],['stems','分軌（每條軌道一個檔，ZIP）']],{check:['音量統一到 -14 LUFS（YouTube、IG 的標準）',false]});if(!r)return;const v=r.value||r;
-      const bits=await rabyChoose('存成哪一種',[['mp3','MP3（傳給別人聽、上傳，檔案小）','256kbps，聽不出差別'],['320','MP3 最高音質','320kbps'],['16','WAV 16 位元（不壓縮）','要再剪輯用這個'],['24','WAV 24 位元（給混音師）']]);if(!bits)return;const bv=String(bits.value||bits),m3=bv==='mp3'||bv==='320';
-      toast('正在混音…');try{const out=await exportAudio({stems:v==='stems',bits:m3?16:+bv,format:m3?'mp3':'wav',kbps:bv==='320'?320:256,onProgress:p=>toast('正在存 MP3… '+Math.round(p*100)+'%'),lufs:r.checked?-14:null});const a=out[0];toast('已匯出 '+out.length+' 個 '+(m3?'MP3':'WAV')+(a.lufs!=null?'（原本約 '+a.lufs+' LUFS，'+(a.gain>=0?'加 ':'減 ')+Math.abs(a.gain)+' dB'+(a.limited?'，為了不破音沒有拉到 -14':'')+'）':''));}catch(e){toast(e.message);}};
+      const bits=await rabyChoose('存成哪一種',[['mp3','MP3（傳給別人聽、上傳，檔案小）','256kbps，聽不出差別'],['320','MP3 最高音質','320kbps'],['m4a','M4A（AAC，蘋果裝置、IG 常用）','同樣大小音質比 MP3 好一點'],['16','WAV 16 位元（不壓縮）','要再剪輯用這個'],['24','WAV 24 位元（給混音師）']]);if(!bits)return;const bv=String(bits.value||bits),m3=bv==='mp3'||bv==='320',ma=bv==='m4a';
+      toast('正在混音…');try{const out=await exportAudio({stems:v==='stems',bits:m3||ma?16:+bv,format:ma?'m4a':m3?'mp3':'wav',kbps:bv==='320'?320:256,onProgress:p=>toast('正在存檔… '+Math.round(p*100)+'%'),lufs:r.checked?-14:null});const a=out[0];toast('已匯出 '+out.length+' 個 '+(ma?'M4A':m3?'MP3':'WAV')+(a.lufs!=null?'（原本約 '+a.lufs+' LUFS，'+(a.gain>=0?'加 ':'減 ')+Math.abs(a.gain)+' dB'+(a.limited?'，為了不破音沒有拉到 -14':'')+'）':''));}catch(e){toast(e.message);}};
     b2.onclick=async()=>{try{const c=chapters();try{await navigator.clipboard.writeText(c.text);}catch(e){}await rabyAsk('YouTube 章節（已複製，貼到影片說明）'+(c.warn.length?'\n注意：'+c.warn.join('；'):''),c.text);}catch(e){toast(e.message);}};}
-  reg('export.audio','只匯出聲音（WAV 或 MP3）：整段混音或分軌','stems（每條軌道一個檔）、format wav/mp3、kbps 128～320、bits 16/24、lufs（例如 -14，給了就統一響度、峰值不超過 -1 dB）、name、zip、noDownload；有入點出點時只匯出那段',async a=>({nocommit:true,result:await exportAudio(a)}));
+  reg('export.audio','只匯出聲音（WAV、MP3、M4A）：整段混音或分軌','stems（每條軌道一個檔）、format wav/mp3/m4a、kbps 128～320、bits 16/24、lufs（例如 -14，給了就統一響度、峰值不超過 -1 dB）、name、zip、noDownload；有入點出點時只匯出那段',async a=>({nocommit:true,result:await exportAudio(a)}));
   reg('export.chapters','把標記變成 YouTube 章節文字（0:00 開場…）','',()=>({nocommit:true,result:chapters()}));
 })();
 
@@ -4505,6 +4507,65 @@ window.prFlow=(function(){
     const w=uiCheck(()=>c.slow==='flow',v=>{const q=set([c],v);if(v&&!q.slow)toast('把速度調慢（低於 1 倍）就會自動補格');},'慢動作補格（放慢也順）');w.id='cSlow';w.title='放慢時自動算出中間的畫面，不會一格一格停。在背景做，做好前可以先剪；匯出一定會先做完。動作太快、互相遮住的地方邊緣可能有一點糊';const st=document.createElement('div');st.className='flSt';st.style.cssText='font-size:11px;color:var(--mut);margin:2px 0 4px';st.textContent=state(c);const bx=document.createElement('div');bx.className='slowBox';bx.append(w,st);const v0=[...host.querySelectorAll('.row')].find(r=>(r.querySelector('label')||{}).textContent==='速度');v0?v0.after(bx):host.append(bx);w.querySelector('input').checked=c.slow==='flow';return r;};
   reg('clip.smoothSlow','慢動作補格：放慢時算出中間的畫面，不會一頓一頓','clips（不給＝選取的）, on（false＝不要）',a=>{a=a||{};const l=a.clips?(a.clips==='all'?P.clips.slice():P.clips.filter(c=>[].concat(a.clips).includes(c.id))):[cmdClip(a)];const r=set(l,a.on!==false);return{nocommit:true,result:r};});
   return{own:u=>URLSET.has(u),key:c=>c.slow==='flow'&&find(c)?'f':'',state,find,todo,run,busy:()=>job,list:FL};
+})();
+
+/* ===== v513 倒轉片段預覽順、有聲音 =====
+   背景把用到的那一段做成「倒過來的影片」（長邊 1280、每秒 30 張，只給預覽用）和「倒過來的聲音」（WAV），放在 RV（素材、降噪、範圍 a～b）。
+   倒過來的檔的第 0 秒＝素材的 b 秒，所以素材 s 秒＝檔裡 b−s 秒；播放時把片段當成正著播的片段（in＝b−結尾），原本的追時間、音量、等化器都照用。
+   沒做好之前照舊一格一格跳、沒聲音。匯出：畫面照舊用原檔一格一格取；聲音整段換成倒好的再走原本的混音，所以降噪、等化器、左右聲道、音量點、交叉淡化、保持音調都有作用（以前倒轉片段這些都沒作用）。 */
+window.prRv=(function(){
+  const RV=[],BAD=new Set(),EL=new WeakMap();let job=null,tm=0;
+  const med=c=>{if(!c||!c.rev||c.off||c.kind==='text'||c.kind==='nest')return null;const m=mediaOf(c);return m&&!m.missing&&m.kind!=='image'?m:null;};
+  const rng=(c,m)=>[Math.max(0,c.in),Math.min(m.dur||1e9,c.in+c.dur*(c.speed||1))];
+  const find=(c,k)=>{const m=med(c);if(!m)return null;const[a,b]=rng(c,m);return RV.find(f=>f.k===k&&f.mid===m.id&&(k==='v'||f.dn===(c.dn||0))&&f.a<=a+.002&&f.b>=b-.002)||null;};
+  const key=(c,k)=>{const m=med(c),[a,b]=rng(c,m);return[k,m.id,c.dn||0,a.toFixed(2),b.toFixed(2)].join();};
+  /* 倒過來的聲音：範圍前後多留 1.5 秒（交叉淡化、拉長聲音要用） */
+  async function revAudio(c){const m=med(c),[a0,b0]=rng(c,m),a=Math.max(0,a0-1.5),b=Math.min(m.dur||b0+1.5,b0+1.5);let src=null,off=0;
+    if(!(c.dn>0)&&m.file&&m.dur>240)try{const R=await rabyAud.open(m.file);if(R){src=await R.range(a,b);off=a;}}catch(e){}
+    if(!src){if(c.dn>0&&window.dnBuf)try{src=await dnBuf(m,c.dn);}catch(e){}if(!src)src=await decodeAudioOf(m);}if(!src)return null;
+    const sr=src.sampleRate,i1=Math.min(src.length,Math.round((b-off)*sr)),i0=Math.max(0,Math.round((a-off)*sr)),n=i1-i0;if(n<2)return null;const o=new AudioBuffer({numberOfChannels:src.numberOfChannels,length:n,sampleRate:sr});
+    for(let ch=0;ch<src.numberOfChannels;ch++)o.copyToChannel(src.getChannelData(ch).slice(i0,i1).reverse(),ch);return{buf:o,a:off+i0/sr,b:off+i1/sr};}
+  const idle=async()=>{while(P.playing||exporting)await sleep(150);};
+  async function bakeA(c){const m=med(c),r=await revAudio(c);if(!r)throw new Error('沒有聲音');const f={k:'a',mid:m.id,dn:c.dn||0,a:r.a,b:r.b,buf:r.buf,url:URL.createObjectURL(prAudioExport.wav(r.buf,16))};RV.push(f);return f;}
+  /* 倒過來的影片：從尾巴開始，一次往前讀一小段（正著讀比較快），再倒著編進去 */
+  async function bakeV(c,stop){const m=med(c),[a,b]=rng(c,m),k=Math.min(1,1280/Math.max(m.w,m.h)),W=Math.max(2,Math.round(m.w*k/2)*2),H=Math.max(2,Math.round(m.h*k/2)*2),FPS=30,N=Math.max(1,Math.ceil((b-a)*FPS)),K=24;
+    const cfg=await pxCfg(W,H);if(!cfg)throw new Error('這個瀏覽器不能編 H.264');const e=rabyVid.el({w:W}),V={kind:'v',ts:90000,w:W,h:H,fpsInt:FPS,samples:[],dts:[],cts:[],key:[],desc:null};let er=null,enc=null;const pool=Array.from({length:K},()=>{const q=document.createElement('canvas');q.width=W;q.height=H;return q;});
+    try{await new Promise((r,j)=>{e.onloadeddata=r;e.onerror=()=>j(new Error('讀不到影片'));e.src=m.url;});
+      enc=new VideoEncoder({output:(q,md)=>{const d=new Uint8Array(q.byteLength);q.copyTo(d);V.samples.push(d);V.key.push(q.type==='key');const z=md&&md.decoderConfig&&md.decoderConfig.description;if(z&&!V.desc)V.desc=new Uint8Array(z instanceof ArrayBuffer?z.slice(0):z.buffer.slice(z.byteOffset,z.byteOffset+z.byteLength));},error:q=>er=q});enc.configure(cfg);
+      for(let i=0;i<N;i+=K){const n=Math.min(K,N-i);for(let j=n-1;j>=0;j--){await idle();if(stop())throw new Error('cancel');const t=Math.max(0,Math.min((m.dur||1e9)-.001,b-(i+j+.5)/FPS));if(Math.abs(e.currentTime-t)>1e-6||e.seeking)await new Promise((r,x)=>{e.onseeked=r;e.onerror=()=>x(new Error('讀不到影片'));e.currentTime=t;});pool[j].getContext('2d').drawImage(e,0,0,W,H);}
+        for(let j=0;j<n;j++){if(er)throw er;const g=i+j,vf=new VideoFrame(pool[j],{timestamp:Math.round(g*1e6/FPS),alpha:'discard'});enc.encode(vf,{keyFrame:g%15===0});vf.close();V.dts.push(g*3000);V.cts.push(0);while(enc.encodeQueueSize>10)await sleep(4);}
+        if(job){job.p=(i+n)/N;bar();}}
+      await enc.flush();if(er)throw er;if(!V.desc||V.samples.length!==V.dts.length)throw new Error('編碼沒有完成');V.lastDelta=3000;const f={k:'v',mid:m.id,a:b-N/FPS,b,url:URL.createObjectURL(rabyFast._build(V,null))};RV.push(f);return f;
+    }finally{if(enc&&enc.state!=='closed')enc.close();e.removeAttribute('src');}}
+  function bar(){if(!job)return;const q=document.querySelector('#tlScroll .clip[data-id="'+job.id+'"]');if(!q)return;let b=q.querySelector('.rvBar');if(!b){b=document.createElement('i');b.className='rvBar';b.style.cssText='position:absolute;left:0;bottom:0;height:3px;background:#ffd166;pointer-events:none';q.append(b);}b.style.width=Math.round((job.p||0)*100)+'%';}
+  const todo=()=>{const L=[];for(const c of P.clips){const m=med(c);if(!m)continue;const V=m.kind==='video'&&trackKind(c.track)==='v';if(!find(c,'a')&&!BAD.has(key(c,'a')))L.push([c,'a']);if(V&&!m.alpha&&!find(c,'v')&&!BAD.has(key(c,'v')))L.push([c,'v']);}return L.sort((x,y)=>(x[1]>y[1])-(x[1]<y[1])||Math.abs(x[0].start-P.t)-Math.abs(y[0].start-P.t));};
+  async function run(){if(job)return;for(;;){const q=todo()[0];if(!q||job)break;const[c,k]=q,k0=key(c,k),gone=()=>{const n=P.clips.find(x=>x.id===c.id);return!n||!med(n)||key(n,k)!==k0;};job={id:c.id,k,p:0};try{await idle();if(k==='a')await bakeA(c);else await bakeV(c,gone);dropEl(c.id);draw.ok=false;sync();}catch(e){if(e.message!=='cancel'){BAD.add(k0);if(e.message!=='沒有聲音')console.warn('倒轉預覽',e);}}finally{job=null;document.querySelectorAll('#tlScroll .rvBar').forEach(x=>x.remove());}}
+    /* 沒在用的最多留 6 份 */const old=RV.filter(f=>!P.clips.some(c=>find(c,f.k)===f));while(old.length>6){const f=old.shift();RV.splice(RV.indexOf(f),1);URL.revokeObjectURL(f.url);}}
+  const kick=()=>{clearTimeout(tm);tm=setTimeout(()=>{if(P.clips.some(c=>c.rev))run();},500);};
+  const _c=commit;commit=function(){const r=_c.apply(this,arguments);kick();return r;};const _ds=deserialize;deserialize=function(){const r=_ds.apply(this,arguments);BAD.clear();kick();return r;};const _im=importMedia;importMedia=async function(){const r=await _im.apply(this,arguments);BAD.clear();kick();return r;};
+  /* 播放元件換成倒好的檔 */
+  const _so=srcOf;srcOf=function(m,c){if(c&&c.rev&&!exporting&&m.kind==='video'){const f=find(c,'v');if(f)return f.url;}return _so.apply(this,arguments);};
+  const _ee=ensureEl;ensureEl=function(c){const r=_ee.apply(this,arguments);if(!r||!c.rev||exporting)return r;const m=mediaOf(c),fv=m.kind==='video'?find(c,'v'):null,fa=find(c,'a');if(fv&&r.url===fv.url)EL.set(r.el,fv.b);
+    if(fa&&r.rvu!==fa.url){r.rvu=fa.url;const t=Math.max(0,fa.b-c.in-c.dur*c.speed);
+      if(m.kind==='audio'){r.el.src=fa.url;r.el.currentTime=t;EL.set(r.el,fa.b);if(r.au){try{r.au.pause();r.au.muted=true;}catch(e){}}}
+      else{if(r.au){try{r.au.pause();}catch(e){}r.au.src=fa.url;r.au.currentTime=t;}else{r.el.muted=true;try{r.node&&r.node.disconnect();}catch(e){}r.au=mkMediaEl('audio',fa.url,t);wireAudio(r.au,r);r.bus=null;}EL.set(r.au,fa.b);}}
+    return r;};
+  const _dr=drive;drive=function(e,c,active,want){const b=c&&c.rev&&!exporting?EL.get(e):null;if(b==null)return _dr.apply(this,arguments);const i=b-c.in-c.dur*c.speed;if(e._revM||e.tagName==='AUDIO'&&e.muted){e.muted=false;e._revM=false;}
+    return _dr.call(this,e,{...c,rev:undefined,in:Math.max(0,i)},active,i+(P.t-c.start)*c.speed);};
+  const at=(c,e)=>{const b=EL.get(e);return b==null?null:b-c.in-c.dur*c.speed+(P.t-c.start)*c.speed;};
+  /* 匯出：倒轉片段先換成倒好的聲音，當成一般片段混 */
+  const _mx=mixAudio;mixAudio=async function(){const L=P.clips.filter(c=>med(c)&&!c.mute&&trackAudible(c)&&c.vol*trackVol(c)>0&&c.dur>.01);if(!L.length)return _mx.apply(this,arguments);const sv=[],tmp=[];
+    try{for(const c of L){let f=find(c,'a');if(!f)try{f=await bakeA(c);}catch(e){continue;}const m=mediaOf(c),pk=x=>x?Float32Array.from(x.slice(Math.floor(f.a*40),Math.ceil(f.b*40))).reverse():x,tm={...m,id:'rv'+c.id+'_'+Math.random().toString(36).slice(2,7),file:null,missing:false,dur:f.buf.duration,peaks:pk(m.peaks),rms:pk(m.rms)};_abufCache.set(tm.id,f.buf);P.media.push(tm);tmp.push(tm);
+        sv.push([c,{mid:c.mid,in:c.in,rev:c.rev,dn:c.dn,vk:c.vk}]);c.in=Math.max(0,f.b-c.in-c.dur*c.speed);c.mid=tm.id;c.dn=0;delete c.rev;if(Array.isArray(c.vk))c.vk=c.vk.map(q=>({...q,m:f.b-q.m})).sort((x,y)=>x.m-y.m);}
+      return await _mx.apply(this,arguments);}
+    finally{for(const[c,o]of sv)Object.assign(c,o);for(const tm of tmp){const i=P.media.indexOf(tm);if(i>=0)P.media.splice(i,1);_abufCache.delete(tm.id);}}};
+  /* 剪短、拉長、切開都是照「正著播」算入點；倒轉的片段左邊是素材的後面，所以存這一步之前換算過來（以前剪倒轉的片段，內容會跑掉）。
+     off＝這段從原本那段的哪裡開始（時間軸秒數） */
+  function fix(){const h=hist[hi];if(!h||!P.clips.some(c=>c.rev))return;let old;try{old=typeof h==='string'?JSON.parse(h):h;}catch(e){return;}const L=(old.clips||[]).filter(c=>c.rev);if(!L.length)return;
+    for(const c of P.clips){const m=med(c);if(!m)continue;const sp=c.speed||1,ok=p=>p.mid===c.mid&&Math.abs((p.speed||1)-sp)<1e-6;let p=L.find(q=>q.id===c.id);if(p&&!ok(p))continue;if(p){if(Math.abs(p.dur-c.dur)<1e-4)continue;}
+      else{const R=L.filter(ok);if(R.some(q=>Math.abs(q.in-c.in)<1e-4&&Math.abs(q.dur-c.dur)<1e-4))continue;p=R.find(q=>c.in>=q.in-1e-3&&c.in+c.dur*sp<=q.in+q.dur*sp+1e-3);if(!p)continue;}
+      const off=(c.in-p.in)/sp;let i=p.in+(p.dur-off-c.dur)*sp;if(i<0){c.dur=Math.max(.04,c.dur+i/sp);i=0;}const ov=i+c.dur*sp-(m.dur||1e9);if(ov>1e-6){c.dur-=ov/sp;c.start+=ov/sp;}c.in=+i.toFixed(6);}}
+  return{at,find,fix,list:RV,busy:()=>job,todo};
 })();
 
 /* v489 一句字幕裡單獨改幾個字的顏色、大小、粗細、字型：c.rich=[{a,b,col,sc 大小 %,w 粗細,f 字型}]（第幾個字到第幾個字，換新陣列）、c.richT＝設定當下的字。
