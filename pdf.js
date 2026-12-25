@@ -128,7 +128,8 @@ class PDFDoc{
     return d;}
   scan(){this.scanned=true;const s=latin.decode(this.b),re=/(\d+)\s+(\d+)\s+obj\b/g;let m;while((m=re.exec(s)))this.x.set(+m[1],{t:1,off:m.index,g:+m[2]});
     const tr=/trailer\s*<</g;while((m=tr.exec(s))){try{const d=new Lexer(this.b,m.index+7).value();for(const[k,v]of d)this.trailer.set(k,v);}catch(e){}}}
-  get(num){if(this.cache.has(num))return this.cache.get(num);const e=this.x.get(num);let v=null;this.cache.set(num,null);if(e&&e.t===1){try{v=parseIndirect(this.b,e.off,this).val;}catch(err){v=null;}}this.cache.set(num,v);if(v instanceof Stream)this.fixF(v);return v;}
+  findObj(num){if(!this._fo){this._fo=new Map();const s=latin.decode(this.b),re=/(?:^|[\s>])(\d+)\s+\d+\s+obj\b/g;let m;while((m=re.exec(s)))this._fo.set(+m[1],m.index+m[0].search(/\d/));}return this._fo.get(num);}
+  get(num){if(this.cache.has(num))return this.cache.get(num);const e=this.x.get(num);let v=null;this.cache.set(num,null);if(e&&e.t===1){let ok=false;try{const q=parseIndirect(this.b,e.off,this);v=q.val;ok=q.num===num;}catch(err){v=null;}/* 目錄指錯地方：在整份檔案裡找這個編號（最後面的那個） */if(!ok){const o=this.findObj(num);if(o!=null&&o!==e.off)try{v=parseIndirect(this.b,o,this).val;e.off=o;}catch(err){}}}this.cache.set(num,v);if(v instanceof Stream)this.fixF(v);return v;}
   /* 壓縮方式寫在另一個物件裡的：先換成內容，解壓縮才看得到 */fixF(s){for(const k of['Filter','DecodeParms']){let q=s.dict.get(k);if(q instanceof Ref)q=this.get(q.n);if(Array.isArray(q)&&q.some(x=>x instanceof Ref))q=q.map(x=>this.res(x));if(q!==s.dict.get(k)&&q!=null)s.dict.set(k,q);}}
   res(v){return v instanceof Ref?this.get(v.n):v;}
   async loadObjStms(){const stms=new Set();for(const e of this.x.values())if(e.t===2)stms.add(e.stm);
@@ -703,7 +704,7 @@ async function renderPage(pg,scale,opt={}){const doc=pg.doc,pb=pageBase(pg,scale
   const res=doc.res(pg.inh.Resources);let ops=[];try{ops=(await pageOps(pg)).ops;}catch(e){R.notes.add('這頁的內容讀取失敗');}
   ctx.save();try{await runOps(R,ops,res instanceof Map?res:new Map(),MID,true);}catch(e){R.notes.add('這頁有部分內容畫不出來');console.warn(e);}while(R.stack.length){R.stack.pop();ctx.restore();}ctx.restore();
   if(opt.annots!==false){const an=doc.res(pg.dict.get('Annots'));if(Array.isArray(an))for(const ar of an){const ad=doc.res(ar);if(!(ad instanceof Map))continue;const fl=nnum(doc.res(ad.get('F')),0),st=doc.res(ad.get('Subtype'));if(fl&2||fl&32||(st&&st.s==='Popup'))continue;
-      let ap=doc.res(ad.get('AP'));ap=ap instanceof Map?doc.res(ap.get('N')):null;if(ap instanceof Map){const as=doc.res(ad.get('AS'));ap=as instanceof Name?doc.res(ap.get(as.s)):null;}if(!(ap instanceof Stream)){if(st&&st.s==='Widget'&&window.pdfBareField)await pdfBareField(R,ad);continue;}
+      let ap=doc.res(ad.get('AP'));ap=ap instanceof Map?doc.res(ap.get('N')):null;if(ap instanceof Map){const as=doc.res(ad.get('AS'));ap=as instanceof Name?doc.res(ap.get(as.s)):null;}if(st&&st.s==='Widget'&&window.pdfBareField&&(!(ap instanceof Stream)||pdfStaleField(doc,ad))){await pdfBareField(R,ad);continue;}if(!(ap instanceof Stream))continue;
       const rect=narr(doc,ad.get('Rect')),bb=narr(doc,ap.dict.get('BBox'))||[0,0,1,1],fm=nmatrix(doc,ap.dict.get('Matrix'))||MID;if(!rect)continue;
       const pts=[[bb[0],bb[1]],[bb[2],bb[1]],[bb[0],bb[3]],[bb[2],bb[3]]].map(p=>mapp(fm,p[0],p[1])),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),bx0=Math.min(...xs),by0=Math.min(...ys),bw=Math.max(...xs)-bx0||1,bh=Math.max(...ys)-by0||1;
       const rx0=Math.min(rect[0],rect[2]),ry0=Math.min(rect[1],rect[3]),A=[(Math.abs(rect[2]-rect[0]))/bw,0,0,(Math.abs(rect[3]-rect[1]))/bh,rx0-bx0*(Math.abs(rect[2]-rect[0]))/bw,ry0-by0*(Math.abs(rect[3]-rect[1]))/bh];
@@ -1074,11 +1075,15 @@ function formOf(doc){if(doc._form!==undefined)return doc._form;doc._form=null;
   return doc._form;}
 
 /* v549：有值但沒有附外觀的欄位（很多系統產生的表單這樣），照欄位設定畫出來，不然頁面上看不到 */
-window.pdfBareField=async function(R,ad){const doc=R.doc,F=formOf(doc);if(!F)return;let f=null,w=null;for(const q of F.fields){w=q.widgets.find(z=>z.dict===ad);if(w){f=q;break;}}if(!f||w.hidden)return;const o=A.fills.get(doc);if(o&&Object.prototype.hasOwnProperty.call(o,f.name))return;
+/* 表單寫明「打開時要重畫」（NeedAppearances，LibreOffice 和很多系統的表單）：附的外觀是舊的或空的，照欄位的值畫 */
+window.pdfStaleField=function(doc,ad){const F=formOf(doc);if(!F||doc.res(F.af.get('NeedAppearances'))!==true)return false;const f=F.fields.find(q=>q.widgets.some(z=>z.dict===ad));return!!f&&(/^(text|combo)$/.test(f.kind)&&!!f.value||f.kind==='list'&&f.opt.length>0);};
+window.pdfBareField=async function(R,ad){const doc=R.doc,F=formOf(doc);if(!F)return;let f=null,w=null;for(const q of F.fields){w=q.widgets.find(z=>z.dict===ad);if(w){f=q;break;}}
+  if(!f){/* 沒列在表單清單裡的欄位：只畫底色和框 */const rc=narr(doc,ad.get('Rect')),mk=doc.res(ad.get('MK')),col=k=>{const a=mk instanceof Map?narr(doc,mk.get(k)):null;return a&&a.length?a:null;};if(!rc||!(mk instanceof Map))return;f={name:'',kind:'other',da:'',value:''};w={rect:[Math.min(rc[0],rc[2]),Math.min(rc[1],rc[3]),Math.max(rc[0],rc[2]),Math.max(rc[1],rc[3])],rot:0,bg:col('BG'),bc:col('BC'),hidden:false};}
+  if(w.hidden)return;const o=A.fills.get(doc);if(o&&Object.prototype.hasOwnProperty.call(o,f.name))return;
   const c=R.ctx,r=w.rect,rot=((w.rot%360)+360)%360;let bw=r[2]-r[0],bh=r[3]-r[1];if(!(bw>1&&bh>1))return;const css=a=>rgbCss(a.length===1?[a[0],a[0],a[0]]:a.length===4?cmykRgb(...a):a);if(rot%180){const t=bw;bw=bh;bh=t;}
   const t2=rot===90?[0,1,-1,0,r[2],r[1]]:rot===180?[-1,0,0,-1,r[2],r[3]]:rot===270?[0,-1,1,0,r[0],r[3]]:[1,0,0,1,r[0],r[1]],M=mmul(mmul([1,0,0,-1,0,bh],t2),R.base);c.save();c.setTransform(...M);c.beginPath();c.rect(0,0,bw,bh);c.clip();if(w.bg){c.fillStyle=css(w.bg);c.fillRect(0,0,bw,bh);}if(w.bc){c.strokeStyle=css(w.bc);c.lineWidth=1;c.strokeRect(.5,.5,bw-1,bh-1);}
   const da=parseDA(f.da),mk=doc.res(ad.get('MK')),cap=mk instanceof Map?txtOf(doc.res(mk.get('CA'))):'',pad=2;c.fillStyle=da.color;let sz=da.size;const font=()=>c.font=sz+'px "Helvetica","Arial","Microsoft JhengHei","PingFang TC","Noto Sans CJK TC",sans-serif';
-  if(f.kind==='check'||f.kind==='radio'){const as=doc.res(ad.get('AS'));if(f.value&&(!(as instanceof Name)||as.s!=='Off')){const s=Math.min(bw,bh);c.lineWidth=s*.12;c.strokeStyle=da.color;c.beginPath();if(f.kind==='radio'){c.arc(bw/2,bh/2,s*.25,0,7);c.fill();}else{c.moveTo(bw/2-s*.28,bh/2);c.lineTo(bw/2-s*.06,bh/2+s*.24);c.lineTo(bw/2+s*.3,bh/2-s*.26);c.stroke();}}}
+  if(f.kind==='check'||f.kind==='radio'){const as=doc.res(ad.get('AS'));/* 真的選到這一個才畫 */if(as instanceof Name?as.s!=='Off'&&as.s===w.on:f.value&&f.value===w.on){const s=Math.min(bw,bh);c.lineWidth=s*.12;c.strokeStyle=da.color;c.beginPath();if(f.kind==='radio'){c.arc(bw/2,bh/2,s*.25,0,7);c.fill();}else{c.moveTo(bw/2-s*.28,bh/2);c.lineTo(bw/2-s*.06,bh/2+s*.24);c.lineTo(bw/2+s*.3,bh/2-s*.26);c.stroke();}}}
   else if(f.kind==='push'){if(cap){if(!(sz>0))sz=Math.min(12,bh*.7);font();c.textAlign='center';c.fillText(cap,bw/2,bh/2+sz*.35);}}
   else if(f.kind==='list'){if(!(sz>0))sz=12;font();const lh=sz*1.15;f.opt.slice(nnum(doc.res(ad.get('TI')),0)).forEach((p,i)=>{const y=pad+lh*i;if(y>bh)return;if(f.value&&(p[0]===f.value||p[1]===f.value)){c.fillStyle='#99bfde';c.fillRect(0,y,bw,lh);c.fillStyle=da.color;}c.fillText(p[1],pad,y+sz*.95);});}
   else if(f.value&&(f.kind==='text'||f.kind==='combo')){let v=f.value;if(f.kind==='combo'){const p=f.opt.find(p=>p[0]===v);if(p)v=p[1];}if(f.pw)v='*'.repeat([...v].length);if(!(sz>0)){sz=f.multi?10:Math.min(12,Math.max(4,(bh-4)*.72));font();while(!f.multi&&sz>4&&c.measureText(v).width>bw-2*pad){sz-=.5;font();}}font();
@@ -1127,10 +1132,10 @@ async function fieldAP(W,S,doc,f,w,val,shown){const wd=w.dict,R=w.rect;let bw=R[
   const d=new Map([['Type',new Name('XObject')],['Subtype',new Name('Form')],['BBox',[0,0,bw,bh]],['Resources',res],['Filter',new Name('FlateDecode')]]);if(mx)d.set('Matrix',mx);
   return new Stream(d,await deflate(enc(s)));}
 /* 匯出：把填好的值寫進欄位（欄位和外觀都換成新的），回傳要換掉的物件 */
-async function formOverrides(W,S,doc,pageIdx,mapRef){const F=formOf(doc),o={...(A.fills.get(doc)||{})};const over=new Map();if(!F)return over;/* 有值但沒附外觀的欄位：順便補上外觀 */for(const f of F.fields)if(!Object.prototype.hasOwnProperty.call(o,f.name)&&f.value&&/^(text|combo)$/.test(f.kind)&&f.widgets.some(w=>!w.dict.has('AP')))o[f.name]=f.value;if(!Object.keys(o).length)return over;
+async function formOverrides(W,S,doc,pageIdx,mapRef){const F=formOf(doc),o={...(A.fills.get(doc)||{})};const over=new Map(),syn=new Set();if(!F)return over;/* 有值但沒附外觀的欄位：順便補上外觀（只補外觀，值不動） */for(const f of F.fields)if(!Object.prototype.hasOwnProperty.call(o,f.name)&&(f.value&&/^(text|combo)$/.test(f.kind)&&f.widgets.some(w=>!w.dict.has('AP')||pdfStaleField(doc,w.dict))||f.kind==='list'&&f.widgets.some(w=>pdfStaleField(doc,w.dict)))){o[f.name]=f.value;syn.add(f);}if(!Object.keys(o).length)return over;
   const put=(ref,fn)=>{if(!ref)return;const base=over.get(ref.n)||new Map(doc.get(ref.n));fn(base);over.set(ref.n,base);};
   for(const f of F.fields){if(!Object.prototype.hasOwnProperty.call(o,f.name))continue;const v=o[f.name];
-    if(f.kind==='text'||f.kind==='combo'||f.kind==='list'){const sv=String(v??'');put(f.ref,d=>{d.set('V',pStr(sv));if(f.kind!=='text'){const i=f.opt.findIndex(p=>p[0]===sv);if(i>=0)d.set('I',[i]);else d.delete('I');}});
+    if(f.kind==='text'||f.kind==='combo'||f.kind==='list'){const sv=String(v??'');if(!syn.has(f))put(f.ref,d=>{d.set('V',pStr(sv));if(f.kind!=='text'){const i=f.opt.findIndex(p=>p[0]===sv);if(i>=0)d.set('I',[i]);else d.delete('I');}});
       for(const w of f.widgets){if(!pageIdx.has(w.pi)||!w.ref)continue;let shown=sv;if(f.kind!=='text'){const p=f.opt.find(p=>p[0]===sv);if(p)shown=p[1];}
         const st=await fieldAP(W,S,doc,f,w,sv,shown),num=W.alloc(),out=[];ser(st,out,mapRef);W.set(num,out);(S.apS||(S.apS=new Map())).set(num,st);
         put(w.ref,d=>{d.set('AP',new Map([['N',new NewRef(num)]]));});w._ap=num;}}
