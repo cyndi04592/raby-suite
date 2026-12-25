@@ -1425,3 +1425,7 @@
   - 所有接在一起的面共用一張「攤平座標」：面＝照片四角 `q`＋攤平長方形 `r`。第一個面的長寬比和鏡頭遠近從四角反推（`calib`，假設鏡頭中心在照片正中間，裁切過的照片會有一點偏，可用「長寬比」調）；折出去的面用 3D 算（`layout`），手動拉角後記在 `fq`。`fix:1`＝攤平大小定下來不再重算，貼好的圖才不會跑。
   - 套用後是智慧型物件 `l.so.vp={planes,item,box}`，替換內容走 `psVP.redo`；圖層被移動、縮放、旋轉過由 `remap` 換算。面存在 `S.doc.vp`（畫布尺寸不同就不用）。貼現有圖層＝原地變，不多圖層；仿製直接改目前的圖片圖層。原圖夠細時存兩倍解析度。
   - 指令 `vanish.open/plane/place/clone`。視窗開著時按鍵在 window capture 攔（按鈕重畫後焦點會跑到 body）；提示寫在視窗最下面那行（一般提示會被視窗蓋住）。沒有修復混色、沒有鏡頭變形校正。測試 handoff/tests-v596（a：已知相機拍的盒子當標準答案；c：大圖、手機寬度）。
+- v597 向量「SVG 匯入跟原圖一樣」（`shared/vecin.js` 的 `svgPrims`、`ai.js`）：抽 openclipart 317 張＋librsvg 測試檔 568 張，匯入後跟瀏覽器畫的原檔逐點比。
+  - 填色可以是花紋（`{t:'pat',pid,sc,rot,ox,oy,pm}`，`pm`＝歪斜或左右不同比例時的矩陣，花紋存進 `S.doc.patterns`），有反光點 `gl.fx/fy`，spreadMethod 來回／重複展開成色標（最多 900 個）。線條的完整漸層存在 `stroke.gl`＋`stroke.st`，只有跟面板上的 `c/c2/a/t` 還對得上時才用（使用者改了顏色就退回面板的兩色漸層）；`stroke.ml`＝尖角限制、`stroke.doff`＝虛線起點（單位是線粗）、`stroke.top`＝文字的外框畫在填色上面。
+  - 巢狀 svg 的 `getCTM()` 只算到最近的 svg，矩陣一律用 `MX` 往上乘。`<use>` 展開最多 20000 個元素，超過要在提示裡講。單一形狀的遮罩變成透明遮罩物件；剪裁範圍自己的位移、`<switch>`、marker 剪裁都有算。
+  - 還不一樣：打光類濾鏡、好幾個形狀組成的遮罩、花紋線條、被壓扁的線條（改成一樣粗，有提示）。測試 handoff/tests-v597（a：自做 SVG 逐點比＋滑鼠；bench.mjs 清單檔 結果.json [圖資料夾]：整批比，樣本要自己從 Ubuntu 的 openclipart-svg、librsvg2-tests 套件拿，不可放進 repo；foreignObject 的檔會報 taint，是測試的限制）。
