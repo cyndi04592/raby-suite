@@ -708,7 +708,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     if(!o.audio){try{o.audio=await mix(o.duration);}catch(e){o.audio=null;}}
     try{return await _enc.call(this,o);}finally{window.__aeExpSeek=false;slowBack();}};
   // 匯入：影片、聲音交給這裡，其他照舊
-  const _add=addImages;addImages=async function(files){files=[...files];const av=files.filter(f=>/^(video|audio)\//.test(f.type)||/\.(mp4|mov|webm|m4v|mp3|wav|m4a|aac|ogg)$/i.test(f.name)),rest=files.filter(f=>!av.includes(f));
+  const _add=addImages;addImages=async function(files){files=[...files];if(window.rabyMovIn)files=await rabyMovIn.fix(files);const av=files.filter(f=>/^(video|audio)\//.test(f.type)||/\.(mp4|mov|webm|m4v|mp3|wav|m4a|aac|ogg)$/i.test(f.name)),rest=files.filter(f=>!av.includes(f));
     if(rest.length)await _add.call(this,rest);if(!av.length)return;let n=0;
     for(const f of av){const isA=/^audio\//.test(f.type)||/\.(mp3|wav|m4a|aac|ogg)$/i.test(f.name);try{const l=await addMedia(f,{audio:isA});n++;}catch(e){toast((e&&e.message)||('讀不到：'+f.name));}}
     if(n){C.noWelcome=true;commit();refresh();}};
@@ -735,7 +735,7 @@ function maskPtsAt(mk,t){const K=mk.kf;if(!K||!K.length)return mk.pts;if(t<=K[0]
     const note=el('div','',`素材長 ${R(l.mdur||0)} 秒。時間軸色條拉左右邊改出現的時間${l.vid?'；匯出時影片會一格一格對準，聲音也會一起匯出':''}。`);note.style.cssText='color:var(--mut);font-size:11px;margin:4px 0';P.append(note);}
   reg('layer.addMedia','加入影片或聲音（網址）','url, at（從第幾秒開始，預設播放頭）, audio（true＝只當聲音）, fit（cover／contain）',a=>addUrl(a).catch(e=>{toast(e.message);return{error:e.message};}));
   async function addUrl(a){if(!a.url)throw new Error('要給影片或聲音的網址');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到');const b=await r.blob();const nm=decodeURIComponent(String(a.url).split('/').pop()||'media');
-    const isA=a.audio!=null?!!a.audio:/^audio\//.test(b.type)||/\.(mp3|wav|m4a|aac|ogg)$/i.test(nm);const l=await addMedia(new File([b],nm,{type:b.type}),{audio:isA,at:a.at,fit:a.fit});C.noWelcome=true;commit();refresh();return{layer:l.id,dur:l.mdur,comp:C.dur};}
+    const isA=a.audio!=null?!!a.audio:/^audio\//.test(b.type)||/\.(mp3|wav|m4a|aac|ogg)$/i.test(nm);let mf=new File([b],nm,{type:b.type});if(window.rabyMovIn)mf=(await rabyMovIn.fix([mf]))[0];if(!mf)throw new Error('這支影片沒有轉成功');const l=await addMedia(mf,{audio:isA,at:a.at,fit:a.fit});C.noWelcome=true;commit();refresh();return{layer:l.id,dur:l.mdur,comp:C.dur};}
   reg('layer.media','改影片／聲音圖層','layer, volume（0-2）, mute, start（素材從第幾秒開始）',a=>{const l=cmdLayer(a);if(!l.vid&&!l.aud)throw new Error('這層不是影片或聲音');if(a.volume!=null)l.vol=num(a.volume,0,2,1);if(a.mute!=null)l.mute=!!a.mute;if(a.start!=null){l.vin=num(a.start,0,Math.max(0,l.mdur-.1),0);l.out=Math.min(C.dur,R(l.in+(l.mdur-l.vin)),l.out);}});
 })();
 /* v159 路徑文字（文字沿著弧線、圓圈、波浪排）：文字圖層 l.tp={k:'arc'|'smile'|'circle'|'wave'|'custom',r（半徑，畫面寬 %）,amp,wl（波浪高、波長 %）,pts（custom：[[x,y]] 圖層內座標，單位＝畫面寬）,flip}；

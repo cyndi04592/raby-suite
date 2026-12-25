@@ -942,3 +942,8 @@
   - 測試 handoff/tests-v484：r.mjs（跟 Ghostscript 逐點比；素材：npm 的 devicon@2.2.0 有 118 個 Illustrator 存的 .eps，全部要打得開），要先 apt-get install ghostscript。
 - v485 修圖、剪輯、動態、調色直接放 .ai、.eps、PDF：`shared/vecfile.js`（nav.js 自動載入，跟 heic.js 一樣先攔下選檔和拖檔，轉好再送一次）。修圖拿到 SVG（向量物件），其他拿到長邊 3000 的 PNG（調色墊白底）。讀檔用 vecin.js／eps.js，用到才載入；`rabyVecIn.toSVG(筆,寬,高,倍數)` 把「筆」寫成 SVG。PDF 工具也有「送到」了（向量拿到 PDF、其他拿到那一頁的圖）。測試 handoff/tests-v484/v485.mjs。
 - v486 印刷四色換算更準：RGB → CMYK 一律用 `rabyColor.toCmyk(r,g,b,img)`（shared/color.js，17³ 對照表，用 pdf.js `cmykRgb` 那張正向表在 OKLab 反推，總油墨 ≤300%）和整張圖的 `rabyColor.cmykPixels(rgba,out)`。向量、修圖、PDF 匯出、輸出預覽、選色面板都走它。沒有顏色的灰和黑（文字、線條）只用黑墨；照片照表。不是印刷廠自己的描述檔，介面照實寫。測試 handoff/tests-v484/v486.mjs（匯出再用 Ghostscript 換回來比）。
+- v487 剪輯、動態直接放瀏覽器打不開的 .mov（`shared/movin.js` 的 `rabyMovIn`）：ProRes 全系列（自己寫的解碼器，好幾個 Worker 同時解，含 4444 透明、交錯掃描）、QuickTime 動畫（qtrle）、PNG、Motion JPEG。
+  - 放進來時轉一次：不透明 → 高位元率 H.264 MP4，透明 → 透明 WebM，原檔不動。`importMedia`／`addImages` 一開始就先過 `rabyMovIn.fix(files)`，新的影片入口也要先過它（不認得的格式原樣回傳，只讀檔頭很快）。
+  - 剪輯素材 `m.alpha`＝有透明的 WebM，不做預覽小檔（小檔沒有透明）。
+  - 限制：轉成 8 位元 4:2:0；沒有 DNxHD、Cineform、MXF、相機的 REDCODE／BRAW；交錯掃描不會去交錯。
+  - 測試 handoff/tests-v487：dec.mjs（跟 ffmpeg 解出來的逐點比，差 1～4／1023）、ui.mjs pr|ae、ex.mjs（疊透明片再匯出）。素材用 ffmpeg 的 prores_ks、qtrle、png、mjpeg 產生。
