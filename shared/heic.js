@@ -86,7 +86,7 @@
   /* 相機原檔（v449）：調色工具自己沖；其他工具用到才載入 raw.js，先沖成一張原尺寸 JPG */
   const HERE=document.currentScript&&document.currentScript.src,isRaw=f=>!!f&&/\.(arw|sr2|dng|cr2|cr3|nef|nrw|raf|orf|rw2|pef|srw)$/i.test(f.name||'')&&(!window.rabyRaw||window.__rawLazy),need=f=>isHeic(f)||isRaw(f);let rawP=null;
   const sayWhat=l=>{const n=l.filter(need).length;return l.some(isRaw)?`正在沖 ${n} 張相機原檔…`:`正在轉換 ${n} 張 iPhone 照片（HEIC）…`;};
-  const loadRaw=()=>rawP||(rawP=new Promise((ok,no)=>{const c=document.createElement('script');c.src=new URL('raw.js?v=541',HERE).href;window.__rawLazy=true;c.onload=()=>ok(window.rabyRaw);c.onerror=()=>{rawP=null;no(new Error('沒有載入成功，請檢查網路'));};document.head.append(c);}));
+  const loadRaw=()=>rawP||(rawP=new Promise((ok,no)=>{const c=document.createElement('script');c.src=new URL('raw.js?v=542',HERE).href;window.__rawLazy=true;c.onload=()=>ok(window.rabyRaw);c.onerror=()=>{rawP=null;no(new Error('沒有載入成功，請檢查網路'));};document.head.append(c);}));
   async function convRaw(f){const r=await(await loadRaw()).toJpg(f);return r;}
   async function fix(files){const out=[],bad=[];for(const f of files){if(isRaw(f)){try{out.push(await convRaw(f));}catch(e){bad.push((f.name||'')+'：'+e.message);}continue;}if(!isHeic(f)){out.push(f);continue;}try{out.push(await convert(f));}catch(e){bad.push((f.name||'')+'：'+e.message);}}return{files:out,bad};}
   const say=m=>{try{if(typeof toast==='function')return toast(m);}catch(_){}const d=document.createElement('div');d.textContent=m;d.style.cssText='position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 14px;border-radius:10px;z-index:9999;max-width:70vw;font-size:13px';document.body.append(d);setTimeout(()=>d.remove(),6000);};
