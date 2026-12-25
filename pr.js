@@ -488,12 +488,12 @@ function place(c,old){const others=P.clips.filter(k=>k.id!==c.id&&k.track===c.tr
 function clipDrag(e,c,mode){e.stopPropagation();if(e.button!==0)return;if(P.selTrack){P.selTrack=null;buildHead();}if(P.sel!==c.id){P.sel=c.id;markSel();buildProps();}
   if(trackLocked(c)){toast('「'+trackOf(c.track).name+'」鎖住了，要先按軌道前面的「鎖」解開才能移動');return;}
   const x0=e.clientX,o=cpClip(c),m=c.kind==='text'?null:mediaOf(c),src=hasSrc(c)&&c.kind!=='nest',isN=c.kind==='nest',others=P.clips.filter(k=>k.id!==c.id),same=others.filter(k=>k.track===o.track&&k.nest===c.nest&&!(isN&&k.nest===c.id));
-  const snaps=[0,P.t,...others.flatMap(k=>[k.start,k.start+k.dur])],th=()=>8/P.pps;
+  const snaps=[0,P.t,...(P.markers||[]).map(k=>k.t),...others.flatMap(k=>[k.start,k.start+k.dur])],th=()=>8/P.pps;
   const snap=v=>{let b=v,bd=th();for(const s of snaps){const d=Math.abs(s-v);if(d<bd){bd=d;b=s;}}return b;};
   const prevEnd=same.filter(k=>k.start+k.dur<=o.start+1e-4).reduce((a,k)=>Math.max(a,k.start+k.dur),0),nextStart=same.filter(k=>k.start>=o.start+o.dur-1e-4).reduce((a,k)=>Math.min(a,k.start),Infinity);
   let moved=false;const div=()=>document.querySelector(`.clip[data-id="${c.id}"]`);
   const alt=e.altKey&&mode==='move';
-  const mv=ev=>{const dt=(ev.clientX-x0)/P.pps;if(!moved&&Math.abs(ev.clientX-x0)<3&&Math.abs(ev.clientY-e.clientY)<3)return;
+  const sl0=$('#tlScroll').scrollLeft,mv=ev=>{const dt=(ev.clientX-x0+$('#tlScroll').scrollLeft-sl0)/P.pps;/* 拖到邊邊自動捲的份也算進去 */if(!moved&&Math.abs(ev.clientX-x0)<3&&Math.abs(ev.clientY-e.clientY)<3)return;
     if(!moved&&alt){const n=cpClip(o);n.id=uid++;P.clips.push(n);}moved=true;
     if(mode==='move'){const s=Math.max(0,o.start+dt),s1=snap(s),e1=snap(s+o.dur)-o.dur;c.start=Math.max(0,s1!==s?s1:e1);
       const row=(document.elementFromPoint(ev.clientX,ev.clientY)||{}).closest&&document.elementFromPoint(ev.clientX,ev.clientY).closest('.trow');
@@ -4795,7 +4795,7 @@ function prMenus(C,before,A){
   const audio=()=>no(/video|audio/.test(k()),'先點一段有聲音的片段');
   const defs={
     檔案:()=>[id('匯入素材…','bImport','Ctrl+I'),'-',id('開啟專案…','bLoad','Ctrl+O'),id('儲存專案','bSave','Ctrl+S'),'-',{n:'匯入',sub:[id('字幕檔 SRT…','bSrtIn'),id('Premiere／DaVinci 專案（XML）…','bXml'),id('Final Cut 專案…','bFcpx')]},{n:'匯出',sub:A.exports()}],
-    編輯:()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',key('拷貝','c','c','Ctrl+C',N1()),key('貼上','v','c','Ctrl+V',no(!!window.__clipBoard,'還沒有拷貝片段')),id('原地複製一份','bDup','Alt+拖曳',N1()),'-',pb('拷貝屬性','複製屬性','先點時間軸上的一段','Ctrl+Alt+C'),pb('貼上屬性…','貼上屬性','先拷貝另一段的屬性，再點要貼的片段','Ctrl+Alt+V'),'-',id('清除','bDel','Delete',N1()),id('波紋刪除（後面補上）','bRipple','Shift+Delete',N1()),'-',key('全選','a','c','Ctrl+A',NT()),key('取消全選','Escape','','Esc',N1()),'-',{n:'標籤',on:!!c(),why:'先點時間軸上的一段',sub:c()?['紅','橘','黃','綠','青','藍','紫','粉紅'].map(x=>cmd(x+'色','clip.label',{color:x})).concat('-',cmd('拿掉標籤','clip.label',{color:''})):[]}],
+    編輯:()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',key('剪下','x','c','Ctrl+X',N1()),key('拷貝','c','c','Ctrl+C',N1()),key('貼上','v','c','Ctrl+V',no(!!window.__clipBoard,'還沒有拷貝片段')),id('原地複製一份','bDup','Alt+拖曳',N1()),'-',pb('拷貝屬性','複製屬性','先點時間軸上的一段','Ctrl+Alt+C'),pb('貼上屬性…','貼上屬性','先拷貝另一段的屬性，再點要貼的片段','Ctrl+Alt+V'),'-',id('清除','bDel','Delete',N1()),id('波紋刪除（後面補上）','bRipple','Shift+Delete',N1()),'-',key('全選','a','c','Ctrl+A',NT()),key('取消全選','Escape','','Esc',N1()),'-',{n:'標籤',on:!!c(),why:'先點時間軸上的一段',sub:c()?['紅','橘','黃','綠','青','藍','紫','粉紅'].map(x=>cmd(x+'色','clip.label',{color:x})).concat('-',cmd('拿掉標籤','clip.label',{color:''})):[]}],
     剪輯:()=>[pb('速度／長度…','速度／長度','先點時間軸上的一段','Ctrl+R'),cmd('慢動作補格（放慢也順）','clip.smoothSlow',()=>({on:!c().slow}),'',Object.assign({ck:!!(c()&&c().slow)},NM())),cmd('倒著播放','clip.reverse',()=>({on:!c().rev}),'',Object.assign({ck:!!(c()&&c().rev)},audio())),sec('變速曲線','時間',NM()),id('定格（停住這一格）','bFreeze','Shift+F',NM()),pb('自動切場景','#bScene','先點一段影片'),'-',
       {n:'影像',sub:[pb('自動置中（跟著主體）','自動置中','先點一段影片'),pb('穩定畫面（防手震）','穩定畫面','先點一段影片'),pb('跟著影片裡的東西動','跟著影片裡的東西動','先點疊在影片上面的貼圖、文字或圖片'),cmd('遮住臉、車牌（馬賽克）','clip.hideArea',{},'',no(/video|image/.test(k())&&c()&&!isAdjClip(c()),'先點一段影片或圖片')),'-',sec('遮罩','遮罩',NV()),sec('放進字裡（軌道遮罩）','軌道遮罩',NV()),sec('去背（綠幕、黑底、白底）','綠幕',NV()),sec('貼到手機螢幕、看板…','貼到四個角',NV()),sec('關鍵影格動畫','動畫',no(c()&&k()!=='audio','先點一段影片、圖片或字幕')),'-',id('分割畫面…','bSplitLay','',NT())]},
       {n:'聲音',sub:[sec('降噪、聲音效果','聲音',audio()),pb('去掉沒講話的空白…','去掉沒講話的空白','先點一段有聲音的片段'),pb('用聲音對齊','用聲音對齊','先點一段有聲音的片段'),'-',pb('分開影像和聲音','分開影像和聲音','先點一段有聲音的影片'),pb('接回影像和聲音','接回影像和聲音','這段沒有分開過'),pb('聲音先進（J 剪接）…','J 剪接','先點接在另一段後面的影片'),pb('聲音延後（L 剪接）…','L 剪接','先點接在另一段後面的影片'),'-',pb('音樂自動配長度…','#bRemix','先點一段音樂'),id('畫面照音樂節拍排','bBeat','',NT())]},'-',
@@ -5178,4 +5178,45 @@ window.pvc=(function(){
   const _tl=buildTL;buildTL=function(){const r=_tl.apply(this,arguments);later();return r;};sc.addEventListener('scroll',later,{passive:true});new MutationObserver(later).observe(rowsEl,{childList:true,subtree:false});
   new ResizeObserver(later).observe(rowsEl);window.prFilm={get on(){return on;},set(v){on=!!v;localStorage.setItem('raby_pr_film',on?'1':'0');if(!on){rowsEl.querySelectorAll('.film').forEach(k=>k.remove());KEEP.clear();need=[];shut();}later();return on;},TH,paint};
   reg('view.filmstrip','時間軸片段上顯示畫面縮圖','on（true／false，不給＝切換）',a=>({nocommit:true,result:{on:prFilm.set(a.on==null?!on:!!a.on)}}));later();
+})();
+
+/* v535 拖片段、剪頭尾的手感，和好幾段一起拷貝：
+   - 拖的時候旁邊顯示移了多少、放在幾分幾秒；靠齊到別的片段、播放頭、標記時畫黃色虛線；拖到時間軸左右邊會自動捲；Esc 取消，全部回到原位。
+   - 拉片段頭尾時，預覽畫面直接顯示剪到的那一格，放開後播放頭回到原本的位置。只管選取工具（V），其他剪輯工具有自己的提示。
+   - Ctrl+C／X／V：選了好幾段（或巢狀）時整組拷貝，軌道、間隔照原樣，貼在播放頭；[ ] 音量小／大 1 dB（加 Shift 6 dB），G 直接打音量。 */
+(function(){
+  const sc=$('#tlScroll'),R0=$('#rows'),st=el('style');st.textContent='#dragTip{position:fixed;z-index:90;pointer-events:none;background:#000d;color:#fff;font:500 11.5px/1.5 ui-monospace,Consolas,"Microsoft JhengHei",monospace;padding:3px 8px;border-radius:7px;white-space:nowrap}';document.head.append(st);
+  const sg=v=>(v<0?'−':'+')+Math.abs(v).toFixed(2);let on=null;
+  const _cd=clipDrag;clipDrag=function(e,c,mode){const plain=(P.etool||'sel')==='sel';const r=_cd.apply(this,arguments);if(!plain||e.button||trackLocked(c)||!['move','l','r'].includes(mode))return r;
+    const o=cpClip(c),ids=new Set(P.clips.map(k=>k.id)),all=new Map(P.clips.map(k=>[k.id,{start:k.start,dur:k.dur,in:k.in,track:k.track,trimL:k.trimL,trimR:k.trimR}])),t0=P.t,x0=e.clientX,y0=e.clientY,edges=[0,t0,...(P.markers||[]).map(m=>m.t),...P.clips.filter(k=>k.id!==c.id).flatMap(k=>[k.start,k.start+k.dur])];let tip=null,ln=null,last=e,raf=0,moved=false,peek=false;
+    const paint=ev=>{if(!moved){if(Math.abs(ev.clientX-x0)<3&&Math.abs(ev.clientY-y0)<3)return;moved=true;tip=el('div');tip.id='dragTip';document.body.append(tip);ln=el('div','dropLn');}
+      const S=c.start,E=S+c.dur,at=mode==='r'?[E]:mode==='l'?[S]:[S,E],hit=at.find(v=>edges.some(q=>Math.abs(q-v)<1e-4));if(hit!=null){ln.style.left=hit*P.pps+'px';if(!ln.isConnected)R0.append(ln);}else ln.remove();
+      tip.textContent=mode==='move'?sg(S-o.start)+' 秒　'+tcStr(S)+(c.track!==o.track?'　'+(trackOf(c.track)||{}).name:''):'長度 '+tcStr(c.dur)+'　'+sg(c.dur-o.dur)+' 秒';tip.style.left=Math.min(innerWidth-tip.offsetWidth-6,ev.clientX+14)+'px';tip.style.top=Math.max(4,ev.clientY-34)+'px';
+      if(mode!=='move'&&kindOf(c)==='v'){const t=mode==='l'?S:Math.max(S,E-1/(P.fps||30));if(Math.abs(P.t-t)>1e-4){peek=true;P.t=t;sync();}}};
+    const mv=ev=>{if(ev.isTrusted||ev.__auto)last=ev;paint(ev);if(!raf&&moved)raf=requestAnimationFrame(auto);};
+    function auto(){raf=0;if(on!==ctl)return;const q=sc.getBoundingClientRect(),z=36,d=last.clientX<q.left+z?-(q.left+z-last.clientX):last.clientX>q.right-z?last.clientX-(q.right-z):0;if(!d||last.clientY<q.top-60||last.clientY>q.bottom+60)return;const b=sc.scrollLeft;sc.scrollLeft+=clamp(d*.5,-28,28);if(sc.scrollLeft!==b){const n=new PointerEvent('pointermove',{clientX:last.clientX,clientY:last.clientY,shiftKey:last.shiftKey,altKey:last.altKey,ctrlKey:last.ctrlKey,bubbles:true});n.__auto=1;R0.dispatchEvent(n);}else return;raf=raf||requestAnimationFrame(auto);}
+    const end=()=>{if(on!==ctl)return;on=null;for(const[k,f]of[['pointermove',mv],['pointerup',end],['pointercancel',end]])removeEventListener(k,f);if(raf)cancelAnimationFrame(raf);if(tip)tip.remove();if(ln)ln.remove();if(peek){P.t=Math.min(t0,total());sync();draw();}};
+    const ctl={cancel(){P.clips=P.clips.filter(k=>ids.has(k.id));for(const k of P.clips){const q=all.get(k.id);for(const f in q)if(q[f]===undefined)delete k[f];else k[f]=q[f];}window.__tlForce=true;R0.dispatchEvent(new PointerEvent('pointerup',{clientX:x0,clientY:y0,bubbles:true}));end();window.__tlForce=true;buildTL();toast('取消了，沒有改到東西');}};on=ctl;
+    addEventListener('pointermove',mv);addEventListener('pointerup',end);addEventListener('pointercancel',end);return r;};
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&on){e.preventDefault();e.stopImmediatePropagation();on.cancel();}},true);
+  /* ---- 拷貝好幾段 ---- */
+  let CB=null;const picked=()=>prMulti.all(),withIn=L=>{const s=new Set(L.map(c=>c.id));let n;do{n=s.size;for(const c of P.clips)if(c.nest&&s.has(c.nest))s.add(c.id);}while(s.size>n);return P.clips.filter(c=>s.has(c.id));};
+  function copy(){const L=withIn(picked());if(!L.length)throw new Error('先選片段');CB={from:Math.min(...L.map(c=>c.start)),L:L.map(cpClip)};window.__clipBoard=cpClip(L.find(c=>c.id===P.sel)||L[0]);return L;}
+  function cut(){const L=copy(),lk=L.filter(trackLocked);if(lk.length)throw new Error('有片段在鎖住的軌道上，不能剪下');const s=new Set(L.map(c=>c.id));P.clips=P.clips.filter(c=>!s.has(c.id));P.sel=null;P._lbl='剪下';commit();return L.length;}
+  function paste(at){if(!CB)throw new Error('還沒有拷貝片段');const t=at==null?P.t:+at,id=new Map(CB.L.map(c=>[c.id,uid++])),grp=new Map(),out=[];for(const k of CB.L){if(k.mid!=null&&!P.media.some(m=>m.id===k.mid))continue;const n=cpClip(k);n.id=id.get(k.id);n.start=t+k.start-CB.from;if(n.nest)n.nest=id.get(k.nest)||undefined;if(!n.nest)delete n.nest;for(const f of['ulk','ulkOf'])if(n[f]!=null){if(id.has(n[f]))n[f]=id.get(n[f]);else delete n[f];}if(n.grp){if(!grp.has(n.grp))grp.set(n.grp,uid++);n.grp=grp.get(n.grp);}delete n._s;delete n._d;delete n._vs;
+        if(!TRACKS.some(q=>q.id===n.track))n.track=kindOf(n)==='a'?'A1':'V1';if(trackLocked(n))continue;out.push(n);}
+    if(!out.length)throw new Error('沒有東西可以貼（素材不見了或軌道鎖住）');for(const n of out)P.clips.push(n);const top=out.filter(n=>!n.nest);
+    /* 整組一起找得到空位的地方：有一段會壓到別的就整組往後挪，間隔不變 */const mine=new Set(out.map(n=>n.id)),rest=P.clips.filter(c=>!mine.has(c.id)&&!c.nest);let sh=0;for(let i=0;i<200;i++){let d=0;for(const n of top){if(n.track==='V1'&&magnetOn)continue;const h=rest.find(k=>k.track===n.track&&n.start+sh<k.start+k.dur-1e-4&&k.start<n.start+sh+n.dur-1e-4);if(h)d=Math.max(d,h.start+h.dur-n.start-sh);}if(!d)break;sh+=d;}
+    if(sh)for(const n of out)n.start+=sh;P.sel=top[0].id;P._lbl='貼上 '+top.length+' 個片段';commit();if(top.length>1)prMulti.set(P.clips.filter(c=>top.some(n=>n.id===c.id)));const e=Math.max(...top.map(n=>n.start+n.dur));P.t=Math.min(e,total());sync();return{clips:top.map(n=>n.id),moved:+sh.toFixed(3)};}
+  /* ---- 音量快捷鍵 ---- */
+  const aud=()=>picked().filter(c=>c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).kind!=='image'&&!trackLocked(c)),dB=c=>20*Math.log10(Math.max(1e-4,c.vol==null?1:c.vol));
+  function gain(L,f){if(!L.length)throw new Error('先選有聲音的片段');for(const c of L)c.vol=clamp(Math.pow(10,f(dB(c))/20),0,2);P._lbl='音量';commit();buildProps();return L.map(c=>+dB(c).toFixed(1));}
+  addEventListener('keydown',e=>{const a=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='range'&&a.type!=='checkbox'||a.isContentEditable||document.querySelector('dialog[open]')||exporting)return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey,go=f=>{e.preventDefault();e.stopImmediatePropagation();try{f();}catch(x){toast(x.message);}};
+    if(mod&&!e.altKey&&!e.shiftKey){const P1=picked(),many=P1.length>1||P1.some(c=>c.kind==='nest');if(k==='c'){if(many)go(()=>toast('已拷貝 '+copy().filter(c=>!c.nest).length+' 個片段，按 Ctrl+V 貼在播放頭'));else CB=null;}else if(k==='x'&&P1.length)go(()=>{cut();toast('已剪下，按 Ctrl+V 貼在播放頭');});else if(k==='v'&&CB)go(()=>{const r=paste();if(r.moved)toast('那裡已經有東西，整組往後放 '+r.moved.toFixed(1)+' 秒');});return;}
+    if(mod||e.altKey)return;if(e.code==='BracketLeft'||e.code==='BracketRight'){const d=(e.code==='BracketLeft'?-1:1)*(e.shiftKey?6:1);go(()=>{const v=gain(aud(),q=>Math.min(6,Math.max(-60,q+d)));toast('音量 '+(v[0]>0?'+':'')+v[0]+' dB'+(v.length>1?'（'+v.length+' 段）':''));});}
+    else if(k==='g'&&!e.shiftKey)go(async()=>{const L=aud();if(!L.length)return toast('先選有聲音的片段');const v=await rabyAsk('音量幾 dB？（0＝原本，-6＝小一半，最多 +6）',String(+dB(L[0]).toFixed(1)));if(v==null)return;const n=parseFloat(String(v).replace('−','-'));if(!isFinite(n))return toast('要打數字，例如 -6');gain(L,()=>Math.min(6,n));});},true);
+  reg('clips.copy','拷貝選取的片段（好幾段、巢狀都可以）','',()=>({nocommit:true,result:{clips:copy().length}}));
+  reg('clips.cut','剪下選取的片段','',()=>({nocommit:true,result:{clips:cut()}}));
+  reg('clips.paste','貼上拷貝的片段（整組，間隔和軌道照原樣）','at（秒，不給＝播放頭）',a=>({nocommit:true,result:paste(a.at)}));
+  reg('clip.gain','音量（dB）','db（直接設成幾 dB）或 by（加減幾 dB）',a=>{if(a.db==null&&a.by==null)throw new Error('要給 db 或 by');return{nocommit:true,result:gain(aud(),q=>Math.min(6,a.db!=null?+a.db:q+ +a.by))};});
 })();
