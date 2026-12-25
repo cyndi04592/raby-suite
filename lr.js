@@ -1969,6 +1969,7 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
     const t=document.createElement('canvas');t.width=w;t.height=h;const x=t.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(cur,0,0,w,h);c.width=w;c.height=h;c.getContext('2d').drawImage(t,0,0);}
   let lastOut=null;
   const _post=window.lrPost;window.lrPost=async function(c,p){if(Z.mode!=='preset'){const s=scaleOf(c.width,c.height);if(Math.abs(s-1)>1e-3){resizeTo(c,Math.max(1,Math.round(c.width*s)),Math.max(1,Math.round(c.height*s)));}}lastOut=c;return _post?_post.apply(this,arguments):undefined;};
+  /* v493：走 shared/tiffsave.js（有壓縮，也可以存印刷四色） */const isT=f=>/^image\/tiff/.test(f);
   function tiff(c,ppi){const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,n=w*h*3,ent=11,ifd=8,dataOff=ifd+2+ent*12+4,bpsOff=dataOff,resOff=bpsOff+6,img=resOff+16,buf=new ArrayBuffer(img+n),v=new DataView(buf),u=new Uint8Array(buf);
     v.setUint16(0,0x4949);v.setUint16(2,42,true);v.setUint32(4,ifd,true);v.setUint16(ifd,ent,true);let o=ifd+2;const E=(tag,type,cnt,val)=>{v.setUint16(o,tag,true);v.setUint16(o+2,type,true);v.setUint32(o+4,cnt,true);if(type===3&&cnt===1)v.setUint16(o+8,val,true);else v.setUint32(o+8,val,true);o+=12;};
     E(256,4,1,w);E(257,4,1,h);E(258,3,3,bpsOff);E(259,3,1,1);E(262,3,1,2);E(273,4,1,img);E(277,3,1,3);E(278,4,1,h);E(279,4,1,n);E(282,5,1,resOff);E(283,5,1,resOff+8);
@@ -1981,16 +1982,16 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
     const at=8+25;/* IHDR 後面 */return new Blob([u.subarray(0,at),ch,u.subarray(at)],{type:'image/png'});}
   const ppiNow=()=>Z.mode==='print'?Z.ppi:(Z.ppi||300);
   const _rb=renderBlob;renderBlob=async function(p){const fs=$('#expFmt'),fmt=fs?fs.value:'image/jpeg',side=$('#expSide');let restore=null;
-    if(fmt==='image/tiff'&&fs){fs.value='image/png';restore=()=>{fs.value='image/tiff';};}
+    if(isT(fmt)&&fs){fs.value='image/png';restore=()=>{fs.value=fmt;};}
     lastOut=null;let r;try{r=await _rb.apply(this,arguments);}finally{if(restore)restore();}
     if(!r||!r.blob)return r;const base=r.name.replace(/\.[a-z]+$/i,'');
-    if(fmt==='image/tiff'&&lastOut){r.blob=tiff(lastOut,ppiNow());r.name=base+'.tif';}
+    if(isT(fmt)&&lastOut){r.blob=window.rabyTiff?await rabyTiff.save(lastOut,{ppi:ppiNow(),cmyk:fmt==='image/tiff-cmyk'}):tiff(lastOut,ppiNow());r.name=base+'.tif';}
     else if(fmt==='image/webp'){r.name=base+'.webp';}
     else if(r.blob.type==='image/jpeg'){try{r.blob=await jpgDpi(r.blob,ppiNow());}catch(e){}}
     else if(r.blob.type==='image/png'){try{r.blob=await pngDpi(r.blob,ppiNow());}catch(e){}}
     return r;};
   // 介面：格式加 WebP／TIFF，大小加「自訂…」
-  const fs=$('#expFmt'),sd=$('#expSide');if(fs){fs.append(new Option('WebP','image/webp'),new Option('TIFF（印刷、無損）','image/tiff'));}
+  const fs=$('#expFmt'),sd=$('#expSide');if(fs){fs.append(new Option('WebP','image/webp'),new Option('TIFF（印刷四色 CMYK）','image/tiff-cmyk'),new Option('TIFF（印刷、無損）','image/tiff'));}
   let box=null;function ui(){if(!sd)return;if(![...sd.options].some(o=>o.value==='custom'))sd.append(new Option('自訂…','custom'));if(!box){box=el('div','expSz');box.id='expSz';box.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin:4px 0';sd.closest('.srow').after(box);}
     sd.value=Z.mode==='preset'?(sd.value==='custom'?'99999':sd.value):'custom';box.style.display=Z.mode==='preset'?'none':'flex';box.innerHTML='';
     const m=document.createElement('select');m.id='expMode';[['long','長邊'],['short','短邊'],['mp','總像素（百萬）'],['wh','放進寬×高'],['print','印刷尺寸（公分）']].forEach(([v,t])=>m.append(new Option(t,v)));m.value=Z.mode==='preset'?'long':Z.mode;m.onchange=()=>{Z.mode=m.value;save();ui();};box.append(m);
@@ -2006,7 +2007,7 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
   reg('export.size','匯出大小：長邊、短邊、總像素、放進寬×高、印刷尺寸（公分＋ppi），解析度寫進檔案','mode（preset／long／short／mp／wh／print）, long, short, mp, w, h, cw, ch（公分）, ppi, enlarge',a=>{a=a||{};
     if(a.mode!=null){if(!['preset','long','short','mp','wh','print'].includes(a.mode))throw new Error('mode 要是 preset、long、short、mp、wh、print');Z.mode=a.mode;}
     ['long','short','mp','w','h','cw','ch','ppi'].forEach(k=>{if(a[k]!=null){const v=+a[k];if(!(v>0))throw new Error(k+' 要大於 0');Z[k]=v;}});if(a.enlarge!=null)Z.enlarge=!!a.enlarge;save();ui();return{...Z};});
-  reg('export.format','匯出格式：jpg／png／webp／tiff','format',a=>{const m={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',tiff:'image/tiff',tif:'image/tiff'}[String((a||{}).format||'').toLowerCase()];if(!m)throw new Error('format 要是 jpg、png、webp、tiff');if(fs)fs.value=m;return m;});
+  reg('export.format','匯出格式：jpg／png／webp／tiff／tiff-cmyk（印刷四色）','format',a=>{const m={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',tiff:'image/tiff',tif:'image/tiff','tiff-cmyk':'image/tiff-cmyk'}[String((a||{}).format||'').toLowerCase()];if(!m)throw new Error('format 要是 jpg、png、webp、tiff');if(fs)fs.value=m;return m;});
   window.lrExportSize={scaleOf,tiff,get:()=>({...Z})};
 })();
 
@@ -2241,7 +2242,7 @@ var op=document.getElementById('onlyp');if(op)op.onclick=function(){only=!only;o
     {name:'客戶看片（浮水印）',v:{side:'99999',fmt:'jpg',size:{mode:'long',long:1600,enlarge:false},exp:{q:80,sharp:'screen',amt:'low',wm:{on:true,text:'© 樣片 PROOF',pos:'mc',size:6,op:35,color:'#ffffff'},name:'suffix'},meta:false}},
     {name:'列印（原尺寸 300ppi）',v:{side:'99999',fmt:'jpg',size:{mode:'preset',ppi:300},exp:{q:100,sharp:'print',amt:'std',wm:{on:false},name:'suffix'},meta:true}},
     {name:'印刷 A4（TIFF 300ppi）',v:{side:'99999',fmt:'tiff',size:{mode:'print',cw:29.7,ch:21,ppi:300,enlarge:true},exp:{q:100,sharp:'print',amt:'std',wm:{on:false},name:'suffix'},meta:false}}];
-  const MIME={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/tiff':'tiff'};
+  const MIME={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/tiff':'tiff','image/tiff-cmyk':'tiff-cmyk'};
   const mine=()=>{try{const a=JSON.parse(localStorage.getItem(KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return[];}};
   const saveMine=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));}catch(e){}};
   const all=()=>[...BUILT.map(p=>({...p,built:true})),...mine()];

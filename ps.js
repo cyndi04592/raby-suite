@@ -6096,6 +6096,15 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
   const ok=$('#eOk'),old=ok&&ok.onclick;if(ok)ok.onclick=function(){if($('#eFmt').value!=='psd')return old.apply(this,arguments);const o={name:$('#eName').value,scale:parseFloat($('#eScale').value)};$('#dExp').close();save(o).catch(e=>toast(e.message));};
 })();
 
+/* v493 存成 TIFF（shared/tiffsave.js）：RGB（可透明）或印刷四色，大圖用原尺寸，解析度照文件寫進檔案 */
+(function(){
+  async function save(o){o=o||{};const cm=!!o.cmyk,k=clamp(+o.scale||1,.1,8),cv=outCanvas(k,cm||!!o.white);if(!cv)throw new Error('太大了，單張圖片裝不下，請改存 PDF 或「印刷大尺寸輸出」');const ppi=Math.round((S.doc.outPpi||S.doc.ppi||300)*k),w=cv.width,h=cv.height,b=await rabyTiff.save(cv,{ppi:+o.ppi||ppi,cmyk:cm,alpha:!cm&&!o.white});cv.width=cv.height=1;cache.clear();dirty();if(!o.noDownload)download(b,(o.name||'raby-ps')+'.tif');return{blob:b,w,h,ppi:+o.ppi||ppi};}
+  window.psSaveTiff=save;
+  reg('export.tiff','存成 TIFF（印刷、無損）','cmyk（true＝印刷四色）, scale（倍率）, ppi, white（true＝不留透明）, name, noDownload',async a=>{const r=await save(a);window.__psOutLast=r.blob;return{nocommit:true,result:{w:r.w,h:r.h,ppi:r.ppi,bytes:r.blob.size}};});
+  const sel=$('#eFmt');if(sel)sel.append(new Option('TIFF（印刷、無損）','tiff'),new Option('TIFF（印刷四色 CMYK）','tiff-cmyk'));
+  const ok=$('#eOk'),old=ok&&ok.onclick;if(ok)ok.onclick=function(){const f=$('#eFmt').value;if(!/^tiff/.test(f))return old.apply(this,arguments);const o={name:$('#eName').value,scale:parseFloat($('#eScale').value),cmyk:f==='tiff-cmyk'};$('#dExp').close();toast('正在存 TIFF…');setTimeout(()=>save(o).then(r=>toast('已存成 TIFF：'+r.w+'×'+r.h+'，'+r.ppi+' ppi'+(o.cmyk?'，印刷四色（照一般銅版紙換算，顏色以印刷廠打樣為準）':''))).catch(e=>toast(e.message)),60);};
+})();
+
 /* ===== v478 打開 PSD：文字、形狀、樣式、智慧型物件、參考線、路徑、色版都還能改（讀檔在 shared/psd.js、psdx.js）=====
    文字圖層 `l.tc={cv,k,ps}`：cv＝Photoshop 自己畫好的樣子，字沒改過就一直用它（跟原檔一模一樣，電腦沒有那個字型也沒關係）；k＝當時的文字設定（tcKey），改了字、字型、大小、顏色就自動換成我們重新排的字。
    字型用 PostScript 名稱找這台電腦的（@font-face local()），css 名字是「psf 名稱」，每次打開頁面用 psFace() 重新登記；找不到就用黑體／明體代替並說一聲。
