@@ -528,6 +528,8 @@ function uiNum(get,set,o={}){const i=el('input');i.type='number';if(o.min!=null)
 function uiRange(get,set,min,max,step){const w=el('span');w.style.cssText='display:flex;align-items:center;gap:6px';const i=el('input');i.type='range';i.min=min;i.max=max;i.step=step||1;const v=el('span','val');
   i.oninput=()=>{set(parseFloat(i.value));v.textContent=i.value;};i.onchange=()=>commit();upd.push(()=>{i.value=get();v.textContent=R(get());});w.append(i,v);return w;}
 function uiColor(get,set){const i=el('input');i.type='color';i.oninput=()=>set(i.value);i.onchange=()=>commit();upd.push(()=>{i.value=get();});return i;}
+/* 字型下拉：目前這個字型不在清單裡（別台電腦做的檔、自己選的）也要看得到名字（v574） */
+function fontOpts(cur,L){const o=L.map(([n,v])=>[v,n]);if(cur&&!L.some(f=>f[1]===cur)){const f=String(cur).split(',')[0].trim().replace(/^["']|["']$/g,'').replace(/^psf /,'');o.push([cur,f]);}return o;}
 function uiSelect(get,set,opts){const s=el('select');opts.forEach(([v,t])=>s.append(new Option(t,v)));s.onchange=()=>{set(s.value);commit();};upd.push(()=>{s.value=get();});return s;}
 function uiCheck(get,set,txt){const w=el('label');w.style.cssText='width:auto;color:var(--tx);display:flex;gap:4px;align-items:center';const i=el('input');i.type='checkbox';i.onchange=()=>{set(i.checked);commit();};upd.push(()=>{i.checked=!!get();});w.append(i,txt||'');return w;}
 function uiBtn(txt,fn){const b=el('button','',txt);b.onclick=fn;return b;}
@@ -538,7 +540,7 @@ function buildProps(){const B=$('#props');B.textContent='';upd=[];const c=sel();
   const m=c.kind==='text'?null:mediaOf(c),kind=kindOf(c);
   B.append(el('h4','',c.kind==='text'?'字幕':m?m.name:'片段'));
   if(c.kind==='text'){const ta=el('textarea');ta.id='pText';ta.value=c.text;ta.oninput=()=>{c.text=ta.value;const d=document.querySelector(`.clip[data-id="${c.id}"]`);if(d&&d.firstChild)d.firstChild.nodeValue=c.text.replace(/\n/g,' ');};ta.onchange=()=>commit();B.append(ta);
-    const fs=uiSelect(()=>c.font,v=>c.font=v,FONTS.map(([n,v])=>[v,n]));B.append(uiRow('字型',fs,uiSelect(()=>c.weight,v=>c.weight=v,[['400','一般'],['700','粗'],['900','特粗']])));
+    const fs=uiSelect(()=>c.font,v=>c.font=v,fontOpts(c.font,FONTS));B.append(uiRow('字型',fs,uiSelect(()=>c.weight,v=>c.weight=v,[['400','一般'],['700','粗'],['900','特粗']])));
     B.append(uiRow('大小',uiRange(()=>c.size,v=>c.size=v,16,300,1)));
     B.append(uiRow('文字色',uiColor(()=>c.color,v=>c.color=v)));
     B.append(uiRow('描邊',uiColor(()=>c.stroke,v=>c.stroke=v),uiRange(()=>c.strokeW,v=>c.strokeW=v,0,30,1)));
@@ -5536,3 +5538,5 @@ const isTtlClip=c=>!!c&&!!c.ttl&&c.kind!=='text'&&c.kind!=='nest';
   reg('project.openPrproj','直接打開 Premiere 專案檔（.prproj）：片段、軌道、位置縮放、關鍵影格、轉場、音量、標題、字幕、巢狀都帶進來，取代目前時間軸','file 或 url, sequence（序列名稱，不給＝最長的）',async a=>{a=a||{};let f=a.file;if(!f&&a.url){const q=await fetch(a.url);if(!q.ok)throw new Error('抓不到檔案');f=await q.blob();}if(!f)throw new Error('要給 file 或 url');return{nocommit:true,result:await openFile(f,{sequence:a.sequence,auto:true})};});
   const s=el('style');s.textContent='.pjDlg{width:520px;max-width:94vw}.pjDlg h3{margin:0 0 10px;font-size:15px;line-height:1.5}.pjDlg ol,.pjDlg ul{margin:4px 0 12px;padding-left:18px;font-size:13px;line-height:1.6;color:var(--mut)}.pjDlg .pjMiss{margin:0 0 12px;line-height:1.6}.pjRow{display:flex;gap:8px;flex-wrap:wrap}';document.head.append(s);
 })();
+/* v574 選字型時先在畫面上看效果（shared/fontpick.js 滑過清單時呼叫；只試字幕整段的字型） */
+(function(){let L=null;window.RABY_FONT_LIVE={text:()=>{const c=sel();return c&&c.kind==='text'?c.text:'';},begin(){const c=sel();if(!c||c.kind!=='text'||trackLocked(c))return false;L={c,f:c.font};},set(v){if(L)L.c.font=v;},end(){if(L){L.c.font=L.f;L=null;}}};})();

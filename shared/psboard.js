@@ -87,7 +87,7 @@ window.psBoard=(function(){
   function tidy(){if(!any()||S.aiHold||S.warp||S.liq||S.pup||S.mw||S.crop)return;try{refit();}catch(e){const h=hist[hi];if(h){const m=new Map(h.layers.map(l=>[l.id,l]));for(const l of S.layers){const o=m.get(l.id);if(o)Object.assign(l,{x:o.x,y:o.y,w:o.w,h:o.h});}}toast(e.message);}}
 
   /* ---- 一起改：各尺寸裡同一個東西（vk 一樣） ---- */
-  const TX=['text','font','weight','italic','color','stroke','rich','ul','caps'],SH=['fill','fillOn','stroke','kind','vp','sides','inner'];
+  const TX=['text','font','weight','italic','color','stroke','rich','ul','caps','ts'],SH=['fill','fillOn','stroke','kind','vp','sides','inner'];
   function sync(){if(!any()||S.doc.vkOff)return 0;const h=hist[hi];if(!h)return 0;const old=new Map(h.layers.map(l=>[l.id,l]));let n=0;const done=new Set(),same=(a,b)=>a===b||(a&&b&&typeof a==='object'&&!(a instanceof HTMLCanvasElement)&&JSON.stringify(a)===JSON.stringify(b));
     for(const l of S.layers){if(!l.vk||done.has(l.vk))continue;const o=old.get(l.id);if(!o||o.vk!==l.vk||o.type!==l.type)continue;const K=l.type==='text'?TX:l.type==='shape'?SH:l.type==='image'?['bmp']:[],ch=K.filter(k=>!same(l[k],o[k]));if(!ch.length)continue;done.add(l.vk);
       for(const q of S.layers){if(q===l||q.vk!==l.vk||q.type!==l.type||q.locked)continue;if(ch.includes('bmp')){if(q.bmp!==o.bmp&&(q.bmp.width!==l.bmp.width||q.bmp.height!==l.bmp.height||q.bmp!==o.bmp))continue;const k=Math.sqrt(q.w*q.h/(l.bmp.width*l.bmp.height));if(Math.abs(q.w/q.h/(l.bmp.width/l.bmp.height)-1)>.01){q.w=l.bmp.width*k;q.h=l.bmp.height*k;}if(q.mask&&(q.mask.width!==l.bmp.width||q.mask.height!==l.bmp.height))q.mask=null;q.bmp=l.bmp;n++;continue;}
