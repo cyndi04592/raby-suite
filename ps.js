@@ -6095,7 +6095,7 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
         const v=trim(base?upToClip(l,base,mem):upTo(l));baked.push(l.name);r.kind='pixel';r.opacity=1;if(v){r.canvas=v;r.left=v.__x;r.top=v.__y;}return r;}
       r.kind='pixel';const hasFx=fxOn(l)||(l.sh&&l.sh.on)||(l.ol&&l.ol.on),Q=psLive.of(l,K,W,H,LV),bare=Q?{...l,fillO:null,fx:{},sh:{...l.sh,on:false},ol:{...(l.ol||{}),on:false},...(Q.kind==='image'?{}:{strokeW:0,fillOn:true})}:l;
       if(Q){r.tags=Q.tags;if(l.fillO!=null)r.fill=l.fillO;if(l.type==='shape'&&!l.fillOn)r.fill=0;if(Q.kind==='text')live++;else if(Q.kind==='shape')liveS++;}
-      else{if(l.type==='text')TYPE.text++;else if(l.type==='shape')TYPE.shape++;if(hasFx)TYPE.fx++;}if(l.type==='image'&&(l.so||l.vec))TYPE.vec++;
+      else{if(l.type==='text')TYPE.text++;else if(l.type==='shape')TYPE.shape++;if(hasFx)TYPE.fx++;}if(l.type==='image'&&(l.so||l.vec)&&!(Q&&Q.smart))TYPE.vec++;
       const box=boxOf(l,K,W,H);if(box[2]<=box[0]||box[3]<=box[1])return r;
       const m=Q?!!l.mask&&l.type==='image':useful(l),L0=Q?{...bare,id:l.id*1e6+7}:l,cv=on(box,K,c=>plain(c,m?{...L0,id:-9,mask:null}:L0,K)),v=trim(cv);cache.delete(l.id*1e6+7);if(!v)return r;r.canvas=v;r.left=box[0]+v.__x;r.top=box[1]+v.__y;
       if(Q&&Q.kind==='shape'){/* 形狀：整塊顏色＋照路徑畫好的遮罩，跟 Photoshop 自己存的一樣 */
@@ -6113,10 +6113,10 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
     const layers=await list(S.layers.filter(l=>!l.parent));
     if(S.doc.bgOn){const c=mk(W,H),x=c.getContext('2d');x.fillStyle=S.doc.bg;x.fillRect(0,0,W,H);layers.unshift({kind:'pixel',name:'背景',canvas:c,left:0,top:0,opacity:1,blend:'source-over',visible:true});}
     const merged=mk(W,H),oG=REG;REG=null;try{renderDoc(merged,K,false);}finally{REG=oG;}
-    const blob=await rabyPsd.write({w:W,h:H,ppi:(S.doc.outPpi||S.doc.ppi||72)*fit,layers,merged,res:psLive.res(K,W,H),patt:LV.pats.size?rabyPsd.live.patterns([...LV.pats.values()]):null,step:()=>new Promise(r=>setTimeout(r,0))});
+    const blob=await rabyPsd.write({psb:!!o.psb,links:LV.links.size?rabyPsd.live.links([...LV.links.values()]):null,w:W,h:H,ppi:(S.doc.outPpi||S.doc.ppi||72)*fit,layers,merged,res:psLive.res(K,W,H),patt:LV.pats.size?rabyPsd.live.patterns([...LV.pats.values()]):null,step:()=>new Promise(r=>setTimeout(r,0))});
     if(LV.miss.size)notes.push('文字在 Photoshop 會用這些字型：'+[...LV.miss].slice(0,5).join('、')+'。那台電腦沒有的話，改字時 Photoshop 會請你換一個');
     if(TYPE.text)notes.push(TYPE.text+' 個文字圖層變成圖片（有彎曲、沿路徑或顏色調整的字，Photoshop 沒有一樣的做法）');
-    if(TYPE.shape+TYPE.vec)notes.push((TYPE.shape+TYPE.vec)+' 個線條、向量或智慧型物件變成圖片');
+    if(TYPE.shape+TYPE.vec)notes.push((TYPE.shape+TYPE.vec)+' 個線條、向量或智慧型物件變成圖片（在上面畫過、加了濾鏡或顏色調整的）');
     if(TYPE.fx)notes.push(TYPE.fx+' 個圖層的樣式裡有 Photoshop 換不了的（圖樣覆蓋、兩層描邊…），已經畫在圖片上');
     if(baked.length)notes.push('調整圖層「'+baked.slice(0,3).join('、')+'」'+(baked.length>3?'等 '+baked.length+' 個':'')+'在 Photoshop 算出來的顏色會不一樣，改成一張調好的圖片；要改它下面的圖層時，請先把那張關掉');
     if(blendClip)notes.push(blendClip+' 個剪裁到下層的圖層有設混合模式：這裡的畫面不會顯示，到 Photoshop 會生效');
@@ -6127,12 +6127,12 @@ if(window.rabyDock)rabyDock.init({tool:'ps',flex:1,col:2,panels:[['props','#prop
     const cover=el('div');cover.id='psdSaving';cover.style.cssText='position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#0006;cursor:progress';const t=el('div','','正在存 PSD…');t.style.cssText='background:#2b2b33;color:#fff;border-radius:12px;padding:14px 22px;font-size:14px;box-shadow:0 8px 30px #0008';cover.append(t);document.body.append(cover);
     const stop=e=>{e.preventDefault();e.stopImmediatePropagation();};addEventListener('keydown',stop,true);
     try{await new Promise(r=>setTimeout(r,30));const r=await build({...o,step:(i,n)=>{t.textContent='正在存 PSD… '+Math.min(i,n)+'／'+n+' 層';}});
-      const nm=String(o.name||(window.psTabs&&(psTabs.list().find(q=>q.current)||{}).name)||'raby-ps').replace(/\.psd$/i,'').replace(/[\\/:*?"<>|]/g,'_').trim()||'raby-ps';
-      if(!o.noDownload){download(r.blob,nm+'.psd');toast('已存成 '+nm+'.psd（'+r.w+'×'+r.h+'，舊版 Photoshop 也能開）');if(r.notes.length)psdNotes(r.notes,'PSD 存好了，有幾件事先知道：','要完整保留，請另外按「儲存專案」留一份。');}
-      return{...r,name:nm+'.psd'};}
+      const nm=String(o.name||(window.psTabs&&(psTabs.list().find(q=>q.current)||{}).name)||'raby-ps').replace(/\.ps[db]$/i,'').replace(/[\\/:*?"<>|]/g,'_').trim()||'raby-ps';
+      const ex=r.blob.psb?'.psb':'.psd';if(!o.noDownload){download(r.blob,nm+ex);toast(r.blob.psb?'檔案太大，超過 PSD 的上限，已存成大型文件格式 '+nm+'.psb（Photoshop CS 以後都能開）':'已存成 '+nm+'.psd（'+r.w+'×'+r.h+'，舊版 Photoshop 也能開）');if(r.notes.length)psdNotes(r.notes,'PSD 存好了，有幾件事先知道：','要完整保留，請另外按「儲存專案」留一份。');}
+      return{...r,name:nm+ex};}
     finally{busy=false;removeEventListener('keydown',stop,true);cover.remove();cache.clear();dirty();}}
   window.psSavePsd=save;
-  reg('file.savePsd','存成 PSD（Photoshop 圖層檔，2012 年的舊版也能開）','name（檔名）, scale（倍率，預設 1＝原尺寸）, noDownload',async a=>{const r=await save(a||{});window.__psPsdLast=r.blob;return{nocommit:true,result:{name:r.name,w:r.w,h:r.h,bytes:r.blob.size,notes:r.notes}};});
+  reg('file.savePsd','存成 PSD（Photoshop 圖層檔，2012 年的舊版也能開）','name（檔名）, scale（倍率，預設 1＝原尺寸）, psb（true＝大型文件格式，太大時會自動用）, noDownload',async a=>{const r=await save(a||{});window.__psPsdLast=r.blob;return{nocommit:true,result:{name:r.name,w:r.w,h:r.h,bytes:r.blob.size,notes:r.notes}};});
   const sel=$('#eFmt');if(sel)sel.append(new Option('PSD（Photoshop，保留圖層，舊版也能開）','psd'));
   const ok=$('#eOk'),old=ok&&ok.onclick;if(ok)ok.onclick=function(){if($('#eFmt').value!=='psd')return old.apply(this,arguments);const o={name:$('#eName').value,scale:parseFloat($('#eScale').value)};$('#dExp').close();save(o).catch(e=>toast(e.message));};
 })();
@@ -6196,7 +6196,15 @@ const psPsdIn=(function(){
   async function smart(l){const q=l._smart;delete l._smart;if(!q)return;const b=q.bytes;let src=null;
     if(b[0]===0x38&&b[1]===0x42&&b[2]===0x50&&b[3]===0x53){const r=await rabyPsd.parse(b.slice().buffer);src=r.merged;}
     else{const t=b[0]===0x89?'image/png':b[0]===0xff?'image/jpeg':b[0]===0x47?'image/gif':b[0]===0x52?'image/webp':'';if(t){const bm=await createImageBitmap(new Blob([b],{type:t}));src=mk(bm.width,bm.height);src.getContext('2d').drawImage(bm,0,0);}}
-    if(!src)return false;const p=[0,2,4,6].map(i=>({x:q.quad[i],y:q.quad[i+1]})),xs=p.map(a=>a.x),ys=p.map(a=>a.y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);if(!(x1-x0>.5&&y1-y0>.5))return false;l.so={src,pts:p,box:{x:(x0+x1)/2,y:(y0+y1)/2,w:x1-x0,h:y1-y0}};return true;}
+    let vec=null;if(!src&&window.rabyVecFile&&(b[0]===0x25&&b[1]===0x50||b[0]===0xc5&&b[1]===0xd0)){/* 內容是 .ai、PDF、EPS：畫成高解析的圖；跟 Photoshop 存的樣子一樣而且沒有扭曲，就直接當向量物件 */
+      const f=(await rabyVecFile.convert(new File([b],b[1]===0x50&&b[2]===0x44?'a.pdf':'a.eps'),{pages:'1'}))[0];if(f){vec=await f.text();const im=new Image();im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(vec);await im.decode();const k=Math.min(4,3000/Math.max(im.naturalWidth,im.naturalHeight));src=mk(im.naturalWidth*k,im.naturalHeight*k);src.getContext('2d').drawImage(im,0,0,src.width,src.height);}}
+    if(!src)return false;psLive.SOF.set(src,{name:q.name||'content',type:vec?'PDF ':b[0]===0x89?'png ':b[0]===0xff?'JPEG':b[0]===0x38?'8BPB':'    ',bytes:b.slice(),vec:!!vec,w:q.w||src.width,h:q.h||src.height,ppi:q.ppi||72});psLive.BOK.add(l.bmp);
+    const p=[0,2,4,6].map(i=>({x:q.quad[i],y:q.quad[i+1]})),xs=p.map(a=>a.x),ys=p.map(a=>a.y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);if(!(x1-x0>.5&&y1-y0>.5))return false;
+    if(x1-x0<3&&y1-y0<3&&l.w>20){/* 有些軟體沒寫位置：照圖層目前的範圍 */l.so={src,pts:null,box:null};return true;}
+    const e=[p[1].x-p[0].x,p[1].y-p[0].y,p[3].x-p[0].x,p[3].y-p[0].y],par=Math.hypot(p[0].x+p[2].x-p[1].x-p[3].x,p[0].y+p[2].y-p[1].y-p[3].y),W0=Math.hypot(e[0],e[1]),H0=Math.hypot(e[2],e[3]);
+    if(vec&&!l.mask&&par<.5&&Math.abs(e[0]*e[2]+e[1]*e[3])<W0*H0*.002&&e[0]*e[3]-e[1]*e[2]>0){const n={type:'image',bmp:src,mask:null,w:W0,h:H0,x:(x0+x1)/2,y:(y0+y1)/2,rot:Math.atan2(e[1],e[0])},pic=t=>{const c=mk(S.doc.w*.25,S.doc.h*.25),g=c.getContext('2d');g.scale(.25,.25);g.translate(t.x,t.y);g.rotate(t.rot||0);g.drawImage(t.bmp,-t.w/2,-t.h/2,t.w,t.h);const X=Math.max(0,x0*.25),Y=Math.max(0,y0*.25),q=mk(Math.max(1,Math.min(c.width,x1*.25)-X),Math.max(1,Math.min(c.height,y1*.25)-Y));q.getContext('2d').drawImage(c,-X,-Y);return q;};
+      if(psLive.near(pic(l),pic(n))){Object.assign(l,{w:n.w,h:n.h,x:n.x,y:n.y,rot:n.rot,bmp:src});const D=new DOMParser().parseFromString(vec,'image/svg+xml').documentElement;l.vec={svg:vec,w0:parseFloat(D.getAttribute('width'))||src.width,h0:parseFloat(D.getAttribute('height'))||src.height};return true;}}
+    /* box＝圖層目前的範圍（圖片邊緣會多出半個像素），角才不會越存越大 */l.so={src,pts:p,box:{x:l.x,y:l.y,w:l.w,h:l.h}};return true;}
   async function doc(r){if(r.ppi>1&&Math.abs(r.ppi-72)>.5)S.doc.ppi=Math.round(r.ppi*100)/100;if(r.guides&&r.guides.length)S.doc.guides=r.guides.slice();
     if(r.paths&&r.paths.length)S.doc.paths=r.paths.flatMap(p=>p.subs.map((s,i)=>({id:uid++,name:p.name+(p.subs.length>1?' '+(i+1):''),closed:s.c,pts:s.p})));
     (r.sels||[]).forEach(q=>S.savedSels.push({name:q.name,cv:q.cv}));let bad=0;for(const l of S.layers)if(l._smart){let ok=false;try{ok=await smart(l);}catch(e){}if(!ok)bad++;}
@@ -6231,7 +6239,20 @@ const psLive=(function(){
       if(!first){const n=T[w]||T[400]||(w>=700?g+'-Bold':g+'-Regular');first={ps:n,bold:w>=700&&n===T[400],italic:!!l.italic};}}
     return memo[key]=first||{ps:'ArialMT',bold:w>=700,italic:!!l.italic};}
   const pkey=q=>[q.pat,q.scale,q.angle,q.c1,q.c2].join('|');
-  async function prep(L,K){const LV={rich:new Map(),map:new Map(),miss:new Set(),n:0,pats:new Map(),pk:new Map()};LV.pat=q=>{const p=LV.pk.get(pkey(q));if(p)LV.pats.set(p.id,p);return p;};for(const l of L)if(l.fx&&l.fx.po&&l.fx.po.on){const q=Object.assign({},FXD.po,l.fx.po),k=pkey(q);if(!LV.pk.has(k))LV.pk.set(k,await psPattern.forPsd(q,K||1));}for(const l of L)if(l.type==='text'){const f=await find(l);LV.map.set(l.id,f);const raw=l.tc&&l.tc.raw;if(!raw)LV.miss.add(f.ps);if(l.rich){psRich.sync(l);const a=[];for(const q of psRich.runsOf(l)){const st=psRich.styl(l,q),g=await find(st);a.push({n:q.n,st,f:g});if(!raw)LV.miss.add(g.ps);}LV.rich.set(l.id,a);}}return LV;}
+  /* 智慧型物件、向量物件：內容另外存成檔案放在 PSD 裡（lnk2），在 Photoshop 點兩下可以打開內容、換掉。畫過、有濾鏡、調過顏色的不行（一打開內容那些就不見了）。
+     SOF：內容畫布 → 從 PSD 讀進來的原檔，沒換過內容就原封寫回 */
+  const SOF=new WeakMap(),BOK=new WeakSet(),uuid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+  function near(a,b){const n=96,g=q=>{const c=mk(n,n),x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#808080';x.fillRect(0,0,n,n);x.imageSmoothingQuality='high';let s=q;if(Math.max(q.width,q.height)>400){s=mk(q.width*300/Math.max(q.width,q.height),q.height*300/Math.max(q.width,q.height));const y=s.getContext('2d');y.imageSmoothingQuality='high';y.drawImage(q,0,0,s.width,s.height);}x.drawImage(s,0,0,n,n);return x.getImageData(0,0,n,n).data;},p=g(a),q=g(b);let t=0,bad=0;for(let i=0;i<p.length;i+=4){const d=Math.abs(p[i]-q[i])+Math.abs(p[i+1]-q[i+1])+Math.abs(p[i+2]-q[i+2]);t+=d;if(d>110)bad++;}return t/(n*n*3)<7&&bad/(n*n)<.012;}
+  /* 圖層上的樣子還是原本內容嗎（沒有另外用筆刷、仿製改過） */
+  function clean(l){const so=l.so;if(BOK.has(l.bmp)||l.bmp===so.src)return true;let ok;try{if(!so.pts)ok=near(l.bmp,so.src);else{const m=Math.min(1,500/Math.max(so.src.width,so.src.height)),s=mk(so.src.width*m,so.src.height*m);s.getContext('2d').drawImage(so.src,0,0,s.width,s.height);const b=so.box,t={type:'image',bmp:s,mask:null,w:b.w,h:b.h*1,x:b.x,y:b.y,rot:0};ok=near(l.bmp,warpBitmap(t,so.pts));}}catch(e){ok=false;}if(ok)BOK.add(l.bmp);return ok;}
+  async function smarts(L,K,LV){const by=new Map();for(const l of L){if(l.type!=='image'||!(l.so||l.vec)||!plainF(l)||(l.sf||[]).some(f=>f.on!==false))continue;
+      const key=l.so?l.so.src:l.vec.svg;if(l.so&&!clean(l))continue;let f=by.get(key);
+      if(!f){const nm=String(l.name||'內容').replace(/[\\/:*?"<>|]/g,'_').slice(0,40);try{
+          if(l.so){const g=SOF.get(l.so.src),w=l.so.src.width,h=l.so.src.height;if(g)f={...g,w:g.w||w,h:g.h||h};else{const opaque=w*h>8e6&&(d=>{for(let i=3;i<d.length;i+=4)if(d[i]<255)return false;return true;})(l.so.src.getContext('2d').getImageData(0,0,w,h).data),b=await new Promise(r=>l.so.src.toBlob(r,opaque?'image/jpeg':'image/png',.96));f={name:nm+(opaque?'.jpg':'.png'),type:opaque?'JPEG':'png ',bytes:new Uint8Array(await b.arrayBuffer()),w,h};}}
+          else{let b=null;try{b=await rabySvgPdf.make(l.vec.svg,{ppi:72});}catch(e){}if(b)f={name:nm+'.pdf',type:'PDF ',vec:true,bytes:new Uint8Array(await b.arrayBuffer()),w:l.vec.w0,h:l.vec.h0};else{b=await new Promise(r=>l.bmp.toBlob(r,'image/png'));f={name:nm+'.png',type:'png ',bytes:new Uint8Array(await b.arrayBuffer()),w:l.bmp.width,h:l.bmp.height};}}
+        }catch(e){continue;}f.id=uuid();by.set(key,f);LV.links.set(f.id,f);}
+      LV.smart.set(l.id,rabyPsd.live.smart({id:f.id,uid:uuid(),w:f.w,h:f.h,ppi:f.ppi||72,vec:f.vec,quad:warpCorners(l).flatMap(p=>[p.x*K,p.y*K])}));}}
+  async function prep(L,K){const LV={smart:new Map(),links:new Map(),rich:new Map(),map:new Map(),miss:new Set(),n:0,pats:new Map(),pk:new Map()};LV.pat=q=>{const p=LV.pk.get(pkey(q));if(p)LV.pats.set(p.id,p);return p;};for(const l of L)if(l.fx&&l.fx.po&&l.fx.po.on){const q=Object.assign({},FXD.po,l.fx.po),k=pkey(q);if(!LV.pk.has(k))LV.pk.set(k,await psPattern.forPsd(q,K||1));}for(const l of L)if(l.type==='text'){const f=await find(l);LV.map.set(l.id,f);const raw=l.tc&&l.tc.raw;if(!raw)LV.miss.add(f.ps);if(l.rich){psRich.sync(l);const a=[];for(const q of psRich.runsOf(l)){const st=psRich.styl(l,q),g=await find(st);a.push({n:q.n,st,f:g});if(!raw)LV.miss.add(g.ps);}LV.rich.set(l.id,a);}}await smarts(L,K,LV);return LV;}
   const plainF=l=>{const f=l.f||{};return f.br===100&&f.ct===100&&f.sa===100&&!f.hue&&!f.blur&&!f.gray&&!f.sep&&!f.inv;};
   const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
   function text(l,K,LV){if(l.tp||l.tw&&l.vt||l.flipX||l.flipY||l.ish||!String(l.text||'').trim())return null;const r=l.rot||0,co=Math.cos(r),si=Math.sin(r),L=rabyPsd.live;
@@ -6253,10 +6274,10 @@ const psLive=(function(){
   function of(l,K,W,H,LV){if(!plainF(l)||!rabyPsd.live)return null;const fx=rabyPsd.live.effects(l,K,FXD,LV.pat);if(!fx)return null;const E=fx.length?[['lfx2',fx]]:[];
     if(l.type==='text'){const t=text(l,K,LV);return t&&{kind:'text',tags:[...E,...t]};}
     if(l.type==='shape'){if(!l.fillOn&&!(l.strokeW>0))return null;const s=subsOf(l,K);if(!s)return null;return{kind:'shape',tags:[...rabyPsd.live.shape(s,hexOk(l.fill,'#000000'),W,H),...E]};}
-    return E.length?{kind:'image',tags:E}:null;}
+    const sm=LV.smart.get(l.id);return E.length||sm?{kind:'image',smart:!!sm,tags:[...(sm||[]),...E]}:null;}
   function res(K,W,H){const L=rabyPsd.live,out=[],g=S.doc.guides||[];if(g.length)out.push([1032,L.guides(g,K)]);const sc=a=>a&&{x:a.x*K,y:a.y*K};
     (S.doc.paths||[]).slice(0,900).forEach((p,i)=>out.push([2000+i,L.path([{c:!!p.closed,op:1,p:p.pts.map(a=>({...sc(a),i:sc(a.i),o:sc(a.o)}))}],W,H,false),p.name||'路徑 '+(i+1)]));return out;}
-  return{prep,of,res,subsOf,find};
+  return{prep,of,res,subsOf,find,SOF,BOK,near};
 })();
 
 /* ===== v480 一段文字裡可以有好幾種樣式（像 Photoshop：選幾個字，只改那幾個字的顏色、大小、字型、粗細、斜體、字距）=====

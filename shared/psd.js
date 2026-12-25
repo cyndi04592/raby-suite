@@ -291,7 +291,7 @@ async function parse(buf){
         const g=r.rng,bif=g?{tl:(g[0]+g[1])/2,th:(g[2]+g[3])/2,ul:(g[4]+g[5])/2,uh:(g[6]+g[7])/2,soft:Math.max(g[1]-g[0],g[3]-g[2],g[5]-g[4],g[7]-g[6])/2.55}:null;
         layers.push({kind:'pixel',...base,left:r.left,top:r.top,w,h,blend:bm||'source-over',canvas,mask,bif});
         const L=layers[layers.length-1];fxFor(r,L);if(r.ty)L.text=r.ty;else if(r.text)textN++;
-        if(r.smart){const q=r.sold,f=q&&linked[q.Idnt];if(f&&q.Trnf&&q.Trnf.length===8)L.smart={name:f.name,bytes:f.bytes,quad:q.Trnf.slice()};else smartN++;}
+        if(r.smart){const q=r.sold,f=q&&linked[q.Idnt];if(f&&q.Trnf&&q.Trnf.length===8){const s=q['Sz  ']||{},n=v=>v&&typeof v==='object'?v.value:v;L.smart={name:f.name,bytes:f.bytes,quad:q.Trnf.slice(),w:n(s.Wdth),h:n(s.Hght),ppi:n(q.Rslt)};}else smartN++;}
       }
       /* 沒有成員的群組不要留 */
       for(let more=true;more;){more=false;const used=new Set(layers.map(l=>l.gid));for(let i=layers.length-1;i>=0;i--)if(layers[i].kind==='group'&&!used.has(layers[i].key)){layers.splice(i,1);more=true;}}
