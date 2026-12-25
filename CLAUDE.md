@@ -1016,3 +1016,8 @@
   - 即時圓角：錨點 `r`（半徑）、`rt`（i 內凹、c 斜切），原本的尖角留著；讀路徑外形一律經過 `lcSub()`（pathD、samplePath、flatSub、toPath 已經有），新功能直接讀 `o.subs` 畫圖時要記得。控制點在直接選取工具，矩形在選取工具也有。
   - OKEYS 要包含新欄位，不然 commit 會當成沒改到、復原會不見。
   - 指令 `path.roundCorners`（預設即時，bake:true 才變錨點）、`path.expandCorners`、`path.cornerStyle`。測試 handoff/tests-v503/t.mjs。
+- v504 剪輯：聲音存 MP3、放得進 Mac 的 AIFF／CAF：
+  - `shared/mp3.js`（`rabyMp3.encode({sr,ch},{kbps,title,onProgress})`，在 Worker 算，6 秒約 0.9 秒）：自己寫的 MPEG-1 Layer III，固定位元率、只用長區塊、有聽覺遮蔽和位元儲備池；左右一樣時自動存單聲道。碼表是規格裡的數字（tests-v504/gen.mjs 檢查過），重產生用 mk.py。跟 LAME 比每個頻帶的雜訊比，256kbps 差 0～8 dB。
+  - 開頭會多約 0.02 秒空白（MP3 本來就這樣）；沒有做短區塊，很尖的敲擊聲在 128kbps 會有一點糊。
+  - `rabyMovIn.fix()` 也把 .aiff／.aifc／.caf／.au 換成 WAV（剪輯、動態）。
+  - 測試 handoff/tests-v504：run.mjs、cmp.py（跟 ffmpeg 的 LAME 比）、ui.mjs、au.mjs（12 種跟 ffmpeg 逐點比）。
