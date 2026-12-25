@@ -167,12 +167,12 @@
     objs.forEach((o,i)=>{xref.push(off);const head=enc.encode(`${i+1} 0 obj\n`),tail=enc.encode('\nendobj\n'),body=Array.isArray(o)?o:[o];parts.push(head,...body,tail);off+=head.length+body.reduce((a,b)=>a+b.length,0)+tail.length;});
     parts.push(enc.encode(`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root ${cat} 0 R /Info << /Producer (raby studio) >> >>\nstartxref\n${off}\n%%EOF\n`));
     const blob=new Blob(parts,{type:'application/pdf'});blob.rasterCount=rasterCount;blob.vectorCount=vectorCount;blob.outlined=outlined;return blob;}
-  /* 一張點陣圖直接做成一頁 PDF（PS 匯出用）。ppi＝每英寸幾個像素，決定印出來的大小；cmyk＝轉成印刷四色（簡單換算）。 */
+  /* 一張點陣圖直接做成一頁 PDF（PS 匯出用）。ppi＝每英寸幾個像素，決定印出來的大小；trim＝四邊有幾公釐是出血（寫進 TrimBox）；cmyk＝轉成印刷四色（簡單換算）。 */
   async function image(cv,opt){opt=opt||{};const W=cv.width,H=cv.height,ppi=opt.ppi||300,d=cv.getContext('2d').getImageData(0,0,W,H).data,cm=!!opt.cmyk,px=new Uint8Array(W*H*(cm?4:3)),al=new Uint8Array(W*H);let anyA=false;
     for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;const r=d[j],g=d[j+1],b=d[j+2];if(cm){const mx=Math.max(r,g,b);if(!mx){px[j+3]=255;continue;}px[j]=Math.round((mx-r)*255/mx);px[j+1]=Math.round((mx-g)*255/mx);px[j+2]=Math.round((mx-b)*255/mx);px[j+3]=255-mx;}else{px[i*3]=r;px[i*3+1]=g;px[i*3+2]=b;}}
     if(cm&&window.rabyColor&&rabyColor.cmykPixels)rabyColor.cmykPixels(d,px);
     const pz=await deflate(px),az=anyA?await deflate(al):null,pw=W/ppi*72,ph=H/ppi*72,cz=enc.encode(`q ${num(pw)} 0 0 ${num(ph)} 0 0 cm /I0 Do Q`);
-    const objs=[enc.encode('<< /Type /Catalog /Pages 2 0 R >>'),enc.encode('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(pw)} ${num(ph)}] /Resources << /XObject << /I0 5 0 R >> >> /Contents 4 0 R >>`),
+    const objs=[enc.encode('<< /Type /Catalog /Pages 2 0 R >>'),enc.encode('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),enc.encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(pw)} ${num(ph)}]${opt.trim?(t=>` /BleedBox [0 0 ${num(pw)} ${num(ph)}] /TrimBox [${num(t)} ${num(t)} ${num(pw-t)} ${num(ph-t)}]`)(opt.trim/25.4*72):''} /Resources << /XObject << /I0 5 0 R >> >> /Contents 4 0 R >>`),
       [enc.encode(`<< /Length ${cz.length} >>\nstream\n`),cz,enc.encode('\nendstream')],
       [enc.encode(`<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /${cm?'DeviceCMYK':'DeviceRGB'} /BitsPerComponent 8 /Filter /FlateDecode${az?' /SMask 6 0 R':''} /Length ${pz.length} >>\nstream\n`),pz,enc.encode('\nendstream')]];
     if(az)objs.push([enc.encode(`<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${az.length} >>\nstream\n`),az,enc.encode('\nendstream')]);
