@@ -95,9 +95,22 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
 })();
 
 /* v39：面板裡的數字欄改完（Enter 或離開）就把焦點還給畫面，不然接著按 T、V 這些快捷鍵會打進欄位裡（看起來像快捷鍵壞掉） */
-(function(){document.addEventListener('change',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='range'))setTimeout(()=>{if(document.activeElement===t)t.blur();},0);},true);
-  document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&!e.isComposing&&t&&t.tagName==='INPUT'&&t.type==='number'){t.blur();}},true);})();
+(function(){let ak=0;/* 用 ↑↓ 一格一格調的時候不能放掉焦點，不然第二下就變成移動圖層（v588） */
+  document.addEventListener('change',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='range')&&performance.now()-ak>120)setTimeout(()=>{if(document.activeElement===t)t.blur();},0);},true);
+  document.addEventListener('keydown',e=>{const t=e.target;if(!t||t.tagName!=='INPUT'||t.type!=='number'&&t.type!=='range')return;if(/^(Arrow|Page)(Up|Down|Left|Right)$/.test(e.key))ak=performance.now();
+    if(e.key!=='Enter'||e.isComposing||t.type!=='number')return;t.blur();/* 對話框裡打完數字按 Enter＝按那顆主要按鈕（v588） */const d=t.closest('dialog[open]');if(!d||e.ctrlKey||e.metaKey||e.altKey)return;setTimeout(()=>{if(e.defaultPrevented||!d.open)return;const L=[...d.querySelectorAll('button.pri')].filter(b=>b.offsetParent&&!b.disabled);if(L.length===1&&t.checkValidity())L[0].click();else if(!t.checkValidity()){t.focus();t.select();t.reportValidity();}},0);},true);
+  /* 面板會在改完數字後重畫，欄位換成新的：↑↓ 和 Tab 之後把焦點放回同一格（或下一格） */
+  document.addEventListener('keydown',e=>{const t=e.target;if(!t||t.tagName!=='INPUT'||t.type!=='number'||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;const up=/^Arrow(Up|Down)$/.test(e.key);if(!up&&e.key!=='Tab')return;
+    let r=t.parentElement;while(r&&!r.id)r=r.parentElement;if(!r)return;const id=r.id,L=()=>{const q=document.getElementById(id);return q?[...q.querySelectorAll('input[type=number]')].filter(x=>x.offsetParent&&!x.disabled):[];},A=L(),i=A.indexOf(t),n=A.length;if(i<0)return;const j=up?i:i+(e.shiftKey?-1:1);
+    const back=()=>{const ae=document.activeElement;if(t.isConnected||ae&&ae!==document.body)return;const B=L();if(B.length!==n||!B[j])return;B[j].focus();B[j].select();};setTimeout(back,0);setTimeout(back,40);},true);
+  /* 點一下數字欄＝整個選起來，直接打新的（v588）；已經在裡面再點＝放游標 */let nf=null;
+  document.addEventListener('pointerdown',e=>{const t=e.target;nf=t&&t.tagName==='INPUT'&&t.type==='number'&&document.activeElement!==t?[t,e.clientX]:null;},true);
+  document.addEventListener('click',e=>{if(nf&&nf[0]===e.target&&Math.abs(nf[1]-e.clientX)<4&&document.activeElement===nf[0])nf[0].select();nf=null;},true);})();
 
 /* 開場畫面：按 Esc 就關掉；直接按工具的快捷鍵（L、P、T…）也先關掉，不然工具換了卻被開場畫面擋住，畫不到東西 */
 document.addEventListener('keydown',e=>{const w=document.getElementById('welcome'),x=document.getElementById('wClose')||document.getElementById('wBlank');if(!w||!x||w.style.display==='none'||!w.offsetParent||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
   if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')&&!(e.key==='Escape'&&w.contains(document.activeElement)))return;if(e.key==='Escape'||/^[a-z]$/i.test(e.key)){x.click();if(e.key==='Escape')e.stopPropagation();}},true);
+
+/* v588：展開右邊面板的一段，內容掉在看不到的地方時自動捲上來 */
+document.addEventListener('click',e=>{const h=e.target&&e.target.closest&&e.target.closest('h4');if(!h)return;let b=h.parentElement;while(b&&b!==document.body&&!(/auto|scroll/.test(getComputedStyle(b).overflowY)&&b.clientHeight>60))b=b.parentElement;if(!b||b===document.body)return;
+  const t=h.textContent,H0=b.scrollHeight;setTimeout(()=>{if(!b.isConnected||b.scrollHeight<=H0+4)return;/* 收起來的不捲 */const L=[...b.querySelectorAll('h4')].filter(x=>x.offsetParent).sort((p,q)=>p.getBoundingClientRect().top-q.getBoundingClientRect().top),i=h.isConnected?L.indexOf(h):L.findIndex(x=>x.textContent===t);if(i<0)return;const r=b.getBoundingClientRect(),top=L[i].getBoundingClientRect().top-r.top,end=L[i+1]&&!L[i].classList.contains('cmpMore')?L[i+1].getBoundingClientRect().top-r.top:b.scrollHeight-b.scrollTop,d=Math.min(end-b.clientHeight,top-4);if(d>4)b.scrollTop+=d;},30);},true);
