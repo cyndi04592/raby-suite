@@ -1077,3 +1077,8 @@
   - 藏東西一律用 `hidden`：theme.css 最後有 `[hidden]{display:none!important}`，以前面板自己寫 display:flex 時按 ✕ 關不掉。
   - 左邊工具列（`#tools.cmp`）在高度 780 以下按鈕變扁，新增工具格後要在 1280×640 確認最上和最下都看得到。
   - 速度：tests-v427 的腳本，`OLD=1` 量舊版（/home/user/srv/perf＝要比的版本）。跟 v454 比，只有調色滑桿在沒有顯示卡的測試機慢一點。
+- v517 文件：群組圖形、繪圖畫布、舊格式群組、流程圖（SmartArt）點兩下改裡面（`shared/grpedit.js` 的 `rabyGrp`，doc.js 的 `grpInfo`／`grpPut`／`grpUI`；測試 handoff/tests-v517）：
+  - 直接改原本的 XML（複製一份），改好換一個新的 `.at`（新的 data-x），舊的留著，所以復原、「沒動過的段落」比對照舊。`D.xr[data-x]`＝這個圖形用哪一份關聯表、在 run 裡第幾個。
+  - 群組：字、字級、顏色、填色、線、位置、大小、複製、順序、刪除；改過就拿掉給 Office 2007 的備份樣子（Fallback）。流程圖：只能改字和字的大小顏色，「資料」和「畫好的樣子」兩份一起改，另外放一組新的 dataN／drawingN，沒在用的存檔時清掉。
+  - 指令 `doc.graphic`（index、item、text、fill…，不給 item＝列出來，open＝打開視窗）。
+  - 限制：流程圖不能加減格子、換版型（要 Word 的排版引擎）；群組裡的圖表不顯示；頁首頁尾裡的流程圖不能改；線條的接點不會跟著形狀走。
