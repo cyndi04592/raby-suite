@@ -1304,7 +1304,9 @@ function pagesOf(v){const n=A.items.length;if(v==null||v==='all')return A.items.
 reg('pages.rotate','旋轉頁面','pages（例如 "1-3,5"、"all"、"odd"、"even"）, deg（90、180、270，順時針）',a=>{const d=((Math.round((+a.deg||90)/90)*90)%360+360)%360;pagesOf(a.pages).forEach(i=>{A.items[i].rot=(A.items[i].rot+d)%360;});});
 reg('pages.delete','刪除頁面','pages',a=>{const s=new Set(pagesOf(a.pages));if(s.size>=A.items.length)throw new Error('不能把所有頁面都刪掉');A.items=A.items.filter((_,i)=>!s.has(i));A.sel.clear();});
 reg('pages.keep','只保留指定的頁面，其他刪掉','pages',a=>{const s=pagesOf(a.pages);A.items=s.map(i=>A.items[i]);A.sel.clear();});
-reg('pages.move','把一頁移到另一個位置','from（頁碼）, to（頁碼）',a=>{const f=clamp((+a.from|0)-1,0,A.items.length-1),t=clamp((+a.to|0)-1,0,A.items.length-1),it=A.items.splice(f,1)[0];A.items.splice(t,0,it);});
+reg('pages.move','移動頁面（一次可以好幾頁）','from（頁碼）, to（頁碼）；或 pages（"3,5-7"、"selected"）, before（放在第幾頁前面，頁數+1＝最後）, copy（true＝複製一份過去）',a=>{
+  if(a.pages!=null){const ix=pagesOf(a.pages),L=ix.map(i=>A.items[i]);if(!L.length)throw new Error('沒有選到頁面');let at=clamp((+a.before||A.items.length+1)-1,0,A.items.length);const ref=A.items.slice(at).find(x=>a.copy||!L.includes(x)),put=a.copy?L.map(x=>({...x,id:uid++})):L;if(!a.copy)A.items=A.items.filter(x=>!L.includes(x));at=ref?A.items.indexOf(ref):A.items.length;A.items.splice(at,0,...put);A.sel=new Set(put.map(x=>x.id));return;}
+  const f=clamp((+a.from|0)-1,0,A.items.length-1),t=clamp((+a.to|0)-1,0,A.items.length-1),it=A.items.splice(f,1)[0];A.items.splice(t,0,it);});
 reg('pages.reverse','把頁面順序整個反過來','無',()=>{A.items.reverse();});
 reg('pages.duplicate','複製頁面','pages',a=>{const s=pagesOf(a.pages);for(let k=s.length-1;k>=0;k--){const it=A.items[s[k]];A.items.splice(s[k]+1,0,{...it,id:uid++});}});
 reg('watermark.set','設定浮水印（每一頁都會有）','text（文字，可換行）, size（寬度佔頁面百分比 10-100）, angle（角度）, opacity（0.05-1）, color（#RRGGBB）, tile（true 表示鋪滿）',a=>{if(a.text!=null)A.wm.text=String(a.text).slice(0,60);if(a.size!=null)A.wm.size=clamp(+a.size||60,10,100);if(a.angle!=null)A.wm.angle=clamp(+a.angle||0,-180,180);if(a.opacity!=null)A.wm.opacity=clamp(+a.opacity||.18,.03,1);if(/^#[0-9a-fA-F]{6}$/.test(a.color||''))A.wm.color=a.color;if(a.tile!=null)A.wm.tile=!!a.tile;});
@@ -1342,11 +1344,11 @@ function imgxOf(it){const ms=(it.marks||[]).filter(m=>m.k==='imgx');if(!ms.lengt
 const editSkip=it=>{const s=new Set();for(const m of it.marks||[])if(m.k==='edit'){(m.ids||[]).forEach(o=>s.add(o.id));(m.fids||[]).forEach(o=>s.add(o.fp.join('/')+'/'+o.id));}return s;};
 async function renderItem(it,scale,full){const pg=await itemPage(it);return renderPage(pg,scale,{clear:it.clear,rot:it.rot,skip:editSkip(it),imgx:imgxOf(it),after:async(R,ctx)=>{await drawTextMarks(R,ctx,R.base,it,pg,['edit']);/* 照順序畫，跟匯出一樣（以前字先畫，會被後面的圖蓋住） */if(full)for(const m of it.marks||[])if(m.k==='text')await drawTextMark(R,ctx,m,[],R.base);else drawMarkCanvas(ctx,R.base,m);}});}
 /* ---------- 縮圖 ---------- */
-const TH=new WeakMap();let thQ=[],thRun=false;
+const TH=new WeakMap();let thQ=[],thRun=false,thLv=1;/* 縮圖拉大時用 2 倍清楚的圖 */
 function thumbKey(it){return it.rot+'|'+(it.marks?it.marks.length+':'+(TH.get(it.marks)||(TH.set(it.marks,Math.random()),TH.get(it.marks))):'0');}
 function queueThumb(it,paper){thQ.push([it,paper]);if(!thRun){thRun=true;setTimeout(runThumbs,30);}}
-async function runThumbs(){thRun=true;while(thQ.length){const[it,paper]=thQ.shift();if(!paper.isConnected)continue;const src=it.src.type==='pdf'?it.src.page:it.src,c=src._th||(src._th=new Map()),k=thumbKey(it);let url=c.get(k);
-    if(!url){try{const pg=await itemPage(it),pb=pageBase(pg,1,it.rot),s=Math.min(240/pb.W,300/pb.H);await Promise.all([...(it.marks||[])].filter(m=>m.k==='img').map(m=>{const im=assetImg(m.asset);return im&&!im.complete?new Promise(r=>{im.onload=im.onerror=r;}):0;}));
+async function runThumbs(){thRun=true;while(thQ.length){const[it,paper]=thQ.shift();if(!paper.isConnected)continue;const src=it.src.type==='pdf'?it.src.page:it.src,c=src._th||(src._th=new Map()),lv=thLv,k=thumbKey(it)+(lv>1?'@'+lv:'');let url=c.get(k);
+    if(!url){try{const pg=await itemPage(it),pb=pageBase(pg,1,it.rot),s=Math.min(240/pb.W,300/pb.H)*lv;await Promise.all([...(it.marks||[])].filter(m=>m.k==='img').map(m=>{const im=assetImg(m.asset);return im&&!im.complete?new Promise(r=>{im.onload=im.onerror=r;}):0;}));
         const r=await renderItem(it,s,true);url=r.canvas.toDataURL('image/jpeg',.8);c.set(k,url);}catch(e){url='';}}
     if(url&&paper.isConnected){const keep=[...paper.querySelectorAll('.cropOv')];paper.textContent='';const im=el('img');im.src=url;im.draggable=false;paper.append(im,...keep);}}thRun=false;}
 /* ---------- 編輯畫面 ---------- */
@@ -1714,18 +1716,16 @@ reg('export.images','把頁面轉成圖片下載','format（"png"／"jpg"）, dp
 /* ============ 畫面 ============ */
 /* 頁面縮圖格：沒變的那一格直接沿用，不要整頁重做（500 頁每按一下重做 500 格會越用越肥，v465）。
    格子裡的按鈕一律用 A.items[i] 拿現在的那一頁，不可以留住舊的 it（復原後物件會換）。 */
-const tileKey=(it,i)=>[i,it.id,thumbKey(it),JSON.stringify(it,(k,v)=>k==='src'||k==='marks'||k[0]==='_'?undefined:v)].join('|');
+const tileKey=(it,i)=>[thLv,i,it.id,thumbKey(it),JSON.stringify(it,(k,v)=>k==='src'||k==='marks'||k[0]==='_'?undefined:v)].join('|');
 function refresh(){const g=$('#grid'),oldT=new Map();for(const x of g.children)if(x._k)oldT.set(x._k,x);const newT=[];$('#count').textContent=A.items.length?`共 ${A.items.length} 頁`:'';$('#welcome').style.display=(!A.items.length&&!A.noWelcome)?'grid':'none';
   A.items.forEach((it,i)=>{const K=tileKey(it,i),was=oldT.get(K);if(was&&was._s===it.src){was.classList.toggle('on',A.sel.has(it.id));was.classList.remove('over');was.querySelectorAll('.cropOv').forEach(x=>x.remove());newT.push(was);return;}
-    const v=viewSize(it),t=el('div','tile'+(A.sel.has(it.id)?' on':''));t._k=K;t._s=it.src;t.draggable=true;t.dataset.i=i;
-    const paper=el('div','paper');const k=Math.min(120/v.w,150/v.h);paper.style.width=Math.max(30,v.w*k)+'px';paper.style.height=Math.max(30,v.h*k)+'px';
-    if(it.src.type==='img'&&!(it.marks&&it.marks.length)){const im=el('img');im.src=it.src.thumb;im.style.transform=`rotate(${it.rot}deg)`;im.draggable=false;paper.append(im);}else{paper.append(el('span','pno',String(i+1)));queueThumb(it,paper);}
+    const v=viewSize(it),t=el('div','tile'+(A.sel.has(it.id)?' on':''));t._k=K;t._s=it.src;t.dataset.i=i;
+    const paper=el('div','paper');const k=Math.min(120/v.w,150/v.h);paper.style.width=`calc(${Math.max(30,v.w*k).toFixed(1)}px*var(--tz,1))`;paper.style.height=`calc(${Math.max(30,v.h*k).toFixed(1)}px*var(--tz,1))`;
+    if(it.src.type==='img'&&!(it.marks&&it.marks.length)&&(it.src.blank||!(thLv>1))){const im=el('img');im.src=it.src.thumb;im.style.transform=`rotate(${it.rot}deg)`;im.draggable=false;paper.append(im);}else{paper.append(el('span','pno',String(i+1)));queueThumb(it,paper);}
     const cap=el('div','cap',(it.src.type==='pdf'?`${it.src.name}・原第 ${it.src.idx+1} 頁`:it.src.name));cap.title=cap.textContent;
     const bar=el('div','tbar');const b1=el('button','','↻');b1.title='順時針轉 90°';b1.onclick=e=>{e.stopPropagation();act('pages.rotate',{pages:[i+1],deg:90});};const b2=el('button','','✕');b2.title='刪除這一頁';b2.onclick=e=>{e.stopPropagation();act('pages.delete',{pages:[i+1]});};const b0=el('button','','✎');b0.title='打開這一頁：改字、簽名、蓋章（也可以在頁面上點兩下）';b0.onclick=e=>{e.stopPropagation();openEditor(i);};bar.append(el('span','idx','第 '+(i+1)+' 頁'+(it.marks&&it.marks.length?' ✎':'')),b0,b1,b2);
     t.append(paper,cap,bar);
-    t.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey){A.sel.has(it.id)?A.sel.delete(it.id):A.sel.add(it.id);}else{A.sel.clear();A.sel.add(it.id);}document.querySelectorAll('.tile').forEach((x,j)=>x.classList.toggle('on',A.sel.has(A.items[j].id)));showPage(i+1);};
-    t.ondblclick=e=>{e.preventDefault();openEditor(i);};t.ondragstart=e=>e.dataTransfer.setData('text/raby-page',String(i));t.ondragover=e=>{if([...e.dataTransfer.types].includes('text/raby-page')){e.preventDefault();t.classList.add('over');}};t.ondragleave=()=>t.classList.remove('over');
-    t.ondrop=e=>{t.classList.remove('over');const f=e.dataTransfer.getData('text/raby-page');if(f==='')return;e.preventDefault();e.stopPropagation();if(+f!==i)act('pages.move',{from:+f+1,to:i+1});};
+    /* 點選、拖曳排順序、框選在 shared/pdfpages.js */t.ondblclick=e=>{e.preventDefault();openEditor(i);};
     newT.push(t);});
   const keep=new Set(newT);for(const x of [...g.children])if(!keep.has(x))x.remove();newT.forEach((t,i)=>{if(g.children[i]!==t)g.insertBefore(t,g.children[i]||null);});thQ=thQ.filter(q=>q[1].isConnected);
   schedulePreview();if(E.on){if(!A.items.length)closeEditor();else{E.i=Math.min(E.i,A.items.length-1);drawEditor();}}}
@@ -2798,7 +2798,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     A.items[i]={...it,fit:{w,h,m:(+a.margin||0)*MM,orient:a.orient==='keep'?'keep':'auto',up:a.up!==false,name:a.size?PAPER[String(a.size).toLowerCase()][2]:Math.round(w/MM)+'×'+Math.round(h/MM)}};n++;}
   return{pages:n,droppedAnnots:ann};});
 (function(){
-  const _rf=refresh;refresh=function(){_rf.apply(this,arguments);document.querySelectorAll('#grid .tile').forEach(t=>{const it=A.items[+t.dataset.i];if(!it||!it.fit)return;const p=t;if(p.querySelector('.fitTag'))return;
+  const _rf=refresh;refresh=function(){_rf.apply(this,arguments);document.querySelectorAll('#grid .tile').forEach(t=>{const it=A.items[+t.dataset.i];if(!it||!it.fit||it.fit.auto||it.fit.name==='原本大小')return;const p=t;if(p.querySelector('.fitTag'))return;
     const g=el('div','fitTag',it.fit.name||'新尺寸');g.title='匯出時會變成這個紙張大小（內容等比例縮放置中）';g.style.cssText='position:absolute;right:4px;top:4px;z-index:3;background:#31a8ff;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;pointer-events:none';
     if(getComputedStyle(p).position==='static')p.style.position='relative';p.append(g);});};
   async function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');const scope=A.sel.size?'selected':'all',what=A.sel.size?'選取的 '+A.sel.size+' 頁':'全部頁面';
@@ -2952,23 +2952,31 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
     const bm=await createImageBitmap(new Blob([it.src.jpeg],{type:'image/jpeg'}));const r=((it.rot%360)+360)%360,c=document.createElement('canvas');c.width=r%180?bm.height:bm.width;c.height=r%180?bm.width:bm.height;const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(r*Math.PI/180);x.drawImage(bm,-bm.width/2,-bm.height/2);return c;}
   async function toSrc(c,name){const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.88)),t=document.createElement('canvas'),s=Math.min(1,220/Math.max(c.width,c.height));t.width=Math.max(1,Math.round(c.width*s));t.height=Math.max(1,Math.round(c.height*s));t.getContext('2d').drawImage(c,0,0,t.width,t.height);
     return{type:'img',jpeg:new Uint8Array(await blob.arrayBuffer()),w:c.width,h:c.height,name:name||'掃描',thumb:t.toDataURL('image/jpeg',.7)};}
-  async function enhance(it,o){let c=await srcCanvas(it);const info={paper:false,angle:0};
+  /* v579 橫躺的掃描（送紙器橫著進、手機橫拿）：寬的頁面，如果「直的一行一行」比「橫的」明顯得多就轉 90°。
+     往哪邊轉：每行開頭會對齊、結尾參差不齊；字通常從上面開始、下面留白。直書的頁面通常是直的紙，所以只看寬的頁面。回傳 0／90／270（順時針要轉幾度） */
+  function sideways(c){const W=c.width,H=c.height;if(W<H*1.1)return 0;const k=700/Math.max(W,H),w=Math.round(W*k),h=Math.round(H*k),g=grayOf(c,w,h),hist=new Array(256).fill(0);g.forEach(v=>hist[v]++);const th=Math.min(otsu(hist,w*h),160),P=[];for(let y=4;y<h-4;y++)for(let x=4;x<w-4;x++)if(g[y*w+x]<th)P.push(x-w/2,y-h/2);if(P.length<400||P.length>w*h*.7)return 0;
+    const sc=v=>{let b=0,ba=0;for(let a=-6;a<=6;a+=.5){const r=a*Math.PI/180,s=Math.sin(r),co=Math.cos(r),n=v?w:h,B=new Float64Array(n*2);for(let i=0;i<P.length;i+=2){const q=Math.round((v?P[i]*co+P[i+1]*s:-P[i]*s+P[i+1]*co)+n);if(q>=0&&q<B.length)B[q]++;}let m=0,f=-1,l=0;for(let i=0;i<B.length;i++)if(B[i]>m)m=B[i];const lim=m*.06;let gap=0,run=0,bands=0,on=false;for(let i=0;i<B.length;i++){if(B[i]>lim){if(f<0)f=i;else gap+=run;run=0;l=i;if(!on){on=true;bands++;}}else{run++;on=false;}}/* 一行字一行空：空的比例 × 行數 */const e=gap/(l-f+1||1)*Math.sqrt(bands);if(e>b+1e-6){b=e;ba=a;}}return[b,ba];};
+    const[a]=sc(false),[b,ang]=sc(true);if(b<.6||b<a*1.5)return 0;const r=ang*Math.PI/180,s=Math.sin(r),co=Math.cos(r),lo=new Float64Array(w*2).fill(1e9),hi=new Float64Array(w*2).fill(-1e9),ct=new Float64Array(w*2);let first=1e9,last=-1e9;for(let i=0;i<P.length;i+=2){const q=Math.round(P[i]*co+P[i+1]*s+w),y=-P[i]*s+P[i+1]*co;if(y<lo[q])lo[q]=y;if(y>hi[q])hi[q]=y;ct[q]++;}const mx=Math.max(...ct),L=[],R=[];for(let q=0;q<w*2;q++)if(ct[q]>mx*.25){L.push(lo[q]);R.push(hi[q]);first=Math.min(first,q-w);last=Math.max(last,q-w);}
+    const md=v=>{const z=v.slice().sort((x,y)=>x-y),m=z[z.length>>1];return z.reduce((t,x)=>t+Math.min(40,Math.abs(x-m)),0)/z.length;};/* 開頭在上（要逆時針看＝順時針轉 270）還是在下（順時針轉 90） */const up=md(L),dn=md(R),hs=Math.abs(dn-up)<3?0:(dn-up)/(dn+up+4),bl=((w/2-last)-(first+w/2))/w;/* 開頭在下：字的第一行在左邊，右邊留白多；開頭在上：第一行在右邊 */return hs*1.2-bl>0?270:90;}
+  function quarter(c,deg){const o=document.createElement('canvas');o.width=c.height;o.height=c.width;const x=o.getContext('2d');x.translate(o.width/2,o.height/2);x.rotate(deg*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return o;}
+  async function enhance(it,o){let c=await srcCanvas(it);const info={paper:false,angle:0,turn:0};
     if(o.paper!==false){const q=findPaper(c);if(q){c=warp(c,q);info.paper=true;}}
+    if(o.upright!==false){const q=sideways(c);if(q){c=quarter(c,q);info.turn=q;}}
     if(o.deskew!==false){const a=skewAngle(c);if(a){c=rotate(c,a);info.angle=+a.toFixed(1);}}
     if(o.mode!=='none')flatten(c,o.mode||'gray');const src=await toSrc(c,it.src.name);
-    const n={...it,src,rot:0,marks:[],scanOf:it.src.type==='pdf'?1:0};delete n.crop;if(it.src.type==='pdf'){const v=viewSize(it);n.fit={w:v.w,h:v.h,m:0,orient:'keep',up:true,name:'原本大小'};}
+    const n={...it,src,rot:0,marks:[],scanOf:it.src.type==='pdf'?1:0};delete n.crop;if(it.src.type==='pdf'){const v=viewSize(it);n.fit={w:info.turn?v.h:v.w,h:info.turn?v.w:v.h,m:0,orient:'keep',up:true,name:'原本大小',auto:1};}
     /* 自動存檔：把 JPG 放進 assets */const key='scan:'+it.fi+'_'+it.pi;let bin='';for(let i=0;i<src.jpeg.length;i+=32768)bin+=String.fromCharCode.apply(null,src.jpeg.subarray(i,i+32768));A.assets.set(key,'data:image/jpeg;base64,'+btoa(bin));n.scanKey=key;
     return{item:n,info};}
-  reg('pages.enhanceScan','掃描優化：手機拍的文件、掃描檔拉正紙張、拉直、去陰影變白，可變灰階或黑白','pages（"1-3"、"all"、"selected"，不給＝勾選的或全部）, mode（color 彩色、gray 灰階、bw 黑白、none 只拉正不調色，預設 gray）, paper（false＝不找紙張邊緣）, deskew（false＝不拉直）',async a=>{
+  reg('pages.enhanceScan','掃描優化：手機拍的文件、掃描檔拉正紙張、拉直、去陰影變白，可變灰階或黑白','pages（"1-3"、"all"、"selected"，不給＝勾選的或全部）, mode（color 彩色、gray 灰階、bw 黑白、none 只拉正不調色，預設 gray）, paper（false＝不找紙張邊緣）, deskew（false＝不拉直）, upright（false＝橫躺的不要轉正）',async a=>{
     const list=pagesOf(a.pages||(A.sel.size?'selected':'all'));if(!list.length)throw new Error('沒有選到頁面');const out=[];
-    for(const i of list){const it=A.items[i];if(it.src.blank)continue;const r=await enhance(it,{mode:a.mode,paper:a.paper,deskew:a.deskew});A.items[i]={...r.item,id:it.id};out.push({page:i+1,...r.info});}
+    for(const i of list){const it=A.items[i];if(it.src.blank)continue;const r=await enhance(it,{mode:a.mode,paper:a.paper,deskew:a.deskew,upright:a.upright});A.items[i]={...r.item,id:it.id};out.push({page:i+1,...r.info});}
     return out;});
   /* 自動存檔：items 存 sk（scanKey），載入時用 assets 裡的 JPG 換回優化過的頁面 */
   window.__scanSrc=async(u,name)=>{const b=await (await fetch(u)).blob(),bm=await createImageBitmap(b),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;c.getContext('2d').drawImage(bm,0,0);const r=await toSrc(c,name);r.jpeg=new Uint8Array(await b.arrayBuffer());return r;};
   async function ui(){if(!A.items.length)return toast('還沒有加入任何檔案');const mode=await rabyChoose('掃描優化'+(A.sel.size?'（勾選的 '+A.sel.size+' 頁）':'（全部頁面）')+'：拉正紙張、拉直、去陰影',[['gray','灰階（一般文件）','背景變白、字變清楚'],['bw','黑白（最清楚、檔案小）','只剩黑字白底，適合合約、表格'],['color','彩色','保留印章、螢光筆的顏色'],['none','只拉正、拉直','顏色不動']]);if(!mode)return;
-    toast('正在優化…');try{const r=await runCmd('pages.enhanceScan',{mode});commit();const p=r.filter(x=>x.paper).length,s=r.filter(x=>x.angle).length;toast('已優化 '+r.length+' 頁'+(p?'，'+p+' 頁拉正了紙張':'')+(s?'，'+s+' 頁拉直了':'')+'。不滿意按復原。字還不能搜尋，需要的話再按「文字辨識」');}catch(e){toast(e.message);}}
+    toast('正在優化…');try{const r=await runCmd('pages.enhanceScan',{mode});commit();const p=r.filter(x=>x.paper).length,s=r.filter(x=>x.angle).length,q=r.filter(x=>x.turn).map(x=>x.page);toast('已優化 '+r.length+' 頁'+(p?'，'+p+' 頁拉正了紙張':'')+(s?'，'+s+' 頁拉直了':'')+(q.length?'，第 '+q.join('、')+' 頁本來橫躺，已轉正（上下顛倒的話再按旋轉）':'')+'。不滿意按復原。字還不能搜尋，需要的話再按「文字辨識」');}catch(e){toast(e.message);}}
   const ref=document.getElementById('bCrop');if(ref){const b=document.createElement('button');b.id='bScan';b.textContent='掃描優化';b.title='手機拍的文件或掃描檔：自動拉正紙張、拉直、去陰影變白（灰階／黑白／彩色）';b.onclick=ui;ref.before(b);}
-  window.__scan={findPaper,skewAngle,warp,flatten};
+  window.__scan={sideways,quarter,findPaper,skewAngle,warp,flatten};
 })();
 
 /* v151 書籤：保留原檔書籤（照新頁序，刪掉的頁不留）、自己加書籤（item.bm），合併多檔時每個檔案一層、原檔書籤放在它下面。 */
