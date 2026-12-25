@@ -1,4 +1,11 @@
 
+- LINE 貼圖精靈（`line.html`／`line.css`／`line.js`，2026-12-25 從「LINE 貼圖」專案掛進來；nav.js 的 APPS、ACCEPT 和 home.js 的 T.line、NOTAG 各加一筆）：
+  - 做什麼：自己畫、放圖、或把一張大圖切格 → 去背 → 縮成 LINE 的大小 → 打包 zip。貼圖（370×320，`01.png`…＋main＋tab）、表情貼（180×180，`001.png`…＋tab）、主題（`S.th`，`themeParts()` 做 62 個檔，選單圖示是 `iconMask()` 程式畫的）。
+  - 資料：`S.cells[i]={src,text}`，src 放進去就不再改（換新畫布，復原才不會壞）。`removeBg()` 從四邊往裡挖；`smartPieces()` 切大圖（圖案超出格線不會被切斷）；`check()` 不過就不給打包；字是程式畫的。
+  - 已上架作品（RA：用自己的作品當範例順便廣告）：`shared/lineworks.js`＋`shared/lineworks/*.webp`，用到才載入；畫面上不寫創作者名字、不可以寫成「客人的作品」；連結一律是 LINE STORE 用名稱搜尋（後台編號不是商店編號）。主色是綠色，但不放 LINE 的標誌、不做成像官方，頁尾註明不是 LINE 官方。
+  - AI 幫我畫漂亮（`aiMake()`，指令 `ai.make`）：後端網址放 `window.RABY_LINE_AI={url}`，POST {kind,count,desc,image} → {sheets:[{url|data,cols,rows}],texts}。沒設＝模擬（拿 `aidemo.webp` 示範圖，畫面寫明是模擬）。**畫圖服務是哪一家不可以出現在這個網站的任何檔案、畫面、網路要求裡，只寫在後端。** 正式後端、每日上限、金流都還沒做。
+  - 指令：`mode.set`、`count.set`、`cell.*`、`bg.removeAll`、`set.main/tab`、`text.style`、`sheet.split`、`theme.set`、`works.open`、`ai.make`、`doc.new`、`check.run`、`export.zip`（download:false 只做不下載，結果在 `window.__lineZip`）。沒載 phone.js／compact.js，手機版面在 line.css。壓縮檔檔名用英數。測試 40 項（無頭 Chrome），成品用 Pillow 驗尺寸。
+
 - v557 修圖範本重做（RA：要 2026 韓國、日本商業設計的等級，連 3D 圖也可以）：
   - 四條風格線各 3 款：單色靜物、暗調單光、和風留白、糖果漂浮。規則：一個主角、一道主光、一個主色加一個點綴色；字只用襯線＋無襯線兩種；至少三分之一留空；畫面要有材質（霧面、亮面、金屬、影子），不用平的色塊當主視覺。之後其他工具的範本、樣本照同一套。
   - 畫面是自己寫的 3D 打光程式算的（WebGL 光線步進：SDF 場景、柔影、倒影、窗光），不用別人的素材。產生器在 /mnt/project-files/handoff/style2026（rm.html 場景 `SC`、rm.mjs 算圖：`node rm.mjs 名稱 寬 高 取樣 縮放 鏡頭上移 後綴`；方形 1600² 1 0、直式 1080×1920 .62 .6、橫式 1920×1080 1 0）。做得出幾何造型、柔光、倒影、金屬；做不出真的玻璃透光、液體、布料、人。成品放 `shared/scenes/名稱_s|p|w|t.jpg`。
