@@ -2015,10 +2015,10 @@ function selectSubject(o){o=o||{};const r=subjectMask();let cv=r.cv;if(o.add&&S.
 reg('select.subject','自動選取主體（照顏色和位置判斷，不是 AI 模型，背景單純時最準）','add（true＝加到目前選取）',a=>{selectSubject(a);});
 (function(){const orig=selTools;selTools=function(P){orig(P);const b=P.querySelector('.btns');if(!b)return;const x=uiBtn('選取主體',()=>{toast('正在找主體…');setTimeout(()=>{try{selectSubject();}catch(e){toast(e.message);}},30);},'自動選出畫面裡的主要東西（人、商品）。照顏色判斷，不是 AI：背景單純最準');x.classList.add('pri');b.prepend(x);};})();
 
-/* v51：PS 匯出 PDF（整張畫面一張圖，300ppi 決定印出來的大小；可轉印刷四色 CMYK，簡單換算不是 ICC） */
+/* v51：PS 匯出 PDF（整張畫面一張圖，300ppi 決定印出來的大小；可轉印刷四色 CMYK） */
 async function exportPdf(o){o=o||{};if(!window.rabySvgPdf)throw new Error('PDF 元件還在載入，請再按一次');const K0=outK();if(K0>1&&!o.cmyk&&!o.noDownload){await psPrint.exportPrint({ppi:Math.round(S.doc.outPpi*(+o.scale||1)),format:'pdf',name:o.name});return;}const k=clamp(+o.scale||1,0.25,4)*K0,ppi=(K0>1?S.doc.ppi:clamp(+o.ppi||300,72,1200))*k;if(S.doc.w*k*S.doc.h*k>1.6e8)throw new Error('印刷四色單張最多 1.6 億像素，請選 0.5x，或改存一般 PDF');const cv=mk(Math.round(S.doc.w*k),Math.round(S.doc.h*k));renderDoc(cv,k);
   const blob=await rabySvgPdf.image(cv,{cmyk:!!o.cmyk,ppi});if(o.noDownload)return blob;download(blob,(o.name||'raby-ps')+'.pdf');
-  toast(`PDF 已下載：印出來約 ${blob.mm[0]} × ${blob.mm[1]} mm（${Math.round(ppi/k)}ppi）${o.cmyk?'，印刷四色 CMYK（簡單換算，顏色以印刷廠打樣為準）':''}。整張是一張圖，字不能在 PDF 裡改`);return blob;}
+  toast(`PDF 已下載：印出來約 ${blob.mm[0]} × ${blob.mm[1]} mm（${Math.round(ppi/k)}ppi）${o.cmyk?'，印刷四色 CMYK（照一般銅版紙換算，顏色以印刷廠打樣為準）':''}。整張是一張圖，字不能在 PDF 裡改`);return blob;}
 reg('export.pdf','匯出 PDF（整張一張圖）','cmyk（true＝印刷四色）, ppi（每英寸像素，預設 300，決定印出來大小）, scale（倍率）, name',a=>exportPdf(a));
 
 /* ---------- v61 實測：一次出多種尺寸（先看預覽、自己勾尺寸、照選的格式、打包成 ZIP）、新文字圖層用內容命名 ---------- */

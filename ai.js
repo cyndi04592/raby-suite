@@ -932,7 +932,7 @@ async function exportPDF(bd,po){const list=bd==='all'?boardsAll():[(bd&&bd.w)?bd
   await fontsFor(S.objs.filter(o=>o.type==='text'&&V(o)),!po.quiet);
   const bgKeep=S.doc.bgOn;let blob;try{blob=await rabySvgPdf.make(list.map((b,i)=>toSVG(b,bls[i])),{dpi:300,ppis,bleeds:bls,marks:!!po.marks,cmyk:!!po.cmyk});}catch(e){toast('匯出 PDF 失敗：'+e.message);return;}finally{S.doc.bgOn=bgKeep;}
   const b0=list[0];download(blob,`raby-ai-${list.length>1?'all':(b0.name?b0.name.replace(/[\\/:*?"<>|]/g,'')+'-':'')}${stamp()}.pdf`);
-  const bl=bls[0],pw=(bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}${po.cmyk?'，印刷四色 CMYK':''}）`:po.cmyk?'（印刷四色 CMYK）':'');const cn=po.cmyk?'。CMYK 是簡單換算，不是印刷廠的色彩描述檔，顏色以打樣為準':'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
+  const bl=bls[0],pw=(bl?`（含出血 ${po.bleed}mm${po.marks?'和裁切線':''}${po.cmyk?'，印刷四色 CMYK':''}）`:po.cmyk?'（印刷四色 CMYK）':'');const cn=po.cmyk?'。四色是照一般銅版紙換算的，正式印刷顏色以打樣為準':'';{const bad=printBad();if(bad.length&&bl)setTimeout(()=>toast(`提醒：有 ${bad.length} 個顏色太鮮豔，四色印刷印不出來（會偏暗偏灰）。檢視選單「印刷顏色檢查」可以一鍵換掉`),3500);}
   toast(blob.rasterCount?`PDF 已下載${pw}（${list.length} 頁）。形狀和漸層是向量${blob.outlined?`，${blob.outlined} 段文字變成清楚的線條`:''}；有 ${blob.rasterCount} 個物件（圖片、特效，或讀不到字型的文字）放成 300dpi 圖片，印刷沒問題${cn}`:`PDF 已下載${pw}（${list.length} 頁），全部是向量${blob.outlined?'（文字變成清楚的線條，不能再改字）':''}${cn}`);return blob;}
 async function exportAllBoards(kind){const all=boardsAll();let k=1;if(kind==='png'){k=await askScale(all[0]);if(!k)return;}all.forEach((b,i)=>setTimeout(()=>kind==='png'?exportPNG(b,k):exportSVG(b),i*400));toast(`匯出 ${all.length} 個畫板`);}
 function boardProps(P){P.append(el('h4','','畫板'));const all=boardsAll(),cb=curBoard();

@@ -2499,9 +2499,10 @@ reg('link.list','列出加的連結','',()=>{const out=[];A.items.forEach((it,i)
    - 內容（頁面、表單 XObject、花紋、註解外觀）：rg/RG → k/K；cs/CS 設成 RGB 類（DeviceRGB、CalRGB、ICCBased N=3，含資源裡的名字）後的 sc/scn 3 個數字 → 4 個；灰階 g/G 不動（印刷就是 K）。
    - 圖片：RGB（含 ICC、Indexed 的 RGB 色表）解碼後轉 CMYK 用 Flate 存（JPG 照片會變大）；JPX／CCITT／JBIG2、行內小圖不動（寫進 notes）。
    - 漸層：ColorSpace RGB 的 Type 2／3 函數 C0/C1 轉成 4 色；取樣函數的漸層保留 RGB（notes）。頁面透明群組 /CS 改 DeviceCMYK。
-   換算跟 rabyColor.cmyk 一樣是簡單公式（不是 ICC 色彩管理），正式印刷以印刷廠打樣為準。 */
+   換算用 rabyColor.toCmyk 的對照表（v486，不是印刷廠自己的描述檔），正式印刷以印刷廠打樣為準。 */
 const CKT=new Uint8Array(65536);for(let m=1;m<256;m++)for(let d=0;d<=m;d++)CKT[m*256+d]=Math.round(d/m*255);
-const cmyk1=(r,g,b)=>{const k=1-Math.max(r,g,b);if(k>=.9999)return[0,0,0,1];return[(1-r-k)/(1-k),(1-g-k)/(1-k),(1-b-k)/(1-k),k];};
+/* v486：換算改用 color.js 的對照表（橘、紅、藍印出來更接近畫面）；預覽和匯出同一套 */
+const cmyk1=(r,g,b,img)=>{if(window.rabyColor&&rabyColor.toCmyk)return rabyColor.toCmyk(r,g,b,img);const k=1-Math.max(r,g,b);if(k>=.9999)return[0,0,0,1];return[(1-r-k)/(1-k),(1-g-k)/(1-k),(1-b-k)/(1-k),k];};
 async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(),'cmyk'),notes=new Set(),done=new Map(),jobs=new Set(),st={ops:0,img:0,sh:0};
   const R=x=>doc.res(x),isRGBcs=async(v,res)=>{try{v=R(v);if(v instanceof Name&&/^(DeviceRGB|RGB|CalRGB)$/.test(v.s))return true;if(v instanceof Name){const d=res instanceof Map?R(res.get('ColorSpace')):null;if(d instanceof Map&&d.has(v.s))return isRGBcs(d.get(v.s),null);return false;}
       if(Array.isArray(v)){const t=R(v[0]);if(t instanceof Name&&t.s==='CalRGB')return true;if(t instanceof Name&&t.s==='ICCBased'){const s=R(v[1]);return s instanceof Stream&&nnum(R(s.dict.get('N')),3)===3;}}}catch(e){}return false;};
@@ -2541,7 +2542,7 @@ async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(
       if(!await isRGBcs(cs,null))continue;const w=nnum(R(d.get('Width')),0),h=nnum(R(d.get('Height')),0);if(!(w>0&&h>0)||w*h>4e7)continue;
       try{const nd0=new Map(d);nd0.delete('SMask');nd0.delete('Mask');const im=await decodeImage({doc,notes:new Set()},new Stream(nd0,v.data),new Map(),null);if(!im||im.mask)continue;
         const c=mkCanvas(w,h),x=c.getContext('2d');x.drawImage(im.img,0,0,w,h);const px=x.getImageData(0,0,w,h).data,out=new Uint8Array(w*h*4);
-        for(let i=0;i<px.length;i+=4){const r=px[i],g=px[i+1],b=px[i+2],m=r>g?(r>b?r:b):(g>b?g:b),o=m*256+m;/* 青＝(最大−紅)÷最大…先算成對照表 */out[i]=CKT[o-r];out[i+1]=CKT[o-g];out[i+2]=CKT[o-b];out[i+3]=255-m;}
+        if(window.rabyColor&&rabyColor.cmykPixels)rabyColor.cmykPixels(px,out);else for(let i=0;i<px.length;i+=4){const r=px[i],g=px[i+1],b=px[i+2],m=r>g?(r>b?r:b):(g>b?g:b),o=m*256+m;/* 青＝(最大−紅)÷最大…先算成對照表 */out[i]=CKT[o-r];out[i+1]=CKT[o-g];out[i+2]=CKT[o-b];out[i+3]=255-m;}
         const nd=new Map(d);for(const k of['Filter','DecodeParms','DP','Decode','Length','Intent'])nd.delete(k);nd.set('ColorSpace',new Name('DeviceCMYK'));nd.set('BitsPerComponent',8);nd.set('Filter',new Name('FlateDecode'));/* 壓縮很花時間，在背景同時壓 3 張 */done.set(n,null);const job=deflate(out).then(z=>{done.set(n,new Stream(nd,z));st.img++;},()=>{done.delete(n);notes.add('有些圖片轉不了，保留 RGB');}).then(()=>jobs.delete(job));jobs.add(job);if(jobs.size>=3)await Promise.race(jobs);}catch(er){notes.add('有些圖片轉不了，保留 RGB');}continue;}
     if(!done.has(n)&&v instanceof Map){const y=await walkSh(v);if(y!==v)done.set(n,y);}
     else if(!done.has(n)&&v instanceof Stream&&v.dict.has('ShadingType')){const y=await convShading(v.dict);if(y)done.set(n,new Stream(y,v.data));}}
@@ -2551,7 +2552,7 @@ async function cmykPDF(blob){const doc=await PDFDoc.load(await blob.arrayBuffer(
   const root=doc.trailer.get('Root'),inf=doc.trailer.get('Info');const info=inf instanceof Ref?inf.n:W.add(['<< /Producer (Raby PDF) >>']);const b2=W.build(root.n,info);b2.cmykStats=st;b2.cmykNotes=[...notes];return b2;}
 (function(){
   const _m=makeOutPDF;makeOutPDF=async function(o){if(!o||!o.cmyk)return _m.apply(this,arguments);const{password,lock}=o;const r=await _m.call(this,{...o,password:'',lock:false});let blob=await cmykPDF(r.blob);const st=blob.cmykStats,nt=blob.cmykNotes;
-    let msg=r.msg+`，已轉成印刷四色（${st.ops} 處顏色、${st.img} 張圖片、${st.sh} 個漸層）`+(nt.length?'。'+nt.join('；'):'')+'。顏色是簡單換算，正式印刷以印刷廠打樣為準';
+    let msg=r.msg+`，已轉成印刷四色（${st.ops} 處顏色、${st.img} 張圖片、${st.sh} 個漸層）`+(nt.length?'。'+nt.join('；'):'')+'。顏色照一般銅版紙換算，正式印刷以印刷廠打樣為準';
     if(password){blob=await encryptPDF(blob,password,!!lock);msg+='，打開要輸入密碼';}return{blob,msg};};
   const ex=$('#formFlat'),rowF=ex&&ex.closest('.row');if(rowF){const r=el('div','row');r.innerHTML='<label class="chk" title="把 RGB 的字、色塊、照片、漸層換成印刷用的 CMYK 四色（簡單換算，不是 ICC 色彩管理）"><input type="checkbox" id="cmykOut"> 印刷用（轉成 CMYK 四色）</label>';rowF.after(r);}
   const _e=exportPDF;exportPDF=async function(){if(!$('#cmykOut')||!$('#cmykOut').checked)return _e.apply(this,arguments);if(!A.items.length)return toast('還沒有加入任何檔案');toast('正在匯出並轉成印刷四色…');
@@ -4245,7 +4246,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
   reg('comments.status','設定一則留言的審閱狀態','index, status（已接受／已拒絕／已完成／已取消／清掉狀態，或 Accepted、Rejected、Completed、Cancelled、None）, author',a=>{const c=pick(a);status(c,a.status,a);return{nocommit:true,result:{page:c.page,status:STN[stOf(a.status)]}};});
 })();
 
-/* v297 輸出預覽（分色）：把頁面換成印刷四色（跟匯出 CMYK 同一套簡單換算 cmyk1），
+/* v297 輸出預覽（分色）：把頁面換成印刷四色（跟匯出 CMYK 同一套換算 cmyk1），
    可以只看某幾個色版、標出總油墨量超過門檻的地方、滑鼠指到哪裡顯示那點的 C M Y K。 */
 (function(){
   const CACHE=new Map();
@@ -4272,7 +4273,7 @@ reg('pages.resize','調整頁面大小（全部統一成 A4 之類，內容等�
       <label><input type="checkbox" id="opMark"> 標出總油墨超過</label><input id="opLim" type="number" min="100" max="400" step="10" value="${lim}" style="width:58px">%<button id="opClose" style="margin-left:auto">關閉</button></div>
       <div style="position:relative;display:flex;justify-content:center;background:#555;border-radius:8px;padding:8px"><canvas id="opCv" style="max-width:min(80vw,900px);max-height:68vh;cursor:crosshair;box-shadow:0 2px 12px #0006"></canvas></div>
       <div id="opRead" style="margin-top:6px;font:12px ui-monospace,monospace;min-height:16px"></div><div id="opStat" class="hint" style="opacity:.8;font-size:12px"></div>
-      <div class="hint" style="opacity:.6;font-size:11px;margin-top:4px">顏色是用簡單公式從畫面顏色換算的（不是印刷廠的描述檔），原本就是 CMYK 的檔案也會先變成螢幕顏色再換回來，數字是參考值，正式以印刷廠打樣為準。這裡用的是「黑色盡量用 K」的配方（跟匯出 CMYK 一樣），所以總油墨最多不會超過 300%；印刷廠如果要求 260% 或 240% 以下（模造紙、報紙），把門檻改成那個數字就看得到哪裡超過。</div>`;
+      <div class="hint" style="opacity:.6;font-size:11px;margin-top:4px">顏色是照一般銅版紙從畫面顏色換算的（不是印刷廠自己的描述檔），原本就是 CMYK 的檔案也會先變成螢幕顏色再換回來，數字是參考值，正式以印刷廠打樣為準。這裡用的是「黑色盡量用 K」的配方（跟匯出 CMYK 一樣），所以總油墨最多不會超過 300%；印刷廠如果要求 260% 或 240% 以下（模造紙、報紙），把門檻改成那個數字就看得到哪裡超過。</div>`;
     document.body.append(d);d.showModal();const cv=d.querySelector('#opCv'),$q=s=>d.querySelector(s);let o=null;
     const plates=()=>[...d.querySelectorAll('.opPl:checked')].map(c=>c.value).join(''),limit=()=>Math.max(100,Math.min(400,+$q('#opLim').value||260));
     const redraw=()=>{if(!o)return;paint(o,cv,plates(),limit(),$q('#opMark').checked);const s=stats(o,limit());$q('#opStat').textContent=`最高總油墨 ${s.maxInk}%，超過 ${limit()}% 的面積 ${s.overPct}%｜平均用量 C ${s.coverage.c}% M ${s.coverage.m}% Y ${s.coverage.y}% K ${s.coverage.k}%`+(s.maxInk>limit()?'（太多油墨可能不乾、背面沾到，深色可改成 K 多一點的配方）':'');};
