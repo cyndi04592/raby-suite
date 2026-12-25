@@ -73,6 +73,10 @@
 #rabyColorPop button.rc-link{border:none;background:none;color:#4da3ff;font-size:11px;padding:0;cursor:pointer}
 #rabyColorPop .rc-row{display:flex;gap:6px;margin-top:6px;align-items:center}
 #rabyColorPop .rc-row input[type=text]{font:13px/1.2 "Noto Sans TC","Microsoft JhengHei",sans-serif;font-weight:400;padding:5px 7px}
+#rabyColorPop .rc-of{display:none}#rabyColorPop.ofc{width:252px}#rabyColorPop.ofc .rc-of{display:block}#rabyColorPop.ofc:not(.all)>:not(.rc-of){display:none}
+#rabyColorPop .rc-g10{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}#rabyColorPop .rc-g10 .rc-sw{width:100%;height:20px;border-radius:4px;border:1px solid #ffffff1f}#rabyColorPop .rc-g10 .rc-sw:nth-child(-n+10){margin-bottom:3px}#rabyColorPop .rc-g10 .rc-sw.on{outline:2px solid var(--acc,#2dc06f);outline-offset:1px}#rabyColorPop .rc-sw:focus-visible{outline:2px solid #fff;outline-offset:1px}
+#rabyColorPop .rc-line{display:flex;align-items:center;gap:8px;width:100%;font:inherit;font-size:13px;color:#e6e7ea;background:none;border:0;box-shadow:none;border-radius:6px;padding:7px 6px;cursor:pointer;text-align:left}#rabyColorPop .rc-line:hover,#rabyColorPop .rc-line:focus-visible{background:#2f3038;outline:none}#rabyColorPop .rc-line i{width:18px;height:18px;border-radius:4px;border:1px solid #9a9ca6;flex:none}
+@media (pointer:coarse){#rabyColorPop.ofc{width:min(340px,calc(100vw - 16px))}#rabyColorPop .rc-g10 .rc-sw{height:28px}#rabyColorPop .rc-line{padding:11px 6px}}
 #rabyColorPop .rc-note{font-size:11px;color:#7d7f89;line-height:1.5;margin-top:6px}`;
   let pop=null,target=null,cur='#000000',startVal=null;
   const mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
@@ -97,7 +101,7 @@
     const ta=mk('textarea');ta.placeholder='一行一個，名稱在前、色碼在後，例如：\nPantone 186 C #C8102E\n品牌深紫 322130';const bOk=mk('button','rc-btn','加入');bOk.type='button';bOk.style.marginTop='4px';bulk.append(ta,bOk);
     const note=mk('div','rc-note','Pantone 色號受版權保護，所以沒有內建整套色庫。請照品牌手冊或 Pantone 官網查到的色碼存一次，以後三個工具都能直接點。螢幕上的顏色和印刷出來會有些差別。');
     const pc=mk('div','rc-note');pc.id='rabyColorPrint';
-    pop.append(top,msg,pc,acts,rH,recent,bH,brand,addRow,bulkL,fileL,bulk,note);
+    pop.append(mk('div','rc-of'),top,msg,pc,acts,rH,recent,bH,brand,addRow,bulkL,fileL,bulk,note);
     const say=(t,bad)=>{msg.textContent=t||'';msg.className='rc-msg'+(bad?' bad':'');};
     pop._paint=()=>{big.style.background=cur;{const q=printCheck(cur),k=cmyk(cur),pe=pop.querySelector('#rabyColorPrint');if(pe&&q){pe.textContent='';pe.append(mk('span','',`印刷約 C${k[0]} M${k[1]} Y${k[2]} K${k[3]}`));if(!q.ok){const w=mk('button','rc-link','　⚠ 印出來會偏暗偏灰，換成印得出來的');w.type='button';w.title='四色印刷印不出這麼鮮豔的顏色（約略判斷，正式以印刷廠打樣為準）';w.onclick=e=>{e.stopPropagation();apply(q.fix,true);say('已換成接近、印得出來的顏色');};pe.append(w);}}}if(document.activeElement!==inp)inp.value=cur.toUpperCase();inp.classList.remove('bad');
       recent.textContent='';const rl=load(RK).filter(parse);if(!rl.length)recent.append(mk('span','rc-note','還沒有'));
@@ -131,15 +135,31 @@ pop.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.sto
   async function importFiles(files){await loadA();let n=0;const bad=[];for(const f of files){try{n+=addMany((await rabyAsset.parse(f)).colors);}catch(e){bad.push(f.name+'：'+e.message);}}return{added:n,bad};}
   /* 一次加很多：同名又同色的不重複，同名不同色的加編號 */
   function addMany(L){const cur=swatches(),by=new Map(cur.map(s=>[s.name,s.hex.toLowerCase()]));let n=0;for(const c of L){let nm=c.name.slice(0,36),k=2;while(by.has(nm)&&by.get(nm)!==c.hex)nm=c.name.slice(0,34)+' '+k++;if(by.has(nm))continue;by.set(nm,c.hex);addSwatch(nm,c.hex);n++;}return n;}
-  function paint(){if(pop&&pop._paint)pop._paint();}
+  function paint(){if(pop&&pop._paint)pop._paint();if(pop&&pop.classList.contains('ofc'))paintOf();}
+  /* v580 文件、試算表的選色：一打開就是整排現成的顏色，點一下就套用（色碼、吸色、品牌色票收在「更多顏色」）。
+     顏色跟著檔案自己的佈景主題走（input._theme 給 [白,黑,淺,深,六個主色]），每欄往下是同一個顏色的淺到深。
+     input.dataset.none＝「沒有顏色」那一行的字，點了會送出 colornone 事件；dataset.pal='hl'＝螢光筆的顏色。 */
+  const TH=['ffffff','000000','e7e6e6','44546a','4472c4','ed7d31','a5a5a5','ffc000','5b9bd5','70ad47'],STD=['c00000','ff0000','ffc000','ffff00','92d050','00b050','00b0f0','0070c0','002060','7030a0'],HL=['ffff00','00ff00','00ffff','ff00ff','ffd966','f4b183','a9d18e','9dc3e6','ffb3c7','d9d9d9'];
+  function shade(hex,t){const v=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255),M=Math.max(...v),m=Math.min(...v),d=M-m;let h=0,l=(M+m)/2;const sat=d?d/(1-Math.abs(2*l-1)):0;if(d)h=M===v[0]?((v[1]-v[2])/d+6)%6:M===v[1]?(v[2]-v[0])/d+2:(v[0]-v[1])/d+4;l=t<0?l*(1+t):l+(1-l)*t;const c=(1-Math.abs(2*l-1))*sat,x=c*(1-Math.abs(h%2-1)),k=l-c/2,a=[[c,x,0],[x,c,0],[0,c,x],[0,x,c],[x,0,c],[c,0,x]][Math.floor(h)%6];return'#'+a.map(q=>h2((q+k)*255)).join('');}
+  const lum=h=>{const v=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);return(Math.max(...v)+Math.min(...v))/2;};
+  const TN=l=>l>=.995?[-.05,-.15,-.25,-.35,-.5]:l<=.005?[.5,.35,.25,.15,.05]:l>.8?[-.1,-.25,-.5,-.75,-.9]:l<.2?[.9,.75,.5,.25,.1]:[.8,.6,.4,-.25,-.5];
+  function paintOf(){const o=pop.querySelector('.rc-of'),t=target;if(!t)return;o.textContent='';const v=(parse(t.value)||'').toLowerCase();
+    const cell=c=>{c=c[0]==='#'?c:'#'+c;const b=mk('button','rc-sw'+(c===v&&!t.dataset.fresh?' on':''));b.type='button';b.style.background=c;b.title=c.toUpperCase();b.onclick=()=>{apply(c,true);close();};return b;},grid=L=>{const g=mk('div','rc-g10');L.forEach(c=>g.append(cell(c)));return g;},head=x=>{const h=mk('div','rc-h');h.append(mk('span','',x));return h;};
+    if(t.dataset.none){const b=mk('button','rc-line');b.type='button';const i=mk('i');i.style.background=t.dataset.noneColor||'linear-gradient(135deg,#fff 46%,#e5484d 46%,#e5484d 54%,#fff 54%)';b.append(i,mk('span','',t.dataset.none));b.onclick=()=>{const q=t;startVal=parse(q.value);close();q.dispatchEvent(new CustomEvent('colornone'));};o.append(b);}
+    if(t.dataset.pal==='hl')o.append(grid(HL));else{let T=null;try{T=t._theme&&t._theme();}catch(e){}T=(T&&T.length>=10?T.slice(0,10):TH).map(c=>String(c).replace('#','').toLowerCase());o.append(grid(T.concat(...[0,1,2,3,4].map(k=>T.map(c=>shade(c,TN(lum(c))[k]))))),head('標準顏色'),grid(STD));}
+    const rl=load(RK).filter(parse).slice(0,10);if(rl.length)o.append(head('最近用過'),grid(rl));const sl=swatches().slice(0,20);if(sl.length){const g=grid(sl.map(s=>s.hex));[...g.children].forEach((b,i)=>b.title=sl[i].name+' '+sl[i].hex.toUpperCase());o.append(head('我的品牌色票'),g);}
+    const m=mk('button','rc-line');m.type='button';const mi=mk('i');mi.style.background='conic-gradient(#e5484d,#f5a524,#46a758,#0091ff,#8e4ec6,#e5484d)';m.append(mi,mk('span','','更多顏色（色碼、吸色、色票）'));m.onclick=()=>{pop.classList.add('all');pop.classList.remove('ofc');place();const i=pop.querySelector('#rabyColorHex');i.focus();i.select();};o.append(m);}
+  function place(){const r=(target.closest('.shCol')||target).getBoundingClientRect(),W=pop.offsetWidth,H=pop.offsetHeight;let x=r.left,y=r.bottom+6;if(x+W>innerWidth-6)x=innerWidth-W-6;if(y+H>innerHeight-6)y=Math.max(6,r.top-H-6);pop.style.left=Math.max(6,x)+'px';pop.style.top=y+'px';}
+  const office=t=>/\/(word|excel)(\.html)?$/.test(location.pathname)||!!t.closest('.shCol,.shDlg,.shBd');
+  /* 方向鍵在格子裡移動 */
+  function gridKey(e){const b=document.activeElement;if(!target||!pop||!pop.classList.contains('ofc')||!pop.contains(b))return;if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopImmediatePropagation();b.click();return;}const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-10,ArrowDown:10}[e.key];if(!d)return;const A=[...pop.querySelectorAll('.rc-of button')],i=A.indexOf(b);let n=Math.abs(d)===1?A[i+d]:null;if(!n){const r=b.getBoundingClientRect(),cx=r.left+r.width/2;n=A.filter(q=>d>0?q.getBoundingClientRect().top>r.top+4:q.getBoundingClientRect().top<r.top-4).map(q=>{const w=q.getBoundingClientRect();return[Math.abs(w.top-r.top)*20+Math.max(0,w.left-cx,cx-w.right),q];}).sort((x,y)=>x[0]-y[0]).map(q=>q[1])[0];}if(n)n.focus({focusVisible:true});e.preventDefault();e.stopImmediatePropagation();}
+  window.addEventListener('keydown',gridKey,true);
   let bypass=false;
   function open(t){if(!pop)build();target=t;cur=parse(t.value)||'#000000';startVal=cur;
     const host=t.closest('dialog[open]')||document.body;if(pop.parentNode!==host)host.append(pop);
     try{if(pop.matches(':popover-open'))pop.hidePopover();}catch(e){}
     pop.style.display='block';try{pop.showPopover&&pop.showPopover();}catch(e){}
-    paint();const r=t.getBoundingClientRect(),W=pop.offsetWidth,H=pop.offsetHeight;
-    let x=r.left,y=r.bottom+6;if(x+W>innerWidth-6)x=innerWidth-W-6;if(y+H>innerHeight-6)y=Math.max(6,r.top-H-6);
-    pop.style.left=Math.max(6,x)+'px';pop.style.top=y+'px';const i=pop.querySelector('#rabyColorHex');i.value=cur.toUpperCase();i.focus();i.select();}
+const of=office(t);pop.classList.toggle('ofc',of);pop.classList.remove('all');paint();place();const i=pop.querySelector('#rabyColorHex');i.value=cur.toUpperCase();if(of)(pop.querySelector('.rc-g10 .on')||pop.querySelector('.rc-g10 button')).focus({focusVisible:false});else{i.focus();i.select();}}
   function close(noCommit){if(!pop||!target)return;const t=target;
     if(!noCommit&&parse(t.value)&&t.value!==startVal){fire('change');pushRecent(parse(t.value));}
     try{pop.hidePopover&&pop.matches(':popover-open')&&pop.hidePopover();}catch(e){}pop.style.display='none';target=null;
@@ -148,5 +168,5 @@ pop.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.sto
     e.preventDefault();if(target===t&&pop&&pop.style.display==='block'){close();return;}if(target)close();open(t);},true);
   document.addEventListener('keydown',e=>{if(target&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();}},true);
   document.addEventListener('pointerdown',e=>{if(target&&e.target!==target&&!(pop&&pop.contains(e.target)))close();},true);
-  window.rabyColor={printCheck,cmyk,toCmyk,cmykPixels,toLab,parse,find:findSwatch,swatches,addSwatch,addMany,importFiles,removeSwatch,recent:()=>load(RK),open,close};
+  window.rabyColor={isOpen:()=>!!target,printCheck,cmyk,toCmyk,cmykPixels,toLab,parse,find:findSwatch,swatches,addSwatch,addMany,importFiles,removeSwatch,recent:()=>load(RK),open,close};
 })();
