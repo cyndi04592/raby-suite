@@ -71,10 +71,11 @@ function probe(file,kind,url){return new Promise(res=>{
     const go=()=>{clearTimeout(tm);v.onseeked=()=>{v.onseeked=null;clearTimeout(tm);tm=setTimeout(grab,k?160:60);};tm=setTimeout(grab,1500);v.currentTime=at[k];};go();};
   v.onloadedmetadata=()=>{if(isFinite(v.duration)&&v.duration>0)return ready();v.ontimeupdate=()=>{if(isFinite(v.duration)){v.ontimeupdate=null;v.currentTime=0;ready();}};v.currentTime=1e7;};
   v.onerror=()=>fin(null);setTimeout(()=>fin(null),15000);v.src=url;});}
-async function importMedia(files){let added=0,bigN=0;const skip=[],bad=[];
+async function importMedia(files){if(window.rabyMovIn)files=await rabyMovIn.fix(files);let added=0,bigN=0;const skip=[],bad=[];
   for(const f of files){const ext=(f.name.split('.').pop()||'').toLowerCase(),kind=f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'audio':f.type.startsWith('image/')?'image':
       /^(mp4|mov|m4v|webm|mkv|avi)$/.test(ext)?'video':/^(mp3|wav|m4a|aac|ogg|flac|opus)$/.test(ext)?'audio':/^(jpe?g|png|webp|gif|bmp|avif)$/.test(ext)?'image':null;if(!kind){skip.push(f.name);continue;}
-    const url=URL.createObjectURL(f),info=await probe(f,kind,url);if(!info||!info.dur||(kind==='video'&&!info.w)){bad.push(info&&info.dur?'「'+f.name+'」的畫面這個瀏覽器解不開，沒有放進來。透明影片請用 WebM，其他的先轉成 MP4（H.264）':'這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
+    const url=URL.createObjectURL(f),info=await probe(f,kind,url);if(!info||!info.dur||(kind==='video'&&!info.w)){bad.push(info&&info.dur?'「'+f.name+'」的畫面這個瀏覽器解不開，沒有放進來。請先轉成 MP4（H.264）':'這個檔案瀏覽器無法播放：'+f.name);URL.revokeObjectURL(url);continue;}
+    if(kind==='video'&&window.rabyMovIn&&await rabyMovIn.hasAlpha(f))info.alpha=true;
     const miss=P.media.find(m=>m.missing&&m.name===f.name);
     if(miss){Object.assign(miss,info,{url,missing:false,kind,file:f});delete miss.proxy;delete miss.proxyState;delete miss.px;delete miss.parts;delete miss.pxOld;added++;if(kind!=='image')peaksOf(f,miss);if(proxyOn&&needProxy(miss))queueProxy(miss);continue;}
     const m={id:uid++,name:f.name,kind,url,file:f,...info};P.media.push(m);added++;if(kind!=='image')peaksOf(f,m);if(proxyOn&&needProxy(m)){queueProxy(m);bigN=(bigN||0)+1;}
@@ -91,8 +92,8 @@ async function peaksOf(f,m){if(!actx)return;if(f.size>rabyAud.BIG||m.dur>1500){/
    每一份 m.parts 的時間軸跟原檔一樣長（還沒做的地方由前一格撐著），所以片段的 in／out 不用換算。全部做完才存進 rabyBig、換成 m.proxy。 */
 let proxyOn=true;
 const PROXY_LONG=1280,PROXY_FPS=30,CH=120;const proxyQ=[];let proxyBusy=false;
-function needProxy(m){if(m.kind!=='video'||!m.file||m.proxy||m.proxyState)return false;const mbps=m.file.size*8/Math.max(.1,m.dur)/1e6;return m.w*m.h>2.3e6||mbps>40;}
-function queueProxy(m,force){if(!window.VideoEncoder||!window.rabyFast||m.kind!=='video'||!m.file||m.proxy)return false;if(!force&&!needProxy(m))return false;if(proxyQ.includes(m)||m.proxyState==='making')return true;m.proxyState='wait';proxyQ.push(m);buildBin();runProxyQ();return true;}
+function needProxy(m){if(m.alpha/* 透明影片做成小檔會變不透明 */||m.kind!=='video'||!m.file||m.proxy||m.proxyState)return false;const mbps=m.file.size*8/Math.max(.1,m.dur)/1e6;return m.w*m.h>2.3e6||mbps>40;}
+function queueProxy(m,force){if(m.alpha)return;if(!window.VideoEncoder||!window.rabyFast||m.kind!=='video'||!m.file||m.proxy)return false;if(!force&&!needProxy(m))return false;if(proxyQ.includes(m)||m.proxyState==='making')return true;m.proxyState='wait';proxyQ.push(m);buildBin();runProxyQ();return true;}
 /* 時間軸上用到這支影片的範圍（素材秒數），離播放頭越近越前面 */
 function pxUses(m){return P.clips.filter(c=>c.mid===m.id&&c.kind!=='nest').map(c=>({c,a:c.in,b:Math.min(m.dur,c.in+c.dur*(c.speed||1)),d:P.t<c.start?c.start-P.t:P.t>c.start+c.dur?P.t-c.start-c.dur+.5:0})).sort((x,y)=>x.d-y.d);}
 const pxCh=m=>Math.max(1,Math.ceil(Math.max(1,Math.round(m.dur*PROXY_FPS))/CH));
