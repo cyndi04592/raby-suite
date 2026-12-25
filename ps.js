@@ -4463,7 +4463,7 @@ var drawCrop;
   function bbox(subs){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;const add=q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);};
     subs.forEach(s=>{const P=s.p,n=P.length;P.forEach(add);const segs=s.c?n:n-1;for(let k=0;k<segs;k++){const a=P[k],b=P[(k+1)%n];if(a.o||b.i)for(let j=1;j<16;j++)add(bez(a,b,j/16));}});return{x0,y0,x1,y1};}
   function normalize(subs){const b=bbox(subs),w=Math.max(1e-6,b.x1-b.x0),h=Math.max(1e-6,b.y1-b.y0),f=q=>q&&{x:(q.x-b.x0)/w,y:(q.y-b.y0)/h};
-    return{vp:subs.map(s=>({c:!!s.c,p:s.p.map(q=>({x:(q.x-b.x0)/w,y:(q.y-b.y0)/h,i:f(q.i),o:f(q.o)}))})),box:b,w,h};}
+    return{vp:subs.map(s=>({c:!!s.c,...(s.op!=null?{op:s.op}:{}),p:s.p.map(q=>({x:(q.x-b.x0)/w,y:(q.y-b.y0)/h,i:f(q.i),o:f(q.o)}))})),box:b,w,h};}
   window.psVecTrace=(x,l,pad)=>{const W=l.w,H=l.h,X=q=>pad+q.x*W,Y=q=>pad+q.y*H;(l.vp||[]).forEach(s=>{const P=s.p,n=P.length;if(!n)return;x.moveTo(X(P[0]),Y(P[0]));
     const seg=(a,b)=>{const c1=a.o||a,c2=b.i||b;if(c1===a&&c2===b)x.lineTo(X(b),Y(b));else x.bezierCurveTo(X(c1),Y(c1),X(c2),Y(c2),X(b),Y(b));};
     for(let k=1;k<n;k++)seg(P[k-1],P[k]);if(s.c){seg(P[n-1],P[0]);x.closePath();}});};
@@ -4517,12 +4517,75 @@ var drawCrop;
   const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);try{const l=sel();if(!l||l.type!=='shape'||l.ph)return r;const P=$('#props');if(!P)return r;
       const h=el('h4','','向量形狀');const row=el('div','btns');const s2=document.createElement('select');s2.append(new Option(l.kind==='path'?'換成自訂形狀…':'換成自訂形狀…',''));Object.keys(D).forEach(k=>s2.append(new Option(k,k)));
       s2.onchange=()=>{const v=s2.value;s2.blur();if(!v)return;replaceWith(sel()||l,parse(D[v]));S._lbl='換成自訂形狀：'+v;commit();buildProps();dirty();};
-      row.append(s2,uiBtn('變成路徑（改錨點）',()=>{try{const r2=toPath(l);toast('已變成路徑'+(r2.subpaths>1?'（只取第一段，有洞的部分不會帶過去）':'')+'，用鋼筆按住 Ctrl 拖錨點，改好按「變成形狀圖層」');}catch(er){toast(er.message);}},'把形狀變成鋼筆路徑，可以拖錨點和把手修改'));
+      row.append(s2,uiBtn('改錨點',()=>{setTool('anc');toast('拖點、拖線段就能改形狀（快捷鍵 A）');},'直接在畫面上改形狀的點'),uiBtn('變成路徑',()=>{try{const r2=toPath(l);toast('已變成路徑'+(r2.subpaths>1?'（只取第一段，有洞的部分不會帶過去）':'')+'，可以拿來描邊、變成選取範圍');}catch(er){toast(er.message);}},'把形狀變成鋼筆路徑，可以拖錨點和把手修改'));
       const hint=el('div','hint',l.kind==='path'?'這是向量形狀：放大縮小不會糊，填色、外框在上面改。':'可以換成自訂形狀，或變成路徑自己改錨點。');hint.style.cssText='font-size:12px;opacity:.7;margin:4px 0';P.append(h,row,hint);}catch(e){console.warn(e);}return r;};
   reg('shape.custom','新增自訂形狀（愛心、箭頭、對話框、打勾、定位點、閃電、水滴、葉子、雲、吊牌、緞帶標題、加號、箭頭標籤、爆炸貼紙）','name, x, y（中心，畫布像素）, w, h, fill, stroke, strokeW',a=>{const l=custom(a.name,a||{});return{id:l.id,name:l.name};});
   reg('shape.fromPath','把鋼筆路徑變成形狀圖層（可以改顏色、放大不糊）','path（路徑 id 或名字，不給＝正在畫的或最後一條）, points（[[x,y]…或[x,y,入x,入y,出x,出y]…]）, closed, fill, stroke, strokeW, name',a=>{const l=fromPen(a||{});return{id:l.id,name:l.name,w:Math.round(l.w),h:Math.round(l.h),closed:l.vp.some(s=>s.c)};});
   reg('shape.toPath','把形狀圖層變成鋼筆路徑（之後可以改錨點）','layer（不給＝選取的）',a=>{const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();return{nocommit:true,result:toPath(l)};});
   reg('shape.list','列出自訂形狀的名字','',()=>({nocommit:true,result:Object.keys(D)}));
+})();
+
+/* v547 直接選取（A）：形狀圖層的錨點、把手直接在畫面上拖，不用先變成路徑再變回來。
+   矩形、橢圓、多邊形第一次動到點時自動變成向量形狀（圓角也會變成真的曲線）；直線不行。每次改都換新的圖層物件，外框、樣式、角度、翻轉、遮罩照舊。
+   E＝{id, subs}：subs 是「形狀自己的座標」（中心為原點、沒旋轉沒翻轉、文件像素），toD()／toL() 換算。選到的點放在 SEL（Set，'第幾段,第幾點'）。 */
+(function(){
+  const K=.5523,clone=s=>s.map(q=>({...q,p:q.p.map(z=>({x:z.x,y:z.y,i:z.i?{...z.i}:null,o:z.o?{...z.o}:null}))}));
+  let E=null,D=null,SEL=new Set(),MQ=null,lastT=0,lastXY=[0,0];
+  const can=l=>l&&l.type==='shape'&&l.kind!=='line'&&!l.ph;
+  function subsOf(l){const w=l.w,h=l.h,P=(x,y,i,o)=>({x,y,i:i?{x:i[0],y:i[1]}:null,o:o?{x:o[0],y:o[1]}:null}),a=w/2,b=h/2;
+    if(l.kind==='path')return(l.vp||[]).map(s=>({...s,p:s.p.map(q=>{const f=z=>z&&{x:(z.x-.5)*w,y:(z.y-.5)*h};return{...f(q),i:f(q.i),o:f(q.o)};})}));
+    if(l.kind==='ellipse')return[{c:true,p:[P(0,-b,[-a*K,-b],[a*K,-b]),P(a,0,[a,-b*K],[a,b*K]),P(0,b,[a*K,b],[-a*K,b]),P(-a,0,[-a,b*K],[-a,-b*K])]}];
+    if(l.kind==='polygon')return[{c:true,p:polyPts(l).map(([x,y])=>P(x-a,y-b))}];
+    const r=Math.min(+l.radius||0,a,b),k=r*(1-K);if(!(r>.01))return[{c:true,p:[P(-a,-b),P(a,-b),P(a,b),P(-a,b)]}];
+    return[{c:true,p:[P(-a+r,-b,[-a+k,-b]),P(a-r,-b,null,[a-k,-b]),P(a,-b+r,[a,-b+k]),P(a,b-r,null,[a,b-k]),P(a-r,b,[a-k,b]),P(-a+r,b,null,[-a+k,b]),P(-a,b-r,[-a,b-k]),P(-a,-b+r,null,[-a,-b+k])]}];}
+  const cs=l=>[Math.cos(l.rot||0),Math.sin(l.rot||0)],toD=(l,q)=>{const[c,s]=cs(l),u=l.flipX?-q.x:q.x,v=l.flipY?-q.y:q.y;return{x:l.x+u*c-v*s,y:l.y+u*s+v*c};},toL=(l,p)=>{const[c,s]=cs(l),x=p.x-l.x,y=p.y-l.y,u=x*c+y*s,v=-x*s+y*c;return{x:l.flipX?-u:u,y:l.flipY?-v:v};};
+  function cur(){const l=S.tool==='anc'&&sel();if(!can(l)){E=null;SEL.clear();return null;}if(!E||E.l!==l){if(!E||E.id!==l.id)SEL.clear();E={id:l.id,l,subs:subsOf(l)};}return l;}
+  /* 把 E.subs 寫回圖層：外框重算，中心跟著移，畫面上沒動到的點不會跑 */
+  function write(){const l=E.l,N=psVector.normalize(E.subs),cx=(N.box.x0+N.box.x1)/2,cy=(N.box.y0+N.box.y1)/2,c=toD(l,{x:cx,y:cy}),n={...l,kind:'path',vp:N.vp.map((s,i)=>E.subs[i].op!=null?{...s,op:E.subs[i].op}:s),radius:0,x:c.x,y:c.y,w:Math.max(.5,N.w),h:Math.max(.5,N.h)};
+    if(l.mask&&!l.mfree&&window.psMask){n.mask=E.mk||(E.mk=psMask.doc(l));n.mg={x:n.x,y:n.y,w:n.w,h:n.h,rot:n.rot||0,flipX:!!n.flipX,flipY:!!n.flipY};}
+    const i=S.layers.indexOf(l);if(i<0)return;S.layers[i]=n;const mk=E.mk;E={id:n.id,l:n,subs:E.subs.map(s=>({...s,p:s.p.map(q=>{const f=z=>z&&{x:z.x-cx,y:z.y-cy};return{...f(q),i:f(q.i),o:f(q.o)};})})),mk};dirty();return{x:cx,y:cy};}
+  const done=t=>{S._lbl=t;if(E)E.mk=null;commit();buildProps();dirty();};
+  const at=k=>{const[a,b]=k.split(',').map(Number);return E.subs[a]&&E.subs[a].p[b];},segs=(s)=>s.c?s.p.length:s.p.length-1;
+  const bz=(a,b,c,d,t)=>{const u=1-t;return u*u*u*a+3*u*u*t*b+3*u*t*t*c+t*t*t*d;},bp=(a,z,t)=>{const c=a.o||a,d=z.i||z;return{x:bz(a.x,c.x,d.x,z.x,t),y:bz(a.y,c.y,d.y,z.y,t)};};
+  function hit(l,p){const tol=(window.rabyTch?18:8)/S.zoom,dd=q=>{const d=toD(l,q);return Math.hypot(d.x-p.x,d.y-p.y);};let b=null,m=tol;
+    for(const k of SEL){const q=at(k);if(q)for(const h of['i','o'])if(q[h]&&dd(q[h])<m){m=dd(q[h]);b={k,h};}}if(b)return b;
+    E.subs.forEach((s,i)=>s.p.forEach((q,j)=>{const d=dd(q);if(d<m){m=d;b={k:i+','+j,h:'a'};}}));if(b)return b;m=tol*.8;
+    E.subs.forEach((s,i)=>{for(let j=0;j<segs(s);j++){const a=s.p[j],z=s.p[(j+1)%s.p.length];for(let t=.03;t<1;t+=.03){const d=dd(bp(a,z,t));if(d<m){m=d;b={i,j,t,h:'s'};}}}});return b;}
+  function split(i,j,t){const s=E.subs[i],a=s.p[j],z=s.p[(j+1)%s.p.length],L=(p,q)=>({x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t});let n;if(!a.o&&!z.i)n={...L(a,z),i:null,o:null};else{const c=a.o||a,d=z.i||z,p1=L(a,c),p2=L(c,d),p3=L(d,z),q1=L(p1,p2),q2=L(p2,p3);a.o=p1;z.i=p3;n={...L(q1,q2),i:q1,o:q2};}s.p.splice(j+1,0,n);SEL=new Set([i+','+(j+1)]);}
+  function smooth(k){const[i,j]=k.split(',').map(Number),s=E.subs[i],q=s.p[j],n=s.p.length;if(q.i||q.o){q.i=q.o=null;return;}const a=s.p[(j-1+n)%n],z=s.p[(j+1)%n];let x=z.x-a.x,y=z.y-a.y;const m=Math.hypot(x,y)||1;x/=m;y/=m;const A=Math.hypot(q.x-a.x,q.y-a.y)/3,Z=Math.hypot(z.x-q.x,z.y-q.y)/3;q.i={x:q.x-x*A,y:q.y-y*A};q.o={x:q.x+x*Z,y:q.y+y*Z};}
+  function del(){const l=cur();if(!l||!SEL.size)return false;const S2=E.subs.map((s,i)=>({...s,p:s.p.filter((q,j)=>!SEL.has(i+','+j))})).filter(s=>s.p.length>=(s.c?3:2));if(!S2.length){toast('剩下的點不夠變成形狀；要整個拿掉請換移動工具再刪圖層');return true;}E.subs=S2;SEL.clear();write();done('刪錨點');return true;}
+  const moveSel=(dx,dy)=>{for(const k of SEL){const q=at(k);if(!q)continue;for(const z of[q,q.i,q.o])if(z){z.x+=dx;z.y+=dy;}}};
+  addEventListener('pointerdown',e=>{if(S.tool!=='anc'||e.button||e.target!==view||typeof spaceDown!=='undefined'&&spaceDown)return;e.preventDefault();e.stopImmediatePropagation();if(document.activeElement&&document.activeElement!==document.body)document.activeElement.blur();const p=toDoc(e);let l=cur(),h=l&&hit(l,p);
+    if(!h){const t=hitLayer(p);if(can(t)&&t!==l){if(t.locked)return toast('這個形狀鎖住了');select(t.id);l=cur();h=l&&hit(l,p);if(!h||h.h==='s')return;}else if(!l){return toast('點一下形狀圖層，它的點就會出現');}}
+    if(l.locked||l.lockPos)return toast('這個圖層鎖住了');const dbl=performance.now()-lastT<420&&Math.hypot(e.clientX-lastXY[0],e.clientY-lastXY[1])<6;lastT=performance.now();lastXY=[e.clientX,e.clientY];
+    if(!h){MQ={a:p,b:p,add:e.shiftKey,base:new Set(SEL)};D={mq:1};}
+    else if(h.h==='s'){if(dbl){lastT=0;E.subs=clone(E.subs);split(h.i,h.j,h.t);write();done('加錨點');return;}D={...h,p0:toL(l,p),base:clone(E.subs),l};}
+    else{if(h.h==='a'){if(e.altKey){E.subs=clone(E.subs);SEL=new Set([h.k]);smooth(h.k);write();done('錨點轉換');return;}if(e.shiftKey){SEL.has(h.k)?SEL.delete(h.k):SEL.add(h.k);dirty();if(!SEL.has(h.k))return;}else if(!SEL.has(h.k))SEL=new Set([h.k]);}D={...h,p0:toL(l,p),base:clone(E.subs),l};}
+    D.x=e.clientX;D.y=e.clientY;D.id=e.pointerId;try{view.setPointerCapture(e.pointerId);}catch(_){}dirty();},true);
+  addEventListener('pointermove',e=>{if(S.tool==='anc'&&!D&&e.target===view){const l=cur(),h=l&&hit(l,toDoc(e));view.style.cursor=h?h.h==='s'?'pointer':'move':'default';return;}if(!D)return;e.stopImmediatePropagation();if(!D.mv&&Math.hypot(e.clientX-D.x,e.clientY-D.y)<3)return;D.mv=true;const p=toDoc(e);
+    if(D.mq){MQ.b=p;const l=E.l,x0=Math.min(MQ.a.x,p.x),x1=Math.max(MQ.a.x,p.x),y0=Math.min(MQ.a.y,p.y),y1=Math.max(MQ.a.y,p.y);SEL=new Set(MQ.add?MQ.base:[]);E.subs.forEach((s,i)=>s.p.forEach((q,j)=>{const d=toD(l,q);if(d.x>=x0&&d.x<=x1&&d.y>=y0&&d.y<=y1)SEL.add(i+','+j);}));dirty();return;}
+    /* 每次從按下那一刻算 */E={id:D.l.id,l:E.l,subs:clone(D.base),mk:E.mk};const L0=D.l,now=toL(L0,p);let dx=now.x-D.p0.x,dy=now.y-D.p0.y;if(e.shiftKey&&D.h!=='s'){const a=Math.abs(dx),b=Math.abs(dy);if(a>b)dy=0;else dx=0;}
+    if(D.h==='a')moveSel(dx,dy);else if(D.h==='s'){/* 拖線段＝把它拉彎（直線先給把手） */const s=E.subs[D.i],a=s.p[D.j],z=s.p[(D.j+1)%s.p.length],t=Math.max(.15,Math.min(.85,D.t)),u=1-t;if(!a.o)a.o={x:a.x+(z.x-a.x)/3,y:a.y+(z.y-a.y)/3};if(!z.i)z.i={x:z.x-(z.x-a.x)/3,y:z.y-(z.y-a.y)/3};const k1=3*u*u*t,k2=3*u*t*t,m=k1*k1+k2*k2;a.o.x+=dx*k1/m;a.o.y+=dy*k1/m;z.i.x+=dx*k2/m;z.i.y+=dy*k2/m;}
+    else{const q=at(D.k),h=D.h,o=h==='i'?'o':'i';q[h]={x:q[h].x+dx,y:q[h].y+dy};if(!e.altKey&&q[o]){/* 原本兩邊成直線才一起轉 */const B=D.base[+D.k.split(',')[0]].p[+D.k.split(',')[1]],ax=B[h].x-B.x,ay=B[h].y-B.y,bx=B[o].x-B.x,by=B[o].y-B.y,la=Math.hypot(ax,ay),lb=Math.hypot(bx,by);if(la>.01&&lb>.01&&Math.abs(ax*by-ay*bx)<la*lb*.03&&ax*bx+ay*by<0){const vx=q.x-q[h].x,vy=q.y-q[h].y,m=Math.hypot(vx,vy)||1;q[o]={x:q.x+vx/m*lb,y:q.y+vy/m*lb};}}}
+    /* 圖層的中心會變，座標要換回按下那一刻的 */const live=E.l,i=S.layers.indexOf(live);S.layers[i]=L0;E.l=L0;write();},true);
+  const up=e=>{if(!D)return;e.stopImmediatePropagation();const d=D;D=null;if(d.mq){MQ=null;if(!d.mv)SEL.clear();dirty();return;}if(d.mv)done(d.h==='s'?'拉彎線段':d.h==='a'?'移動錨點':'調整把手');};addEventListener('pointerup',up,true);addEventListener('pointercancel',up,true);
+  const _dp=drawPatch;drawPatch=function(c){const r=_dp.apply(this,arguments);try{const l=cur();if(l){c.save();scrT(c);const T=q=>toScr(toD(l,q));c.strokeStyle='#4da3ff';c.lineWidth=1.2;c.beginPath();E.subs.forEach(s=>{const P=s.p.map(q=>({a:T(q),i:q.i&&T(q.i),o:q.o&&T(q.o)}));P.forEach((q,j)=>{if(!j)c.moveTo(q.a.x,q.a.y);});for(let j=0;j<segs(s);j++){const a=P[j],z=P[(j+1)%P.length],u=a.o||a.a,v=z.i||z.a;c.bezierCurveTo(u.x,u.y,v.x,v.y,z.a.x,z.a.y);}});c.stroke();
+      for(const k of SEL){const q=at(k);if(!q)continue;const a=T(q);for(const h of['i','o'])if(q[h]){const b=T(q[h]);c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();c.beginPath();c.arc(b.x,b.y,4,0,7);c.fillStyle='#4da3ff';c.fill();}}
+      E.subs.forEach((s,i)=>s.p.forEach((q,j)=>{const a=T(q);c.fillStyle=SEL.has(i+','+j)?'#4da3ff':'#fff';c.fillRect(a.x-3.5,a.y-3.5,7,7);c.strokeRect(a.x-3.5,a.y-3.5,7,7);}));
+      if(MQ){const a=toScr(MQ.a),b=toScr(MQ.b);c.setLineDash([4,3]);c.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);}c.restore();}}catch(err){}return r;};
+  addEventListener('keydown',e=>{const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey)return;const k=rabyKey(e);
+    if(k==='a'&&!e.altKey&&!e.shiftKey){e.preventDefault();e.stopImmediatePropagation();setTool('anc');return;}if(S.tool!=='anc')return;const go=()=>{e.preventDefault();e.stopImmediatePropagation();};
+    if(e.key==='Delete'||e.key==='Backspace'){if(SEL.size&&del())go();}else if(e.key==='Escape'){if(SEL.size){SEL.clear();dirty();go();}}
+    else if(/^Arrow/.test(e.key)&&SEL.size&&!e.altKey){const l=cur();if(!l||l.locked)return;go();const n=e.shiftKey?10:1,v={ArrowLeft:[-n,0],ArrowRight:[n,0],ArrowUp:[0,-n],ArrowDown:[0,n]}[e.key],a=toL(l,{x:l.x+v[0],y:l.y+v[1]});E.subs=clone(E.subs);moveSel(a.x,a.y);write();clearTimeout(del.t);del.t=setTimeout(()=>done('移動錨點'),350);}},true);
+  const ic='<path d="M6 2.5l9 9.2-4.6.3 2.6 5-2 1-2.5-5.1L6 16z"/>',tip='直接選取 (A)',hint='點形狀圖層會出現錨點：拖點移動、拖線段拉彎、點兩下線段加點、Alt 點＝尖角或平滑、Delete 刪點';
+  TOOLS.push(['anc','',tip]);ICON.anc=ic;LABEL.anc='直接選取';if(typeof HINTS!=='undefined')HINTS.anc=hint;
+  const tb=$('#tools'),after=tb&&tb.querySelector('button[data-t="pen"]');if(tb){const b=el('button');b.innerHTML='<svg viewBox="0 0 20 20" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+ic+'</svg><span>直接選取</span>';b.dataset.t='anc';b.title=tip+'：'+hint;b.append(el('i','kb','A'));b.onclick=()=>setTool('anc');after?after.after(b):tb.append(b);}
+  const _st=setTool;setTool=function(t){if(t!=='anc'){SEL.clear();MQ=D=null;}_st.apply(this,arguments);if(t==='anc'){view.style.cursor='default';$('#sHint')&&($('#sHint').textContent=hint);}dirty();};
+  reg('shape.anchors','形狀圖層的錨點：列出、移動、加、刪、變平滑或尖角','layer, action（list、move、add、delete、smooth）, sub（第幾段，從 0）, index（第幾點）, x, y（move：文件像素）, t（add：這點到下一點之間 0-1）',a=>{a=a||{};const l=a.layer!=null?S.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!can(l))throw new Error('先選一個形狀圖層（直線不行）');const old=E,oS=SEL;E={id:l.id,l,subs:clone(subsOf(l))};const i=+a.sub||0,j=+a.index||0,ls=()=>E.subs.map(s=>s.p.map(q=>{const d=toD(E.l,q);return[Math.round(d.x*10)/10,Math.round(d.y*10)/10];}));
+    if(!a.action||a.action==='list'){const r=ls();E=old;return{nocommit:true,result:r};}const q=E.subs[i]&&E.subs[i].p[j];if(!q)throw new Error('沒有這個點');SEL=new Set([i+','+j]);
+    if(a.action==='move'){const p=toL(l,{x:+a.x,y:+a.y});moveSel(p.x-q.x,p.y-q.y);S._lbl='移動錨點';}else if(a.action==='add'){split(i,j,Math.max(.01,Math.min(.99,a.t==null?.5:+a.t)));S._lbl='加錨點';}else if(a.action==='smooth'){smooth(i+','+j);S._lbl='錨點轉換';}else if(a.action==='delete'){if(E.subs[i].p.length<=(E.subs[i].c?3:2))throw new Error('點太少了，不能再刪');E.subs[i].p.splice(j,1);S._lbl='刪錨點';}else throw new Error('action 要是 list、move、add、delete、smooth');
+    write();const r=ls();SEL=oS;SEL.clear();return r;});
+  window.psAnchors={subsOf,get sel(){return[...SEL];}};
 })();
 
 /* v304 PS 套用影像＋運算（修圖師做頻率分離、亮度遮色片、調皮膚明暗用的色版計算），做法自己寫：
@@ -5979,7 +6042,7 @@ function psOptBar(C,opt,USE){
 /* v419 精簡介面（PS 的設定；共用做法在 shared/compact.js）：常用的放外面、少用的收進選單或收合、說明滑過才出現。 */
 (function(){const C=window.rabyCompact;if(!C)return;
   /* 左邊工具：31 個疊成 15 格 */
-  const tl=C.tools({box:$('#tools'),current:()=>S.tool,set:t=>setTool(t),groups:[['move'],['marq','lasso'],['qsel','wand'],['crop','pcrop'],['pick','csamp'],['spot','heal'],['brush','hbr'],['clone'],['eraser','bger'],['grad','bucket'],['focus','smudge','dodge'],['pen'],['text'],['rect','ellipse','poly','line','csh'],['frame'],['hand'],['zoom']]});
+  const tl=C.tools({box:$('#tools'),current:()=>S.tool,set:t=>setTool(t),groups:[['move'],['marq','lasso'],['qsel','wand'],['crop','pcrop'],['pick','csamp'],['spot','heal'],['brush','hbr'],['clone'],['eraser','bger'],['grad','bucket'],['focus','smudge','dodge'],['pen','anc'],['text'],['rect','ellipse','poly','line','csh'],['frame'],['hand'],['zoom']]});
   /* 上方選項列：只顯示目前工具用得到的 */
   const css=document.createElement('style');css.textContent='#app{grid-template-columns:50px 1fr 300px!important}body.showTxt #app{grid-template-columns:66px 1fr 300px!important}body.noPanels #app{grid-template-columns:0 1fr 0!important}.cHide{display:none!important}#lbtns{flex-wrap:nowrap;justify-content:flex-end;gap:2px;padding:5px 8px}#lbtns button.icB{flex:none;width:32px;height:30px}#layers .eye svg{display:block;margin:auto}#layers .eye.no{opacity:.18}#layers .lock{opacity:0}#layers .layer:hover .lock,#layers .lock.y{opacity:1}#layers .lock svg{display:block;margin:auto}.lkRow{gap:2px!important;margin:0 0 8px!important}.lkRow>label:first-child{width:auto;margin-right:6px}.lkRow label.chk{width:28px;height:26px;display:grid!important;place-items:center;border-radius:7px;cursor:pointer;color:var(--mut)}.lkRow label.chk:hover{background:#ffffff14}.lkRow label.chk input{position:absolute;opacity:0;pointer-events:none}.lkRow label.chk:has(input:checked){background:var(--acc);color:#fff}#swatch{position:relative;display:block!important;flex:none;width:36px;height:36px;margin:8px 0 6px}#swatch input{position:absolute;width:23px;height:23px;padding:0;border-radius:6px;border:1.5px solid #fff9;cursor:pointer}#swatch #oColor{left:1px;top:1px;z-index:1}#swatch #oColor2{right:0;bottom:0}#lhead{padding:7px 10px 3px;border-bottom:1px solid var(--line);min-height:66px;box-sizing:border-box}#lhead .row{margin:0 0 5px!important;gap:6px}#lhead .lh1{display:flex;align-items:center;gap:8px}#lhead .lh1 .row{flex:0 1 auto;min-width:0}#lhead .lh1 select{width:104px;min-width:0}#lhead .lh1 input[type=range]{width:64px;min-width:0}#lhead .row>label:first-child:not(.chk){width:auto!important;white-space:nowrap;margin-right:2px}#lhead.none{opacity:.35;pointer-events:none}#layersWrap{flex:1 1 56%!important}#aiCmd,#aiCmdGo{display:none}#top.aiOn #aiCmd,#top.aiOn #aiCmdGo{display:inline-block}#status{gap:14px}.cmpA2{display:none!important}#props.adv2 .cmpA2:not(.cmpZ){display:flex!important}#props .row>label:first-child:not(.chk){width:72px;white-space:nowrap}.cmpA{display:none!important}#props.adv .cmpA:not(.cmpZ){display:flex!important}.cmpAdvB{border:0!important;background:none!important;box-shadow:none!important;color:var(--mut)!important;font-size:12px;padding:4px 0!important;text-align:left}.cmpAdvB:hover{color:var(--tx)!important}.optN{color:var(--tx)!important;font-weight:600;min-width:52px}';document.head.append(css);
   psLayerUI(C);

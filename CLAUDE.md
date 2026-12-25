@@ -1219,3 +1219,7 @@
   - `lines()` 切句（標點優先，太長用瀏覽器內建的斷詞），`align()` 照停頓和字數排時間（動態規劃），不是語音辨識；「跟著播放打點」＝空白鍵一句一句（`tapStart`）。指令 `captions.fromScript`。
   - `parseSubs()` 讀 SRT、VTT、ASS／SSA、LRC，`readSubs(檔案)` 認 UTF-8、UTF-16、Big5；新的字幕入口用這兩個。`importItems()` 放到字幕軌，`exportSubs('srt'|'vtt'|'txt')`。
   - 測試 handoff/tests-v546（gen.py 做有標準答案的假語音，每句開頭差 0.06 秒內；沒有用真人錄音試過）。
+- v547 修圖：直接選取工具（A，`psAnchors`，ps.js 的 v547 區塊，在 v304 前面）：
+  - 形狀圖層直接拖錨點、把手、拉彎線段，點兩下線段加點、Alt 點＝尖角或平滑、框選、方向鍵、Delete。矩形、橢圓、多邊形第一次動到點就變成 kind 'path'。
+  - 拖曳中每次從按下那一刻的圖層重算（`write()` 換新圖層物件、重算外框和中心），有遮罩時先攤平成整張（mg 跟著換）。指令 `shape.anchors`。
+  - 限制：直線形狀不行；沒有「一次改好幾個形狀圖層的點」。測試 handoff/tests-v547。
