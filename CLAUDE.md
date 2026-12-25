@@ -1278,6 +1278,7 @@
   - 資料：`S.cells[i]={src,text}`，src 放進去就不再改（換新畫布，復原才不會壞）。`removeBg()` 從四邊往裡挖；`smartPieces()` 切大圖（圖案超出格線不會被切斷）；`check()` 不過就不給打包；字是程式畫的。
   - 已上架作品（RA：用自己的作品當範例順便廣告）：`shared/lineworks.js`＋`shared/lineworks/*.webp`，用到才載入；畫面上不寫創作者名字、不可以寫成「客人的作品」；連結一律是 LINE STORE 用名稱搜尋（後台編號不是商店編號）。主色是綠色，但不放 LINE 的標誌、不做成像官方，頁尾註明不是 LINE 官方。
   - AI 幫我畫漂亮（`aiMake()`，指令 `ai.make`）：後端網址放 `window.RABY_LINE_AI={url}`，POST {kind,count,desc,image} → {sheets:[{url|data,cols,rows}],texts}。沒設＝模擬（拿 `aidemo.webp` 示範圖，畫面寫明是模擬）。**畫圖服務是哪一家不可以出現在這個網站的任何檔案、畫面、網路要求裡，只寫在後端。** 正式後端、每日上限、金流都還沒做。
+  - 版面（RA 12/25：上面一排按鈕看不懂）：開始的四張卡片在 `#intro`（`#stDraw` 自己畫、`#bAI` 隨手畫 AI 變漂亮、`#bAddMany` 很多張圖、`#bSheet` 一張很多格的大圖），「全部去背」在格子上面的 `#gridBar`；AI 的入口另外在畫板（`#edAI`）和右邊「這一格」。AI 還沒正式開放（等金流），畫面一律寫「試玩」。
   - 指令：`mode.set`、`count.set`、`cell.*`、`bg.removeAll`、`set.main/tab`、`text.style`、`sheet.split`、`theme.set`、`works.open`、`ai.make`、`doc.new`、`check.run`、`export.zip`（download:false 只做不下載，結果在 `window.__lineZip`）。沒載 phone.js／compact.js，手機版面在 line.css。壓縮檔檔名用英數。測試 40 項（無頭 Chrome），成品用 Pillow 驗尺寸。
 
 - v557 修圖範本重做（RA：要 2026 韓國、日本商業設計的等級，連 3D 圖也可以）：
