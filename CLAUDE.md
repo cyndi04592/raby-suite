@@ -958,3 +958,6 @@
   - 核對：傳真、JBIG2（含標準附錄 H 三頁：霍夫曼、網點、細化都有）逐點一樣；JPEG 2000 13 種設定跟 OpenJPEG 差 0～1。ROI（某塊特別清楚）那種差到 7。
   - 限制：JPEG 2000 一律變 8 位元；3000×3000 約 2 秒（測試機）。
   - 測試 handoff/tests-v491：d.mjs、j.mjs（解碼核對）、mk.py（做 PDF）、pdf.mjs。
+- v492 直接打開瀏覽器不會開的圖片（`shared/imgin.js` 的 `rabyImgIn`，nav.js 自動載入；同一個檔也是 Worker）：TIFF（幾乎所有常見的寫法）、.jp2／.j2k、.tga、.ppm。跟 heic.js、vecfile.js 一樣在選檔、拖檔時先攔下，換成 PNG 再送一次；檔案裡的 RGB／灰階描述檔放進 PNG，顏色由瀏覽器換算。PDF 工具會拿到每一頁，其他工具只拿第一頁。
+  - CMYK 用跟 PDF 一樣的對照表（不看檔案裡的 CMYK 描述檔）；一律變 8 位元。讀不了的：很舊的 JPEG 壓縮、CMYK 的 JPEG 壓縮、Zstandard。TIFF 裡的 Photoshop 圖層不會讀（只有合起來的樣子）。
+  - 測試 handoff/tests-v492：gen.py（35 種檔）、t.mjs＋c.py（逐點比）、ui.mjs（六個工具選檔、拖檔）。
