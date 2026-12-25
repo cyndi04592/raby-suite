@@ -128,5 +128,8 @@ function save(wb,P,{ct,ovr,drop,addRel,wx,wr}){const free=(a,b)=>{let i=1;while(
 function styleAt(sh,r,c){const L=sh.pv;if(!L)return null;for(const p of L){const g=p.ref;if(r>=g.r0&&r<=g.r1&&c>=g.c0&&c<=g.c1){const i=r-g.r0;if(i<p.hr)return i===p.hr-1?{bg:'#dcefe7',b:true,bb:{s:'thin',c:'#8fcdb5'}}:{bg:'#dcefe7',b:true};const k=p.rk&&p.rk[i-p.hr];if(k==='g')return{bg:'#dcefe7',b:true,bt:{s:'thin',c:'#8fcdb5'}};if(k==='s')return{b:true};return null;}if(p.pg&&c===p.pg[1]&&r>=p.pg[0]&&r<p.pg[0]+p.pg[2])return{b:true};}return null;}
 const hitP=(sh,r,c)=>(sh.pv||[]).find(p=>r>=p.ref.r0&&r<=p.ref.r1&&c>=p.ref.c0&&c<=p.ref.c1||p.pg&&r>=p.pg[0]&&r<p.pg[0]+p.pg[2]&&c>=p.pg[1]&&c<=p.pg[1]+1);
 
+/* v494 公式 GETPIVOTDATA：直接從原本的資料照條件算（樞紐的篩選照用），表格裡沒顯示的組合也算得出來 */
+Z.hook.gpd=(wb,sh,r,c,field,A)=>{const p=hitP(sh,r,c);if(!p||p.ro)return;const nm=s=>String(s==null?'':s).trim().toLowerCase(),i=p.vals.findIndex(v=>nm(v.n)===nm(field)||nm(p.F[v.f].n)===nm(field)||nm(v.n).endsWith(' '+nm(p.F[v.f].n))&&nm(v.n).endsWith(nm(field)));if(i<0)return;const V=p.vals[i],R=data(wb,p),W2=[];for(let k=0;k+1<A.length;k+=2){const f=p.F.findIndex(x=>nm(x.n)===nm(A[k]));if(f<0||![...p.rows,...p.cols,...p.pages].includes(f))return;W2.push([f,A[k+1]]);}
+  const hid=Object.entries(p.hide||{}).filter(([,h])=>h&&h.length).map(([k,h])=>[+k,new Set(h)]),a=acc();let n=0;for(const L of R){if(hid.some(([k,h])=>h.has(key(L[k]))))continue;if(!W2.every(([f,v])=>L[f]===v||typeof v==='string'&&(nm(label(wb,p,f,L[f]))===nm(v)||nm(L[f])===nm(v))))continue;n++;put(a,L[V.f]);}return n?out(a,V.fn):undefined;};
 window.rabyPivot={plan,resync,remap,fresh,FNS,FN,AS,BY,key,data,heads,items,build,lay,read,save,styleAt,hit:hitP,isDateF,shOf,label,tableRef,gTxt,cmp};
 })();

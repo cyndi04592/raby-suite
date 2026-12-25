@@ -962,3 +962,7 @@
   - CMYK 用跟 PDF 一樣的對照表（不看檔案裡的 CMYK 描述檔）；一律變 8 位元。讀不了的：很舊的 JPEG 壓縮、CMYK 的 JPEG 壓縮、Zstandard。TIFF 裡的 Photoshop 圖層不會讀（只有合起來的樣子）。
   - 測試 handoff/tests-v492：gen.py（35 種檔）、t.mjs＋c.py（逐點比）、ui.mjs（六個工具選檔、拖檔）。
 - v493 存成 TIFF（`shared/tiffsave.js` 的 `rabyTiff.save(畫布,{ppi,cmyk,alpha})`，ZIP 壓縮、8 位元）：修圖匯出格式 tiff／tiff-cmyk（指令 `export.tiff`，大圖走 outCanvas 原尺寸）、向量「匯出圖片」tif／tif-cmyk、調色 image/tiff／image/tiff-cmyk。四色照一般銅版紙換算，沒有寫描述檔。測試 handoff/tests-v493。
+- v494 試算表函數補齊（shared/xlsx.js「v494 補齊的函數」，共 457 個，含舊名字）：統計分配、迴歸、矩陣、財務、進位、單位換算、資料庫（DSUM…）、中文數字（NUMBERSTRING）、正規表示式、LAMBDA／MAP／REDUCE／SCAN／BYROW／BYCOL／MAKEARRAY。
+  - 加新函數：寫進 F；會往外長的加進 DYN；檔案裡要加 _xlfn. 的加進 XLFN；舊版 Excel 沒有的加進 NEWF。LET、LAMBDA 的變數存檔時自動加 _xlpm.。值是 {lam:1} 的就是函式，用 LAMC.f 叫。
+  - 名稱（資料選單「名稱…」、Ctrl+F3、左上角位置框直接打新名字；指令 `sheet.name`，改名時公式一起換）、目標搜尋（`sheet.goalSeek`）在 office-more.js；GETPIVOTDATA 在 pivot.js 用 `rabyXlsx.hook.gpd` 接上。
+  - 測試 handoff/tests-v494：f.txt 228 條公式，gen.mjs 算、cmp.py 用 LibreOffice 核對（11 條不同的是顯示格式，或 LibreOffice 跟 Excel 說明文件的答案不一樣，我們跟 Excel 的）；lam.mjs。
