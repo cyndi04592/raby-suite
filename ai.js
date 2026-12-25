@@ -476,8 +476,8 @@ function importSVG(txt,fitIn){const docu=new DOMParser().parseFromString(txt,'im
   if(fitIn){render();fitObjs(ids,.62);}else if(S.objs.length===ids.length){S.doc.w=Math.round(W);S.doc.h=Math.round(H);}
   S.sel=ids;setTool('select');commit();fit();toast(`已匯入 ${ids.length} 個物件${notes.size?'（'+[...notes].join('、')+'）':''}`);}
 function importImage(f){const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,S.doc.w/im.naturalWidth,S.doc.h/im.naturalHeight),w=im.naturalWidth*s,h=im.naturalHeight*s;const o=newObj('image',{x:(S.doc.w-w)/2,y:(S.doc.h-h)/2,w,h,href:rd.result});o.name=f.name;S.objs.push(o);S.sel=[o.id];setTool('select');commit();};im.src=rd.result;};rd.readAsDataURL(f);}
-async function importFiles(files){for(const f of files){if(/\.(ai|pdf|ait)$/i.test(f.name)||f.type==='application/pdf'){toast('正在打開 '+f.name+'…');try{await rabyVecIn.openPdf(f);}catch(e){console.warn(e);toast(e.message);}}
-    else if(/\.(eps|ps)$/i.test(f.name))toast('.eps 還不能直接打開，請先另存成 .ai、.pdf 或 .svg');else if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml')importSVG(await f.text());else if(f.type.startsWith('image/'))importImage(f);}}
+async function importFiles(files){for(const f of files){if(/\.(ai|pdf|ait|eps|epsf|ps)$/i.test(f.name)||f.type==='application/pdf'){toast('正在打開 '+f.name+'…');try{await rabyVecIn.openPdf(f);}catch(e){console.warn(e);toast(e.message);}}
+    else if(/\.svg$/i.test(f.name)||f.type==='image/svg+xml')importSVG(await f.text());else if(f.type.startsWith('image/'))importImage(f);}}
 
 /* ---------- 匯出與存檔 ---------- */
 function toSVG(bd,bl){bd=bd||curBoard();bl=+bl||0;const body=S.objs.filter(o=>V(o)&&!o.isMask).map(o=>{const{tag,a}=spec(o);delete a['xml:space'];const cm=clipOf(o),W=x=>cm?`<g ${cm.om?'mask':'clip-path'}="url(#c${cm.id})"${o.blend&&o.blend!=='normal'?` style="mix-blend-mode:${o.blend}"`:''}>${x}</g>`:x;
@@ -4459,7 +4459,7 @@ function aiMenus(C,before,A){
   const sec=(n,t,k)=>({n,k,on:true,f:()=>A.show(t)}),shown=q=>{const e=document.querySelector(q);return!!e&&getComputedStyle(e).display!=='none';};
   const R=()=>S.rep||{};
   const defs={
-    檔案:()=>[id('新增…','bNew','Ctrl+Alt+N'),id('開啟專案…','bLoad','Ctrl+Alt+O'),id('打開或放進檔案（.ai、PDF、SVG、圖片）…','bImport','Ctrl+O'),id('圖形庫、範例作品…','bTpl'),'-',id('儲存專案','bSave','Ctrl+S'),{n:'匯出',sub:A.exports()},'-',mi('資料合併')],
+    檔案:()=>[id('新增…','bNew','Ctrl+Alt+N'),id('開啟專案…','bLoad','Ctrl+Alt+O'),id('打開或放進檔案（.ai、.eps、PDF、SVG、圖片）…','bImport','Ctrl+O'),id('圖形庫、範例作品…','bTpl'),'-',id('儲存專案','bSave','Ctrl+S'),{n:'匯出',sub:A.exports()},'-',mi('資料合併')],
     編輯:()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',key('剪下','x','c','Ctrl+X',N1()),key('拷貝','c','c','Ctrl+C',N1()),act('貼上',pasteClip,clip.length?{}:{on:false,why:'還沒有拷貝東西'},'Ctrl+V'),key('貼到上層','f','c','Ctrl+F',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),key('貼到下層','b','c','Ctrl+B',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),key('原地貼上','v','cs','Ctrl+Shift+V',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),act('清除',delSel,N1(),'Delete'),'-',{n:'編輯顏色',sub:[mi('重新上色','重新上色…',N1()),key('填色和外框互換','x','s','Shift+X',N1()),mi('印刷顏色檢查','印刷顏色檢查…')]},mi('把選取的物件做成花紋','定義花紋…',N1())],
     物件:()=>{const L=[{n:'變形',sub:[mi('再次變形','再次變形'),'-',ask('旋轉…','轉幾度？（正數＝逆時針）','45','object.rotate',x=>({deg:x}),N1()),ask('縮放…','縮放幾 %？','50','object.scale',x=>({percent:x}),N1()),mi('傾斜','傾斜…',N1()),mi('水平翻轉','水平翻轉',N1()),mi('垂直翻轉','垂直翻轉',N1()),'-',mi('個別變形','個別變形…',N1()),mi('對齊像素格點','對齊像素格點',N1())]},
       {n:'排列順序',sub:[id('移到最前','lTop','Ctrl+Shift+]',N1()),id('往前一層','lUp','Ctrl+]',N1()),id('往後一層','lDown','Ctrl+[',N1()),id('移到最後','lBot','Ctrl+Shift+[',N1()),'-',mi('移到目前圖層','移到目前圖層',N1())]},
@@ -4583,7 +4583,7 @@ function aiMenus(C,before,A){
 if(window.rabyDock)rabyDock.init({tool:'ai',flex:1,col:2,panels:[['props','#props','屬性',{h:520}],['layers','#layersWrap','物件',{own:'#layersWrap .ptitle',h:460}]],split:['#props','#layersWrap'],cls:[['body','noPanels'],['#side','noL'],['#side','noP']],toast,reg});
 
 /* ===== v482 打開 .ai、PDF（shared/vecin.js） ===== */
-reg('file.open','打開 .ai、PDF、SVG，變成可以改的形狀','url 或 file, pages（"1-3" 或 "all"）, text（edit 可以改字／shape 保持原樣）, into（new 新畫板／here 放進目前畫板）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔案');const b=await r.blob();f=new File([b],decodeURIComponent(String(a.name||a.url).split('/').pop().split('?')[0])||'檔案.pdf',{type:b.type});}
+reg('file.open','打開 .ai、.eps、PDF、SVG，變成可以改的形狀','url 或 file, pages（"1-3" 或 "all"）, text（edit 可以改字／shape 保持原樣）, into（new 新畫板／here 放進目前畫板）',async a=>{let f=a.file;if(!f){if(!a.url)throw new Error('要給 url 或 file');const r=await fetch(a.url);if(!r.ok)throw new Error('下載不到這個檔案');const b=await r.blob();f=new File([b],decodeURIComponent(String(a.name||a.url).split('/').pop().split('?')[0])||'檔案.pdf',{type:b.type});}
   if(/\.svg$/i.test(f.name)){const n=S.objs.length;importSVG(await f.text(),a.into==='here');return{nocommit:true,result:{objects:S.objs.length-n}};}
   return{nocommit:true,result:await rabyVecIn.openPdf(f,{pages:a.pages,text:a.text,into:a.into,quiet:true})};});
 

@@ -933,3 +933,10 @@
   - `shared/svg2pdf.js`：漸層寫成 Pattern（色標有透明度用 SMask）、`<g clip-path>` 寫成真的剪裁、混合模式寫 BM；花紋、特效、不透明度遮色片還是圖片。印刷四色時漸層也是 CMYK。
   - 讀 PDF（pdf.js、vecin.js）：漸層＋透明遮罩以前遮罩沒作用、線條的漸層以前是灰色，都修好；向量工具打開時會變成有透明度的漸層。放射漸層可以壓扁：`fill.gl.ra`。
   - 測試 handoff/tests-v483：e.mjs（各種東西匯出再比對、文字轉外框前後比）、u.mjs（允許和不允許兩種）。測試要 `grantPermissions(['local-fonts'])`。
+- v484 向量打開 .eps 和沒有 PDF 內容的舊 .ai（`shared/eps.js` 的 `rabyEps`，說明在檔頭）：
+  - 是一個 PostScript 直譯器，照著檔案的程式執行（Illustrator 的 EPS 自己帶八千行函式庫，原封執行），畫圖的地方交給 vecin.js 的 `Rec`，之後跟 PDF 同一條路。缺指令時主控台會寫「EPS 停在 undefined 名稱」，補一個 `def()` 就好。
+  - save／restore 要還原字典和陣列（`J`），少了這個 Illustrator 的檔畫到一半會停。濾鏡要在交出最後一個位元組時就把結尾記號吃掉。
+  - 嵌在檔案裡的 Type 1、Type 3、TrueType（42）字型都畫得出來，也可以選「可以改字」。沒附字型的用相近的。
+  - `cmykRgb()`（pdf.js）換成 6×6×6×5 的對照表（美規銅版紙，數值用 Ghostscript 預設的四色描述檔量的），PDF、EPS 的四色顏色跟 Illustrator 差不多了。匯出 CMYK 還是簡單公式（`cmyk1`、svg2pdf 的 `cmykOf`）。
+  - 限制：透明效果在 EPS 裡本來就被切成很多塊和圖片條；網格漸層單色；中文 CID 內嵌字型（CIDFontType0）、圖片遮罩（ImageType 3）沒帶進來。
+  - 測試 handoff/tests-v484：r.mjs（跟 Ghostscript 逐點比；素材：npm 的 devicon@2.2.0 有 118 個 Illustrator 存的 .eps，全部要打得開），要先 apt-get install ghostscript。
