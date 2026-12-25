@@ -144,5 +144,5 @@ function drop(T,o){const D=T.D;let p=T.pars()[0];if(!p||!T.ed.contains(p))throw 
   const c0=T.mkP(P);p.before(c0);T.rep(c0);const s=t.data.replace(ZR,''),i=s.indexOf(c);t.data=s.slice(0,i)+s.slice(i+c.length)||'\u200b';T.setSel(t,0);T.commit('首字放大');return{lines:n,size:sz};}
 function dropUI(T){const keep=T.keep(),p=T.pars()[0],has=p&&(capOf(p)||p.classList.contains('dcap')),[d,cl]=dlg(T,'首字放大','dcDr'),n=pick([2,3,4,5,6].map(v=>[v,v+' 行高']),3);d.append(ln('放大到',n),el('p','sub','這一段的第一個字變大，後面的字繞著它排。'),ft(...(has?[bt('拿掉',()=>{cl();T.unkeep(keep);drop(T,{off:1});})]:[]),el('span','grow'),bt('取消',cl),bt('好',()=>{cl();T.unkeep(keep);drop(T,{lines:+n.value});},'pri')));d.showModal();}
 
-window.rabyDocX={page,saveSect,take,saveWm,lay,thm,shape,put,resized,uOf,addShape,shapeUI,eq,addEq,eqUI,eqPut,paraUI,fontUI,symUI,pageUI,colsSel,setCols,tag,wmUI,wmPic,wmCv,wmSize,capUI,addCap,seq,dedup,refs,pageRefs,goMark,marks,targets,addRef,refUI,addMark,delMark,markUI,drop,dropUI,paint};
+window.rabyDocX={ui:{dlg,ft,bt,ln,pick,inT,ck,colr,num},page,saveSect,take,saveWm,lay,thm,shape,put,resized,uOf,addShape,shapeUI,eq,addEq,eqUI,eqPut,paraUI,fontUI,symUI,pageUI,colsSel,setCols,tag,wmUI,wmPic,wmCv,wmSize,capUI,addCap,seq,dedup,refs,pageRefs,goMark,marks,targets,addRef,refUI,addMark,delMark,markUI,drop,dropUI,paint};
 })();
