@@ -24,6 +24,7 @@
     if(n==='wsp'){const sp=kid(e,'spPr'),st=kid(e,'style'),T=desc(kid(e,'txbx'),'txbxContent')[0],cx=!!kid(e,'cNvCnPr');let s=inner(sp);if(top){const x=kid(sp,'xfrm'),a=x?[...x.attributes].map(q=>`${q.name}="${q.value}"`).join(' '):'';s=`<a:xfrm ${a}><a:off x="0" y="0"/><a:ext cx="${E(c.w)}" cy="${E(c.h)}"/></a:xfrm>`+[...sp.children].filter(k=>k!==x).map(ser).join('');}
       const f=(st?`<p:style>${inner(st)}</p:style>`:'');return cx?`<p:cxnSp>${nv('CxnSp',i)}<p:spPr>${s}</p:spPr>${f}</p:cxnSp>`:`<p:sp>${nv('Sp',i)}<p:spPr>${s}</p:spPr>${f}${T?body(kid(e,'bodyPr'),T,c):''}</p:sp>`;}
     if(n==='pic'){const b=desc(e,'blip')[0],id=b&&(at(b,'embed')||at(b,'link'));if(!id)return'';c.media.add(id);return`<p:pic>${nv('Pic',i)}<p:blipFill>${inner(kid(e,'blipFill'))}</p:blipFill><p:spPr>${inner(kid(e,'spPr'))}</p:spPr></p:pic>`;}
+    if(n==='sp'||n==='cxnSp'){/* 試算表的形狀：本來就是同一種寫法 */const s=inner(kid(e,'spPr')),st=kid(e,'style'),f=st?`<p:style>${inner(st)}</p:style>`:'',t=kid(e,'txBody');return n==='cxnSp'?`<p:cxnSp>${nv('CxnSp',i)}<p:spPr>${s}</p:spPr>${f}</p:cxnSp>`:`<p:sp>${nv('Sp',i)}<p:spPr>${s}</p:spPr>${f}${t?`<p:txBody>${inner(t)}</p:txBody>`:''}</p:sp>`;}
     if(n==='graphicFrame'){c.notes.add('群組裡的圖表沒有轉');return'';}
     return'';}
   /* 舊格式（VML） */
@@ -44,12 +45,13 @@
     const tb=kid(e,'textbox'),T=tb&&desc(tb,'txbxContent')[0];let bd='';if(T){const I=(tb.getAttribute('inset')||'').split(','),D=[7.2,3.6,7.2,3.6].map((d,k)=>I[k]?len(I[k]):d),an={middle:'ctr',bottom:'b'}[s['v-text-anchor']]||'t';bd=`<p:txBody><a:bodyPr lIns="${E(D[0])}" tIns="${E(D[1])}" rIns="${E(D[2])}" bIns="${E(D[3])}" anchor="${an}"/><a:lstStyle/>${paras(T,c)}</p:txBody>`;}
     return ln?`<p:cxnSp>${nv('CxnSp',i)}<p:spPr>${sp}</p:spPr></p:cxnSp>`:`<p:sp>${nv('Sp',i)}<p:spPr>${sp}</p:spPr>${bd}</p:sp>`;}
   const ENC=new TextEncoder(),enc=s=>ENC.encode(s);
-  async function run(e,c0){const c={id:1,media:new Set(),notes:new Set(),...c0};let tree='',dg=null;const extra=[],box=e.localName==='inline'||e.localName==='anchor'?e:desc(e,'inline')[0]||desc(e,'anchor')[0];
-    if(box){const x=kid(box,'extent');c.w=(+x.getAttribute('cx')||0)/12700;c.h=(+x.getAttribute('cy')||0)/12700;const gd=desc(box,'graphicData')[0];if(!gd)return null;const ri=kid(gd,'relIds');
+  async function run(e,c0){const c={id:1,media:new Set(),notes:new Set(),...c0};let tree='',dg=null;const extra=[],raw=c.raw/* 試算表：直接給群組或流程圖的元素，大小另外給 */,box=raw?(e.localName==='graphicFrame'?e:null):e.localName==='inline'||e.localName==='anchor'?e:desc(e,'inline')[0]||desc(e,'anchor')[0];
+    if(box){if(!raw){const x=kid(box,'extent');c.w=(+x.getAttribute('cx')||0)/12700;c.h=(+x.getAttribute('cy')||0)/12700;}const gd=desc(box,'graphicData')[0];if(!gd)return null;const ri=kid(gd,'relIds');
       if(ri){const dm=at(ri,'dm'),r=c.rel(dm);if(!r)return null;const dt=await c.text(r.path);if(!dt)return null;const ext=desc(new DOMParser().parseFromString(dt,'application/xml'),'dataModelExt')[0],di=ext&&ext.getAttribute('relId'),d=di&&c.rel(di);if(!d)return null;dg=[dm,di];extra.push([dm,'../diagrams/data1.xml',enc(dt),'diagramData'],[di,'../diagrams/drawing1.xml',enc(await c.text(d.path)),'diagramDrawing']);
         const dr=d.path.replace(/([^/]+)$/,'_rels/$1.rels'),rt=await c.text(dr);if(rt)c.dr={x:new DOMParser().parseFromString(rt,'application/xml'),dir:d.path.replace(/[^/]+$/,'')};
         tree=`<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="9" name="x"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="${E(c.w)}" cy="${E(c.h)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram">${ser(ri)}</a:graphicData></a:graphic></p:graphicFrame>`;}
       else tree=[...gd.children].map(k=>conv(k,c,true)).join('');}
+    else if(raw)tree=conv(e,c,true);
     else{const g=e.localName==='group'?e:desc(e,'group')[0];if(!g)return null;const s=css(g);c.w=len(s.width);c.h=len(s.height);tree=vml(g,c,true);}
     if(!tree||!(c.w>0)||!(c.h>0))return null;const F=[],add=(name,s)=>F.push({name,data:typeof s==='string'?enc(s):s}),RL=(a)=>X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${a.map(([i,t,g])=>`<Relationship Id="${i}" Type="${R}/${t}" Target="${esc(g)}"/>`).join('')}</Relationships>`,empty='<p:cSld><p:spTree/></p:cSld>',SR=[['rLay','slideLayout','../slideLayouts/slideLayout1.xml']];
     let k=0;for(const id of c.media){const r=c.rel(id),b=r&&r.path&&await c.bytes(r.path);if(!b){c.notes.add('有圖片讀不出來');continue;}const n='image'+(++k)+'.'+(r.path.split('.').pop()||'png').toLowerCase();add('ppt/media/'+n,b);SR.push([id,'image','../media/'+n]);}
@@ -64,6 +66,6 @@
   const zipBlob=async F=>new Blob([zipStore(F)]);
   run.is=e=>!!(desc(e,'wgp').length||desc(e,'wpc').length||desc(e,'relIds').length);
   /* 畫成一張圖：借 PDF 那一套先做成一頁再畫 */
-run.cv=async(d,assets,k)=>{for(const m of d.marks)if(m.asset&&assets!==A.assets)A.assets.set(m.asset,assets.get(m.asset));await Promise.all(d.marks.filter(m=>m.k==='img').map(m=>{const i=assetImg(m.asset);return i&&!i.complete?new Promise(r=>{i.onload=i.onerror=r;}):0;}));const r=await renderItem({id:-9,src:{type:'img',blank:true,w:d.w,h:d.h},rot:0,marks:d.marks,fi:-1},k||2,true);return r.canvas;};
+/* clear＝背景透明 */run.cv=async(d,assets,k,clear)=>{for(const m of d.marks)if(m.asset&&assets!==A.assets)A.assets.set(m.asset,assets.get(m.asset));await Promise.all(d.marks.filter(m=>m.k==='img').map(m=>{const i=assetImg(m.asset);return i&&!i.complete?new Promise(r=>{/* 同一張圖可能用好幾次，不能互相蓋掉 */i.addEventListener('load',r);i.addEventListener('error',r);}):0;}));const r=await renderItem({clear,id:-9,src:{type:'img',blank:true,w:d.w,h:d.h},rot:0,marks:d.marks,fi:-1},k||2,true);return r.canvas;};
   window.rabyDrawing=run;
 })();
