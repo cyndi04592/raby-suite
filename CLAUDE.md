@@ -1205,3 +1205,8 @@
   - 剪接點＝選取的片段（沒選＝選取的軌道、影片 1）離播放頭最近的一頭；兩段接著時用 `prTrim.roll`，不留空隙。
   - 全螢幕用 #pv 自己的 requestFullscreen，不支援的（iPhone）用 class pvFull；`fitCv()` 全螢幕時不留白。
   - 速度整輪重掃過（v542 跟 v454 比：剪輯、向量、修圖、PDF 沒有變慢）。測試 handoff/tests-v543。
+- v544 向量：存成 .ai、.eps（ai.js 的 `exportAI`／`exportEPS`／`printFileUI`；EPS 在 shared/svg2pdf.js 的 `rabySvgPdf.eps`）：
+  - .ai 裡面是 PDF 格式（全部畫板），Illustrator 用 PDF 相容的方式打開，沒有 Illustrator 自己的編輯資料；.eps 一次一個畫板。
+  - EPS 跟 PDF 用同一套 `page()` 指令，前面放一段小字典 PROLOG；`page()` 新加的指令要記得在 PROLOG 補。`opt.flat`＝EPS 沒有半透明，半透明、陰影、混合模式和下面的畫面合成一塊不透明圖（`flatten()`），上面的東西照樣是向量。漸層、花紋是 PostScript 3 的寫法。
+  - 指令 `export.ai`、`export.eps`（cmyk、bleed）。測試 handoff/tests-v544（t.mjs＝用 Ghostscript 畫出來跟畫面逐點比；flow／w／x＝修圖、文件、試算表的真實流程）。
+  - 修圖預設前景色改成黑色（以前是粉紅，打字、畫形狀都變粉紅）。

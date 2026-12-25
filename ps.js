@@ -10,7 +10,7 @@ function toast(m){const t=$('#toast');t.textContent=window.rabyKeyText?rabyKeyTe
 
 /* ---------- 狀態 ---------- */
 const S={doc:{w:1080,h:1080,bg:'#ffffff',bgOn:true},layers:[],sel:null,tool:'move',zoom:1,panX:0,panY:0,crop:null,
-  brush:{color:'#ff4d8d',color2:'#ffffff',size:30,op:1,hard:1},tol:32,cont:true,selA:null};
+  brush:{color:'#000000',color2:'#ffffff',size:30,op:1,hard:1},tol:32,cont:true,selA:null};
 let uid=1,hist=[],hi=-1,clip=null,spaceDown=false,mouse=null,guides=[];
 const view=$('#view'),vctx=view.getContext('2d');
 let comp=mk(S.doc.w,S.doc.h),dirtyComp=true,dirtyView=true,RS=1,viewK=0,lastK=0,kT=0,panT=0,waitT=0,REG=null;comp.__ox=comp.__oy=0;/* RS：文字和形狀畫成點陣時的倍率（跟著畫面縮放，放大看才清楚） */

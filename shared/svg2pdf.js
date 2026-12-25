@@ -77,18 +77,26 @@
         let M=new DOMMatrix(mOf(el));if(obj)M=M.multiply(new DOMMatrix([bb.width,0,0,bb.height,bb.x,bb.y]));const t=ch.find(q=>q.hasAttribute('gradientTransform')),tm=t&&t.gradientTransform.baseVal.consolidate();if(tm){const q=tm.matrix;M=M.multiply(new DOMMatrix([q.a,q.b,q.c,q.d,q.e,q.f]));}
         const i=pats.push({lin,a,st,M:[M.a,M.b,M.c,M.d,M.e,M.f]})-1;let sm='';if(st.some(q=>q.a<.999))sm='/G'+(gs.push({ca:1,CA:1,sm:i})-1)+' gs ';return{i,sm};};
       /* 花紋填色 → 一格花紋的內容（照樣是向量）；漸層網格、自由漸層 → 網格漸層。做不到回傳 null */
-      const patOf=async(v,el)=>{const g=byU(v);if(!g||g.tagName.toLowerCase()!=='pattern')return null;const obj=g.getAttribute('patternUnits')!=='userSpaceOnUse';
+      const patOf=async(v,el)=>{const g=byU(v);if(!g||g.tagName.toLowerCase()!=='pattern')return null;if(opt.flat&&(opt.deep||g.getAttribute('patternUnits')!=='userSpaceOnUse'))return null;const obj=g.getAttribute('patternUnits')!=='userSpaceOnUse';
         if(obj){const m=g.id&&window.rabyMeshOf&&rabyMeshOf(g.id);if(!m)return null;const bb=el.getBBox();if(!(bb.width>0&&bb.height>0))return null;const M=new DOMMatrix(mOf(el)).multiply(new DOMMatrix([bb.width,0,0,bb.height,bb.x,bb.y]));return{i:pats.push({mesh:m,bg:m.p.slice(2,5),M:[M.a,M.b,M.c,M.d,M.e,M.f]})-1};}
         if((opt.deep||0)>2||g.getAttribute('patternContentUnits')==='objectBoundingBox'||g.hasAttribute('viewBox'))return null;const n=k=>parseFloat(g.getAttribute(k))||0,w=n('width'),h=n('height');if(!(w>0&&h>0))return null;
-        let c=cells.get(g.id);if(!c){c=await page(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs}${g.innerHTML}</svg>`,{...opt,deep:(opt.deep||0)+1});cells.set(g.id,c);rasterCount+=c.rasterCount;outlined+=c.outlined;}
+        let c=cells.get(g.id);if(!c){c=await page(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs}${g.innerHTML}</svg>`,{...opt,deep:(opt.deep||0)+1});cells.set(g.id,c);if(!opt.flat||!c.rasterCount&&!c.pats.length)rasterCount+=c.rasterCount;outlined+=c.outlined;}if(opt.flat&&(c.rasterCount||c.pats.length||c.imgs.length||c.ops.join().length>150000))return null;
         let M=new DOMMatrix(mOf(el));const tm=g.patternTransform.baseVal.consolidate();if(tm){const q=tm.matrix;M=M.multiply(new DOMMatrix([q.a,q.b,q.c,q.d,q.e,q.f]));}M=M.translate(n('x'),n('y'));return{i:pats.push({cell:c,w,h,M:[M.a,M.b,M.c,M.d,M.e,M.f]})-1};};
       /* 剪裁：遮色片只有一個形狀時寫成真的剪裁 */
       const clipOf=(v,el)=>{const c=byU(v);if(!c||c.tagName.toLowerCase()!=='clippath'||c.getAttribute('clipPathUnits')==='objectBoundingBox'||c.getAttribute('clip-path'))return null;const k=[...c.children].filter(q=>!/^(title|desc)$/i.test(q.tagName));if(k.length!==1||!VEC.has(k[0].tagName.toLowerCase())||k[0].getAttribute('clip-path'))return null;const segs=shapeD(k[0]);if(!segs||!segs.length)return null;
         const t=k[0].transform.baseVal.consolidate();let M=new DOMMatrix(mOf(el));if(t){const q=t.matrix;M=M.multiply(new DOMMatrix([q.a,q.b,q.c,q.d,q.e,q.f]));}const P=(x,y)=>num(M.a*x+M.c*y+M.e)+' '+num(M.b*x+M.d*y+M.f);let d='';for(const g of segs)d+=g[0]==='Z'?'h ':g[0]==='C'?`${P(g[1],g[2])} ${P(g[3],g[4])} ${P(g[5],g[6])} c `:`${P(g[1],g[2])} ${g[0]==='M'?'m':'l'} `;const ro=k[0].getAttribute('clip-rule')||k[0].getAttribute('fill-rule')||getComputedStyle(k[0]).clipRule;return'q '+d+(ro==='evenodd'?'W* n':'W n');};
       const mOf=el=>{const m=rootM.multiply(el.getScreenCTM());return[m.a,m.b,m.c,m.d,m.e-bx,m.f-by];};
+      /* EPS 沒有透明度：把這個東西和它下面的畫面一起變成一塊不透明的圖（上面的東西照樣是向量） */
+      async function flatten(el,x,y,w,h){const k=Math.max(1,dpi/(opt.ppi||96)),W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k))),hid=[];
+        for(let q=el;q&&q!==svg;q=q.parentNode)for(let n=q.nextElementSibling;n;n=n.nextElementSibling)if(n.tagName.toLowerCase()!=='defs'){hid.push([n,n.style.display]);n.style.display='none';}
+        const src=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="${x} ${y} ${w} ${h}">${svg.innerHTML}</svg>`;hid.forEach(([n,d])=>n.style.display=d);
+        const im=await loadImg(src),cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);c.drawImage(im,0,0,W,H);const d=c.getImageData(0,0,W,H).data,out=new Uint8Array(W*H*(opt.cmyk?4:3));
+        if(opt.cmyk)rabyColor.cmykPixels(d,out);else for(let i=0,j=0;i<out.length;i+=3,j+=4){out[i]=d[j];out[i+1]=d[j+1];out[i+2]=d[j+2];}
+        imgs.push({W,H,cmyk:!!opt.cmyk,rgb:await deflate(out),al:null});ops.push(`q ${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
       async function raster(el,op,bm){const r=el.getBoundingClientRect(),inv=rootM;if(!r.width||!r.height)return;let pad=8+(el.hasAttribute('filter')||el.querySelector('[filter]')?40:0);try{const sw=parseFloat(getComputedStyle(el).strokeWidth)||0,m=el.getScreenCTM&&el.getScreenCTM();if(sw&&m)pad+=sw*Math.hypot(m.a,m.b);}catch(e){}
         const p1=new DOMPoint(r.left,r.top).matrixTransform(inv),p2=new DOMPoint(r.right,r.bottom).matrixTransform(inv);let x=Math.min(p1.x,p2.x)-pad,y=Math.min(p1.y,p2.y)-pad,w=Math.abs(p2.x-p1.x)+pad*2,h=Math.abs(p2.y-p1.y)+pad*2;
         x=Math.max(x,bx);y=Math.max(y,by);w=Math.min(w,bx+bw-x);h=Math.min(h,by+bh-y);if(w<=0||h<=0)return;
+        if(opt.flat){await flatten(el,x,y,w,h);return;}
         const k=Math.max(1,dpi/(opt.ppi||96)),W=Math.max(1,Math.min(9000,Math.round(w*k))),H=Math.max(1,Math.min(9000,Math.round(h*k)));
         const one=`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="${x} ${y} ${w} ${h}">${defs}${el.outerHTML}</svg>`;
         const im=await loadImg(one),cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');c.drawImage(im,0,0,W,H);const d=c.getImageData(0,0,W,H).data,rgb=new Uint8Array(W*H*(opt.cmyk?4:3)),al=new Uint8Array(W*H);let anyA=false;
@@ -97,7 +105,7 @@
         else for(let i=0,j=0;i<W*H;i++,j+=4){const a=d[j+3];al[i]=a;if(a<255)anyA=true;rgb[i*3]=d[j];rgb[i*3+1]=d[j+1];rgb[i*3+2]=d[j+2];}
         imgs.push({W,H,cmyk:!!opt.cmyk,rgb:await deflate(rgb),al:anyA?await deflate(al):null});ops.push(`q ${op<1||BM[bm]?gsOf(op,op,bm):''}${num(w)} 0 0 ${num(-h)} ${num(x-bx)} ${num(y-by+h)} cm /I${imgs.length-1} Do Q`);rasterCount++;}
       /* v435：沒有特效、沒被剪裁的 JPG 照片直接把原檔放進 PDF（畫質跟原檔一樣、檔案小很多）；手機直拍要轉正的、四色的照舊點陣化 */
-      async function jpegIn(el,o,bm){const h=el.getAttribute('href')||el.getAttribute('xlink:href')||'';if(opt.cmyk||!/^data:image\/jpe?g;base64,/i.test(h)||(el.getAttribute('preserveAspectRatio')||'')!=='none')return false;const g=k=>parseFloat(el.getAttribute(k))||0,w=g('width'),hh=g('height');if(!(w>0&&hh>0))return false;
+      async function jpegIn(el,o,bm){const h=el.getAttribute('href')||el.getAttribute('xlink:href')||'';if(opt.cmyk||opt.flat&&(o<.999||BM[bm])||!/^data:image\/jpe?g;base64,/i.test(h)||(el.getAttribute('preserveAspectRatio')||'')!=='none')return false;const g=k=>parseFloat(el.getAttribute(k))||0,w=g('width'),hh=g('height');if(!(w>0&&hh>0))return false;
         let u=new Uint8Array(await(await fetch(h)).arrayBuffer());const inf=jpgInfo(u);if(!inf)return false;
         const m=mOf(el),sc=Math.max(Math.hypot(m[0],m[1])*w/inf.w,Math.hypot(m[2],m[3])*hh/inf.h),max=(opt.ppi||96)/dpi/1.5;/* 解析度比輸出高很多（超過 1.5 倍）才縮小重存 */
         if(sc<max){const f=Math.max(sc*dpi/(opt.ppi||96),.05),im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=h;}),c=document.createElement('canvas');c.width=Math.max(1,Math.round(inf.w*f));c.height=Math.max(1,Math.round(inf.h*f));const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.93));if(b&&b.size<u.length){u=new Uint8Array(await b.arrayBuffer());inf.w=c.width;inf.h=c.height;}}
@@ -118,6 +126,7 @@
           let fc=color(cs.fill),sc=color(cs.stroke);const sw=parseFloat(cs.strokeWidth)||0;let gf=null,gk=null;if(fc==='url'){gf=gradOf(cs.fill,ch)||await patOf(cs.fill,ch);if(!gf)return false;fc={r:0,g:0,b:0,a:1};}if(sc==='url'){if(!(sw>0))sc=null;else{gk=gradOf(cs.stroke,ch)||await patOf(cs.stroke,ch);if(!gk)return false;sc={r:0,g:0,b:0,a:1};}}
           if(!segs||!segs.length)continue;const fo=(parseFloat(cs.fillOpacity)||(cs.fillOpacity==='0'?0:1))*o*(fc?fc.a:1),so=(parseFloat(cs.strokeOpacity)||(cs.strokeOpacity==='0'?0:1))*o*(sc?sc.a:1);
           const doF=fc&&fo>0&&t!=='line'&&t!=='polyline'||(t==='polyline'&&fc&&fo>0),doS=sc&&so>0&&sw>0;if(!doF&&!doS)continue;
+          if(opt.flat&&(doF&&fo<.999||doS&&so<.999||BM[bm]||doF&&gf&&gf.sm||doS&&gk&&gk.sm))return false;
           const m=mOf(ch);let pre='q ',s=m.map(num).join(' ')+' cm '+gsOf(doF?fo:1,doS?so:1,bm);
           if(doF)s+=gf?`/Pattern cs /P${gf.i} scn `:opt.cmyk?`${cmykOf(fc).map(num).join(' ')} k `:`${num(fc.r)} ${num(fc.g)} ${num(fc.b)} rg `;
           if(doS){s+=(gk?`/Pattern CS /P${gk.i} SCN`:opt.cmyk?`${cmykOf(sc).map(num).join(' ')} K`:`${num(sc.r)} ${num(sc.g)} ${num(sc.b)} RG`)+` ${num(sw)} w ${({butt:0,round:1,square:2})[cs.strokeLinecap]||0} J ${({miter:0,round:1,bevel:2})[cs.strokeLinejoin]||0} j ${num(parseFloat(cs.strokeMiterlimit)||4)} M `;
@@ -171,5 +180,29 @@
     objs.forEach((o,i)=>{xref.push(off);const head=enc.encode(`${i+1} 0 obj\n`),tail=enc.encode('\nendobj\n'),body=Array.isArray(o)?o:[o];parts.push(head,...body,tail);off+=head.length+body.reduce((a,b)=>a+b.length,0)+tail.length;});
     parts.push(enc.encode(`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+xref.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root 1 0 R /Info << /Producer (raby studio) >> >>\nstartxref\n${off}\n%%EOF\n`));
     const blob=new Blob(parts,{type:'application/pdf'});blob.mm=[Math.round(W/ppi*254)/10,Math.round(H/ppi*254)/10];return blob;}
-  window.rabySvgPdf={make,parseD,image};
+  /* v544 EPS（給印刷廠、舊軟體）：畫面內容跟 PDF 用同一套指令，前面放一段小字典讓 PostScript 看得懂。
+     只有一個畫板；漸層是真的漸層（PostScript 3）；半透明、陰影、混合模式先跟下面的畫面合成一塊圖（opt.flat）。bleed＝SVG 已經多畫的出血（單位跟 SVG 一樣），會算進範圍 */
+  const PROLOG=`/raby 200 dict def raby begin
+/bd{bind def}bind def
+/q{gsave}bd /Q{grestore}bd /cm{6 array astore concat}bd /m{moveto}bd /l{lineto}bd /c{curveto}bd /h{closepath}bd /n{newpath}bd /W{clip}bd /W*{eoclip}bd
+/w{setlinewidth}bd /J{setlinecap}bd /j{setlinejoin}bd /M{setmiterlimit}bd /d{setdash}bd /gs{pop}bd /cs{pop}bd /CS{pop}bd
+/rg{/f3 exch def /f2 exch def /f1 exch def /FS{f1 f2 f3 setrgbcolor}def}bd /RG{/k3 exch def /k2 exch def /k1 exch def /KS{k1 k2 k3 setrgbcolor}def}bd
+/k{/f4 exch def /f3 exch def /f2 exch def /f1 exch def /FS{f1 f2 f3 f4 setcmykcolor}def}bd /K{/k4 exch def /k3 exch def /k2 exch def /k1 exch def /KS{k1 k2 k3 k4 setcmykcolor}def}bd
+/scn{/fp exch load def /FS{fp setpattern}def}bd /SCN{/kp exch load def /KS{kp setpattern}def}bd
+/f{FS fill}bd /f*{FS eofill}bd /S{KS stroke}bd /B{gsave f grestore S}bd /B*{gsave f* grestore S}bd
+end
+`;
+  function a85(u){const out=[];let s='';for(let i=0;i<u.length;i+=4){const n=Math.min(4,u.length-i);let v=((u[i]<<24)>>>0)+((u[i+1]||0)<<16)+((u[i+2]||0)<<8)+(u[i+3]||0);if(!v&&n===4)s+='z';else{const c=[0,0,0,0,0];for(let k=4;k>=0;k--){c[k]=v%85+33;v=Math.floor(v/85);}s+=String.fromCharCode(...c.slice(0,n+1));}
+      if(s.length>=100){/* 一行開頭是 % 會被當成說明 */out.push(s[0]==='%'?' '+s:s);s='';}}out.push(s+'~>');return out.join('\n');}
+  const wrap=s=>s.length<240?s:s.replace(/(.{180,240}?) /g,'$1\n');
+  async function eps(svgText,opt){opt=opt||{};const ppi=+opt.ppi||96,pg=await page(svgText,{...opt,ppi,flat:true}),U=72/ppi,W=pg.bw*U,H=pg.bh*U,cs=opt.cmyk?'DeviceCMYK':'DeviceRGB',bl=(+opt.bleed||0)*U,parts=[];
+    const usedP=new Set();for(const o of pg.ops)for(const m of o.matchAll(/\/P(\d+) (?:scn|SCN)/g))usedP.add(+m[1]);const title=String(opt.title||'RiDEA').replace(/[^\x20-\x7e]/g,'')||'RiDEA';
+    parts.push(`%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: RiDEA\n%%Title: ${title}\n%%BoundingBox: 0 0 ${Math.ceil(W-.001)} ${Math.ceil(H-.001)}\n%%HiResBoundingBox: 0 0 ${num(W)} ${num(H)}\n${bl?`%%CropBox: ${num(bl)} ${num(bl)} ${num(W-bl)} ${num(H-bl)}\n`:''}%%DocumentData: Clean7Bit\n%%LanguageLevel: 3\n%%Pages: 1\n%%EndComments\n%%BeginProlog\n${PROLOG}%%EndProlog\n%%Page: 1 1\nraby begin gsave\n0 0 ${num(W)} ${num(H)} rectclip\n[${num(U)} 0 0 ${num(-U)} 0 ${num(H)}] concat\n`);
+    pg.pats.forEach((p,i)=>{if(!usedP.has(i))return;const M=`[${p.M.map(v=>+v.toFixed(6)).join(' ')}]`;
+      if(p.cell)parts.push(`/P${i} << /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 ${num(p.w)} ${num(p.h)}] /XStep ${num(p.w)} /YStep ${num(p.h)} /PaintProc {pop raby begin\n${p.cell.ops.map(wrap).join('\n')}\nend} >> ${M} makepattern def\n`);
+      else parts.push(wrap(`/P${i} << /PatternType 2 /Shading ${opt.cmyk?shOf(p,cs,q=>cmykOf(q.c)):shOf(p,cs,q=>[q.c.r,q.c.g,q.c.b])} >> ${M} makepattern def`)+'\n');});
+    for(const o of pg.ops){const m=/\/I(\d+) Do/.exec(o);if(!m){parts.push(wrap(o.replace(/\/G\d+ gs /g,''))+'\n');continue;}
+      const im=pg.imgs[+m[1]],sp=im.cmyk?'DeviceCMYK':'DeviceRGB';parts.push(o.slice(0,m.index).replace(/\/G\d+ gs /g,'')+`\n/${sp} setcolorspace\n<< /ImageType 1 /Width ${im.W} /Height ${im.H} /BitsPerComponent 8 /Decode [${im.cmyk?'0 1 0 1 0 1 0 1':'0 1 0 1 0 1'}] /ImageMatrix [${im.W} 0 0 ${-im.H} 0 ${im.H}]\n/DataSource currentfile /ASCII85Decode filter /${im.jpg?'DCTDecode':'FlateDecode'} filter >> image\n`,a85(im.jpg||im.rgb),'\n'+o.slice(m.index+m[0].length).trim()+'\n');}
+    parts.push('grestore end\nshowpage\n%%Trailer\n%%EOF\n');const blob=new Blob(parts,{type:'application/postscript'});blob.rasterCount=pg.rasterCount;blob.outlined=pg.outlined;return blob;}
+  window.rabySvgPdf={make,parseD,image,eps};
 })();
