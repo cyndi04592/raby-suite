@@ -84,6 +84,7 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 #edHl{position:absolute;pointer-events:none;background:#4da3ff22;outline:1px solid #4da3ff;border-radius:2px;transform-origin:0 0}
 #edPop{position:absolute;inset:0;pointer-events:none;z-index:5}.popIn{position:absolute;pointer-events:auto}
 .popIn>input{background:#fffffff2;color:#000;border:2px solid var(--acc2);border-radius:3px;padding:0 4px;box-sizing:border-box;line-height:1;user-select:text}
+.popIn>textarea{display:block;background:#fffffff2;color:#000;border:2px solid var(--acc2);border-radius:3px;padding:0 3px;box-sizing:content-box;margin:-2px 0 0 -5px;resize:none;overflow:hidden;user-select:text;word-break:break-word}
 .popPane{position:absolute;left:0;top:calc(100% + 6px);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 6px 20px #0008;min-width:280px;font-size:13px;line-height:1.4;transform-origin:0 0}
 .popBar{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.popBar button{padding:3px 8px}.popBar button.on{background:var(--acc2);color:#fff}.popBar input[type=color]{width:28px;height:24px}
 .popSt{color:var(--mut);font-size:12px;margin-top:5px;max-width:420px}
