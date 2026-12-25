@@ -3792,7 +3792,7 @@ const isCredClip=c=>!!c&&!!c.cred&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)
   /* 屬性面板：選很多段時最上面顯示 */
   const _bp=buildProps;buildProps=function(){const r=_bp.apply(this,arguments);const cur=all(),c=sel();const host=document.querySelector('#props')||document.querySelector('#pProps');if(!host)return r;
     if(cur.length>1||c&&(c.grp||c.off)){const b=el('div','msBoxPR');b.style.cssText='padding:8px;border-bottom:1px solid var(--line,#444);display:flex;flex-wrap:wrap;gap:6px;align-items:center';
-      b.append(el('b','',cur.length>1?'已選 '+cur.length+' 段':c.off?'這段已停用':'這段在群組裡'));
+      b.append(el('b','',cur.length>1?'已選 '+cur.length+' 段':c.off?'這段已停用':'這段在群組裡'));if(cur.length>1&&window.prMultiEdit)b.append(prMultiEdit.ui());
       const B=(t,fn,tt)=>{const x=uiBtn(t,()=>{try{const v=fn();if(v!==false){commit();buildProps();}}catch(e){toast(e.message);}},tt);b.append(x);return x;};
       if(cur.length>1)B('包成群組',()=>group(),'Ctrl+G').id='bGrpPR';if(cur.some(k=>k.grp))B('拆開群組',()=>ungroup(),'Ctrl+Shift+G').id='bUngrpPR';
       B(cur.every(k=>k.off)?'啟用':'停用',()=>enable(),'Shift+E：停用的片段畫面和聲音都不會出現，位置還在').id='bOffPR';
@@ -4967,3 +4967,14 @@ window.pvc=(function(){
     stat(){const n=Math.ceil(total()/BL-1e-6);let h=0,d=0;for(let i=0;i<n;i++){const k=key(i);if(heavy(i,k))h++;if(DONE.has(k))d++;}return{heavy:h,done:d,running,bad:BAD.size,painted:api.n||0,...stats};},
     set on(v){on=!!v;ver++;if(!on)for(const i of[...EL.keys()])kill(i);},get on(){return on;}};
   return api;})();
+/* v519 選了好幾段：屬性面板改一個設定＝全部一起改（shared/multiedit.js）。
+   字幕的字型大小位置只給字幕；聲音的設定給有聲音的；位置在「同時間疊在一起」的片段用相對移動（不然會疊成一團），不同時間的設成一樣；有關鍵影格的那幾個欄位不動。 */
+(function(){
+  const AUD=/^(vol|mute|dn|aeq|pan|chm|duck|dlg|fadeIn|fadeOut|pitch|axf)$/,txt=c=>c.kind==='text',md=c=>P.media.find(m=>m.id===c.mid)||{},snd=c=>!txt(c)&&/video|audio/.test(md(c).kind||''),vis=c=>!txt(c)&&(TRACKS.find(t=>t.id===c.track)||{}).kind!=='a';
+  const KFV=/^(x|y|scale|rot|op|size)$/;
+  window.prMultiEdit=rabyMultiEdit({key:'raby_pr_multiedit',box:()=>$('#props'),main:()=>sel(),others:()=>prMulti.all().filter(c=>c.id!==P.sel&&!(TRACKS.find(t=>t.id===c.track)||{}).lock),prev:id=>hist[hi]&&hist[hi].clips.find(k=>k.id===id),
+    skip:/^(id|mid|kind|track|start|in|dur|nest|name|text|rich|richT|grp|off|lab|kf|kfE|ek|ekn|vk|speed|rev|vr\w*|ramp|remix|mc|stab|cm|tr|ulk\w*|trim[LR]|slow|gfx|cred|shp|mg|key|sticker)$/,
+    ok(k,c,t){if(KFV.test(k)&&(c.kf&&c.kf.length||t.kf&&t.kf.length))return false;if(c.nest!==t.nest)return false;if(txt(c)!==txt(t))return false;if(txt(c))return true;if(AUD.test(k)&&!/^fade/.test(k))return snd(t);if(/^fade/.test(k))return true;return vis(c)&&vis(t);},
+    put(t,k,v,old,c){if(!/^[xy]$/.test(k)||typeof v!=='number')return false;const ov=c.start<t.start+t.dur-.01&&t.start<c.start+c.dur-.01;if(!ov)return false;t[k]=(+t[k]||0)+v-(+old||0);return true;}});
+  const _c=commit;commit=function(){let n=0;try{n=prMultiEdit.before(P._lbl);}catch(e){console.warn(e);}const r=_c.apply(this,arguments);if(n){try{buildTL();draw();}catch(e){}}return r;};
+})();

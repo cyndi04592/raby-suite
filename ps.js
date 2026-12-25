@@ -2034,7 +2034,7 @@ reg('layers.align','多個圖層互相對齊或平均分佈','how（left、cente
   const h=el('h4','',`對齊與分佈（${ids.length} 個圖層）`),b=el('div','btns'),go=how=>()=>{try{alignMany(how);S._lbl='對齊／分佈';commit();buildProps();}catch(e){toast(e.message);}};
   b.append(uiBtn('靠左',go('left'),'對齊最左邊那個'),uiBtn('水平置中',go('center')),uiBtn('靠右',go('right')),uiBtn('靠上',go('top')),uiBtn('垂直置中',go('middle')),uiBtn('靠下',go('bottom')));
   const b2=el('div','btns');b2.append(uiBtn('左右平均分佈',go('hdist'),'3 個以上：中心點等距'),uiBtn('上下平均分佈',go('vdist'),'3 個以上：中心點等距'),uiBtn('左右間距一樣',go('hspace'),'3 個以上：彼此空隙一樣寬'),uiBtn('上下間距一樣',go('vspace'),'3 個以上：彼此空隙一樣高'));
-  const first=P.firstChild;P.insertBefore(b2,first);P.insertBefore(b,b2);P.insertBefore(h,b);};})();
+  const first=P.firstChild;P.insertBefore(b2,first);P.insertBefore(b,b2);P.insertBefore(h,b);if(window.psMultiEdit)P.insertBefore(psMultiEdit.ui(),h);};})();
 
 /* v51：選取主體（自動）。不是 AI 模型：用「畫面四周大多是背景」的假設，邊緣取背景顏色群、跟背景差很多又靠中間的當主體，
    兩邊各做顏色分群（k-means）反覆修正，再用相鄰像素平滑（顏色像的鄰居傾向同一邊），最後留大塊、補小洞。背景單純、主體跟背景顏色不同時效果最好。 */
@@ -6605,6 +6605,16 @@ window.psTextShape=(function(){
   async function ui(){try{const r=await convert(sel());if(r)toast(r.exact?'已變成形狀（用字型原本的曲線），不能再改字，放多大都清楚':'已變成形狀（照字的樣子描的），不能再改字，放多大都清楚');}catch(e){toast(e.message);}}
   reg('text.toShape','文字變成形狀圖層（向量，放大不糊；之後不能改字）','layer, trace（true＝一律用描的，不讀字型檔）',async a=>({nocommit:true,result:await convert(cmdLayer(a),{trace:!!a.trace})}));
   return{convert,ui,need};
+})();
+/* v519 選了好幾個圖層：屬性面板、圖層面板上面、選項列改一個設定＝全部一起改（shared/multiedit.js）。
+   不透明、混合模式、樣式、角度給全部；字型、字級、顏色、對齊給文字；填色、外框給形狀；位置用相對移動。 */
+(function(){
+  const COM=/^(x|y|rot|opacity|blend|fillO|sh|ol|fx|fxOff|bif)$/;
+  window.psMultiEdit=rabyMultiEdit({key:'raby_ps_multiedit',box:()=>[$('#props'),$('#lhead'),$('#opt')],main:()=>S.maskEdit||S.warp||S.liq||S.pup?null:sel(),others:()=>selLayers().filter(l=>l&&l.id!==S.sel&&!l.locked&&l.type!=='adjust'),prev:id=>hist[hi]&&hist[hi].layers.find(l=>l.id===id),
+    skip:/^(id|type|name|bmp|mask|mg|mof|mfree|maskOff|amask|text|rich|tc|w|h|bw|fitW|fitSize|visible|locked|lock\w*|parent|clip|sf|so|vec|vp|kind|adj|iso|tp|tw|ts|ph)$/,
+    ok(k,c,t){if(t.lockPos&&/^(x|y|rot)$/.test(k))return false;if(t.type==='group'||c.type==='group')return/^(opacity|blend)$/.test(k);return COM.test(k)||c.type===t.type;},
+    put(t,k,v,old){if(!/^[xy]$/.test(k)||typeof v!=='number')return false;t[k]=(+t[k]||0)+v-(+old||0);return true;}});
+  const _c=commit;commit=function(){let n=0;try{n=psMultiEdit.before(S._lbl);if(n)for(const l of selLayers())if(l&&l.type==='text')measureText(l);}catch(e){console.warn(e);}const r=_c.apply(this,arguments);if(n){dirty();buildLayers();}return r;};
 })();
 /* ===== v510 圖層遮罩：每一種圖層都能用 =====（要放在檔案最後：source() 的遮罩要包在最外層）
    圖片：l.mask 跟 l.bmp 同尺寸（以前就是這樣）。文字、形狀：l.mask 跟畫布同尺寸，l.mg＝做遮罩那一刻圖層的位置大小角度（換新物件），之後移動、縮放、旋轉圖層，遮罩照差距一起動（mat()）。
