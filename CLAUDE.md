@@ -1062,3 +1062,9 @@
   - 修好：剪短、切開倒轉的片段時內容會跑掉（都是照正著播算入點）。`prRv.fix()` 在 commit 最裡面統一換算，所以新的修剪工具照「正著播」寫就好，不用管倒轉。
   - `rabyFast.audioFile(buf,{kbps})` 存只有聲音的 .m4a（AAC）；`encAudio()` 從 encode 拆出來共用。
   - 測試 handoff/tests-v513（素材亮度＝時間，可以逐格對）。這台 Linux 沒有 AAC 編碼器，M4A 用 Opus 檢查檔案結構，真的 AAC 要在 Windows／Mac 的 Chrome 確認。
+- v514 剪輯：變速曲線是真正連續的（pr.js 的 `prVr`，v489 前面；說明在檔頭）：
+  - 片段 `c.vr=[[素材秒,倍速]…]`，`c.speed` 變成平均速度。要知道時間軸 t 秒對到素材第幾秒，一律用 `srcAt(c,t)`（倒轉、曲線都算），不要再自己寫 `c.in+(t-c.start)*c.speed`。
+  - 播放＝播放元件快慢跟著變；匯出聲音先照曲線拉好（`rabyAud.stretch` 的 speed 可以給函式）。剪短、切開、改速度由 `prVr.fix()` 在 commit 時換算，修剪工具照固定速度寫就好。
+  - 屬性面板「時間」有曲線圖（拖點、點線加點、點兩下刪），時間軸片段上畫黃線。指令 `clip.speedRamp`（preset、points；給 segments 才用舊的切段做法）。舊專案切好的小段照舊能用、能取消。
+  - 限制：不能跟倒轉、音樂自動配長度一起用；送到剪映時變成算好的影片，Premiere XML 只有平均速度，Final Cut 帶得過去。
+  - 測試 handoff/tests-v514。
