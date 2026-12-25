@@ -5602,3 +5602,7 @@ const OF=window.__off={list:[],cur:null,n:1},SO=window.RABY_OFF||null;
 
 /* v448 面板浮動、拉大小、存工作區（shared/dock.js） */
 if(window.rabyDock)rabyDock.init({tool:'pdf',flex:1,col:2,panels:[['preview','#prevWrap','成品預覽',{h:620}],['opts','#opts','匯出設定',{h:520}]],split:['#prevWrap','#opts'],cls:[['body','noPanels'],['body','noPrev']],toast,reg});
+
+/* ===== v485 送到其他工具：向量拿到 PDF（打開就是可以改的形狀），其他工具拿到勾選的那一頁（圖片） ===== */
+if(!window.RABY_OFF)window.RABY_EXPORT=async href=>{if(!A.items.length){toast('還沒有頁面');return null;}const base=(A.files&&A.files[0]&&A.files[0].name||'文件').replace(/\.[^.]+$/,'');if(href==='ai.html'){const l=A.items.filter(it=>A.sel.has(it.id)),b=await buildPDF(l.length?l:A.items,{...A});return{blob:b,name:base+'.pdf'};}
+  const it=A.items.find(q=>A.sel.has(q.id))||A.items[0],r=await renderItem(it,3,true),cv=r&&r.canvas||r,b=await new Promise(k=>cv.toBlob(k,'image/png'));return b?{blob:b,name:base+'-'+(A.items.indexOf(it)+1)+'.png'}:null;};
