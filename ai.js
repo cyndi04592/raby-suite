@@ -4635,7 +4635,7 @@ function aiMenus(C,before,A){
   const sec=(n,t,k)=>({n,k,on:true,f:()=>A.show(t)}),shown=q=>{const e=document.querySelector(q);return!!e&&getComputedStyle(e).display!=='none';};
   const R=()=>S.rep||{};
   const defs={
-    檔案:()=>[id('新增…','bNew','Ctrl+Alt+N'),id('開啟專案…','bLoad','Ctrl+Alt+O'),id('打開或放進檔案（.ai、.eps、PDF、SVG、圖片）…','bImport','Ctrl+O'),id('圖形庫、範例作品…','bTpl'),'-',id('儲存專案','bSave','Ctrl+S'),{n:'匯出',sub:A.exports()},'-',mi('資料合併')],
+    檔案:()=>[id('新增…','bNew','Ctrl+Alt+N'),{n:'印刷廠格式（名片、傳單、海報）…',f:()=>rabyPrint.pick()},id('開啟專案…','bLoad','Ctrl+Alt+O'),id('打開或放進檔案（.ai、.eps、PDF、SVG、圖片）…','bImport','Ctrl+O'),id('圖形庫、範例作品…','bTpl'),'-',id('儲存專案','bSave','Ctrl+S'),{n:'匯出',sub:A.exports()},{n:'印刷檢查、輸出印刷檔…',f:()=>rabyPrint.review()},'-',mi('資料合併')],
     編輯:()=>[id('復原','bUndo','Ctrl+Z'),id('重做','bRedo','Ctrl+Shift+Z'),id('步驟記錄','bHist','F9'),'-',key('剪下','x','c','Ctrl+X',N1()),key('拷貝','c','c','Ctrl+C',N1()),act('貼上',pasteClip,clip.length?{}:{on:false,why:'還沒有拷貝東西'},'Ctrl+V'),key('貼到上層','f','c','Ctrl+F',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),key('貼到下層','b','c','Ctrl+B',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),key('原地貼上','v','cs','Ctrl+Shift+V',clip.length?{}:{on:false,why:'還沒有拷貝東西'}),act('清除',delSel,N1(),'Delete'),'-',{n:'編輯顏色',sub:[mi('重新上色','重新上色…',N1()),key('填色和外框互換','x','s','Shift+X',N1()),mi('印刷顏色檢查','印刷顏色檢查…')]},mi('把選取的物件做成花紋','定義花紋…',N1())],
     物件:()=>{const L=[{n:'變形',sub:[mi('再次變形','再次變形'),'-',ask('旋轉…','轉幾度？（正數＝逆時針）','45','object.rotate',x=>({deg:x}),N1()),ask('縮放…','縮放幾 %？','50','object.scale',x=>({percent:x}),N1()),mi('傾斜','傾斜…',N1()),mi('水平翻轉','水平翻轉',N1()),mi('垂直翻轉','垂直翻轉',N1()),'-',mi('個別變形','個別變形…',N1()),mi('對齊像素格點','對齊像素格點',N1())]},
       {n:'排列順序',sub:[id('移到最前','lTop','Ctrl+Shift+]',N1()),id('往前一層','lUp','Ctrl+]',N1()),id('往後一層','lDown','Ctrl+[',N1()),id('移到最後','lBot','Ctrl+Shift+[',N1()),'-',mi('移到目前圖層','移到目前圖層',N1())]},
@@ -4963,4 +4963,58 @@ var aiTab=(function(){
   reg('text.tabs','文字裡 Tab 怎麼對齊（菜單、價目表）','mode（auto 自動／fixed 固定位置）, positions（[{x 離左邊多遠（畫布單位）,right}]）, leader（none、dots、middots、line）, objects',a=>{const l=(a.objects?S.objs.filter(o=>a.objects.includes(o.id)):selObjs()).filter(o=>o.type==='text');if(!l.length)throw new Error('先選文字');const ch={};if(a.leader!=null){const M={none:'',dots:'. ',middots:'·',line:'_'};if(!(a.leader in M))throw new Error('leader 要是 none、dots、middots、line');ch.ld=M[a.leader];}
     if(a.positions){ch.m='p';ch.p=a.positions.map(p=>typeof p==='number'?{x:p}:{x:+p.x||0,...(p.right?{r:1}:{})}).sort((x,y)=>x.x-y.x);}else if(a.mode==='fixed')throw new Error('固定位置要給 positions');else if(a.mode==='auto')ch.m='';set(l,ch);return{objects:l.length};});
   return{has,set};
+})();
+
+/* v550 印刷廠格式、智能出血（畫面和規則在 shared/printshop.js，這裡只負責「怎麼量、怎麼改向量的東西」）：
+   - 格式存在 S.doc.pf；跟它一樣大的畫板都算（名片正反面就是兩個畫板），畫面上畫紅線（出血）和綠虛線（安全範圍），匯出不會有。
+   - 座標一律換成公釐、成品左上角是 0,0；只看目前這個畫板。
+   - 補出血 ext()：矩形、橢圓直接拉大；路徑把貼在邊上的錨點往外推；照片等比例放大一點點（不能拉長變形）。 */
+(function(){
+  if(!window.rabyPrint)return;const P=rabyPrint,NAT=new Map();
+  const mm=b=>boardPpi(b)/25.4,sizeOf=b=>({w:b.w/mm(b),h:b.h/mm(b)});
+  const fits=(b,f)=>{const s=sizeOf(b);return Math.abs(s.w-f.w)<.3&&Math.abs(s.h-f.h)<.3;};
+  const now=()=>{const f=S.doc.pf;if(!f)return null;const s=sizeOf(curBoard());return Math.abs(s.w-f.h)<.3&&Math.abs(s.h-f.w)<.3&&f.w!==f.h?{...f,w:f.h,h:f.w}:f;};
+  const boards=f=>boardsAll().filter(b=>fits(b,f)||fits(b,{w:f.h,h:f.w}));
+  async function create(f,o){o=o||{};if(S.objs.length&&!o.quiet&&!await rabyConfirm('開新的會換掉現在畫面上的東西（Ctrl+Z 可以回來）',{ok:'開新的'}))return false;
+    const k=300/25.4,w=Math.round(f.w*k),h=Math.round(f.h*k);S.noWelcome=true;S.curB=0;S.doc={w,h,unit:'mm',bg:'#ffffff',bgOn:true,ppi:300,pf:f,name0:o.both?'正面':f.item.slice(0,30),boards:[],fname:f.item.replace(/[（(].*$/,'').trim()};
+    if(o.both)S.doc.boards=[{id:uid++,name:'反面',x:w+Math.round((f.b*2+12)*k),y:0,w,h,ppi:300}];S.objs=[];S.sel=[];S.edit=S.node=S.pen=null;S._lbl='印刷廠格式';commit();fit();return true;}
+  function apply(f){const c=curBoard(),s=sizeOf(c);if((s.w>=s.h)!==(f.w>=f.h)&&f.w!==f.h)f={...f,w:f.h,h:f.w};let msg='';const same=boardsAll().filter(b=>b.w===c.w&&b.h===c.h&&boardPpi(b)===boardPpi(c)).map(b=>b.id);
+    if(!fits(c,f)){const inc=f.b>0&&Math.abs(s.w-f.w-2*f.b)<.3&&Math.abs(s.h-f.h-2*f.b)<.3,q=f.w/f.h;
+      if(inc){/* 本來就畫成含出血的大小：畫板往內縮一圈，外面那圈變成出血 */const e=f.b*mm(c);same.forEach(id=>{moveBoard(id,e,e,false);setBoard(id,{w:f.w*mm(c),h:f.h*mm(c)});});msg='原本就含出血，畫板已經改成裁切後的大小';}
+      else{/* 比例差一點就把畫板補成一樣的比例，東西不縮放，只換算印出來多大 */const W=Math.max(c.w,c.h*q),H=W/q,d=Math.max(W/c.w,H/c.h);same.forEach(id=>{const b=boardsAll().find(x=>x.id===id);moveBoard(id,-(W-b.w)/2,-(H-b.h)/2,false);setBoard(id,{w:W,h:H});setPpi(b,W/(f.w/25.4));});if(d>1.02)msg='比例跟原本不一樣，畫板多出來的地方請自己補';}}
+    S.doc={...S.doc,pf:f,unit:'mm'};S._lbl='印刷廠格式';commit();fit();return msg;}
+  const cx=document.createElement('canvas').getContext('2d');
+  function boxMM(o,b){let q=aabb([o]);if(o.type==='text'&&!o.rot&&!o.vt){/* 文字框上下有空白，照字真正的高度量 */cx.font=`${o.weight||400} 100px ${o.font}`;const t=cx.measureText('國'),u=Math.max(0,(t.fontBoundingBoxAscent||88)/100-.88)*o.size,d=Math.max(0,(t.fontBoundingBoxDescent||12)/100-.12)*o.size;if(u+d<q.h*.8)q={...q,y:q.y+u,h:q.h-u-d};}
+    const k=mm(b);return{x:(q.x-b.x)/k,y:(q.y-b.y)/k,w:q.w/k,h:q.h/k};}
+  function items(){const b=curBoard(),f=now(),k=mm(b),out=[];for(const o of S.objs){if(!V(o))continue;const bx=boxMM(o,b);if(bx.x>f.w+f.b||bx.y>f.h+f.b||bx.x+bx.w<-f.b||bx.y+bx.h<-f.b)continue;
+      const sw=o.stroke&&o.stroke.on?o.stroke.w:0,none=o.fill&&o.fill.t==='none',n=o.type==='image'?NAT.get(o.href):null;
+      const kind=o.type==='text'?'text':o.type==='image'?'image':o.isMask||clipOf(o)?'mask':(o.type==='rect'||o.type==='path'||o.type==='ellipse')&&none&&sw&&bx.w>f.w*.7&&bx.h>f.h*.7&&bx.x>=0&&bx.y>=0?'frame':'shape';
+      out.push({id:o.id,name:o.type==='text'?String(o.text).replace(/\s+/g,' ').slice(0,14):o.name||'物件',k:kind,box:bx,g:o.g,line:sw&&o.type!=='text'?sw/k:0,pt:o.type==='text'?o.size/boardPpi(b)*72:0,ppi:n?Math.min(n[0]/(o.w/boardPpi(b)),n[1]/(o.h/boardPpi(b))):0});}return out;}
+  async function ready(){await Promise.all([...new Set(S.objs.filter(o=>o.type==='image').map(o=>o.href))].filter(h=>h&&!NAT.has(h)).map(h=>new Promise(r=>{const i=new Image();i.onload=()=>{NAT.set(h,[i.naturalWidth,i.naturalHeight]);r();};i.onerror=()=>r();i.src=h;})));}
+  function ext(id,sides,e){const o=byId(id),b=curBoard(),f=now(),k=mm(b);if(!o)return;const L=b.x-e*k,Tp=b.y-e*k,Rr=b.x+b.w+e*k,Bt=b.y+b.h+e*k,h=q=>sides.includes(q);
+    if(o.type==='path'){const tol=1.05*k,sh=(v,edge,to,dir)=>dir<0?(v<=edge+tol&&v>to?to-v:0):(v>=edge-tol&&v<to?to-v:0);
+      o.subs=o.subs.map(s=>({...s,nodes:s.nodes.map(n=>{const dx=(h('l')&&sh(n.x,b.x,L,-1))||(h('r')&&sh(n.x,b.x+b.w,Rr,1))||0,dy=(h('t')&&sh(n.y,b.y,Tp,-1))||(h('b')&&sh(n.y,b.y+b.h,Bt,1))||0;return{...n,x:n.x+dx,ix:n.ix+dx,ox:n.ox+dx,y:n.y+dy,iy:n.iy+dy,oy:n.oy+dy};})}));
+      const q=gapLeft(o,sides,e);if(!q)return;}
+    if((o.type==='rect'||o.type==='ellipse')&&!(o.rot%360)){const q=boxOf(o),x0=h('l')?Math.min(L,q.cx-q.w/2):q.cx-q.w/2,x1=h('r')?Math.max(Rr,q.cx+q.w/2):q.cx+q.w/2,y0=h('t')?Math.min(Tp,q.cy-q.h/2):q.cy-q.h/2,y1=h('b')?Math.max(Bt,q.cy+q.h/2):q.cy+q.h/2;setBox(o,clone(o),q,{cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0});return;}
+    const c=P.cover(boxMM(o,b),sides,f,e);scaleAbout(o,clone(o),boxOf(o),b.x+c.x*k,b.y+c.y*k,c.k);}
+  /* 路徑推完錨點還不夠（曲線最外面那點不是錨點）→ 再整個放大一點 */
+  function gapLeft(o,sides,e){const f=now(),q=boxMM(o,curBoard());return(sides.includes('l')&&q.x>-e+.05)||(sides.includes('t')&&q.y>-e+.05)||(sides.includes('r')&&q.x+q.w<f.w+e-.05)||(sides.includes('b')&&q.y+q.h<f.h+e-.05);}
+  function scaleAll(ids,s,x,y){const b=curBoard(),k=mm(b),px=b.x+x*k,py=b.y+y*k;ids.forEach(id=>{const o=byId(id);if(!o)return;const src=clone(o);scaleAbout(o,src,boxOf(o),px,py,s);if(o.stroke&&o.stroke.on)o.stroke={...o.stroke,w:src.stroke.w*s};});}
+  async function out(f,kind,a){a=a||{};const L=boards(S.doc.pf||f);if(!L.length)throw new Error('沒有跟格式一樣大的畫板');if(!S.objs.length)throw new Error('畫板上還沒有東西');if(window.aiPhoto)aiPhoto.flush();
+    await fontsFor(S.objs.filter(o=>o.type==='text'&&V(o)),!a.noDownload);const ppis=L.map(boardPpi),bls=ppis.map(p=>f.b/25.4*p),nm=P.fname(f,S.doc.fname||S.doc.name0);api.last=null;
+    const save=(blob,n,x)=>{if(a.noDownload)(api.last=api.last||[]).push(blob);else{const u=el('a');u.href=URL.createObjectURL(blob);u.download=n+x;document.body.append(u);u.click();u.remove();setTimeout(()=>URL.revokeObjectURL(u.href),4000);}};let ras=0,note='';
+    await P.withInk(f.ink,async()=>{
+      if(kind==='jpg'){for(let i=0;i<L.length;i++){const b=L[i],e=bls[i],r=await aiExportImage({...b,x:b.x-e,y:b.y-e,w:b.w+e*2,h:b.h+e*2},{format:'jpg',ppi:300,quality:.95,noDownload:true,clear:false});save(r.blob||r,nm+(L.length>1?'-'+(b.name||i+1):''),'.jpg');}note='JPG 是 RGB，顏色由印刷廠轉，要準請用 PDF';}
+      else if(kind==='eps'){for(let i=0;i<L.length;i++){const r=await rabySvgPdf.eps(toSVG(L[i],bls[i]),{dpi:300,ppi:ppis[i],bleed:bls[i],cmyk:true,title:nm});ras+=r.rasterCount||0;save(r,nm+(L.length>1?'-'+(L[i].name||i+1):''),'.eps');}}
+      else{const r=await rabySvgPdf.make(L.map((b,i)=>toSVG(b,bls[i])),{dpi:300,ppis,bleeds:bls,cmyk:true});ras=r.rasterCount||0;save(kind==='ai'?new Blob([r],{type:'application/illustrator'}):r,nm,kind==='ai'?'.ai':'.pdf');}});
+    return`印刷檔做好了，${L.length>1?L.length+' 面，':''}${Math.round((f.w+f.b*2)*10)/10}×${Math.round((f.h+f.b*2)*10)/10} 公釐（含出血）${note?'。'+note:''}${ras?`。有 ${ras} 個物件變成 300dpi 圖片，不影響印刷`:''}`;}
+  const api=window.RABY_PRINT={both:true,kinds:[['pdf','PDF（印刷四色）'],['ai','AI（印刷四色）'],['eps','EPS（印刷四色）'],['jpg','JPG 300ppi']],now,size:()=>sizeOf(curBoard()),has:()=>S.objs.length>0,create,apply,items,ready,bleed:ext,out,
+    move:l=>{const k=mm(curBoard());l.forEach(m=>{const o=byId(m.id);if(o)translate(o,clone(o),m.dx*k,m.dy*k);});},scale:scaleAll,line:(id,v)=>{const o=byId(id);if(o&&o.stroke)o.stroke={...o.stroke,w:v*mm(curBoard())};},
+    done:n=>{S._lbl=n;commit();},faces:()=>boards(S.doc.pf).map(b=>({id:b.id,name:b.name})),face:id=>{if(id==null)return S.curB;S.curB=id;},show:(ids,q)=>{if(q!=null&&S.curB!==q){S.curB=q;fit();}S.sel=ids.filter(byId);setTool('select');render();buildProps();}};
+  P.regs(reg);
+  /* 畫面上的線：紅＝出血、綠虛線＝字放在裡面 */
+  const _do=drawOverlay;drawOverlay=function(){_do.apply(this,arguments);const f=S.doc.pf;if(!f)return;const u=1/S.zoom;for(const b of boards(f)){const k=mm(b),e=f.b*k,s=f.s*k,R1=(x,y,w,h,c,d)=>overlay.append(sv('rect',{x,y,width:w,height:h,fill:'none',stroke:c,'stroke-width':1.2*u,...(d?{'stroke-dasharray':`${5*u} ${4*u}`}:{}),'pointer-events':'none','data-pf':d?'safe':'bleed'}));
+      if(e)R1(b.x-e,b.y-e,b.w+2*e,b.h+2*e,'#ff4d4d');if(s)R1(b.x+s,b.y+s,b.w-2*s,b.h-2*s,'#22a565',1);}};
+  const nf=$('#dNew')&&$('#dNew').querySelector('.foot');if(nf){const b=el('button','','印刷廠格式…');b.id='nShop';b.title='健豪、藍格、白紗這些印刷廠的名片、傳單、海報，尺寸和出血自動設好';b.style.marginRight='auto';b.onclick=()=>{$('#dNew').close();P.pick();};nf.prepend(b);}
+  render();
 })();

@@ -1236,3 +1236,11 @@
   - 壓縮資料壞掉用 `inflateSalvage()` 能救多少算多少；Filter 寫在別的物件裡的 `fixF()`。
   - 有值但沒附外觀的表單欄位：畫面用 `pdfBareField()`，匯出時 `formOverrides()` 順便補外觀。
   - 測試 handoff/tests-v549：get.py 抓檔、sweep.mjs 分批畫、cmp.py 比、sheet.py 並排看。剩下差比較多的，看過的大多是小圖縮放、線邊緣，或 poppler 自己沒畫出來；憑證加密、壞到沒有頁面的檔打不開。
+- v550 印刷廠格式＋智能出血（RA：名片沒做出血，送印後字被裁掉；要直接選台灣印刷廠的格式）：
+  - 全部在 `shared/printshop.js` 的 `rabyPrint`：印刷廠資料 `SHOPS`（只能寫官網查得到的數字，附出處和查詢日期 `SEEN`；查不到的用 `unsure` 照實講，白紗就是這樣）、檢查 `check()`、一鍵修 `fix()`、兩個視窗 `pick()`／`review()`。向量、修圖、PDF 在各自檔案最後定義 `window.RABY_PRINT`（怎麼量、怎麼改），座標一律公釐、成品左上角 0,0。加一家印刷廠只改 SHOPS。
+  - 格式存在 `S.doc.pf`。向量的畫板＝成品大小，出血畫在畫板外；修圖的畫布＝含出血的大小（畫布外的東西會被切掉）；PDF 不改原檔，輸出一份新的。
+  - 補出血：色塊拉大、路徑把貼邊的錨點往外推、照片等比例放大一點點（不拉長）；字太靠邊先往裡推，推了會撞到別的字就整組縮小。PDF 用 `pdfPrintMarks` 的 fill:'mirror'（邊緣鏡射；靠邊有字的改成把最邊邊拉長，不然會看到倒過來的字）。
+  - 輸出：四色、含出血、不加裁切線（合版印刷要的就是出血大小的檔）、寫 TrimBox；`withInk(250,…)` 把總油墨壓在印刷廠上限。
+  - 指令 `print.shops/format/check/fix/export/panel`。
+  - 限制：不會看照片裡面的人臉或字有沒有太靠邊；向量裡 JPG 是 RGB；白紗的數字等 RA 或業務確認；沒有真的送印過。
+  - 測試 handoff/tests-v550（ai.mjs、ps.mjs、pdf.mjs、ph.mjs 手機、x.mjs；mk.py 做 PDF）。
