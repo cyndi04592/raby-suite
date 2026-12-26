@@ -1572,3 +1572,9 @@
   - 圖表畫圖搬到 `shared/ochart.js`（pdf／word／excel／ppt 都載入），圖表畫的時候寬高用點（px×.75），字的大小才對；散佈圖的 X 不是數字時用 1、2、3…。
   - 驗證存檔：`python3 /mnt/skills/public/pptx/scripts/office/validate.py 檔案.pptx`（照 PowerPoint 的 XSD 檢查）＋python-pptx 打開＋LibreOffice 轉 PDF 並排比。測試機的中文字型直排會疊字，是字型問題不是 bug。測試在 handoff/tests-v633（act.mjs 真的滑鼠操作、full.mjs 每個指令、corp.mjs 68 份真的檔、out.mjs 放映列印 PDF、ph.mjs 手機）。
   - 還沒做：編輯 SmartArt（看得到、能搬，不能改）、變體（morph）切換用淡化代替、留言、錄影旁白、動畫路線自己畫、PDF 裡圖表的字搜尋不到、舊的 .ppt。
+- v634 多人同時編輯（文件、試算表、簡報）：**主機還沒部署，`shared/coui.js` 的 `RABY_RELAY` 是空的＝按鈕和相關程式完全不出現**；部署後填網址才算上線。主機＝`relay/`（Cloudflare Worker＋Durable Object `Room`，一份文件一間房，只排順序、轉送、暫存；內容在瀏覽器用 AES-GCM 加密，鑰匙只在連結 `#co=房間.鑰匙`；`OK` 是允許的網址；30 人、80MB、14 天沒人開就清）。
+  - 核心 `shared/coedit.js`（`rabyCo.Room`、`xf`、`diff`）：每份文件拆成很多「鍵→文字」，改動依主機的序號合併；長文字用一段一段的插入刪除合併，`ATOM` 列的鍵（JSON、位置、頁面設定）一定整個換，不能逐字合（逐字合會變成壞 JSON，頁寬變 NaN、圖片存檔 `cx="NaN"`）。試算表兩人同時增刪列欄時設 `HX`，套完由 `healX()` 重送受影響的鍵。
+  - 接頭：`coppt.js`、`cosheet.js`、`codoc.js`（`make(控制器)` 回傳 now／set／on／off／digest）。文件以段落為單位（`p/編號`），`norm()`／`canon()` 把畫面用的屬性拿掉再比，新加會影響 HTML 的畫面用屬性要加進 `norm()`；`D.co`、`rabyXlsx.setId`、各附表的編號都依座位分段，兩人同時新增才不會撞號，新功能要產生編號一律照這個做。
+  - 復原只復原自己的。`digest()` 給測試比對三台是不是一樣。
+  - 順便修好：`doc.js` 的 `tabs()` 每段落快取（長文件很多定位點時打字會停約 1 秒，單人也會）；存檔會刪掉沒用到的 `media/raby*`。
+  - 測試在 handoff/tests-v634：先起 relay（miniflare 只在測試機裝，不進 repo），`w.mjs`／`xl.mjs`／`pptfuzz.mjs [檔] [輪數] [種子]` 三個人亂改後比對，`off.mjs` 檢查沒填主機時什麼都不出現。亂改測試偶爾在「剛選字型還沒打字」那一段差一個零寬字，是量測時間點，不是壞掉。
