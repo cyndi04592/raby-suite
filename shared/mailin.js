@@ -1,0 +1,71 @@
+'use strict';
+/* 信件檔（v611，自己寫的）。window.rabyMail
+   parse(Uint8Array) → {subject,from,to,cc,date,html,text,atts:[{name,mime,data,cid,used}]}，.eml（標準信件）和 .msg（Outlook 存的）都可以。
+   docx(File) → {file:轉好的 Word 檔（_mail:true）, mail}：上面放主旨、寄件人、收件人、時間、附件清單，下面是信的內容。
+   信裡面連到網路的圖片一律不下載（很多是用來偷看你有沒有打開信的），內嵌的圖片照放。 */
+window.rabyMail=(function(){
+const dec=(u,cs)=>{cs=String(cs||'utf-8').trim().toLowerCase().replace(/^cp-?(?=\d)/,'windows-').replace(/^(us-ascii|ascii|ansi_x3.*)$/,'windows-1252').replace(/^(windows-950|ms950|x-big5|big5-eten|cn-big5)$/,'big5').replace(/^(windows-936|gb2312|gb_2312-80)$/,'gbk').replace(/^windows-932$/,'shift_jis').replace(/^windows-949$/,'euc-kr').replace(/^(utf8|unicode-1-1-utf-8|windows-65001)$/,'utf-8');
+  try{const t=new TextDecoder(cs).decode(u);/* 寫 Big5、其實是 UTF-8（或反過來）的信很常見 */if(t.includes('\ufffd')){for(const c of['utf-8','big5'])if(c!==cs){const q=new TextDecoder(c).decode(u);if(!q.includes('\ufffd'))return q;}}return t;}catch(e){const t=new TextDecoder().decode(u);return t.includes('\ufffd')?new TextDecoder('big5').decode(u):t;}};
+const bin=s=>{const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i)&255;return u;},str=u=>{let s='';for(let i=0;i<u.length;i+=30000)s+=String.fromCharCode(...u.subarray(i,i+30000));return s;};
+const b64=s=>{s=s.replace(/[^A-Za-z0-9+/]/g,'');if(s.length%4===1)s=s.slice(0,-1);try{return bin(atob(s));}catch(e){return new Uint8Array(0);}};
+const qp=(s,q)=>{if(q)s=s.replace(/_/g,' ');else s=s.replace(/[ \t]+(?=\r?\n)/g,'').replace(/=\r?\n/g,'');return bin(s.replace(/=([0-9A-Fa-f]{2})/g,(_,h)=>String.fromCharCode(parseInt(h,16))));};
+const cat=L=>{let n=0;for(const x of L)n+=x.length;const o=new Uint8Array(n);n=0;for(const x of L){o.set(x,n);n+=x.length;}return o;};
+/* 標題列裡編過碼的字：=?big5?B?…?=；一個中文字可能被切在兩段，同樣編碼的要先接起來再解 */
+function head(s){s=String(s||'');s=s.replace(/(\?=)\s+(?==\?)/g,'$1');const T=[],re=/=\?([^?*]+)(?:\*[^?]*)?\?([BbQq])\?([^?]*)\?=/g;let m,p=0;while((m=re.exec(s))){if(m.index>p)T.push(s.slice(p,m.index));const u=/b/i.test(m[2])?b64(m[3]):qp(m[3],1),l=T[T.length-1];if(l&&l.cs===m[1].toLowerCase()&&m.index===p)l.u=cat([l.u,u]);else T.push({cs:m[1].toLowerCase(),u});p=re.lastIndex;}if(p<s.length)T.push(s.slice(p));
+  return T.map(t=>typeof t==='string'?(/[\x80-\xff]/.test(t)?dec(bin(t),'utf-8'):t):dec(t.u,t.cs)).join('').trim();}
+const adr=s=>head(s).replace(/"((?:\\.|[^"\\])*)"/g,(_,x)=>x.replace(/\\(.)/g,'$1')).replace(/\s+/g,' ');
+/* Content-Type: a/b; name="…"；檔名可能分好幾段、百分號編碼 */
+function params(v){const o={},P={};const re=/;\s*([\w!#$%&'*+.^`|~-]+)\s*=\s*("(?:\\.|[^"\\])*"|[^;]*)/g;let m;while((m=re.exec(v))){let x=m[2].trim();if(x[0]==='"')x=x.slice(1,-1).replace(/\\(.)/g,'$1');P[m[1].toLowerCase()]=x;}
+  const G={};for(const k in P){const q=/^(.+?)\*(?:(\d+)(\*)?)?$/.exec(k);if(!q){o[k]=head(P[k]);continue;}(G[q[1]]=G[q[1]]||[]).push({i:+(q[2]||0),e:!!q[3]||q[2]==null,v:P[k]});}
+  for(const k in G){let cs='';const L=G[k].sort((a,b)=>a.i-b.i).map((p,i)=>{let v=p.v;if(p.e){if(!i){const z=/^([^']*)'[^']*'([\s\S]*)$/.exec(v);if(z){cs=z[1];v=z[2];}}return bin(v.replace(/%([0-9A-Fa-f]{2})/g,(_,h)=>String.fromCharCode(parseInt(h,16))));}return bin(v);});o[k]=dec(cat(L),cs||'utf-8');}return o;}
+function split(t){const k=/\r?\n\r?\n/.exec(t),h=k?t.slice(0,k.index):t,b=k?t.slice(k.index+k[0].length):'',H={};for(const l of h.replace(/\r?\n(?=[ \t])/g,'').split(/\r?\n/)){const i=l.indexOf(':');if(i>0){const n=l.slice(0,i).trim().toLowerCase();if(!(n in H))H[n]=l.slice(i+1).trim();}}return{H,b};}
+function part(t,M,dep){const{H,b}=split(t),ct=H['content-type']||'text/plain',ty=ct.split(';')[0].trim().toLowerCase(),P=params(ct),dv=H['content-disposition']||'',D=params(dv),en=(H['content-transfer-encoding']||'').trim().toLowerCase();
+  if(/^multipart\//.test(ty)&&P.boundary&&dep<12){/* 分隔線一定在一行的開頭 */const L=('\n'+b).split('\n--'+P.boundary).slice(1);for(const x of L){if(/^--/.test(x))break;part(x.replace(/^[^\n]*\n/,'').replace(/\r$/,''),M,dep+1);}return H;}
+  const u=en==='base64'?b64(b):en==='quoted-printable'?qp(b):bin(b),name=D.filename||P.name||'',att=/^attachment/i.test(dv),cid=(H['content-id']||'').replace(/[<>\s]/g,'');
+  if(!att&&!name&&/^text\/(html|plain)$/.test(ty)||!att&&ty==='text/html'&&!M.html){const s=dec(u,P.charset);if(ty==='text/html'){M.html=M.html?M.html+'<hr>'+s:s;}else M.text=(M.text?M.text+'\n\n':'')+s;return H;}
+  if(/^message\/rfc822/.test(ty)){const q=split(b);M.atts.push({name:(name||head(q.H.subject)||'轉寄的信').replace(/\.eml$/i,'')+'.eml',mime:ty,data:u,cid});return H;}
+  if(!u.length||/^text\/(calendar|x-amp-html)|^application\/(pgp|pkcs7|x-pkcs7)/.test(ty)&&!att)return H;
+  M.atts.push({name:name||(cid?'圖片':'附件')+'.'+(ty.split('/')[1]||'bin').replace(/^x-|\+xml$/g,'').replace('jpeg','jpg'),mime:ty,data:u,cid,loc:H['content-location']||''});return H;}
+function eml(u){const M={html:'',text:'',atts:[]};const t=str(u).replace(/^\s*(From [^\n]*\n)?/,''),H=part(t,M,0);if(!H.from&&!H.subject&&!H.date&&!H['mime-version'])throw new Error('這個檔案不像一封信');
+  const d=new Date((H.date||'').replace(/\([^)]*\)/g,''));return{...M,subject:head(H.subject),from:adr(H.from),to:adr(H.to),cc:adr(H.cc),date:isNaN(d)?null:d};}
+
+/* ---------- Outlook 的 .msg：複合檔，每個欄位一個小檔案 ---------- */
+const CP={65001:'utf-8',950:'big5',936:'gbk',54936:'gb18030',932:'shift_jis',949:'euc-kr',20127:'windows-1252',28591:'windows-1252',50220:'iso-2022-jp',50221:'iso-2022-jp',50222:'iso-2022-jp'},cpn=c=>CP[c]||(c>=1250&&c<=1258||c===874?'windows-'+c:'utf-8');
+function props(F,hdr){const u=F.get('__properties_version1.0'),o={};if(!u)return o;const v=new DataView(u.buffer,u.byteOffset,u.byteLength);for(let p=hdr;p+16<=u.length;p+=16){const t=v.getUint32(p,true);o[(t>>>16).toString(16).padStart(4,'0')]={n:v.getUint32(p+8,true),t:v.getUint32(p+8,true)+v.getUint32(p+12,true)*4294967296};}return o;}
+function msg(u){const F=rabyOld.cfb(u);if(!F.has('__properties_version1.0'))throw new Error('這個 .msg 不是 Outlook 的信件檔');const P=props(F,32),mc=P['3ffd']?cpn(P['3ffd'].n):P['3fde']?cpn(P['3fde'].n):'utf-8';
+  const S=(G,id)=>{let x=G.get('__substg1.0_'+id+'001F');if(x)return new TextDecoder('utf-16le').decode(x).replace(/\0+$/,'');x=G.get('__substg1.0_'+id+'001E');return x?dec(x,mc).replace(/\0+$/,''):'';},B=(G,id)=>G.get('__substg1.0_'+id+'0102');
+  const who=(n,e)=>{n=n.replace(/^'|'$/g,'');if(/^\/o=/i.test(e))e='';return e&&e!==n?(n?n+' <'+e+'>':e):n;};
+  const R={1:[],2:[]},atts=[];for(const n of F.names){if(/^__recip_/i.test(n)){const G=F.dir(n);if(!G)continue;const t=props(G,8)['0c15'],w=who(S(G,'3001'),S(G,'39FE')||S(G,'3003'));if(w&&R[t?t.n:1])R[t?t.n:1].push(w);}
+    else if(/^__attach_/i.test(n)){const G=F.dir(n);if(!G)continue;const d=B(G,'3701'),nm=S(G,'3707')||S(G,'3704')||S(G,'3001');if(d)atts.push({name:nm||'附件',mime:S(G,'370E'),data:d,cid:S(G,'3712').replace(/[<>]/g,'')});else atts.push({name:nm||'夾在裡面的信',mime:'',data:null,cid:''});}}
+  let html='';const h=B(F,'1013')||null,h2=h?'':S(F,'1013');if(h)html=dec(h,(/charset=["']?([\w-]+)/i.exec(str(h.subarray(0,3000)))||[])[1]||(P['3fde']?cpn(P['3fde'].n):mc));else if(h2)html=h2;const text=S(F,'1000');if(!html){const z=B(F,'1009');if(z)try{html=rtfHtml(lzfu(z));}catch(e){}}
+  const ft=P['0039']||P['0e06']||P['3007'],date=ft&&ft.t?new Date(ft.t/1e4-11644473600000):null;return{subject:S(F,'0037'),from:who(S(F,'0C1A')||S(F,'0042'),S(F,'5D01')||S(F,'0C1F')),to:R[1].join('、')||S(F,'0E04'),cc:R[2].join('、')||S(F,'0E03'),date,html,text,atts};}
+/* Outlook 壓縮過的 RTF */
+function lzfu(u){const v=new DataView(u.buffer,u.byteOffset,u.byteLength),raw=v.getUint32(4,true),mg=v.getUint32(8,true);if(mg===0x414C454D)return u.subarray(16,16+raw);const D=new Uint8Array(4096).fill(32),I='{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx';for(let i=0;i<I.length;i++)D[i]=I.charCodeAt(i);
+  let w=I.length,p=16,n=0;const o=new Uint8Array(raw),put=b=>{if(n<raw)o[n++]=b;D[w]=b;w=(w+1)&4095;};while(p<u.length&&n<raw){const c=u[p++];for(let k=0;k<8&&p<u.length;k++){if(c>>k&1){const q=u[p]<<8|u[p+1];p+=2;let a=q>>4,l=(q&15)+2;if(a===w)return o.subarray(0,n);while(l--){put(D[a]);a=(a+1)&4095;}}else put(u[p++]);}}return o.subarray(0,n);}
+/* RTF 裡包著原本的網頁：把網頁拿回來 */
+function rtfHtml(u){const t=str(u);if(!/\\fromhtml1/.test(t.slice(0,2000)))return'';const FC={0:1252,128:932,129:949,134:936,136:950,161:1253,162:1254,177:1255,178:1256,186:1257,204:1251,238:1250};const cp0=+(/\\ansicpg(\d+)/.exec(t)||[0,1252])[1],FT={};{const a=t.indexOf('{\\fonttbl');let k=0,i=a;if(a>=0){for(;i<t.length;i++){if(t[i]==='{')k++;else if(t[i]==='}'&&!--k)break;}for(const m of t.slice(a,i).matchAll(/\\f(\d+)[^;{}]*?\\fcharset(\d+)/g))FT[m[1]]=FC[m[2]]||cp0;}}
+  let out='',B=[],i=0,uc=1,skip=0;const st=[];let S={off:0,skip:0,f:null};const fl=()=>{if(B.length){out+=dec(Uint8Array.from(B),cpn(FT[S.f]||cp0));B=[];}},em=c=>{if(!S.off&&!S.skip){fl();out+=c;}};
+  while(i<t.length){const c=t[i];if(c==='{'){fl();st.push({...S});i++;const m=/^\\\*\\htmltag\d* ?/.exec(t.slice(i,i+30));if(m){S.off=0;S.tag=1;i+=m[0].length;}else if(/^\\\*|^\\(fonttbl|colortbl|stylesheet|info|pntext)/.test(t.slice(i,i+14)))S.skip=1;continue;}
+    if(c==='}'){fl();S=st.pop()||{off:0,skip:0};i++;continue;}
+    if(c==='\\'){const m=/^\\([a-zA-Z]+)(-?\d+)? ?/.exec(t.slice(i,i+40));if(m){i+=m[0].length;const w=m[1],n=m[2];if(w==='htmlrtf'){fl();S.off=n==='0'?0:1;}else if(w==='uc')uc=+n;else if(w==='f'){fl();S.f=n;}else if(w==='u'){const v=+n;em(String.fromCharCode(v<0?v+65536:v));skip=uc;}else if(w==='par'||w==='line')em('\r\n');else if(w==='tab')em('\t');else{const q={lquote:'‘',rquote:'’',ldblquote:'“',rdblquote:'”',bullet:'•',endash:'–',emdash:'—'}[w];if(q)em(q);}continue;}
+      const d=t[i+1];if(d==="'"){const v=parseInt(t.substr(i+2,2),16);i+=4;if(skip>0)skip--;else if(!S.off&&!S.skip&&v===v)B.push(v);continue;}i+=2;if(d==='~')em('\u00a0');else if(d==='_')em('-');else if(/[\\{}]/.test(d))em(d);continue;}
+    i++;if(c==='\r'||c==='\n')continue;if(skip>0){skip--;continue;}if(!S.off&&!S.skip)B.push(c.charCodeAt(0));}fl();return out;}
+
+const parse=u=>u[0]===0xD0&&u[1]===0xCF?msg(u):eml(u);
+const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),uri=(d,m)=>{let s='';for(let i=0;i<d.length;i+=24576)s+=btoa(String.fromCharCode(...d.subarray(i,i+24576)));return'data:'+m+';base64,'+s;};
+const IMG={jpg:'jpeg',jpeg:'jpeg',jpe:'jpeg',png:'png',gif:'gif',bmp:'bmp'},ext=n=>(/\.(\w+)$/.exec(n||'')||[,''])[1].toLowerCase(),size=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const day=d=>d?`${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}（${'日一二三四五六'[d.getDay()]}）${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';
+/* 整封信變成一份網頁：圖片都放在裡面 */
+function page(m){let body='',css='',bs='';if(m.html){const d=new DOMParser().parseFromString(m.html,'text/html');for(const g of d.querySelectorAll('img')){const s=(g.getAttribute('src')||'').trim(),c=/^cid:/i.test(s)?decodeURIComponent(s.slice(4).replace(/%(?![0-9a-f]{2})/gi,'%25')):null;if(/^data:/i.test(s))continue;const a=m.atts.find(a=>a.data&&(c!=null&&a.cid===c||c!=null&&!a.cid&&a.name===c.replace(/@.*$/,'')||a.loc&&a.loc===s));if(a){a.used=true;const t=IMG[ext(a.name)]||(/^image\/(png|jpe?g|gif|bmp)$/.exec(a.mime)||[])[1];if(t){g.setAttribute('src',uri(a.data,'image/'+t.replace('jpg','jpeg')));continue;}}
+      /* 網路上的圖片不抓；追蹤用的一點點大小的不用留位置 */if(+g.getAttribute('width')<=3&&g.hasAttribute('width')||+g.getAttribute('height')<=3&&g.hasAttribute('height'))g.remove();else{m.web=(m.web||0)+1;const t=g.getAttribute('alt');g.replaceWith(d.createTextNode(t&&t.trim()?'〔圖：'+t.trim()+'〕':''));}}
+      css=[...d.querySelectorAll('style')].map(s=>s.textContent).join('\n').replace(/@page[^{]*\{[^}]*\}/gi,'');body=d.body?d.body.innerHTML:'';bs=d.body?(d.body.getAttribute('style')||'')+(d.body.getAttribute('bgcolor')?';background:'+d.body.getAttribute('bgcolor'):''):'';}
+    if(!body.trim())body=`<div style="white-space:pre-wrap">${E((m.text||'（這封信沒有內容）').replace(/\r\n?/g,'\n').trimEnd())}</div>`;
+    const L=[['寄件人',m.from],['收件人',m.to],['副本',m.cc],['時間',day(m.date)],['附件',m.atts.filter(a=>!a.used).map(a=>a.name+(a.data?'（'+size(a.data.length)+'）':'')).join('、')]].filter(x=>x[1]);
+    return`<!doctype html><html><head><style>@page{size:21cm 29.7cm;margin:1.6cm}body{font-family:"微軟正黑體",sans-serif;font-size:11pt}p{margin:0 0 .6em}</style><style>${css}</style></head><body><div style="font-family:微軟正黑體;font-size:16pt;font-weight:700;color:#000;margin:0 0 6pt">${E(m.subject||'（沒有主旨）')}</div><table style="border-collapse:collapse;width:100%">${L.map(([a,b],i)=>{const z=i===L.length-1?';padding-bottom:7px;border-bottom:1.5px solid #999':'';return`<tr><td style="width:62px;padding:1px 6px 2px 0;border:0;font:10pt 微軟正黑體;color:#666;vertical-align:top${z}">${a}</td><td style="padding:1px 0 2px;border:0;font:10pt 微軟正黑體;color:#000;vertical-align:top;word-break:break-word${z}">${E(b)}</td></tr>`;}).join('')}</table><div style="font-size:7pt">&nbsp;</div><div style="${E(bs)}">${body}</div></body></html>`;}
+async function docx(f){const m=parse(new Uint8Array(await f.arrayBuffer())),h=page(m),r=await rabyOld.html(h),nm=(m.subject||f.name.replace(/\.\w+$/,'')).replace(/[\\/:*?"<>|\x00-\x1f]/g,' ').replace(/\s+/g,' ').trim().slice(0,80)||'信件',o=new File([r.blob],nm+'.docx',{type:rabyOld.MW,lastModified:f.lastModified});o._mail=true;
+  const notes=r.notes.filter(n=>!/檔案外面/.test(n));if(m.web)notes.push(`有 ${m.web} 張圖片放在網路上，沒有抓下來`);return{file:o,mail:m,notes};}
+/* 可以接在信後面的附件 */
+const CAN=/\.(pdf|jpe?g|png|webp|gif|bmp|heic|tiff?|docx?|xlsx?|pptx|rtf|csv|tsv|eml|msg)$/i;
+const files=m=>m.atts.filter(a=>!a.used&&a.data&&CAN.test(a.name)).map(a=>{const e=ext(a.name);return new File([a.data],a.name,{type:e==='pdf'?'application/pdf':IMG[e]?'image/'+IMG[e]:''});});
+return{_lzfu:lzfu,_rtfHtml:rtfHtml,parse,page,docx,files,is:f=>/\.(eml|msg)$/i.test(f.name||''),text:m=>[m.subject,m.from,m.to,m.cc,m.text||new DOMParser().parseFromString(m.html||'','text/html').body.innerText||'',...m.atts.filter(a=>!a.used).map(a=>a.name)].filter(Boolean).join('\n')};
+})();
