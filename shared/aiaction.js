@@ -5,7 +5,7 @@
    - 選單、快捷鍵、面板叫的功能（FN 清單、MENUS 每一項、raby.run）→ {k:'fn'|'menu'|'cmd'}，照原樣重跑。
    - 手拉的移動、縮放、旋轉 → 用前後的點算出來 → {k:'xf',dx,dy,sx,sy,deg}；複製、刪除、新加的物件（連內容一起存，照靠近畫板哪一邊來放）、畫板大小和底色。
    - 換了選取的東西才動作 → 前面補一步 {k:'pick',names}（照物件名稱找）或 {k:'all'}。
-   - 看不懂的（拉錨點、鋼筆、筆刷…）不錄，記在 REC.skipped，面板照實講。
+   - 拉錨點、把手 → {k:'nodes'}（v614）；剛畫好的路徑接著改，直接更新那個 add 步。看不懂的（加減錨點、橡皮擦…）不錄，記在 REC.skipped，面板照實講。
    播放時 S.aiHold＝true（中間的 commit 不記步驟），最後一次 commit，所以 Ctrl+Z 一次就回去。功能用提示訊息說「不行」又什麼都沒變的，算沒做成。
    動作存在這台電腦的瀏覽器：localStorage raby-ai-actions。 */
 (function(){
@@ -42,16 +42,21 @@
     if(l&&s.k==='set'&&l.k==='set'&&same(l.sel,sel)){for(const k in s.v)l.v[k]=SUB.includes(k)&&l.v[k]&&!(k==='fill'&&s.v[k].t)?{...l.v[k],...s.v[k]}:s.v[k];return;}
     if(l&&(s.k==='pick'||s.k==='all')&&(l.k==='pick'||l.k==='all'))L.pop();
     L.push({...s,sel:[...sel],h});}
-  function diff(a,b,x){const A=new Map(a.objs.map(o=>[o.id,o])),B=new Map(b.objs.map(o=>[o.id,o])),gone=a.objs.filter(o=>!B.has(o.id)),add=b.objs.filter(o=>!A.has(o.id)),chg=b.objs.filter(o=>A.has(o.id)&&!eq(A.get(o.id),o)),after=b.sel,why=()=>REC.skipped.push(b.label||'編輯');
+  function diff(a,b,x){/* 屬性面板會自己補上空的 fx:{}，不算改動 */const st=o=>o.fx&&!Object.keys(o.fx).length?{...o,fx:undefined}:o,A=new Map(a.objs.map(o=>[o.id,st(o)])),B=new Map(b.objs.map(o=>[o.id,o])),gone=a.objs.filter(o=>!B.has(o.id)),add=b.objs.filter(o=>!A.has(o.id)),chg=b.objs.map(st).filter(o=>A.has(o.id)&&!eq(A.get(o.id),o)),after=b.sel,why=()=>REC.skipped.push(b.label||'編輯');
     const dk=['w','h','bg','bgOn'].filter(k=>!eq(a.doc[k],b.doc[k]));
     if(!x&&dk.length&&!gone.length&&!add.length){push({k:'doc',v:Object.fromEntries(dk.map(k=>[k,cp(b.doc[k])]))},after,b);return;}
     if(!gone.length&&!add.length&&chg.length){const L=chg.map(o=>props(A.get(o.id),o));if(L.every(v=>v&&Object.keys(v).length)&&L.every(v=>eq(v,L[0]))){aim(chg.map(o=>o.id).length&&same(chg.map(o=>o.id),after)?after:after.length&&chg.every(o=>after.includes(o.id))?after:chg.map(o=>o.id),a);push({k:'set',v:L[0]},after,b);return;}}
     if(x){aim(x.sel,a);push(x.step,after,b);return;}
     if(gone.length&&!add.length&&!chg.length){aim(gone.map(o=>o.id),a);push({k:'fn',f:'delSel',a:[]},after,b);return;}
     if(add.length&&!gone.length&&!chg.length){/* 複製出來的？ */for(const src of[a.sel,REC.steps.length?REC.steps[REC.steps.length-1].sel:[]].map(q=>a.objs.filter(o=>q.includes(o.id))))if(src.length===add.length){const f=fitXf(src,add);if(f&&src.every((o,i)=>eq({...o.fill},{...add[i].fill})&&(o.text||'')===(add[i].text||''))&&Math.abs(f.sx-1)<.002&&Math.abs(f.sy-1)<.002&&Math.abs(f.deg)<.1){aim(src.map(o=>o.id),a);push({k:'dup',dx:f.dx,dy:f.dy},after,b);return;}}
-      const s=addStep(add,b);if(!s){why();return;}push(s,after,b);return;}
-    if(!gone.length&&!add.length&&chg.length){const f=fitXf(chg.map(o=>A.get(o.id)),chg);if(f){aim(chg.map(o=>o.id),a);push({k:'xf',...f},after,b);return;}}
+      const s=addStep(add,b);if(!s){why();return;}s.ids=add.map(o=>o.id);push(s,after,b);return;}
+    /* 剛畫好的東西又接著畫、拉錨點：那一步直接換成新的樣子 */{const l=REC.steps[REC.steps.length-1];if(l&&l.k==='add'&&l.ids&&!gone.length&&!add.length&&chg.length&&chg.every(o=>l.ids.includes(o.id))){const s=addStep(b.objs.filter(o=>l.ids.includes(o.id)),b);if(s){REC.steps.pop();REC.steps.push({...s,ids:l.ids,old:l,sel:[...after],h:b});return;}}}
+    if(!gone.length&&!add.length&&chg.length){const f=fitXf(chg.map(o=>A.get(o.id)),chg);if(f){aim(chg.map(o=>o.id),a);push({k:'xf',...f},after,b);return;}
+      if(chg.length===1){const n=nodeStep(A.get(chg[0].id),chg[0]);if(n){aim([chg[0].id],a);push(n,after,b);return;}}}
     why();}
+  /* 拉錨點、拉把手：記每個點動了多少（用外框寬高的比例），換一個大小不同但點數一樣的路徑也能重播 */
+  const NK=['x','y','ix','iy','ox','oy'];
+  function nodeStep(p,q){if(p.type!=='path'||q.type!=='path'||p.subs.length!==q.subs.length||(p.rot||0)!==(q.rot||0)||p.subs.some((s,i)=>s.nodes.length!==q.subs[i].nodes.length))return null;const x={...q,subs:p.subs};if(!eq(x,p))return null;const b=boxOf(p),w=b.w||1,h=b.h||1,d=[];p.subs.forEach((s,i)=>s.nodes.forEach((n,j)=>{const m=q.subs[i].nodes[j],v=NK.map((k,z)=>Math.round((m[k]-n[k])/(z%2?h:w)*1e5)/1e5);if(v.some(Boolean)||m.t!==n.t)d.push([i,j,v,m.t]);}));return d.length?{k:'nodes',c:p.subs.map(s=>s.nodes.length),d}:null;}
   function addStep(objs,h){const ids=new Set(objs.map(o=>o.id));if(objs.some(o=>o.sym!=null||o.clipBy&&!ids.has(o.clipBy)||o.tp&&!ids.has(o.tp)||o.fill&&!['solid','none','lin','rad'].includes(o.fill.t)))return null;const bd=curBoard(),t=J(objs);if(t.length>2500000){REC.skipped.push('放進很大的圖片');return null;}
     const b=aabb(objs);return{k:'add',objs:JSON.parse(t),bw:bd.w,bh:bd.h,b:{x:b.x-bd.x,y:b.y-bd.y,w:b.w,h:b.h}};}
 
@@ -59,7 +64,7 @@
   function within(step,f,self,args){if(!REC.on||REC.busy||X)return f.apply(self,args);const mine=X={step,sel:[...S.sel],n:0};let r;const end=()=>{if(X===mine)X=null;if(step.pickOnly&&REC.on&&!mine.n&&!same(S.sel,mine.sel)){if(mine.sel.length)aim(mine.sel,hist[hi]);push(step,S.sel,hist[hi]);refresh();}};try{r=f.apply(self,args);}catch(e){end();throw e;}if(r&&typeof r.then==='function')return r.then(v=>{end();return v;},e=>{end();throw e;});end();return r;}
   const _c=commit;commit=function(){if(!REC.on||REC.busy||S.aiHold)return _c.apply(this,arguments);const a=hist[hi],r=_c.apply(this,arguments),b=hist[hi];if(a&&b!==a){try{const first=X&&!X.n;if(X)X.n++;if(!X||first)diff(a,b,X&&X.step.none!==1?X:null);else{const l=REC.steps[REC.steps.length-1];if(l){l.sel=[...b.sel];l.h=b;}}}catch(e){console.warn(e);REC.skipped.push(b.label||'編輯');}refresh();}return r;};
   /* 復原：錄到的也跟著退 */
-  const _r=restore;restore=function(i){const h=hist[i],r=_r.apply(this,arguments);if(REC.on&&!REC.busy&&h){const n=REC.steps.length;REC.steps=REC.steps.filter(s=>{const k=hist.indexOf(s.h);return k<0||k<=i;});if(REC.steps.length!==n)refresh();}return r;};
+  const _r=restore;restore=function(i){const h=hist[i],r=_r.apply(this,arguments);if(REC.on&&!REC.busy&&h){const n=REC.steps.length;REC.steps=REC.steps.map(s=>{while(s.old&&hist.indexOf(s.h)>i)s=s.old;return s;}).filter(s=>{const k=hist.indexOf(s.h);return k<0||k<=i;});if(REC.steps.length!==n||n)refresh();}return r;};
   const FN={alignSel:['對齊',a=>({l:'靠左',c:'水平置中',r:'靠右',t:'靠上',m:'垂直置中',b:'靠下'}[a[0]]||'')],distribute:['平均分布',a=>a[0]==='h'?'水平':'垂直'],spaceEven:['間距一樣',a=>a[0]==='h'?'水平':'垂直'],flip:['翻轉',a=>a[0]?'水平':'垂直'],order:['排列順序',a=>({top:'移到最前',bot:'移到最後',up:'往前一層',down:'往後一層'}[a[0]]||'')],groupSel:['群組'],ungroupSel:['解散群組'],delSel:['刪除'],outlineSelText:['文字轉成外框'],outlineSelStroke:['線條轉成形狀'],makeClip:['建立剪裁遮色片'],releaseClip:['釋放剪裁遮色片'],compound:['合併成複合路徑'],release:['拆開複合路徑'],lockSel:['鎖定'],unlockAll:['全部解鎖'],hideSel:['隱藏'],showAll:['全部顯示'],convertSel:['轉成路徑'],blendSel:['混合'],pathfinder:['形狀運算',a=>({or:'聯集',sub:'減去上層',back:'減去下層',and:'交集',xor:'差集',divide:'分割'}[a[0]]||'')],repeatObjs:['重複',a=>({radial:'排一圈',grid:'排格子',mirror:'左右鏡像'}[a[0]]||'')]};
   const G=window;for(const n in FN){const f=G[n];if(typeof f!=='function'){delete FN[n];continue;}G[n]=function(...a){return within({k:'fn',f:n,a:a.filter(v=>v===null||typeof v!=='object'||Array.isArray(v)||Object.getPrototypeOf(v)===Object.prototype).map(cp)},f,this,a);};G[n].raw=f;}
   {const f=transformAgain;transformAgain=function(){const t=cp(S.lastTf||{dx:20,dy:20});return within({k:'again',t},f,this,arguments);};}
@@ -68,7 +73,7 @@
   {const f=raby.run,ID=/^(object|objects|group|ids|id|path|text_id|image|shape)$/;raby.run=function(id,args){if(/^action\./.test(id)||!CMDS[id])return f.apply(this,arguments);const a=args&&typeof args==='object'?args:{},c=CMDS[id];let ok=true;try{for(const k in a)if(ID.test(k)&&typeof a[k]!=='string'||a[k]instanceof Blob||typeof a[k]==='function')ok=false;if(J(a).length>200000)ok=false;}catch(e){ok=false;}return within(ok?{k:'cmd',c:id,a:cp(a),...(/^select\./.test(id)?{pickOnly:1}:{})}:{none:1},f,this,arguments);};}
   addEventListener('keydown',e=>{if(!REC.on||(e.key||'').toLowerCase()!=='a'||!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey)return;const b=[...S.sel];setTimeout(()=>{if(REC.on&&S.sel.length&&!same(b,S.sel)&&same(S.sel,usable(hist[hi]))&&!same(S.sel,(REC.steps[REC.steps.length-1]||{sel:[]}).sel)){push({k:'all'},S.sel,hist[hi]);refresh();}},0);},true);
   function start(){REC.on=true;REC.steps=[];REC.skipped=[];REC.base=[...S.sel];X=null;refresh();}
-  const out=s=>{const{sel,h,pickOnly,none,...o}=s;return cp(o);};
+  const out=s=>{const{sel,h,pickOnly,none,ids,old,...o}=s;return cp(o);};
   function stop(name){REC.on=false;const n=REC.steps.length;if(name&&n){const v=list().filter(x=>x.name!==name);v.push({name:String(name),steps:REC.steps.map(out)});save(v);}refresh();return{steps:n,skipped:REC.skipped.length};}
 
   /* ---------- 放 ---------- */
@@ -80,6 +85,7 @@
     if(s.k==='set'){const l=need(),t=s.v.anchor!=null&&l.map(o=>o.type==='text'?aabb([o]):null);l.forEach(o=>setO(o,s.v));if(t){render();l.forEach((o,i)=>{if(t[i])translate(o,clone(o),t[i].x-aabb([o]).x,0);});}return;}
     if(s.k==='doc'){Object.assign(S.doc,cp(s.v));return;}
     if(s.k==='xf'){need();const c=()=>{render();const b=aabb(selObjs());return{x:b.x+b.w/2,y:b.y+b.h/2};},p=c();if(Math.abs(s.deg)>.01)aiTf.apply('rotT',{deg:s.deg},false,p,true);if(Math.abs(s.sx-1)>1e-4||Math.abs(s.sy-1)>1e-4)aiTf.apply('sclT',{sx:s.sx*100,sy:s.sy*100},false,p,true);if(s.dx||s.dy)selObjs().forEach(o=>translate(o,clone(o),s.dx,s.dy));return;}
+    if(s.k==='nodes'){const l=need().filter(o=>o.type==='path'&&J(o.subs.map(q=>q.nodes.length))===J(s.c));if(!l.length)throw new Error('選到的東西錨點數量跟錄的時候不一樣，拉錨點這一步套不上去');l.forEach(o=>{const b=boxOf(o),w=b.w||1,h=b.h||1;s.d.forEach(([i,j,v,t])=>{const n=o.subs[i].nodes[j];NK.forEach((k,z)=>n[k]+=v[z]*(z%2?h:w));n.t=t;});});return;}
     if(s.k==='dup'){duplicate(need(),0);selObjs().forEach(o=>translate(o,clone(o),s.dx,s.dy));return;}
     if(s.k==='again'){need();S.lastTf=cp(s.t);transformAgain();return;}
     if(s.k==='add'){/* 靠近哪一邊就照那一邊的距離放；畫板大小不同時一起放大縮小 */const bd=curBoard(),k=Math.min(bd.w/s.bw,bd.h/s.bh),ax=(p,w,W,N)=>{const l=p,r=W-p-w,m=Math.abs(l-r)<W*.02;return m?(N-w*k)/2+(l-r)/2*k:l<r?l*k:N-(r+w)*k;},nx=bd.x+ax(s.b.x,s.b.w,s.bw,bd.w),ny=bd.y+ax(s.b.y,s.b.h,s.bh,bd.h);
@@ -117,7 +123,7 @@
 
   /* ---------- 面板 ---------- */
   function label(s){if(s.k==='all')return'全選';if(s.k==='pick')return'選取「'+s.names.slice(0,2).join('」「')+'」'+(s.names.length>2?'等 '+s.names.length+' 個':'');if(s.k==='set'){const v=s.v,k=Object.keys(v);if(k.length===1){const x=v[k[0]];if(k[0]==='fill')return'填色 '+(x.t==='none'?'無':x.c||'漸層');if(k[0]==='stroke')return'外框 '+(x.on===false?'關掉':[x.c,x.w!=null?R2(x.w)+' 粗':''].filter(Boolean).join('、')||'設定');if(k[0]==='opacity')return'不透明 '+Math.round((x??1)*100)+'%';if(k[0]==='size')return'字級 '+R2(x);if(k[0]==='text')return'改字「'+String(x).slice(0,8)+'」';}return'改'+k.map(q=>NM[q]).join('、');}
-    if(s.k==='doc')return s.v.w||s.v.h?'畫板大小 '+[s.v.w?'寬 '+R2(s.v.w):'',s.v.h?'高 '+R2(s.v.h):''].filter(Boolean).join('、'):'畫板底色';if(s.k==='xf'){const t=[];if(Math.abs(s.deg)>.01)t.push('旋轉 '+R2(-s.deg)+'°');if(Math.abs(s.sx-1)>1e-4||Math.abs(s.sy-1)>1e-4)t.push('縮放 '+R2(s.sx*100)+'%'+(Math.abs(s.sx-s.sy)>1e-3?'×'+R2(s.sy*100)+'%':''));if(Math.abs(s.dx)>.01||Math.abs(s.dy)>.01)t.push('移動 '+R2(s.dx)+', '+R2(s.dy));return t.join('、')||'移動';}
+    if(s.k==='doc')return s.v.w||s.v.h?'畫板大小 '+[s.v.w?'寬 '+R2(s.v.w):'',s.v.h?'高 '+R2(s.v.h):''].filter(Boolean).join('、'):'畫板底色';if(s.k==='nodes')return'調整錨點（'+s.d.length+' 個）';if(s.k==='xf'){const t=[];if(Math.abs(s.deg)>.01)t.push('旋轉 '+R2(-s.deg)+'°');if(Math.abs(s.sx-1)>1e-4||Math.abs(s.sy-1)>1e-4)t.push('縮放 '+R2(s.sx*100)+'%'+(Math.abs(s.sx-s.sy)>1e-3?'×'+R2(s.sy*100)+'%':''));if(Math.abs(s.dx)>.01||Math.abs(s.dy)>.01)t.push('移動 '+R2(s.dx)+', '+R2(s.dy));return t.join('、')||'移動';}
     if(s.k==='dup')return'複製一份（移 '+R2(s.dx)+', '+R2(s.dy)+'）';if(s.k==='again')return'再次變形';if(s.k==='add')return'加入'+(s.objs.length>1?' '+s.objs.length+' 個物件':'「'+s.objs[0].name+'」');if(s.k==='fn'){const f=FN[s.f]||[s.f],x=f[1]&&f[1](s.a||[]);return f[0]+(x?'：'+x:'');}if(s.k==='menu')return s.n.replace(/（.*$/,'');if(s.k==='cmd'){const c=CMDS[s.c];return c?c.label.replace(/（.*$/,'').replace('選取的東西',''):s.c;}return'?';}
   const css=E('style');css.textContent='#aiAct{position:fixed;right:330px;top:96px;width:270px;max-height:min(560px,calc(100vh - 130px));display:none;flex-direction:column;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r3,14px);box-shadow:var(--sh3);padding:12px;z-index:60;font-size:13px;color:var(--tx)}#aiAct .hd{display:flex;align-items:center;gap:6px}#aiAct .hd b{flex:1}#aiAct .tip{color:var(--mut);font-size:12px;line-height:1.5}#aiAct .ls{overflow:auto;display:flex;flex-direction:column;gap:3px;min-height:0;flex:0 1 auto}#aiAct .it{padding:6px 9px;border-radius:8px;background:var(--panel2);text-align:left;cursor:pointer;border:0;color:inherit;font:inherit}#aiAct .it.on{background:var(--acc);color:var(--onacc,#fff)}#aiAct .st{display:flex;gap:6px;align-items:center;font-size:12px}#aiAct .st span{flex:1}#aiAct .st button{padding:0 7px;min-height:22px;height:22px}#aiAct .bt{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}#aiAct .bt button{padding:0 4px}#aiAct .rec{color:#ff6b6b}#aiAct .warn{color:#f0b94b;font-size:12px;line-height:1.5}@media (max-width:820px){#aiAct{left:8px;right:8px;width:auto;top:auto;bottom:130px;max-height:50vh}}';document.head.append(css);
   let box=null,cur=null;const act=f=>async()=>{try{await f();}catch(e){toast(e.message);}};
