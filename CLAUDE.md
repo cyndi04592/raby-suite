@@ -1564,3 +1564,4 @@
   - Excel：有框線表格的頁走 `fillPage()`：整頁共用一組直線，表格跨幾條就合併幾格，字的大小、顏色、欄寬、列高照原本；一頁寬列印。`rabyXlsx.blank(名稱,工作表,字型)` 第三個參數：欄寬是用預設字型的數字寬算的，要對像素就給 Calibri 11。
   - 還差：很密的英文雙欄論文會多出幾頁；直排、斜的字還是圖；Excel 不放照片、圖表的圖形。
 - v630 文件的尺規、封面、拼字檢查：**拼字** `shared/spell.js`（`rabySpell.check(文字)`，中文常見錯字規則＋簡體字＋重複字＋英文字表 `shared/words-en.txt`；字表是 SCOWL 的公開資料，授權全文 `words-en-license.txt` 一定要留著，不是套件；重建用 handoff/tests-v630/build.py）。共用面板 `rabySpell.panel(host,{items,read,put,commit,go,close})`，試算表、簡報都接它。加中文規則前先用 zt.cjs 掃一遍有沒有誤抓。文件端 `shared/docspell.js`（CSS highlights 畫波浪線、右鍵建議、F7）。**尺規** `shared/docruler.js`（公分、縮排、定位點、邊界；手機不顯示）。**封面** `shared/doccover.js`（8 款 `DS`，字是一般段落＋書籤 `_RabyCover*`，圖形錨在頁面、字的後面）；對話框 class 是 `dcCvr`（`dcCv` 是裁切視窗，不要撞名）。編輯畫面分頁用多欄排版，浮在頁面的圖超出下邊界會整個被瀏覽器推到下一頁，所以 office.css 把它外框設成 1px 高。指令 `doc.cover`、`doc.spell`、`doc.ruler`。中文只抓得到常見錯字，不懂文法，介面要照實講。測試 handoff/tests-v630/a.mjs、ph.mjs。
+- v631 修 v630：尺規的 class `dcRv` 跟修訂工具列撞名（修訂工具列縮成 20px 寬），尺規改叫 `dcVr`。加新 class 前先 `grep` 一次。
