@@ -12,27 +12,25 @@
 <link rel="icon" href="shared/icons/suite.svg?v=626" type="image/svg+xml">
 <link rel="apple-touch-icon" href="shared/icon-192.png?v=626">
 <meta name="theme-color" content="#1b1c20">
-<link rel="stylesheet" href="line.css?v=626">
+<link rel="stylesheet" href="line.css?v=627">
 <link rel="stylesheet" href="shared/theme.css?v=626">
 </head>
 <body>
 <div id="app">
   <div id="top">
     <a class="brand" href="index.html" title="回到首頁"><img src="shared/icons/line.svg?v=626" alt=""><b>LINE 貼圖精靈</b></a>
-    <span class="seg" id="modeSeg"><button data-mode="sticker" class="on">貼圖</button><button data-mode="emoji">表情貼</button><button data-mode="theme">主題</button></span>
-    <label class="cnt">張數 <select id="selCount"></select></label>
-    <span class="sep"></span>
-    <span class="sep"></span>
+    <span class="grow"></span>
     <button id="bUndo" title="Ctrl+Z">復原</button>
     <button id="bRedo" title="Ctrl+Shift+Z">重做</button>
     <button id="bNew" title="把每一格都清掉，從頭開始（可以復原）">重新開始</button>
-    <button id="bWorks" title="已經在 LINE 上架的貼圖、主題、表情貼，可以搜尋，點一下到 LINE 看">看上架作品</button>
-    <button id="bExport" class="pri" data-keep title="照 LINE 規定的大小和檔名，打包成一個壓縮檔">打包下載</button>
   </div>
   <div id="main">
     <div id="gridWrap">
+      <div class="stepH"><i>1</i><b>你要做什麼？</b></div>
+      <div id="modeSeg"><button data-mode="sticker" class="on"><b>貼圖</b><span>聊天時傳的大張圖</span></button><button data-mode="emoji"><b>表情貼</b><span>打字時夾在句子裡的小圖</span></button><button data-mode="theme"><b>主題</b><span>換掉整個 LINE 的背景和選單</span></button></div>
+      <div class="stepH"><i>2</i><b id="s2T">把圖放進來</b><label class="cnt" id="cntL">一組 <select id="selCount"></select></label></div>
       <div id="intro">
-        <b>要怎麼做這組<span id="introKind">貼圖</span>？選一個開始</b>
+        <b>選一種方式開始做<span id="introKind">貼圖</span></b>
         <div id="startRow">
           <button class="stC" id="stDraw"><svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M14 38l4-12L42 6l8 8-24 20z"/><path d="M36 12l8 8"/><path d="M14 38l10-3"/></svg><b>自己畫</b><span>打開畫板，一格畫一張</span></button>
           <button class="stC" id="bAI"><svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M6 30c4-10 8 8 12-2s6 6 8 0"/><path d="M30 24h8m-3-4l4 4-4 4"/><rect x="42" y="10" width="16" height="12" rx="3"/><rect x="42" y="26" width="16" height="12" rx="3"/><path d="M50 2v4m-2-2h4" stroke-width="2"/></svg><b>隨手畫，AI 變漂亮<em>試玩</em></b><span>畫一個角色就好，AI 畫成一整組</span></button>
@@ -40,25 +38,24 @@
           <button class="stC" id="bSheet"><svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="24" height="32" rx="3"/><path d="M16 8v32M4 24h24"/><path d="M32 24h6m-3-4l4 4-4 4"/><rect x="44" y="6" width="7" height="7" rx="1.500"/><rect x="54" y="6" width="7" height="7" rx="1.500"/><rect x="44" y="35" width="7" height="7" rx="1.500"/><rect x="54" y="35" width="7" height="7" rx="1.500"/></svg><b>我有一張「很多格」的大圖</b><span>像 ChatGPT 畫的那種，幫你切開、去背</span></button>
         </div>
       </div>
-      <div id="feat" hidden><div class="fh"><b>已經在 LINE 上架的作品（點一下到 LINE 看）</b><a id="featAll">看全部</a></div><div id="featRow"></div></div>
-      <div id="gridBar"><span id="gridTip" class="hint">點一格選起來，再點一下打開畫板；也可以把圖片直接拖進格子。</span><span class="grow"></span><button id="bBgAll" title="把每一格的單色背景去掉，變成透明">全部去背（把背景變透明）</button></div>
+      <div id="gridBar"><span id="gridTip" class="hint">空格子點一下就開始畫；做好的格子點兩下可以修改。也可以把圖片直接拖進格子。</span><span class="grow"></span><button id="bBgAll" title="把每一格的單色背景去掉，變成透明">全部去背（把背景變透明）</button></div>
       <div id="grid"></div>
       <div id="themeBox" hidden>
         <div id="thPrev"><canvas id="thCv" width="360" height="640"></canvas><div class="hint">手機上大概長這樣（背景＋下面的選單）</div></div>
         <div id="thRight"><div id="thCtl" class="box"></div><h4>會做出來的零件（62 個檔）</h4><div id="thParts"></div><div class="hint"><a id="bWorksT">看看已經在 LINE 上架的主題</a></div></div>
       </div>
+      <div id="feat" hidden><div class="fh"><b>已經在 LINE 上架的作品（點一下到 LINE 看）</b><span><a id="featAll" hidden></a><a id="bWorks">看全部</a></span></div><div id="featRow"></div></div>
     </div>
     <div id="side">
-      <h4>這一格</h4>
+      <h4>選到的這一格</h4>
       <div id="cellBox" class="box"></div>
       <h4>檢查</h4>
       <div id="chk" class="box"></div>
-      <h4>字的樣子（貼圖下面的字）</h4>
-      <div id="txtBox" class="box"></div>
-      <h4>上架步驟和要貼的文字</h4>
-      <div id="guide" class="box"></div>
+      <details id="txtD"><summary>字的顏色和位置</summary><div id="txtBox" class="box"></div></details>
+      <details id="guideD"><summary>下載之後怎麼上架</summary><div id="guide" class="box"></div></details>
     </div>
   </div>
+  <div id="bottom"><i>3</i><div><b id="prog">完成 0／16 張</b><span id="progTip">放滿就可以下載</span></div><button id="bExport" class="pri" data-keep title="照 LINE 規定的大小和檔名，打包成一個壓縮檔">下載貼圖包</button></div>
 </div>
 <div id="ed" hidden>
   <div id="edBox">
@@ -76,7 +73,7 @@
       <button id="edOk" class="pri">完成</button>
     </div>
     <div id="edStage"><canvas id="edCv"></canvas></div>
-    <div id="edFoot"><label id="edTxtL">下面的字 <input id="edTxt" maxlength="12" placeholder="例如：早安、謝謝（可以不填）"></label><span class="hint">灰白格子＝透明。畫大一點、線粗一點，縮小後才看得清楚。</span></div>
+    <div id="edFoot"><label id="edTxtL">下面的字 <input id="edTxt" maxlength="12" placeholder="例如：早安、謝謝（可以不填）"></label><span class="hint">用手指或滑鼠直接在格子上畫，畫好按「完成」。灰白格子＝透明。畫大一點、線粗一點，縮小後才看得清楚。</span></div>
   </div>
 </div>
 <div id="ai" hidden>
@@ -102,6 +99,6 @@
 <script src="shared/mobile.js?v=626"></script>
 <script src="shared/nav.js?v=626"></script>
 <script src="shared/autosave.js?v=626"></script>
-<script src="line.js?v=626"></script>
+<script src="line.js?v=628"></script>
 </body>
 </html>
