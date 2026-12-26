@@ -1500,3 +1500,10 @@
   - `Z.items={head,cols:[{t:原本標題,name,on,type}]}`，結果在 `r.it.rows[].c`，`miss`＝數量×單價對不上金額（單價有小數時容許四捨五入）。Excel 多一張「明細」，每列前面重複這一份的欄位。指令 `fields.extract` 的 items:true 或標題字陣列。
   - 信件檔 `shared/mailin.js`（`window.rabyMail`）：.eml、Outlook .msg → 一份網頁 → `rabyOld.html()` → Word 檔（`_mail:true`，PDF 工具不另開 Word 分頁）。入口在 `rabyOld.files`，附件問一次。網路上的圖片一律不抓（追蹤用），只寫替代文字並告訴使用者。.msg 的資料夾用 `O.cfb().dir(名字)`；只有 RTF 的用 `lzfu()`＋`rtfHtml()` 拿回網頁。指令 `mail.open`；找字也找得到信。
   - 還沒有：真的 Outlook 存的 .msg 沒試過（樣本照公開格式自己做的）、掃描的發票要先文字辨識、夾在 .msg 裡的另一封信只寫名字、加密信件、winmail.dat。
+
+- v612 剪輯：跳接接順、減少雜訊、廣角拉直（`shared/prmorph.js`，pr.js 後面載入；測試 handoff/tests-v612，gen.py 會自己做素材）：
+  - 跳接接順＝轉場 `tr.type='morph'`（`TRX.morph`，沒算好時就是溶解）。`prMorph` 在背景把轉場每一格前後兩段的動向算好（`shared/flow.js`，只存小圖的動向 Int16，原圖畫的當下才拿），`drawPair` 包一層：用 `grab()` 攔下兩段的原圖 → `F.draw(…,still=1)` → `renderClip`。縮放、位置、旋轉不同時一起慢慢變（有關鍵影格就不變）。鍵值 `key(A,B)` 包含入點、長度、速度，改了就重算；兩個畫面差太多 → `BAD`，退回溶解並提示。匯出前在 `rabyFast.encode` 外面先全部算完。指令 `clip.morphCuts`（dur、track、remove），選單「剪輯 → 把跳接接順」，照字剪片的「接順」按鈕。
+  - `flow.js` 的 `frame(src,only)`（不算灰階）、`draw(…,still)`：兩邊都看不到的地方用原位置的畫面（鏡頭沒動的口播，背景才不會破）。
+  - `EFX` 裡 `fix:true` 的（`denoiseV`、`unfish`）沒有 f／xf／o，在 `prFix`（同一個檔）用 WebGL2 套在原圖上，在調色、去背、LUT 之前。減少雜訊＝同一格附近相近的平均（明暗小範圍、顏色大範圍）＋連續播放時跟上一格沒動的地方平均；跳著看只有前半，停著重畫同一格不會疊。暫存最多 5 個片段。
+  - 修好：`text.cutRanges`／去掉停頓遇到沒有聲音（或聲音還沒分析好）的主影片，以前是把尾巴縮短（內容整段錯），現在會從中間剪開（`synced()`）。
+  - 還沒有：轉場位移很大（頭移動超過畫面一成）時人的邊緣會破；廣角拉直只有一個強度，沒有各家鏡頭的資料；Premiere／Final Cut 那邊接順會變成交叉溶解。沒有顯示卡的電腦減少雜訊會慢（約 0.5 秒一格）。

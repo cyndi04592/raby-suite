@@ -12,7 +12,7 @@
   const rmsAt=(c,t)=>{const m=mediaOf(c);if(!m||!m.rms||t<c.start||t>=end(c))return 0;return(m.rms[Math.floor((c.in+(t-c.start)*(c.speed||1))*40)]||0)*(c.vol==null?1:c.vol);},raw=(c,t)=>{const m=mediaOf(c);return m.rms[Math.floor((c.in+(t-c.start)*(c.speed||1))*40)]||0;};
   function voices(){const s=P.sel;P.sel=null;try{return prScript.voice().filter(c=>!c.nest);}finally{P.sel=s;}}
   /* 這一段是不是跟講話的聲音同步（外接麥克風、第二台攝影機）：音量起伏像不像 */
-  const SY=new Map();let OP=null;/* 剪的時候先全部判斷好，切出來的小段照原本那段算 */function synced(c,V){if(OP&&OP.has(c.id))return OP.get(c.id);if(V.includes(c)||c.kind==='nest'||c.dlg)return true;if(c.ulk&&V.some(v=>v.id===c.ulk)||c.ulkOf&&V.some(v=>v.id===c.ulkOf))return true;const m=mediaOf(c);if(!m||!m.rms||m.kind==='image')return false;
+  const SY=new Map();let OP=null;/* 剪的時候先全部判斷好，切出來的小段照原本那段算 */function synced(c,V){if(OP&&OP.has(c.id))return OP.get(c.id);if(V.includes(c)||c.kind==='nest'||c.dlg)return true;if(c.ulk&&V.some(v=>v.id===c.ulk)||c.ulkOf&&V.some(v=>v.id===c.ulkOf))return true;const m=mediaOf(c);/* 沒有聲音（或還沒分析好）的主影片，底下又沒有別人在講話：就是要剪的那支，要從中間剪開 */if(m&&m.kind==='video'&&(c.track==='V1'||!V.length)&&!V.some(v=>v.start<end(c)-EPS&&end(v)>c.start+EPS))return true;if(!m||!m.rms||m.kind==='image')return false;
     const key=[c.id,c.start,c.in,c.dur].join();if(SY.has(key))return SY.get(key);let best=0;for(const v of V){const a=Math.max(c.start,v.start),b=Math.min(end(c),end(v),a+90);if(b-a<.6)continue;if(v.mid===c.mid&&Math.abs(c.in-c.start-(v.in-v.start))<.05){best=1;break;}
       for(let lag=-2;lag<=2;lag++){let n=0,x=0,y=0,xx=0,yy=0,xy=0;for(let t=a;t<b;t+=.025){const p=raw(c,t+lag*.025),q=raw(v,t);n++;x+=p;y+=q;xx+=p*p;yy+=q*q;xy+=p*q;}const d=Math.sqrt((n*xx-x*x)*(n*yy-y*y));if(d>0)best=Math.max(best,(n*xy-x*y)/d);}}SY.set(key,best>.35);return best>.35;}
   const isMusic=(c,V)=>kindOf(c)==='a'&&!synced(c,V);
@@ -99,6 +99,7 @@
     for(const[k,A]of K){const n=A.filter(f=>on.has(f.key)).length,b=el('button','chip'+(n?' on':''),FL[k][0]+' '+(n&&n<A.length?n+'／':'')+A.length);b.title=n?'點一下＝這種都不要剪':'點一下＝把這種都標起來（標起來的字點一下可以單獨取消）';b.onclick=()=>{for(const f of A)n?on.delete(f.key):on.add(f.key);chips();};bar.append(b);}
     const S=F.filter(f=>on.has(f.key));if(S.length){const b=el('button','go','剪掉標起來的 '+S.length+' 處');b.id='txGo';b.onclick=()=>act(()=>cutFill(S));bar.append(b);}
     const g=el('button','','去掉停頓…');g.id='txGap';g.title='沒講話的空白一次剪掉，字幕、圖片、標題跟著對齊，音樂不會斷';g.onclick=gapUI;bar.append(g);
+    {const m=el('button','','接順');m.id='txMorph';m.title='剪掉字或停頓以後，人會跳一下。按這個，把每個跳的地方接順';m.onclick=()=>prMorph.ui();bar.append(m);}
     if(window.Highlight&&CSS.highlights){const R=S.map(f=>rng(f.c.id,f.i,f.j)).filter(Boolean);CSS.highlights.set('prtfill',new Highlight(...R));}}
   const rng=(id,i,j)=>{const d=nodeOf.get(id),t=d&&d.firstChild;if(!t||t.nodeType!==3||j>t.length)return null;const r=document.createRange();r.setStart(t,i);r.setEnd(t,j);return r;};
   function uniq(S){/* 重疊的合併 */const by=new Map();for(const f of S){if(!by.has(f.c))by.set(f.c,[]);by.get(f.c).push([f.i,f.j]);}const E=[];for(const[c,L]of by){L.sort((a,b)=>a[0]-b[0]);const o=[];for(const r of L){const l=o[o.length-1];if(l&&r[0]<=l[1])l[1]=Math.max(l[1],r[1]);else o.push(r.slice());}for(const[i,j]of o)E.push({c,i,j});
