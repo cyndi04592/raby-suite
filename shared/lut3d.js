@@ -1,0 +1,21 @@
+'use strict';
+/* v621 共用：整張圖套一張「顏色對照表」（每個顏色換成另一個顏色）。
+   rabyLut3.build(n,fn) → 表（fn(r,g,b,o) 收 0-1、寫 o[0..2]）；rabyLut3.apply(畫布,表,{reuse}) → 新畫布（透明度不變）。
+   有 WebGL2 就用顯示卡（16 位元浮點、三方向內插），太大或沒有顯示卡就用 JS 算，結果一樣。 */
+window.rabyLut3=(function(){
+  const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};let G=null,bad=false;
+  function build(n,fn){const d=new Float32Array(n*n*n*4),o=[0,0,0];let i=0;for(let b=0;b<n;b++)for(let g=0;g<n;g++)for(let r=0;r<n;r++){fn(r/(n-1),g/(n-1),b/(n-1),o);d[i]=o[0];d[i+1]=o[1];d[i+2]=o[2];d[i+3]=1;i+=4;}return{n,d};}
+  function gl(){if(G||bad)return G;const c=mk(1,1),g=c.getContext('webgl2',{premultipliedAlpha:true,preserveDrawingBuffer:true,antialias:false});if(!g){bad=true;return null;}const sh=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);return x;},p=g.createProgram();
+    g.attachShader(p,sh(g.VERTEX_SHADER,'#version 300 es\nout vec2 u;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1);u=vec2(p.x,1.-p.y);gl_Position=vec4(p*2.-1.,0,1);}'));
+    g.attachShader(p,sh(g.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;precision highp sampler3D;in vec2 u;out vec4 o;uniform sampler2D t;uniform sampler3D l;uniform float n;void main(){vec4 c=texture(t,u);vec3 k=texture(l,(c.rgb*(n-1.)+.5)/n).rgb;o=vec4(clamp(k,0.,1.)*c.a,c.a);}'));g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS)){bad=true;return null;}
+    g.useProgram(p);const T=g.createTexture(),L=g.createTexture();g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,T);for(const q of[g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_2D,q,g.NEAREST);for(const q of[g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,q,g.CLAMP_TO_EDGE);
+    g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_3D,L);for(const q of[g.TEXTURE_MIN_FILTER,g.TEXTURE_MAG_FILTER])g.texParameteri(g.TEXTURE_3D,q,g.LINEAR);for(const q of[g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T,g.TEXTURE_WRAP_R])g.texParameteri(g.TEXTURE_3D,q,g.CLAMP_TO_EDGE);
+    g.uniform1i(g.getUniformLocation(p,'t'),0);g.uniform1i(g.getUniformLocation(p,'l'),1);G={c,g,n:g.getUniformLocation(p,'n'),max:g.getParameter(g.MAX_TEXTURE_SIZE),lut:null};c.addEventListener('webglcontextlost',()=>{G=null;});return G;}
+  function js(src,L,out){const w=src.width,h=src.height,x=src.getContext('2d'),ox=out.getContext('2d'),n=L.n,D=L.d,H=Math.max(1,Math.min(h,Math.floor(4e6/w)));for(let y=0;y<h;y+=H){const q=Math.min(H,h-y),im=x.getImageData(0,y,w,q),d=im.data;let last=-1,R=0,V=0,B=0;for(let i=0;i<d.length;i+=4){if(!d[i+3])continue;const key=d[i]<<16|d[i+1]<<8|d[i+2];if(key!==last){last=key;const r=d[i]/255*(n-1),g=d[i+1]/255*(n-1),b=d[i+2]/255*(n-1),a0=Math.min(n-2,r|0),b0=Math.min(n-2,g|0),c0=Math.min(n-2,b|0),u=r-a0,v=g-b0,t=b-c0;R=V=B=0;for(let k=0;k<8;k++){const f=(k&1?u:1-u)*(k&2?v:1-v)*(k&4?t:1-t);if(!f)continue;const p=(((c0+(k>>2))*n+b0+(k>>1&1))*n+a0+(k&1))*4;R+=f*D[p];V+=f*D[p+1];B+=f*D[p+2];}R=Math.max(0,Math.min(1,R))*255;V=Math.max(0,Math.min(1,V))*255;B=Math.max(0,Math.min(1,B))*255;}d[i]=R+.5;d[i+1]=V+.5;d[i+2]=B+.5;}ox.putImageData(im,0,y);}return out;}
+  function apply(src,L,o){o=o||{};const w=src.width,h=src.height,out=o.reuse&&o.reuse.width===w&&o.reuse.height===h?o.reuse:mk(w,h),q=o.js?null:gl();if(!q||w>q.max||h>q.max||w*h>1.2e8)return js(src,L,out);
+    const{g,c}=q;try{if(c.width!==w||c.height!==h){c.width=w;c.height=h;}g.viewport(0,0,w,h);g.activeTexture(g.TEXTURE1);if(q.lut!==L.d){g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);g.texImage3D(g.TEXTURE_3D,0,g.RGBA16F,L.n,L.n,L.n,0,g.RGBA,g.FLOAT,L.d);q.lut=L.d;g.uniform1f(q.n,L.n);}
+      g.activeTexture(g.TEXTURE0);g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL,g.NONE);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,src);g.drawArrays(g.TRIANGLE_STRIP,0,4);if(g.isContextLost()||g.getError())throw 0;
+      const x=out.getContext('2d');x.globalCompositeOperation='copy';x.drawImage(c,0,0);x.globalCompositeOperation='source-over';if(w*h>3e7){/* 大圖用完就把顯示卡記憶體還回去 */c.width=c.height=1;g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,null);}return out;}
+    catch(e){G=null;return js(src,L,out);}}
+  return{build,apply};
+})();
