@@ -50,12 +50,15 @@ T.word={name:'文件',like:'Word',kw:'word 文件 文書 docx 報價單 合約 �
 T.excel={name:'試算表',like:'Excel',kw:'excel 試算表 xlsx csv 公式 google試算表 google sheets 表格 記帳 預算 排程',desc:'算錢、排程、列清單，通 Google 試算表。',c:'#2fbf71',
     news:[['新','大檔打字不卡','自動存檔會等你停手才做'],['新','手機也能尋找、取代','打字的格子以前跑到畫面外面，修好了'],['新','頁首頁尾、格子樣式','頁首頁尾可以自己打，放頁碼、日期、檔名；格子有好、壞、標題、合計這些現成樣式，在「格式」。'],['新','檢查錯誤','在「資料」：畫箭頭看公式用到誰，找出算錯、漏加的格子，按一下就改好。'],['新','打一個樣子，整欄填好','旁邊打一格你要的樣子，按 Ctrl+E，其他列照同樣的規律填好。填錯就改一格再按一次'],['新','整理這一欄','12.5萬、NT$ 25,000、民國日期，一次變成能算的數字和日期，先看預覽再改'],['新','加一項，總計自動算進去','在合計上面插一列打新項目，金額算式和總計會自己接上，跟 Excel 一樣'],['新','分開選也能做圖','按 Ctrl 選兩欄就能做圖表，圖表還能貼到另一張工作表'],['新','一點就有的顏色','底色、字色一打開就是整排顏色，跟著檔案的配色'],['新','選字型看得到樣子','可以搜尋電腦裡的字型，記得最近用過的'],['新','數字放不下會自動拉寬','不再變成 ####；自己調過的欄寬不會動'],['新','算式自動接下來','上面四列算式一樣，往下打資料就會自己算好'],['新','圖表更好動','四邊都能拉、Ctrl+C／V 複製、右鍵選單'],['新','用條件篩選','大於、前幾名、這個月、有這些字'],['新','Excel 檔打得開更多、算得更準','ERP、報表程式匯出的 Excel 也打得開；拿 12 萬條公式跟 Excel 的答案核對過，日期、合計更準。'],['新','長文字印得完整','最後一欄的字太長時，存成 PDF 會照 Excel 一樣延伸到右邊，不會切掉。'],['新','公式答案跟 Excel 對過','拿真實檔案裡 Excel 自己算的三千多個答案逐一比對，修好四種算法。'],['新','做成表格（Ctrl+L）','隔行底色、每欄篩選、總計列一次弄好；下面接著打字會自動變大，公式可以直接寫欄位名稱，跟 Excel 互通。'],['新','群組圖形、流程圖看得到也改得了','點一下可以搬、拉大小，點兩下改裡面的字和顏色'],['新','樞紐分析、圖和篩選按鈕','拉欄位就會自動統計，按鈕一按只看那一種，跟 Excel 互通'],['新','群組收合和小計','幾列收成一組，一鍵照分類加小計；一月到三月的工作表可以一起加總'],['新','舊檔和有密碼的檔直接開','.xls 拖進來就能改；有密碼的輸入密碼就好，存回去密碼還在'],['新','摘要表、移除重複、註解','每個業務、每個月各多少，一下就算好；重複的列一次清掉；手機號碼開頭的 0 不會再不見'],['新','圖表和自動變色','選好資料按「插入圖表」，直條、折線、圓餅都有，可以拖、改大小；數字大於多少就變色、下拉選單也有，存成 Excel 都還在'],['新','試算表獨立成一個工具','微軟的 .xlsx 直接開、直接存，約 200 個公式；Google 試算表貼連結就能打開'],['新','表格直接給其他工具用','修圖、向量、動態、PDF 一次做很多張時，直接選試算表裡的表，表格改了那邊跟著換']],
     steps:[['選範本或空白','也可以把 Excel、CSV 拖進來，或貼 Google 試算表連結。'],['打字、算數字','公式打 = 開頭，或按加總。'],['存成 Excel 或 PDF','右上角兩顆按鈕。']],keys:[['Ctrl+S','存成 Excel'],['F2','改這一格'],['Alt+=','自動加總'],['Ctrl+Shift+L','篩選'],['Ctrl+D','往下填滿']]};
+T.ppt={name:'簡報',like:'PowerPoint',kw:'powerpoint ppt pptx 簡報 投影片 提案 放映 講者 google slides keynote 範本 上課',desc:'做提案、直接放映，開 PowerPoint 檔。',c:'#f0713c',
+    news:[['新','做簡報','8 款設計選一款就開始，隨時可以整份換；文字、圖片、圖形、表格、圖表都能放，對齊線會自己出現。'],['新','打開 PowerPoint 檔直接改','.pptx 拖進來就能改，存出來 PowerPoint 能繼續編輯。'],['新','直接放映','切換效果、動畫、雷射筆、畫筆；接投影機時另一個視窗看備忘稿、下一張和時間。'],['新','存成 PDF、圖片，或印講義','PDF 裡的字可以搜尋；講義一張紙可以放 2、3、6 張。']],
+    steps:[['選一款設計','或把 .pptx 拖進來。'],['點框框打字','上面放圖片、圖形、表格、圖表。'],['放映或存檔','右上角。']],keys:[['F5','放映'],['Ctrl+M','新投影片'],['Ctrl+D','再製'],['Ctrl+G','群組'],['Ctrl+S','存成 PowerPoint']]};
 T.line={name:'LINE 貼圖精靈',like:'貼圖製作',kw:'line 貼圖 表情貼 主題 貼圖製作 上架 去背 切格 chatgpt 貼圖 小孩 塗鴉 畫畫 creators market 370 320 龍脈小勇者 拉鍊兔 radesign',desc:'自己畫或放圖，自動切格、去背，打包成 LINE 能上傳的檔。',c:'#22c35e',
     news:[['新','LINE 貼圖精靈','自己畫、放照片，或把 AI 生好的一張大圖丟進來，自動切格、去背、縮成 LINE 規定的大小，打包成可以直接上傳的壓縮檔。貼圖、表情貼、主題都能做。'],['新','看已經上架的作品','已經在 LINE 上架的貼圖、主題、表情貼都放在裡面，可以搜尋，點一下到 LINE 看。']],
     steps:[['畫或放圖','點一格開始畫，或把圖拖進格子；AI 生的一整張大圖可以一次切開。'],['看檢查','右邊有紅字的照著修，背景要透明。'],['打包下載','照右邊的上架步驟傳到 LINE。']],keys:[['Enter','打開這一格來畫'],['Ctrl+Z','復原'],['Ctrl+V','貼上圖片']]};
-const APPS=[['ps','PS'],['lr','LR'],['ai','AI'],['pr','PR'],['ae','AE'],['pdf','PDF'],['word','Word'],['excel','Excel'],['line','LINE']].map(([id,tag])=>({id,tag,href:id+'.html',...T[id]}));
+const APPS=[['ps','PS'],['lr','LR'],['ai','AI'],['pr','PR'],['ae','AE'],['pdf','PDF'],['word','Word'],['excel','Excel'],['ppt','PowerPoint'],['line','LINE']].map(([id,tag])=>({id,tag,href:id+'.html',...T[id]}));
 /* 首頁「新功能」每個工具挑一個（寫 news 裡的標題；找不到就用最新的） */
-const NOTAG=id=>/^(pdf|word|excel|line)$/.test(id);
+const NOTAG=id=>/^(pdf|word|excel|ppt|line)$/.test(id);
 const HOT={ps:'名片、傳單自動做好出血',lr:'遮罩能調更多東西',ai:'選印刷廠就能開名片',pr:'慢動作補格',ae:'馬賽克、網點、溶解',pdf:'沒做出血的 PDF 自動補滿'};
 const PRODS=(window.RABY_PRODUCTS||[]);
 const LINKS_KEY='raby-home-links';
@@ -90,10 +93,10 @@ function toolView(a){const v=$('#view');v.style.setProperty('--c',a.c);
   if(a.keys.length){const p=block('常用快捷鍵');const k=h('div','keys');for(const[key,d]of a.keys){const s=h('span');s.append(h('kbd','',keyText(key)),document.createTextNode(d));k.append(s);}p.append(k);v.append(p);}
   if(a.news.length){const N=6,all=h('button','ghost','看全部 '+a.news.length+' 個');const p=block('新功能',a.news.length>N?all:null);let g=newsCards(a,a.news.slice(0,N));p.append(g);all.onclick=()=>{all.remove();const n=newsCards(a,a.news);g.replaceWith(n);g=n;};v.append(p);}}
 
-function featView(){const v=$('#view');v.append(h('h1','brandH','RiDEA 芮點'),h('p','tagline','修圖、向量、剪輯、動態、調色、PDF、文件、試算表 一站完成'),toolCards());
+function featView(){const v=$('#view');v.append(h('h1','brandH','RiDEA 芮點'),h('p','tagline','修圖、向量、剪輯、動態、調色、PDF、文件、試算表、簡報 一站完成'),toolCards());
   const more=h('button','ghost','全部');more.onclick=()=>select('works');const p1=block('最近的作品',more);const r=h('div','recent');r.id='recent';p1.append(r);v.append(p1);fillRecent(r);
   const p=block('常做的事');const g=h('div','minis');
-  const QS=[['ps','做社群貼文'],['ps','照片去背'],['lr','整批照片套風格'],['pr','剪短影音'],['pdf','改 PDF 的字、簽名'],['ai','畫 Logo'],['ae','做片頭動畫'],['ps','做大圖輸出'],['word','寫報價單'],['excel','記帳、算預算']];
+  const QS=[['ps','做社群貼文'],['ps','照片去背'],['lr','整批照片套風格'],['pr','剪短影音'],['pdf','改 PDF 的字、簽名'],['ai','畫 Logo'],['ae','做片頭動畫'],['ps','做大圖輸出'],['word','寫報價單'],['excel','記帳、算預算'],['ppt','做提案簡報']];
   for(const[id,t]of QS)g.append(mini(APPS.find(x=>x.id===id),t));p.append(g);v.append(p);
   const p2=block('新功能');const g2=h('div','minis two');for(const a of APPS){const n=a.news.find(x=>x[1]===HOT[a.id])||a.news[0];if(!n)continue;const c=mini(a,n[1],n[2]);c.title=n[2];g2.append(c);}p2.append(g2);v.append(p2);
   v.append(h('p','legal','「類 Photoshop」這類說明只是功能對照。Photoshop、Lightroom、Illustrator、Premiere Pro、After Effects、Acrobat 是 Adobe 的商標，Word、Excel 是 Microsoft 的商標，RiDEA 芮點跟這兩家公司沒有關係。'));}
@@ -123,7 +126,7 @@ const idbGet=(db,keys)=>new Promise(res=>{try{const r=indexedDB.open(db);r.onupg
 const ago=ts=>{if(!ts)return'';const m=Math.round((Date.now()-ts)/60000);if(m<1)return'剛剛';if(m<60)return m+' 分鐘前';const hh=Math.round(m/60);if(hh<24)return hh+' 小時前';return Math.round(hh/24)+' 天前';};
 let urls=[];
 async function recentItems(){const out=[];const ap=id=>APPS.find(a=>a.id===id);
-  const [pr,lr,ae,pdf,wd,xl]=await idbGet('raby-auto',['pr','lr','ae','pdf','word','excel']);
+  const [pr,lr,ae,pdf,wd,xl,pp]=await idbGet('raby-auto',['pr','lr','ae','pdf','word','excel','ppt']);if(pp&&pp.data)out.push({a:ap('ppt'),ts:pp.ts,sub:(pp.data.name||'簡報')+'：'+(pp.data.n||1)+' 張'});
   const add=(id,v,sub,thumbKey)=>{const a=ap(id);if(!a||!v)return;out.push({a,ts:v.ts,sub,thumbKey});};
   for(const[k,v]of[['word',wd],['excel',xl]])if(v&&v.data&&v.data.off&&v.data.off.list.length)add(k,v,v.data.off.list.length+' 份：'+v.data.off.list[v.data.off.list.length-1].name.replace(/\.\w+$/,''));
   if(lr)add('lr',lr,(lr.data&&lr.data.s?lr.data.s.length:0)+' 張照片',(lr.keys||[])[(lr.data&&lr.data.cur>0)?lr.data.cur:0]);
