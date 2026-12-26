@@ -47,6 +47,14 @@
      ".csv"
     ]
    }
+  },
+  {
+   "action": "./ppt.html",
+   "accept": {
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
+     ".pptx"
+    ]
+   }
   }
  ],
  "shortcuts": [

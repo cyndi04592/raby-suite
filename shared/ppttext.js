@@ -1,0 +1,43 @@
+'use strict';
+/* v633 簡報裡的字（window.rabyPptText）：畫面上直接打（contenteditable），要存或要改格式時換回 XML。
+   位置一律用「第幾段、第幾個字」(p,o)；換行、頁碼這種欄位各算一個字。
+   sync(bd,tb)：畫面 → XML。改格式：runs(tb,範圍,fn)／paras(tb,範圍,fn)，fn 拿到 a:rPr／a:pPr 直接改。 */
+window.rabyPptText=(function(){
+const D=window.rabyPptDoc,V=window.rabyPptView,{kid,kids,at,node,put,esc}=D,Z='\u200b';
+const clean=s=>s.replace(/\u200b/g,'').replace(/\u00a0/g,' ');
+const asR=(n,name)=>{/* endParaRPr ↔ rPr 換名字 */if(!n)return null;if(n.localName===name)return n.cloneNode(true);const e=n.ownerDocument.createElementNS(D.A,'a:'+name);for(const a of n.attributes)e.setAttributeNS(a.namespaceURI,a.name,a.value);for(const c of n.children)e.append(c.cloneNode(true));return e;};
+/* 畫面上的一段 → 小塊 [{t,k}|{br}|{fld}]，k＝字的樣式編號 */
+function toks(p){const o=[];const go=(n,k)=>{for(const c of n.childNodes){if(c.nodeType===3){const s=clean(c.data);const L=s.split('\n');L.forEach((q,i)=>{if(i)o.push({br:1,k});if(q)o.push({t:q,k});});}else if(c.nodeType===1){if(c.dataset.fld&&V.ST.has(c.dataset.fld)){if(clean(c.textContent))o.push({fld:c.dataset.fld,k:c.dataset.rp||k});continue;}if(c.nodeName==='BR'){o.push({br:1,k:c.dataset.rp||k});continue;}go(c,c.dataset.rp||k);}}};go(p,p.dataset.ep||null);if(o.length&&o[o.length-1].br)o.pop();return o;}
+const len=t=>t.t?t.t.length:1;
+function sync(bd,tb){const doc=tb.ownerDocument,out=[];let L=[...bd.childNodes].filter(n=>n.nodeType===1||clean(n.data||''));if(!L.length)L=[null];
+  /* 整塊都被刪掉時，瀏覽器會留下沒有 p 的字 */const loose=L.some(n=>n&&n.nodeName!=='P'&&n.nodeName!=='DIV');if(loose&&L.length){const p=V.el('p');const f=bd._first;if(f){if(f.pp)p.dataset.pp=f.pp;if(f.ep)p.dataset.ep=f.ep;}p.append(...bd.childNodes);bd.append(p);L=[p];}
+  for(const p of L){const e=doc.createElementNS(D.A,'a:p'),pp=p&&V.ST.get(p.dataset.pp),ep=p&&V.ST.get(p.dataset.ep);if(pp)e.append(doc.importNode(pp,true));let last=null;if(p){let pr=null;for(const t of toks(p)){const rp=t.k&&V.ST.get(t.k);if(t.br){const b=doc.createElementNS(D.A,'a:br');if(rp)b.append(doc.importNode(asR(rp,'rPr'),true));e.append(b);pr=null;}else if(t.fld){e.append(doc.importNode(V.ST.get(t.fld),true));pr=null;}else if(pr&&pr.k===t.k)pr.x.textContent+=t.t;else{const r=doc.createElementNS(D.A,'a:r');if(rp)r.append(doc.importNode(asR(rp,'rPr'),true));else r.append(node(doc,'<a:rPr lang="zh-TW"/>'));const x=doc.createElementNS(D.A,'a:t');x.textContent=t.t;r.append(x);e.append(r);pr={k:t.k,x};}if(rp)last=rp;}}
+    const q=last||ep;e.append(q?doc.importNode(asR(q,'endParaRPr'),true):node(doc,'<a:endParaRPr lang="zh-TW"/>'));out.push(e);}
+  for(const q of kids(tb,'p'))q.remove();for(const e of out)tb.append(e);return out;}
+/* ---- 游標 ---- */
+const plen=p=>{let n=0;const go=e=>{for(const c of e.childNodes){if(c.nodeType===3)n+=clean(c.data).length;else if(c.nodeName==='BR'){if(!c.dataset.f)n++;}else if(c.dataset&&c.dataset.fld)n++;else go(c);}};go(p);return n;};
+const P=bd=>[...bd.children].filter(e=>e.nodeName==='P'||e.nodeName==='DIV');
+function posOf(bd,n,o){const L=P(bd);if(n===bd){if(!L.length)return{p:0,o:0};if(o>=L.length)return{p:L.length-1,o:plen(L[L.length-1])};return{p:o,o:0};}let pe=n;while(pe&&pe.parentNode!==bd)pe=pe.parentNode;const i=Math.max(0,L.indexOf(pe));if(!pe||pe.nodeType!==1)return{p:0,o:o};let c=0,done=false;const go=e=>{if(done)return;if(e===n&&e.nodeType===3){c+=clean(e.data.slice(0,o)).length;done=true;return;}if(e.nodeType===3){c+=clean(e.data).length;return;}if(e.nodeName==='BR'){if(!e.dataset.f)c++;return;}if(e.dataset&&e.dataset.fld){c++;return;}const K=[...e.childNodes];for(let j=0;j<=K.length;j++){if(e===n&&j===o){done=true;return;}if(K[j])go(K[j]);if(done)return;}};go(pe);return{p:i,o:c};}
+function getSel(bd){const s=getSelection();if(!s.rangeCount||!bd.contains(s.anchorNode))return null;const a=posOf(bd,s.anchorNode,s.anchorOffset),b=posOf(bd,s.focusNode,s.focusOffset),fw=a.p<b.p||a.p===b.p&&a.o<=b.o;return{a:fw?a:b,b:fw?b:a,col:a.p===b.p&&a.o===b.o};}
+function place(bd,q){const L=P(bd),p=L[Math.min(q.p,L.length-1)];if(!p)return[bd,0];let c=q.o,r=null;const go=e=>{for(const k of e.childNodes){if(r)return;if(k.nodeType===3){const n=k.data.length;if(c<=n){r=[k,c];return;}c-=n;}else if(k.nodeName==='BR'){if(c===0||k.dataset.f){r=[e,[...e.childNodes].indexOf(k)];return;}c--;}else if(k.dataset&&k.dataset.fld){if(c===0){r=[e,[...e.childNodes].indexOf(k)];return;}c--;}else go(k);}};go(p);return r||[p,p.childNodes.length];}
+function setSel(bd,s){const a=place(bd,s.a),b=place(bd,s.b||s.a),q=getSelection();q.setBaseAndExtent(a[0],a[1],b[0],b[1]);}
+const all=tb=>{const L=kids(tb,'p');return{a:{p:0,o:0},b:{p:L.length-1,o:xlen(L[L.length-1])}};};
+const rl=c=>c.localName==='r'?((kid(c,'t')||{}).textContent||'').length:/^(br|fld)$/.test(c.localName)?1:0,xlen=p=>p?[...p.children].reduce((a,c)=>a+rl(c),0):0;
+/* ---- XML 上改格式 ---- */
+const rpr=(e,first)=>kid(e,'rPr')||(()=>{const n=node(e.ownerDocument,'<a:rPr lang="zh-TW"/>');e.prepend(n);return n;})();
+function cut(p,o){/* 在第 o 個字切開 */let c=0;for(const e of[...p.children]){const n=rl(e);if(!n)continue;if(e.localName==='r'&&o>c&&o<c+n){const t=kid(e,'t'),s=t.textContent,f=e.cloneNode(true);t.textContent=s.slice(0,o-c);kid(f,'t').textContent=s.slice(o-c);e.after(f);return;}c+=n;}}
+function runs(tb,s,fn){const L=kids(tb,'p');s=s||all(tb);for(let i=s.a.p;i<=s.b.p&&i<L.length;i++){const p=L[i],a=i===s.a.p?s.a.o:0,n=xlen(p),b=i===s.b.p?Math.min(s.b.o,n):n;cut(p,a);cut(p,b);let c=0;for(const e of[...p.children]){const k=rl(e);if(/^(r|br|fld)$/.test(e.localName)&&c>=a&&c+k<=b&&(k||a===b))fn(rpr(e));c+=k;}if(b>=n){let e=kid(p,'endParaRPr');if(!e){e=node(p.ownerDocument,'<a:endParaRPr lang="zh-TW"/>');p.append(e);}if(a===0||i!==s.a.p||n===0)fn(e);}join(p);}}
+const key=e=>{const r=kid(e,'rPr');return r?new XMLSerializer().serializeToString(r):'';};
+function join(p){let pr=null;for(const e of[...p.children]){if(e.localName!=='r'){pr=null;continue;}const t=kid(e,'t');if(t&&!t.textContent){e.remove();continue;}if(pr&&key(pr)===key(e)){kid(pr,'t').textContent+=t.textContent;e.remove();}else pr=e;}}
+function paras(tb,s,fn){const L=kids(tb,'p');s=s||all(tb);for(let i=s.a.p;i<=s.b.p&&i<L.length;i++){let q=kid(L[i],'pPr');if(!q){q=node(tb.ownerDocument,'<a:pPr/>');L[i].prepend(q);}fn(q,L[i],i);if(!q.attributes.length&&!q.children.length)q.remove();}}
+/* 換掉一段字（取代、拼字檢查、貼上）；ins 可以有很多行，回傳新的游標 */
+function del(tb,s){const L=kids(tb,'p');if(s.a.p===s.b.p&&s.a.o===s.b.o)return;const p=L[s.a.p],q=L[s.b.p];cut(q,s.b.o);cut(p,s.a.o);let c=0;for(const e of[...p.children]){const k=rl(e);if(k&&c>=s.a.o&&(p!==q||c<s.b.o))e.remove();c+=k;}if(p!==q){c=0;const end=kid(p,'endParaRPr');for(const e of[...q.children]){const k=rl(e);if(k){if(c>=s.b.o)end?p.insertBefore(e,end):p.append(e);c+=k;}}for(let i=s.a.p+1;i<=s.b.p;i++)L[i].remove();}join(p);}
+function insert(tb,s,str,rp){const doc=tb.ownerDocument;if(!(s.a.p===s.b.p&&s.a.o===s.b.o)){/* 取代時沿用被選起來的第一個字的樣式 */if(!rp)rp=rpAt(tb,s.a.p,s.a.o+1);del(tb,s);}const L=kids(tb,'p'),p=L[s.a.p];rp=rp||rpAt(tb,s.a.p,s.a.o);cut(p,s.a.o);const lines=str.replace(/\r\n?/g,'\n').split('\n'),mk=t=>{const r=doc.createElementNS(D.A,'a:r');r.append(rp?doc.importNode(asR(rp,'rPr'),true):node(doc,'<a:rPr lang="zh-TW"/>'));const x=doc.createElementNS(D.A,'a:t');x.textContent=t;r.append(x);return r;};
+  let c=0,ref=null;for(const e of p.children){if(c>=s.a.o&&(rl(e)||e.localName==='endParaRPr')){ref=e;break;}c+=rl(e);}if(lines.length===1){if(str)p.insertBefore(mk(str),ref);join(p);return{p:s.a.p,o:s.a.o+str.length};}
+  const tail=[];for(let e=ref;e;){const n=e.nextElementSibling;if(rl(e))tail.push(e);e=n;}if(lines[0])p.insertBefore(mk(lines[0]),tail[0]||kid(p,'endParaRPr'));const end=kid(p,'endParaRPr'),pp=kid(p,'pPr');let prev=p,n=0;for(let i=1;i<lines.length;i++){const e=doc.createElementNS(D.A,'a:p');if(pp)e.append(pp.cloneNode(true));if(lines[i])e.append(mk(lines[i]));n=lines[i].length;if(i===lines.length-1)for(const t of tail)e.append(t);if(end)e.append(end.cloneNode(true));prev.after(e);prev=e;join(e);}join(p);return{p:s.a.p+lines.length-1,o:n};}
+/* 第 o 個字（前一個字）的樣式 */
+function rpAt(tb,i,o){const p=kids(tb,'p')[i];let c=0,r=null;if(p)for(const e of p.children){const k=rl(e);if(!k)continue;if(!r||c<o)r=kid(e,'rPr')||r;c+=k;}return r||p&&kid(p,'endParaRPr');}
+const text=tb=>kids(tb,'p').map(p=>[...p.children].map(e=>e.localName==='r'?(kid(e,'t')||{}).textContent||'':e.localName==='br'?'\v':e.localName==='fld'?'\ufffc':'').join('')).join('\n');
+/* 整段文字裡的第幾個字 → (p,o) */const pos=(t,i)=>{const h=t.slice(0,i).split('\n');return{p:h.length-1,o:h[h.length-1].length};};
+return{sync,getSel,setSel,runs,paras,insert,del,rpAt,all,text,pos,plen,xlen,asR,Z,clean};
+})();
