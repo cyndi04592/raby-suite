@@ -255,7 +255,7 @@ let useOrig=false;
 function srcOf(m,c){if(useOrig||m.kind!=='video'||!proxyOn)return m.url;if(c&&m.parts&&m.parts.length){const b=Math.min(m.dur,c.in+c.dur*(c.speed||1)),p=m.parts.find(p=>pxHas(p.done,m,c.in,b));if(p)return p.url;}return m.proxy||m.url;}
 /* 跳時間一律走 seekTo：跳完（seeked）之前這個元件的畫面不算數，draw() 會留著上一張 */
 function seekTo(e,t){e._ok=false;e.currentTime=t;}
-function mkMediaEl(tag,url,t){const e=document.createElement(tag);e.preload='auto';e.playsInline=true;e._ok=false;e.addEventListener('seeked',()=>{e._ok=true;});e.addEventListener('loadeddata',()=>{if(!e.seeking)e._ok=true;});e.src=url;e.currentTime=t;return e;}
+function mkMediaEl(tag,url,t){const e=document.createElement(tag);e.preload='auto';e.playsInline=true;e._ok=false;e.addEventListener('seeked',()=>{e._ok=true;e._new=performance.now();});e.addEventListener('loadeddata',()=>{if(!e.seeking)e._ok=true;});e.src=url;e.currentTime=t;return e;}
 function wireAudio(e,r){if(actx){try{r.node=actx.createMediaElementSource(e);r.gain=actx.createGain();r.node.connect(r.gain);r.gain.connect(master);}catch(err){}}}
 function ensureEl(c){let r=elMap.get(c.id);const m=mediaOf(c),url=srcOf(m,c),sp=!exporting&&m.kind==='video'&&!!window.pvc&&pvc.split(c);if(r&&r.url===url&&(P.playing||!sp||r.au||exporting))return r;if(r)dropEl(c.id);
   /* v437：匯出時用依序解碼（shared/vidread.js），不用每一格跳一次；倒轉的照舊 */const fastV=exporting&&exporting.fast&&m.kind==='video'&&!c.rev&&window.rabyVid&&(url===m.url||exporting.bg||(window.prFlow&&prFlow.own(url))),px=url!==m.url,e=fastV?rabyVid.el():mkMediaEl(m.kind==='audio'?'audio':'video',url,c.in);if(fastV){e.src=url;r={el:e,au:null,gain:null,node:null,url};elMap.set(c.id,r);return r;}r={el:e,au:null,gain:null,node:null,url};
@@ -264,6 +264,9 @@ function ensureEl(c){let r=elMap.get(c.id);const m=mediaOf(c),url=srcOf(m,c),sp=
 function dropEl(id){const r=elMap.get(id);if(!r)return;for(const e of[r.el,r.au])if(e){try{e.pause();e.removeAttribute('src');e.load();}catch(err){}}try{r.node&&r.node.disconnect();r.gain&&r.gain.disconnect();}catch(err){}elMap.delete(id);}
 function dropAllEls(){for(const id of[...elMap.keys()])dropEl(id);draw.ok=false;}
 function fadeK(c,t){let k=1;if(c.fadeIn>0)k=Math.min(k,(t-c.start)/c.fadeIn);if(c.fadeOut>0)k=Math.min(k,(c.start+c.dur-t)/c.fadeOut);return clamp(k,0,1);}
+/* v626：拖播放頭時，影片剛找到一格、還沒畫出來就又被叫去找下一格，所以手不停畫面就一直不動。
+   找到的那格（_new）先畫出來再找下一格；只在畫面迴圈裡等（inLoop），匯出、截圖直接叫 sync 的不等 */
+let inLoop=false;function freshHeld(e){return inLoop&&!exporting&&e._new&&performance.now()-e._new<250;}
 /* 讓一個播放元件跟上時間軸：差太多才跳（跳完 0.8 秒內不再跳，避免一直找畫面），差一點用快慢追 */
 /* 播放中要跳之前先留一張，跳的時候這層才不會停住或變黑 */
 function snapEl(e){if(e.tagName!=='VIDEO'||e.readyState<2||e.seeking||!e.videoWidth)return;const k=Math.min(1,640/e.videoWidth),c=e._snap||(e._snap=document.createElement('canvas')),w=Math.round(e.videoWidth*k),h=Math.round(e.videoHeight*k);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}try{c.getContext('2d').drawImage(e,0,0,w,h);}catch(_){}}
@@ -274,7 +277,7 @@ function drive(e,c,active,want){let rate=Math.min(16,c.speed*(P.playing&&!export
       if(e.paused){if(Math.abs(drift)>.05&&!e.seeking){snapEl(e);seekTo(e,want);e._sk=now;}e.play().catch(()=>{});}
       else if(Math.abs(drift)>.4&&!e.seeking&&!(now-(e._sk||0)<800)){pxLag(c);snapEl(e);seekTo(e,want+.05*c.speed);e._sk=now;}
       else if(drift<-.04)rate=c.speed*(drift<-.2?1.5:1.15);else if(drift>.04)rate=c.speed*(drift>.2?.6:.87);}
-    else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-want-(exporting?0:.004))>(exporting?.0015:.008))seekTo(e,exporting?want+.0008:want+.004);}/* 匯出：剛好落在兩格交界時要拿後面那格，不然會重複一格。停著看也一樣：播放頭都在格上，瀏覽器有時給前一格，所以多推 0.004 秒（v575） */
+    else{if(!e.paused)e.pause();if(!e.seeking&&!freshHeld(e)&&Math.abs(e.currentTime-want-(exporting?0:.004))>(exporting?.0015:.008))seekTo(e,exporting?want+.0008:want+.004);}/* 匯出：剛好落在兩格交界時要拿後面那格，不然會重複一格。停著看也一樣：播放頭都在格上，瀏覽器有時給前一格，所以多推 0.004 秒（v575） */
     if(Math.abs(e.playbackRate-rate)>.001)e.playbackRate=rate;}
   else{if(!e.paused)e.pause();if(P.playing&&c.start>P.t&&c.start-P.t<1.2&&!e.seeking&&Math.abs(e.currentTime-c.in)>.05)seekTo(e,c.in);}}
 /* v57：只替播放頭附近（前 3 秒到後 1.5 秒）的片段開影片元件。以前每個片段都開一個，片段一多（幾百段 4K）分頁會當掉 */
@@ -436,7 +439,7 @@ function drawFull(){fullDraw.on=true;draw.ok=false;sync();draw();fullDraw.on=fal
 function draw(){if(P.playing&&!exporting&&!fullDraw.on&&window.pvc&&pvc.paint())return;const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
   /* 影片還在找畫面（跳時間、剛開始播）時先留著上一張，不要畫成黑的，播放才不會一閃一閃 */
   /* v437：很多層一起播時，以前只要有一層還沒跟上，整個預覽就停住；現在播放中只等 0.12 秒，跟不上的那層先用它的上一張 */
-  const late=!exporting&&draw.ok?act.filter(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||Math.abs(r.el.currentTime-(c.rev&&window.prRv&&prRv.at(c,r.el)!=null?prRv.at(c,r.el):c.rev?c.in+(c.start+c.dur-P.t)*c.speed:srcAt(c,P.t)))>.45;}):[];
+  const late=!exporting&&draw.ok?act.filter(c=>{if(c.kind==='text')return false;const m=mediaOf(c);if(!m||m.kind!=='video')return false;const r=elMap.get(c.id);return !r||r.el.readyState<2||r.el.seeking||r.el._ok===false||r.el.ended||!(r.el._new&&!P.playing)&&Math.abs(r.el.currentTime-(c.rev&&window.prRv&&prRv.at(c,r.el)!=null?prRv.at(c,r.el):c.rev?c.in+(c.start+c.dur-P.t)*c.speed:srcAt(c,P.t)))>.45;}):[];
   if(late.length){const now=performance.now();if(!draw.fz)draw.fz=now;const up=vTracksUp().map(t=>t.id),low=act.filter(c=>c.kind!=='text'&&up.includes(c.track)).sort((a,b)=>up.indexOf(a.track)-up.indexOf(b.track))[0];
     if(!P.playing||now-draw.fz<120||late.some(c=>{const e=(elMap.get(c.id)||{}).el;return c===low&&!(e&&(e._snap||e.readyState>=2&&!e.seeking));})){lastDrawKey='';/* v476：這次沒畫成，下一格要再試，不然停著時會一直留著舊畫面 */return;}}else draw.fz=0;
   const t0=P.playing&&!exporting?performance.now():0;
@@ -464,7 +467,8 @@ function setTxt(e,s){const n=e.firstChild;if(n&&n.nodeType===3&&!n.nextSibling){
 function setLeft(e,v){if(e.style.left!==v)e.style.left=v;}
 function loop(now){
   if(P.playing){P.t+=Math.max(0,(now-lastNow)/1000)*(exporting?1:(P.rate||1));const T=total();if(P.loop&&!exporting){const a=P.io&&P.io.a||0,z=Math.min(T,P.io&&P.io.b||T);if(P.t>=z-.001&&z>a+.05)P.t=a;}if(P.t>=T){P.t=exporting?T:Math.max(0,T-.001);pause();if(exporting)finishExport();}}
-  lastNow=now;sync();if(P.playing||exporting||drawKeyChanged())draw();sideTick();
+  lastNow=now;inLoop=true;try{sync();if(P.playing||exporting||drawKeyChanged())draw();
+    if(!P.playing&&!exporting&&lastDrawKey){let n=0;for(const q of elMap.values())for(const e of[q.el,q.au])if(e&&e._new){e._new=0;n++;}if(n)sync();/* 畫好了，馬上去找手現在的位置 */}}finally{inLoop=false;}sideTick();
   setLeft($('#playhead'),(P.t*P.pps)+'px');setTxt($('#tc'),tcStr(P.t)+' / '+tcStr(total()));
   if(P.playing){const sc=$('#tlScroll'),x=P.t*P.pps;if(x>sc.scrollLeft+sc.clientWidth-40||x<sc.scrollLeft)sc.scrollLeft=x-60;}
   if(exporting){const T=total()||1;$('#expBar').firstElementChild.style.width=(P.t/T*100)+'%';setTxt($('#expTxt'),tcStr(P.t)+' / '+tcStr(T));}
@@ -2441,7 +2445,7 @@ const isAdjClip=c=>!!c&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||{}).name=
     if(!c||!c.rev){if(e._revM){e.muted=false;e._revM=false;}return _dr.apply(this,arguments);}
     if(!e.muted){e.muted=true;e._revM=true;}if(!e.paused)e.pause();
     if(e.tagName==='AUDIO')return;
-    if(active){const w=Math.max(0,revWant(c));if(!e.seeking&&Math.abs(e.currentTime-w)>(P.playing?.04:.015))seekTo(e,w);}
+    if(active){const w=Math.max(0,revWant(c));if(!e.seeking&&!freshHeld(e)&&Math.abs(e.currentTime-w)>(P.playing?.04:.015))seekTo(e,w);}
     else if(P.playing&&c.start>P.t&&c.start-P.t<1.2&&!e.seeking){const w=c.in+c.dur*c.speed-.05;if(Math.abs(e.currentTime-w)>.05)seekTo(e,w);}};
   /* 匯出聲音：倒轉片段另外混 */
   const RB=new Map();function revBuf(b){let r=RB.get(b);if(r)return r;const oc=new OfflineAudioContext(b.numberOfChannels,b.length,b.sampleRate);r=oc.createBuffer(b.numberOfChannels,b.length,b.sampleRate);

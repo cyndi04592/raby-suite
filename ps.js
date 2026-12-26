@@ -13,7 +13,7 @@ const S={doc:{w:1080,h:1080,bg:'#ffffff',bgOn:true},layers:[],sel:null,tool:'mov
   brush:{color:'#000000',color2:'#ffffff',size:30,op:1,hard:1},tol:32,cont:true,selA:null};
 let uid=1,hist=[],hi=-1,clip=null,spaceDown=false,mouse=null,guides=[];
 const view=$('#view'),vctx=view.getContext('2d');
-let comp=mk(S.doc.w,S.doc.h),dirtyComp=true,dirtyView=true,RS=1,viewK=0,lastK=0,kT=0,panT=0,waitT=0,REG=null;comp.__ox=comp.__oy=0;/* RS：文字和形狀畫成點陣時的倍率（跟著畫面縮放，放大看才清楚） */
+let comp=mk(S.doc.w,S.doc.h),dirtyComp=true,dirtyView=true,RS=1,viewK=0,lastK=0,kT=0,panT=0,waitT=0,fineT=0,REG=null;comp.__ox=comp.__oy=0;/* RS：文字和形狀畫成點陣時的倍率（跟著畫面縮放，放大看才清楚） */
 const FONTS=[['黑體','"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif'],['明體','"Noto Serif TC","PMingLiU","Songti TC",serif'],['標楷體','"DFKai-SB","BiauKai","Kaiti TC",serif'],['Arial','Arial,sans-serif'],['Arial Black','"Arial Black",sans-serif'],['Impact','Impact,sans-serif'],['Georgia','Georgia,serif'],['Courier New','"Courier New",monospace'],['雜誌襯線','Didot,"Bodoni MT","Bodoni 72","Playfair Display",Georgia,serif']];
 const BLENDS=[['source-over','正常'],['multiply','色彩增值'],['screen','濾色'],['overlay','覆蓋'],['darken','變暗'],['lighten','變亮'],['color-dodge','加亮顏色'],['color-burn','加深顏色'],['hard-light','實光'],['soft-light','柔光'],['difference','差異化'],['exclusion','排除'],['hue','色相'],['saturation','飽和度'],['color','顏色'],['luminosity','明度']];
 const PRESETS=[['IG 貼文 1080×1080',1080,1080],['IG 直式 1080×1350',1080,1350],['限動／Reels 1080×1920',1080,1920],['FB 廣告 1200×628',1200,628],['蝦皮主圖 1024×1024',1024,1024],['YouTube 縮圖 1280×720',1280,720],['官網橫幅 1920×800',1920,800],['A4 直式 2480×3508',2480,3508]];
@@ -503,8 +503,9 @@ function frame(){
     /* 看得到的部分是不是都在已經畫好的 comp 裡 */
     const vx0=Math.max(0,Math.floor(-S.panX/S.zoom*k)),vy0=Math.max(0,Math.floor(-S.panY/S.zoom*k)),vx1=Math.min(FW,Math.ceil((vw-S.panX)/S.zoom*k)),vy1=Math.min(FH,Math.ceil((vh-S.panY)/S.zoom*k));
     const covered=sameK&&vx0>=comp.__ox&&vy0>=comp.__oy&&vx1<=comp.__ox+comp.width&&vy1<=comp.__oy+comp.height;
-    const moving=(now-kT<180)||(drag&&drag.mode==='pan')||(now-panT<120);
-    if(!dirtyComp&&viewK&&!covered&&moving){if(!waitT)waitT=setTimeout(()=>{waitT=0;dirtyView=true;},190);}
+    /* v626：兩根手指還在螢幕上＝還在縮放，停久一點才重畫清楚的（不然縮到一半會頓一下） */
+    const gst=!!(window.rabyTouch&&rabyTouch.state.gest),still=gst?420:180,moving=(now-kT<still)||(drag&&drag.mode==='pan')||(now-panT<120);
+    if(!dirtyComp&&viewK&&!covered&&moving){if(!waitT)waitT=setTimeout(()=>{waitT=0;dirtyView=true;},still+10);}
     else if(dirtyComp||!covered){
       const part=compPart&&covered?compPart:null;
       if(!part){const w=X1-X0,h=Y1-Y0,whole=!X0&&!Y0&&w===FW&&h===FH;if(comp.width!==w||comp.height!==h||(!whole&&comp===lowC))comp=mk(w,h);comp.__ox=X0;comp.__oy=Y0;comp.__fw=FW;comp.__fh=FH;viewK=k;renderDoc(comp,k,false);
@@ -519,8 +520,12 @@ function frame(){
   if(dirtyView){dirtyView=false;const d=devicePixelRatio||1,c=vctx,W=view.width/d,H=view.height/d;
     c.setTransform(d,0,0,d,0,0);c.fillStyle='#131417';c.fillRect(0,0,W,H);
     const x0=S.panX,y0=S.panY,w=S.doc.w*S.zoom,h=S.doc.h*S.zoom;
-    const abd=psBoard.any();c.save();c.beginPath();c.rect(x0,y0,w,h);c.clip();const chk=c.createPattern(checker,'repeat');if(abd)psBoard.back(c,chk);else{c.fillStyle=chk;c.fillRect(x0,y0,w,h);}
-    c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';const PF=window.psProof&&psProof.on?psProof.map:z=>z;if(lowC&&lowC!==comp)c.drawImage(PF(lowC),x0,y0,w,h);{const q=S.zoom/viewK;c.drawImage(PF(comp),x0+comp.__ox*q,y0+comp.__oy*q,comp.width*q,comp.height*q);}c.restore();if(S.doc.tile&&window.psTile&&!abd)psTile.paint(c,x0,y0,w,h,W,H,chk);
+    const abd=psBoard.any();/* v626：手還在動時先用快的方式縮放、看不到的底不畫，停下來 0.2 秒補一張最清楚的 */
+    const tn=performance.now(),q0=S.zoom/viewK,fast=tn-kT<180||tn-panT<180||(drag&&drag.mode==='pan'),
+      full=fast&&comp!==lowC&&x0+comp.__ox*q0<=Math.max(0,x0)+.5&&y0+comp.__oy*q0<=Math.max(0,y0)+.5&&x0+(comp.__ox+comp.width)*q0>=Math.min(W,x0+w)-.5&&y0+(comp.__oy+comp.height)*q0>=Math.min(H,y0+h)-.5;
+    if(fast){clearTimeout(fineT);fineT=setTimeout(()=>{dirtyView=true;},200);}
+    c.save();c.beginPath();c.rect(x0,y0,w,h);c.clip();const chk=c.createPattern(checker,'repeat');if(abd)psBoard.back(c,chk);else if(!(fast&&S.doc.bgOn&&(full||comp===lowC))){c.fillStyle=chk;c.fillRect(x0,y0,w,h);}
+    c.imageSmoothingEnabled=true;c.imageSmoothingQuality=fast?'low':'high';const PF=window.psProof&&psProof.on?psProof.map:z=>z;if(lowC&&lowC!==comp&&!full)c.drawImage(PF(lowC),x0,y0,w,h);{const q=S.zoom/viewK;c.drawImage(PF(comp),x0+comp.__ox*q,y0+comp.__oy*q,comp.width*q,comp.height*q);}c.restore();if(S.doc.tile&&window.psTile&&!abd)psTile.paint(c,x0,y0,w,h,W,H,chk);
     if(!abd){c.strokeStyle='#000';c.lineWidth=1;c.strokeRect(x0-.5,y0-.5,w+1,h+1);}
     const l=sel();
     let grp=false;if(S.warp||S.liq||S.pup||S.mw||l&&l.ab&&!(S.multi&&S.multi.length)){}

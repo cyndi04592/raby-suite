@@ -678,7 +678,12 @@ function aeTrim(l,a,b){a=a==null?l.in:a;b=b==null?l.out:b;if((l.vid||l.aud||l.pc
     if(l.type==='audio'){const a=new Audio();a.preload='auto';a.src=url;await new Promise((res,rej)=>{a.onloadedmetadata=res;a.onerror=()=>rej(new Error('讀不到這個聲音檔'));});l.aud=a;l.mdur=a.duration;return l;}
     const v=document.createElement('video');v.preload='auto';v.playsInline=true;v.src=url;natural(v);
     await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=()=>rej(new Error('這個影片格式瀏覽器打不開（可以先用 PR 匯出成 MP4）'));});
-    v.addEventListener('seeked',()=>{if(!C.playing&&!window.__aeExpSeek)draw();});l.vid=v;l.img=v;l.mdur=v.duration;return l;}
+    v.addEventListener('seeked',()=>{if(!C.playing&&!window.__aeExpSeek){keepSnap(v);draw();}});l.vid=v;l.img=v;l.mdur=v.duration;return l;}
+  /* v626：影片在找畫面的時候讀不到東西，以前拖播放頭時影片圖層整個不見，手停下來才回來。
+     每找到一格就留一張（_snap），找下一格的時候先用它代替；匯出不用 */
+  function keepSnap(v){const w=v.videoWidth,h=v.videoHeight;if(!w||v.readyState<2)return;let c=v._snap;if(!c){c=v._snap=document.createElement('canvas');for(const[k,g]of Object.entries({naturalWidth:()=>c.width,naturalHeight:()=>c.height,videoWidth:()=>c.width,videoHeight:()=>c.height,readyState:()=>4,seeking:()=>false,paused:()=>true,currentTime:()=>c._t,duration:()=>v.duration}))Object.defineProperty(c,k,{get:g,configurable:true});}
+    if(c.width!==w||c.height!==h){c.width=w;c.height=h;}try{c.getContext('2d').drawImage(v,0,0,w,h);c._t=v.currentTime;}catch(e){}}
+  function snapIn(){const L=[];if(!exporting)for(const l of aeAll()){const v=l.vid,c=v&&v._snap;if(c&&c.width&&l.img===v&&(v.readyState<2||v.seeking)&&(!C.playing||Math.abs(c._t-v.currentTime)<1.5)){l.vid=l.img=c;L.push([l,v,c]);}}return()=>{for(const[l,v,c]of L){if(l.vid===c)l.vid=v;if(l.img===c)l.img=v;}};}
   window.__aeMediaAttach=attach;
   const _drawLayer=drawLayer;drawLayer=function(l){if(l.type==='audio')return;if(l.vid&&l.vid.readyState<2)return;return _drawLayer.apply(this,arguments);};
   // 預覽同步
@@ -690,12 +695,12 @@ function aeTrim(l,a,b){a=a==null?l.in:a;b=b==null?l.out:b;if((l.vid||l.aud||l.pc
       m.muted=!!l.mute||!g||!!exp;m.volume=Math.max(0,Math.min(1,aeVol(l,t)*g));
       if(exp)continue;
       const sp=(window.aeRate?aeRate(l,t):1)*rt;if(Math.abs(m.playbackRate-sp)>.02&&sp>0)try{m.playbackRate=sp;}catch(e){}const pk=l.pitch!=='shift'&&!(l.tr&&l.tr.length>=2);if(m.preservesPitch!==pk)m.preservesPitch=pk;
-      if(C.playing&&active&&sp>0){if(m.paused){try{m.currentTime=want;}catch(e){}m.play().catch(()=>{});}else if(Math.abs(m.currentTime-want)>.25)m.currentTime=want;}
-      else{if(!m.paused)m.pause();if(l.vid&&active&&!m.seeking&&Math.abs(m.currentTime-want)>.5/(C.fps||30))m.currentTime=want;}}}
+      if(C.playing&&active&&sp>0){if(m.paused){if(l.vid)keepSnap(m);try{m.currentTime=want;}catch(e){}m.play().catch(()=>{});}else if(Math.abs(m.currentTime-want)>.25)m.currentTime=want;}
+      else{if(!m.paused)m.pause();if(l.vid&&active&&!m.seeking&&Math.abs(m.currentTime-want)>.5/(C.fps||30)){if(!m._snap||Math.abs(m._snap._t-m.currentTime)>.02)keepSnap(m);m.currentTime=want;}}}}
   /* v437：匯出時影片圖層改用依序解碼（shared/vidread.js），不用每格跳一次；匯出完換回來。倒著播、時間重新對應的照舊 */
   const RV=new Map(),fastOf=async l=>{if(!window.rabyVid||l.rev||l.tr||RV.has(l)||l.img!==l.vid||!l.vfile)return;const v0=l.vid,url=v0.currentSrc||v0.src,e=rabyVid.el();RV.set(l,{v0,e});await new Promise(ok=>{e.onloadeddata=()=>{if(e.fast&&exporting){natural(e);l.vid=l.img=e;}ok();};e.onerror=ok;e.src=url;setTimeout(ok,8000);});};
   const slowBack=()=>{for(const[l,{v0,e}]of RV){if(l.vid===e){l.vid=v0;l.img=v0;}e.removeAttribute('src');}RV.clear();};
-  const _draw=draw;draw=function(){if(!exporting){if(RV.size)slowBack();window.__aeExpSeek=false;}if(!window.__aeExpSeek)syncMedia();return _draw.apply(this,arguments);};
+  const _draw=draw;draw=function(){if(!exporting){if(RV.size)slowBack();window.__aeExpSeek=false;}if(!window.__aeExpSeek)syncMedia();const back=snapIn();try{return _draw.apply(this,arguments);}finally{back();}};
   const _pause=pause;pause=function(){const r=_pause.apply(this,arguments);ALL().forEach(l=>{const m=el2(l);if(m&&!m.paused)m.pause();});return r;};
   // 匯出：每格先把影片跳好
   const seekTo=(v,t)=>new Promise(res=>{if(Math.abs(v.currentTime-t)<1e-3&&v.readyState>=2)return res();let done=false;const fin=()=>{if(done)return;done=true;v.removeEventListener('seeked',fin);res();};v.addEventListener('seeked',fin);v.currentTime=t;setTimeout(fin,3000);});
