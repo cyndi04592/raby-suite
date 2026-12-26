@@ -213,8 +213,8 @@ async function addImages(files){let n=0;const ims=files.filter(f=>f.type.startsW
   // 一次選好幾張照片＝接著排成輪播：每張接在上一張後面（往前疊 0.5 秒讓淡入接得順），總長不夠就自動加長（最多 60 秒）
   let span=0;if(ims.length>1){span=Math.max(1.5,(C.dur-T0)/ims.length);const need=T0+span*ims.length;if(need>C.dur){const od=C.dur;C.dur=Math.min(60,Math.ceil(need*2)/2);C.layers.forEach(l=>{if(l.out>=od-.01)l.out=C.dur;});}span=Math.max(.5,(C.dur-T0)/ims.length);}
   let k=0;
-  for(const f of files){if(!f.type.startsWith('image/'))continue;try{const url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);}),im=new Image();await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=url;});
-      const l=newLayer('image',{img:im,w:aePhotoW(im),name:f.name.replace(/\.[^.]+$/,'').slice(0,20),in:span?R(T0+span*k):T0});if(span){l.out=C.dur;k++;}C.layers.push(l);C.sel=l.id;n++;}catch(e){toast('無法讀取：'+f.name);}}if(n){C.noWelcome=true;showNew();commit();if(span)toast(`已把 ${n} 張照片排成輪播：每張 ${R(span)} 秒，整支 ${C.dur} 秒。拖時間軸色條可以改每張出現的時間`);}}
+  for(const f of files){if(!f.type.startsWith('image/'))continue;try{const url=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);}),im=new Image();await new Promise((res,rej)=>{im.onload=res;im.onerror=rej;im.src=url;});try{await im.decode();}catch(e){}/* 先在背景解好，畫面才不會停 */
+      const l=newLayer('image',{img:im,w:aePhotoW(im,f.type==='image/jpeg'),name:f.name.replace(/\.[^.]+$/,'').slice(0,20),in:span?R(T0+span*k):T0});if(span){l.out=C.dur;k++;}C.layers.push(l);C.sel=l.id;n++;}catch(e){toast('無法讀取：'+f.name);}}if(n){C.noWelcome=true;showNew();commit();if(span)toast(`已把 ${n} 張照片排成輪播：每張 ${R(span)} 秒，整支 ${C.dur} 秒。拖時間軸色條可以改每張出現的時間`);}}
 window.RABY_EXPORT=async()=>{if(window.__aeLast){toast('送出的是剛剛匯出的動畫影片');return window.__aeLast;}if(!C.layers.length){toast('畫面上還沒有東西');return null;}toast('還沒匯出過影片，所以送出的是目前畫面的截圖');return{blob:await new Promise(r=>aeFullFrame().toBlob(r,'image/png')),name:'raby-ae-畫面.png'};};
 window.RABY_IMPORT=f=>addImages([f]);
 window.raby={run:act,batch:runBatch,commands:CMDS,summary};
@@ -233,7 +233,7 @@ function keyTimes(l){if(!l)return[];const s=new Set();for(const k in l.kf)for(co
 // v62 圖片填滿畫面：w 是畫面寬的 %，高照圖片比例
 function aeFitW(im,mode){const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height;if(!iw||!ih)return 50;const need=100*C.h*iw/(C.w*ih);return Math.round((mode==='cover'?Math.max(100,need):Math.min(100,need))*10)/10;}
 // 新放進來的大張照片（沒有透明、長邊 800 以上）預設填滿畫面；去背圖、Logo、小圖照舊 50%
-function aePhotoW(im){try{const iw=im.naturalWidth,ih=im.naturalHeight;if(Math.max(iw,ih)<800)return 50;const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,16,16);const d=x.getImageData(0,0,16,16).data;for(let i=3;i<d.length;i+=4)if(d[i]<250)return 50;return aeFitW(im,'cover');}catch(e){return 50;}}
+function aePhotoW(im,jpg){try{const iw=im.naturalWidth,ih=im.naturalHeight;if(Math.max(iw,ih)<800)return 50;if(jpg)return aeFitW(im,'cover');/* JPG 沒有透明，不用看 */const c=document.createElement('canvas');c.width=c.height=16;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0,16,16);const d=x.getImageData(0,0,16,16).data;for(let i=3;i<d.length;i+=4)if(d[i]<250)return 50;return aeFitW(im,'cover');}catch(e){return 50;}}
 reg('layer.fit','讓圖片填滿畫面或整張放進畫面','layer, mode（cover＝填滿、contain＝整張放進）',a=>{const l=cmdLayer(a);if(l.type!=='image')throw new Error('只有圖片圖層可以');const m=a.mode==='contain'?'contain':'cover';setProp(l,'w',aeFitW(l.img,m));setProp(l,'x',50);setProp(l,'y',50);return{w:l.w};});
 /* v76：父子圖層（跟著另一個圖層動）：l.par＝父圖層 id，l.parRef＝連起來那一刻父圖層的位置／大小／角度。
    之後父圖層移動、縮放、旋轉多少，子圖層就跟著多少（透明度不跟），連起來的時候畫面不會跳。 */
@@ -1771,7 +1771,7 @@ var aePcReset;
   reg('layer.key','綠幕、藍幕、黑底、白底去背（影片、圖片圖層）','layer, color（auto／green／blue／black／white／#色碼）, density（黑底白底加濃）, tolerance, softness, spill, choke（0-100）, view（mask＝看黑白遮罩）, off',a=>{a=a||{};const l=a.layer!=null?C.layers.find(x=>x.id===+a.layer||x.name===a.layer):sel();if(!l)throw new Error('找不到圖層');const r=setKey(l,a);draw();return r;});
   window.aeKey={setKey,autoColor};
   /* v529 放進來的影片、圖片下面有別的畫面時，黑底、白底、綠底自動變透明（多記一步，Ctrl+Z 只退這一步） */
-  const want=new Set();async function autoBg(){for(const l of C.layers.slice()){if(!want.delete(l.id)||!can(l)||l.key)continue;const i=C.layers.indexOf(l);if(!C.layers.slice(0,i).some(q=>q.type!=='audio'&&q.type!=='camera'&&!q.nul&&q.in<l.out&&q.out>l.in))continue;let b='';try{b=l.vid?await rabyFxBg.scan(l.vid.currentSrc||l.vid.src,l.vfile&&l.vfile.name||l.name):rabyFxBg.detect([l.img],l.name);}catch(e){}
+  const want=new Set();async function autoBg(){for(const l of C.layers.slice()){if(!want.delete(l.id)||!can(l)||l.key)continue;const i=C.layers.indexOf(l);if(!C.layers.slice(0,i).some(q=>q.type!=='audio'&&q.type!=='camera'&&!q.nul&&q.in<l.out&&q.out>l.in))continue;let b='';try{b=l.vid?await rabyFxBg.scan(l.vid.currentSrc||l.vid.src,l.vfile&&l.vfile.name||l.name):await rabyFxBg.still(l.img,l.name);}catch(e){}
       const k=C.layers.find(q=>q.id===l.id);if(!k||k.key||exporting||!rabyFxBg.auto(b,!l.vid,l.name))continue;try{setKey(k,{color:b==='green'?'auto':b});C._lbl='特效底色自動變透明';commit();buildProps();draw();toast(`這是${rabyFxBg.NAME[b]}的素材，底色已自動變透明。不要的話按 Ctrl+Z`);}catch(e){}}}
   let abT=0;const _cAB=commit;commit=function(){const P0=hist[hi]&&hist[hi].layers?new Set(hist[hi].layers.map(k=>k.id)):null;if(P0)for(const l of C.layers)if(!P0.has(l.id))want.add(l.id);const r=_cAB.apply(this,arguments);clearTimeout(abT);abT=setTimeout(autoBg,60);return r;};
   const _bp=buildProps;buildProps=function(){_bp.apply(this,arguments);const l=sel(),P=$('#props');if(!P||!can(l))return;

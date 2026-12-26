@@ -47,6 +47,8 @@ if(mask>.5){o=vec4(vec3(a),1.);return;}a*=s.a;o=vec4(c/255.*a,a);}`,
   function detect(frames,name){const L=frames.map(small).filter(Boolean).map(look);if(!L.length)return'';if(L.every(q=>q.alpha))return'alpha';if(L.every(q=>q.green))return'green';if(L.every(q=>q.blue))return'blue';
     if(L.every(q=>q.black||q.all==='k')&&L.some(q=>q.lit>.001))return'black';if(L.every(q=>q.white||q.all==='w')&&L.some(q=>q.ink>.001))return'white';
     if(NAME.test(name||'')&&L.length>1&&L.every(q=>q.dk>.12)&&L.reduce((q,p)=>q+p.dk,0)/L.length>.25&&L.some(q=>q.lit>.001))return'black';return'';}
+  /* 大照片：在背景縮成小張再看，畫面不會停 */
+  async function still(im,name){const w=im.naturalWidth||im.width,h=im.naturalHeight||im.height;if(w*h>2e6&&im.src&&/^(data|blob):/.test(im.src)&&self.createImageBitmap)try{const k=120/Math.max(w,h),q=await createImageBitmap(await(await fetch(im.src)).blob(),{imageOrientation:'from-image',resizeWidth:Math.max(12,Math.round(w*k)),resizeHeight:Math.max(12,Math.round(h*k)),resizeQuality:'medium'});try{return detect([q],name);}finally{q.close();}}catch(e){}return detect([im],name);}
   /* 影片：平均取 5 格 */
   async function scan(url,name){const v=document.createElement('video');v.muted=true;v.preload='auto';v.playsInline=true;v.src=url;const wait=(ev,ms)=>new Promise(r=>{v.addEventListener(ev,r,{once:true});v.addEventListener('error',r,{once:true});setTimeout(r,ms);});
     try{if(v.readyState<2)await wait('loadeddata',6000);if(!v.videoWidth)return'';const D=v.duration||1,F=[];for(const q of[.06,.28,.5,.72,.92]){const p=wait('seeked',2500);v.currentTime=D*q;await p;F.push(small(v));}return detect(F,name);}finally{v.removeAttribute('src');v.load();}}
@@ -55,5 +57,5 @@ if(mask>.5){o=vec4(vec3(a),1.);return;}a*=s.a;o=vec4(c/255.*a,a);}`,
   const BG={black:'黑底',white:'白底',green:'綠底',blue:'藍底',alpha:'本來就透明'};
   /* 疊上去時要不要自動去底：照片的黑底、白底不自動（商品照的淺色地方會變透明），除非檔名看得出是特效；藍底會跟天空搞混，也不自動 */
   const auto=(bg,photo,name)=>bg==='green'||(bg==='black'||bg==='white')&&(!photo||NAME.test(name||''));
-  window.rabyFxBg={detect,scan,lumaData,auto,NAME:BG};
+  window.rabyFxBg={still,detect,scan,lumaData,auto,NAME:BG};
 })();

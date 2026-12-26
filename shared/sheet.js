@@ -35,19 +35,20 @@ function create(host,wb,O){
   const SPL=window.rabySheetPlus;/* 頁首頁尾、格子樣式、公式箭頭（shared/sheetplus.js） */const TB=window.rabyTbl;/* 表格（shared/sheettable.js） */
   const SE=window.rabySheetX;const PV=window.rabyPivotUI;/* 樞紐分析表：動到裡面的格子就整步退回，資料改了自動重算 */
   function tx(label,fn,keep){if(rec)return fn();if(ed)commitEd();rec={label,d:[],snaps:new Map(),seen:new Map(),b:state(),styles:wb.styles.length};let r;try{r=fn();if(TB)TB.after(T,rec);if(SE&&rec.b.sheets.some(q=>q.prot&&q.prot.on||rec.snaps.get(q)&&rec.snaps.get(q).prot)){const m=SE.guard(T,rec);if(m){const q=rec;rec=null;back(q);redraw(true);sync();say(m);return;}}if(PV&&PV.any(wb)){const m=PV.check(T,rec);if(m){const q=rec;rec=null;back(q);redraw(true);sync();say(m);return;}PV.auto(T,rec);}}catch(e){const q=rec;rec=null;back(q);redraw(true);throw e;}const q=rec;rec=null;
-    const same=!q.d.length&&!q.snaps.size&&q.b.sheets.length===wb.sheets.length&&q.b.sheets.every((s,i)=>s===wb.sheets[i])&&q.b.names===wb.names;if(!same){und.push(q);if(und.length>200)und.shift();red.length=0;}after(keep);if(!same)widen(q);return r;}
+    const same=!q.d.length&&!q.snaps.size&&q.b.sheets.length===wb.sheets.length&&q.b.sheets.every((s,i)=>s===wb.sheets[i])&&q.b.names===wb.names;if(!same){und.push(q);if(und.length>200)und.shift();red.length=0;}after(keep,plain(q));if(!same)widen(q);return r;}
   function back(q){/* 換回去，回傳反方向的那一步 */const n={label:q.label,d:[],snaps:new Map(),b:state()};for(const[s,k,o]of q.d){n.d.push([s,k,s.cells.get(k)]);}for(const s of q.snaps.keys())n.snaps.set(s,q.snaps.get(s).cells?shot(s):lay(s));for(const[s,k,o]of q.d){if(o)s.cells.set(k,o);else s.cells.delete(k);s.rev++;}for(const[s,o]of q.snaps){Object.assign(s,o);s.rev++;}
     wb.sheets=q.b.sheets;wb.names=q.b.names;const a=wb.sheets.find(s=>s.id===q.b.act);if(a&&a!==sh){keepView();sh=a;loadView();}S={...q.b.S};return n;}
-  function undo(){if(ed)return cancelEd();const q=und.pop();if(!q)return say('沒有可以復原的了');red.push(back(q));after();say('復原：'+q.label);}
-  function redo(){const q=red.pop();if(!q)return say('沒有可以重做的了');und.push(back(q));after();say('重做：'+q.label);}
-  function after(noCalc){if(!wb.sheets.includes(sh)||sh.hidden)sh=wb.sheets.find(s=>!s.hidden);wb.active=wb.sheets.indexOf(sh);Z.recalc(wb);sh.dr0=null;layout();drawTabs();sync();redraw();if(O.changed)O.changed();if(wb.circ&&!wb._ct){wb._ct=1;say('有公式繞一圈又算回自己（循環），那幾格顯示 #循環');}else if(!wb.circ)wb._ct=0;}
+  function undo(){if(ed)return cancelEd();const q=und.pop();if(!q)return say('沒有可以復原的了');red.push(back(q));after(0,plain(q));say('復原：'+q.label);}
+  function redo(){const q=red.pop();if(!q)return say('沒有可以重做的了');und.push(back(q));after(0,plain(q));say('重做：'+q.label);}
+  /* 這一步只改了格子（沒動版面、工作表、名稱）＝只要重算受影響的公式 */const plain=q=>!q.snaps.size&&q.b.names===wb.names&&q.b.sheets.length===wb.sheets.length&&q.b.sheets.every((s,i)=>s===wb.sheets[i])?q.d:null;
+  function after(noCalc,chg){if(!wb.sheets.includes(sh)||sh.hidden)sh=wb.sheets.find(s=>!s.hidden);wb.active=wb.sheets.indexOf(sh);Z.recalc(wb,chg);Z.warm(wb);sh.dr0=null;layout();drawTabs();sync();redraw();if(O.changed)O.changed();if(wb.circ&&!wb._ct){wb._ct=1;say('有公式繞一圈又算回自己（循環），那幾格顯示 #循環');}else if(!wb.circ)wb._ct=0;}
 
   /* ---- 版面：每一欄每一列的位置 ---- */
   const cw=c=>{const o=sh.cols.get(c);return o?(o.hid?0:(o.w??sh.defW)):sh.defW;},rh=r=>{const o=sh.rows.get(r);return o?(o.hid?0:(o.h??sh.defH)):sh.defH;};
   function layout(){olCalc();const u=Z.used(sh);let mr=u.r,mc=u.c;for(const m of sh.merges){mr=Math.max(mr,m.r1);mc=Math.max(mc,m.c1);}nR=Math.min(Z.RMAX+1,Math.max(nR0,mr+80,S.r+60,S.er+20));nC=Math.min(sh.maxC||Z.CMAX+1,Math.max(nC0,mc+12,S.c+8,S.ec+4));
     CX=new Float64Array(nC+1);for(let c=0;c<nC;c++)CX[c+1]=CX[c]+Math.round(cw(c)*z);RY=new Float64Array(nR+1);const dh=Math.round(sh.defH*z);if(!sh.rows.size)for(let r=0;r<nR;r++)RY[r+1]=RY[r]+dh;else for(let r=0;r<nR;r++){const o=sh.rows.get(r);RY[r+1]=RY[r]+(o?(o.hid?0:Math.round((o.h??sh.defH)*z)):dh);}
-    const w=HW()+CX[nC]+40,h=HH+RY[nR]+40;sz.style.cssText='width:'+w+'px;height:'+Math.min(h,3e7)+'px';}
-  let nR0=200,nC0=26;
+    const w=HW()+CX[nC]+40,h=HH+RY[nR]+40;const t='width:'+w+'px;height:'+Math.min(h,3e7)+'px';if(t!==szT){szT=t;sz.style.cssText=t;}/* 沒變就不寫：寫了整頁要重新排一次 */}
+  let nR0=200,nC0=26,szT='';
   const at=(A,v,n)=>{let a=0,b=n-1;while(a<b){const m=(a+b+1)>>1;if(A[m]<=v)a=m;else b=m-1;}/* 藏起來的（寬 0）跳過 */while(a<n-1&&A[a+1]<=v)a++;return a;};
   const fz=()=>({x:CX[Math.min(sh.fr.c,nC)],y:RY[Math.min(sh.fr.r,nR)]});
   const sX=c=>HW()+CX[c]-(c>=sh.fr.c?sc.scrollLeft:0),sY=r=>HH+RY[r]-(r>=sh.fr.r?sc.scrollTop:0);
@@ -404,7 +405,7 @@ function create(host,wb,O){
     if(document.activeElement!==szI)szI.value=s.sz;if(![...fnS.options].some(o=>o.value===s.fn)||!fnS.options.length){fnS.textContent='';[...new Set([s.fn,...FONTS])].forEach(f=>{const o=el('option','',f);o.value=f;fnS.append(o);});}fnS.value=s.fn;nfS.value=NFS.some(x=>x[1]===(s.nf||'General'))?(s.nf||'General'):'?';placeEd();stat();}
   let stT=0;function stat(){clearTimeout(stT);stT=setTimeout(()=>{if(dead)return;let n=0,k=0,t=0,mn=Infinity,mx=-Infinity;const u=Z.used(sh);for(const g0 of sels()){const g=crop(g0);for(let r=g.r0;r<=Math.min(g.r1,u.r);r++){if(sh.rows.get(r)&&sh.rows.get(r).hid)continue;for(let c=g.c0;c<=Math.min(g.c1,u.c);c++){const v=val(r,c);if(v==null||v==='')continue;k++;if(typeof v==='number'){n++;t+=v;if(v<mn)mn=v;if(v>mx)mx=v;}}}}const nf=act().nf,F=v=>Z.fmt(+v.toPrecision(12),nf&&nf!=='General'&&nf!=='@'&&(!Z.isDate(nf)||mn>=1&&mx<2958466&&v>=mn&&v<=mx)?nf:'#,##0.##').s.replace(/\.$/,'');st.textContent='';if(k>1){const p=[];const dt=nf&&nf!=='General'&&nf!=='@'&&Z.isDate(nf)&&mn>=1;if(n&&!dt)p.push('加總 '+F(t));if(n)p.push('平均 '+F(dt?Math.round(t/n):t/n));p.push(k+' 格');if(n>1)p.push('最小 '+F(mn),'最大 '+F(mx));p.forEach(x=>st.append(el('span','',x)));}const zb=el('button','shZ',Math.round(z*100)+'%');zb.title='縮放（Ctrl+滾輪）：按一下回到 100%';zb.onclick=()=>{setZ(1);focus();};st.append(zb);},60);}
   const ro=new ResizeObserver(()=>{if(!dead)resize();});ro.observe(G);
-  loadView();if(!sh)sh=wb.sheets[0];drawTabs();resize();sync();
+  loadView();if(!sh)sh=wb.sheets[0];drawTabs();resize();sync();Z.warm(wb);
 
   /* ---- 圖表、變色規則、下拉選單的視窗 ---- */
   const setU=(lab,f)=>tx(lab,()=>{snap(sh);sh.uc=f(sh.uc||[]);}),delU=id=>{uSel=null;const u=(sh.uc||[]).find(u=>u.id===id);if(u&&u.t==='sl')return SX.del(T,u);setU(u&&u.t==='pic'?'刪掉圖片':u&&(u.t==='sp'||u.t==='gp')?'刪掉圖形':'刪掉圖表',L=>L.filter(u=>u.id!==id));};

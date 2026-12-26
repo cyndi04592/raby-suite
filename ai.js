@@ -187,14 +187,14 @@ function render(only){
   const gr=$('#gridRect');sa(gr,'width',S.doc.w);sa(gr,'height',S.doc.h);sa(gr,'display',S.grid?'':'none');
   const gp=$('#gridPat');sa(gp,'width',S.gs);sa(gp,'height',S.gs);sa(gp.firstElementChild,'d',`M${S.gs} 0H0V${S.gs}`);sa(gp.firstElementChild,'stroke-width',1/S.zoom);
   if(only&&!S.outline){for(const o of only){const e=els.get(o.id);if(!e||!o)continue;const{tag,a}=spec(o);if(e.tagName!==tag){return render();}
-      for(const at of[...e.attributes])if(!(at.name in a)&&at.name!=='data-id'&&at.name!=='href'&&at.name!=='pointer-events'&&!(o.type==='text'&&at.name==='transform'))e.removeAttribute(at.name);for(const k in a)sa(e,k,a[k]);
+      for(const n of e.getAttributeNames())if(!(n in a)&&n!=='data-id'&&n!=='href'&&n!=='pointer-events'&&!(o.type==='text'&&n==='transform'))e.removeAttribute(n);for(const k in a)sa(e,k,a[k]);
       if(o.type==='text'||clipOf(o)||o.isMask||hasWp(o)||(o.ap&&o.ap.length)||aiLe.on(o)&&aiLe.grp(o))return render();if(o.abr&&o.abr.live||aiLe.on(o))syncAp(o,e);}
     drawOverlay();$('#sZoom').textContent=Math.round(S.zoom*100)+'%';return;}
   {const gd=gradDefs();if(gd!==lastDefs){defs.innerHTML=gd;lastDefs=gd;}}
   const live=new Set(),order=[],pendT=[];
   for(const o of S.objs){live.add(o.id);const{tag,a}=spec(o);let e=els.get(o.id);
     if(!e||e.tagName!==tag){if(e)e.remove();e=sv(tag,{'data-id':o.id});els.set(o.id,e);}
-    for(const at of[...e.attributes])if(!(at.name in a)&&at.name!=='data-id'&&at.name!=='href'&&at.name!=='pointer-events')e.removeAttribute(at.name);
+    for(const n of e.getAttributeNames())if(!(n in a)&&n!=='data-id'&&n!=='href'&&n!=='pointer-events')e.removeAttribute(n);
     for(const k in a)if(e.getAttribute(k)!==String(a[k]))e.setAttribute(k,a[k]);
     {const pe=Lk(o)?'none':o.type==='path'?'visiblePainted':'all';if(e.getAttribute('pointer-events')!==pe)e.setAttribute('pointer-events',pe);const dp=V(o)&&!o.isMask?'':'none';if(e.style.display!==dp)e.style.display=dp;}
     if(o.type==='image'&&e.getAttribute('href')!==o.href)e.setAttribute('href',o.href);
@@ -5196,3 +5196,7 @@ reg('image.intoShape','把照片裝進形狀（自動填滿、只露出形狀裡
     const P=$('#props'),R=[/^位置與大小/,/^對齊/],keep=R.map(q=>cut(P,q));keep.forEach(L=>L&&L.forEach(n=>n.remove()));
     try{S.sel=[t[0].id];_bp.apply(this,arguments);}finally{S.sel=all;}
     R.forEach((q,i)=>{const L=cut(P,q);if(!L||!keep[i])return;L[0].before(...keep[i]);L.forEach(n=>n.remove());});return r;};})();
+/* v627 手機：圖層面板收著的時候不重建清單，打開才建（每做一個動作都重建，東西多時會頓） */
+(function(){const B=$('#layers');if(!B||!B.checkVisibility||!window.IntersectionObserver)return;const _b=buildLayers;let wait=false;const see=()=>B.parentElement.checkVisibility();
+  buildLayers=function(){if(document.body.classList.contains('ph')&&!see()){wait=true;$('#lcount').textContent=S.objs.length+' 個';normLayers();return;}wait=false;return _b.apply(this,arguments);};
+  new IntersectionObserver(()=>{if(wait&&see())buildLayers();}).observe(B.parentElement);})();

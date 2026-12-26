@@ -16,7 +16,7 @@ body.noPanels .dkF,body.noPanels .dkH,body.noPanels .dkR,body.noPanels .dkS,body
   const off=()=>B.classList.contains('ph')||innerWidth<821||getComputedStyle(app).display!=='grid';
   const colOf=p=>{const n=parseInt(getComputedStyle(p.host).gridColumnStart);return n>0?n-1:p.col;};
   /* 照存的擺法套上去 */
-  function apply(quiet){if(!C||busy)return;busy=true;try{
+  let phA=false;function apply(quiet){if(!C||busy)return;const ph=B.classList.contains('ph');if(quiet&&ph&&phA)return;phA=ph;busy=true;try{
     const o=off(),np=B.classList.contains('noPanels');set(app,{'grid-template-columns':null,'grid-template-rows':null});const S=lay(),flo=p=>!o&&!!S.f[p.id];
     C.P.forEach(p=>{const f=flo(p);p.el.classList.toggle('dkF',f);if(f){const q=S.f[p.id];q.w=cl(q.w,190,innerWidth-20);q.h=cl(q.h,120,innerHeight-20);q.x=cl(q.x,60-q.w,innerWidth-60);q.y=cl(q.y,0,innerHeight-40);p.z=p.z||++z;
         set(p.el,{position:'fixed',left:q.x+'px',top:q.y+'px',width:q.w+'px',height:q.h+'px','z-index':p.z,'max-height':'none','box-sizing':'border-box',flex:'none',margin:'0'});}
@@ -29,7 +29,7 @@ body.noPanels .dkF,body.noPanels .dkH,body.noPanels .dkR,body.noPanels .dkS,body
     if(C.split&&!o){const[a,b]=C.split.map(s=>C.P.find(p=>p.el===$(s))),fa=flo(a),fb=flo(b);if(!fa&&!fb&&S.s){const q={flex:'1 1 0','max-height':'none','min-height':'60px'};set(a.el,q);set(b.el,q);const H=a.el.getBoundingClientRect().height+b.el.getBoundingClientRect().height;set(b.el,{flex:'0 1 '+Math.round((1-S.s)*H)+'px','box-sizing':'border-box'});}else{if(!fa)set(a.el,fb?{flex:'1 1 0','max-height':'none'}:{flex:null,'max-height':null,'min-height':null});if(!fb)set(b.el,fa?{flex:'1 1 0','max-height':'none'}:{flex:null,'max-height':null,'min-height':null});}}
   }finally{busy=false;}place();if(!quiet){busy=true;try{dispatchEvent(new Event('resize'));}finally{busy=false;}}}
   /* 把手、分界線跟著面板的位置 */
-  function place(){if(!C)return;const o=off(),S=lay();C.P.forEach(p=>{const r=p.el.getBoundingClientRect(),vis=!o&&r.width>20&&r.height>20&&getComputedStyle(p.el).visibility!=='hidden',f=!!S.f[p.id];
+  let phD=false;function place(){if(!C)return;/* 手機沒有這些把手：收好一次就不用再量 */const ph=B.classList.contains('ph');if(ph&&phD)return;phD=ph;const o=off(),S=lay();C.P.forEach(p=>{const r=p.el.getBoundingClientRect(),vis=!o&&r.width>20&&r.height>20&&getComputedStyle(p.el).visibility!=='hidden',f=!!S.f[p.id];
       if(p.h){p.h.classList.toggle('fl',f);p.h.style.display=vis?'flex':'none';if(vis){const b=f?1:0,sb=p.el.offsetWidth-p.el.clientWidth-2*b;p.h.style.left=r.left+b+'px';p.h.style.top=r.top+b+'px';p.h.style.width=r.width-2*b-(f?0:Math.max(0,sb>3?sb:0))+'px';p.h.style.zIndex=f?p.z:3;}}
       if(p.btn)p.btn.style.setProperty('display',f?'grid':'none','important');p.s.style.display=vis&&f?'block':'none';if(f){p.s.style.left=r.right-18+'px';p.s.style.top=r.bottom-18+'px';p.s.style.zIndex=p.z;}});
     const ar=app.getBoundingClientRect(),cs=getComputedStyle(app),cols=cs.gridTemplateColumns.split(' ').map(parseFloat);let k=0;
