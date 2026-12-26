@@ -5915,7 +5915,7 @@ const OF=window.__off={list:[],cur:null,n:1},SO=window.RABY_OFF||null;
     card('空白',()=>neu(SO),'new','<b>＋</b>');for(const t of OF_TPL[SO])card(t.n,()=>useTpl(t),'',t.pic);bx.append(g);
     const r=mk('div','acts'),bt=(n,f,c)=>{const b=mk('button',c||'',n);b.onclick=()=>Promise.resolve(f()).catch(err);r.append(b);};bt('打開檔案…',()=>X0('fIn').click(),'pri');if(!W)bt('打開 Google 試算表…',gOpen);bx.append(r);
     if(OF.list.length){bx.append(mk('h3','','上次的檔案'));const l=mk('div','last');for(const o of OF.list){const b=mk('button');b.append(mk('b','',o.name.replace(/\.\w+$/,'')),mk('small','',o.gs?'Google 試算表':W?'.docx':'.xlsx'));b.onclick=()=>show(o).catch(err);l.append(b);}bx.append(l);}
-    bx.append(mk('p','hint',W?'微軟的 .docx、舊的 .doc 直接拖進來就能改，存檔都是 .docx。PDF 拖進來會轉成可以改的文件。':'微軟的 .xlsx、舊的 .xls、.csv 直接拖進來就能改，存檔都是 .xlsx；Google 試算表貼連結就能打開。'));hm.append(bx);}
+    bx.append(mk('p','hint',W?'微軟的 .docx、舊的 .doc 直接拖進來就能改，存檔都是 .docx。PDF 拖進來會轉成可以改的文件。':'微軟的 .xlsx、舊的 .xls、.csv 直接拖進來就能改，存檔都是 .xlsx；Google 試算表貼連結就能打開。'));hm.append(bx);window.rabyPhoneWords&&rabyPhoneWords(hm);}
   async function useTpl(t){const o=await neu(SO,t.n);await t.make(o.ctl,o);o.ver++;auto.touch();if(SO==='x'){o.ctl.sel(0,0,0,0);}o.ctl.focus();draw();return o;}
   if(SO){const K=SO==='w';X0('fIn').accept=K?'.docx,.doc,.rtf,.eml,.msg,.pdf,image/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.xlsx,.xlsm,.xls,.csv,.tsv,.pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';A.noWelcome=true;document.body.classList.add('offSolo','offOn','offNone');
     OF.solo={home,useTpl,tpl:OF_TPL[SO]};/* 自動接回上次的檔案 */setTimeout(async()=>{draw();try{if(await auto.restore()){draw();}}catch(e){err(e);}},0);

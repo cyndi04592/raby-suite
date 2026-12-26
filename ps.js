@@ -27,7 +27,7 @@ function newLayer(type,o){return Object.assign({id:uid++,name:'',type,x:S.doc.w/
   f:{br:100,ct:100,sa:100,hue:0,blur:0,gray:0,sep:0,inv:0},sh:{on:false,color:'#000000',alpha:.5,blur:16,x:0,y:8},ol:{on:false,color:'#ffffff',w:8},clip:false,parent:null,open:true,adj:null,amask:null,fx:{}},o);}
 const cp=l=>({...l,sf:l.sf?l.sf.map(f=>({...f,p:{...f.p}})):undefined,f:{...l.f},sh:{...l.sh},ol:{...(l.ol||{on:false,color:'#ffffff',w:8})},adj:l.adj?{k:l.adj.k,p:{...l.adj.p}}:null,fx:l.fx?JSON.parse(JSON.stringify(l.fx)):{}});
 const boxy=l=>l&&l.type!=='adjust'&&l.type!=='group';
-function dirty(){dirtyComp=true;dirtyView=true;compPart=null;lowDirty=true;chgT=performance.now();}
+function dirty(){dirtyComp=true;dirtyView=true;compPart=null;lowDirty=true;chgT=performance.now();rabyWake();}
 /* 只有一小塊變了（例如仿製印章刷一筆）：畫面只重畫那一塊（文件座標的方框），不用整張重算 */
 let compPart=null,lowC=null,lowDirty=true,lowT=0,chgT=0,ptrDown=false;addEventListener('pointerdown',()=>ptrDown=true,true);addEventListener('pointerup',()=>ptrDown=false,true);addEventListener('pointercancel',()=>ptrDown=false,true);
 function dirtyRect(x0,y0,x1,y1){const full=dirtyComp&&!compPart;dirtyView=true;lowDirty=true;chgT=performance.now();if(full)return;dirtyComp=true;compPart=compPart?[Math.min(compPart[0],x0),Math.min(compPart[1],y0),Math.max(compPart[2],x1),Math.max(compPart[3],y1)]:[x0,y0,x1,y1];}
@@ -549,7 +549,7 @@ function frame(){
     if(mouse&&(S.tool==='brush'||S.tool==='eraser'||S.tool==='qsel'||S.tool==='clone'||S.tool==='heal'||S.tool==='spot')){c.strokeStyle='#fff';c.lineWidth=1;c.beginPath();c.arc(mouse.x,mouse.y,Math.max(1,S.brush.size*S.zoom/2),0,7);c.stroke();c.strokeStyle='#0008';c.beginPath();c.arc(mouse.x,mouse.y,Math.max(1,S.brush.size*S.zoom/2)+1,0,7);c.stroke();}
     $('#sZoom').textContent=Math.round(S.zoom*100)+'%';$('#sDoc').textContent=dimOf().join(' × ')+' px';$('#sDoc').title=lightMsg();
   }
-  requestAnimationFrame(frame);
+  rabyLoop(frame,()=>S.selA||drag);
 }
 
 /* ---------- 圖層操作 ---------- */
