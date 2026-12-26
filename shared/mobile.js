@@ -6,6 +6,15 @@
    4. 返回鍵（安卓）、從左邊往右滑（iPhone）：先關掉開著的東西，沒有東西開著時提醒一次，再按才離開。
    5. 輸出影片時螢幕不會自己關；iPhone 靜音鍵開著時，剪輯照樣有聲音。
    測試：在載入前設 window.RABY_MOB='ios17'｜'ios'｜'android' 可以在電腦模擬，'off' 關掉。 */
+/* v624 每格都要跑的迴圈一律用 rabyLoop(迴圈函式, 在忙嗎)，不要直接 requestAnimationFrame（電腦、手機都用）：
+   有在播放／匯出，或 1.5 秒內有碰過滑鼠、手指、鍵盤＝每格跑；放著不動＝一秒看 10 次就好，電腦不會一直轉、手機不發燙。
+   一碰畫面就馬上醒，不用等。程式自己改了畫面想立刻更新，呼叫 rabyWake()。 */
+(function(){let last=performance.now();const W=new Set();window.rabyWake=()=>{last=performance.now();if(W.size)for(const w of[...W])w();};
+  for(const n of['pointerdown','pointermove','pointerup','wheel','keydown','keyup','touchstart','touchmove','touchend','input','change','click','scroll','resize','focus','dragover','drop'])addEventListener(n,window.rabyWake,{capture:true,passive:true});
+  document.addEventListener('visibilitychange',window.rabyWake);
+  window.rabyIdle=()=>performance.now()-last;/* 使用者停手多久了（毫秒） */
+  window.rabyLoop=(fn,busy)=>{if(document.hidden||performance.now()-last<1500||busy&&busy()){requestAnimationFrame(fn);return;}const t=setTimeout(()=>{W.delete(w);fn(performance.now());},100),w=()=>{W.delete(w);clearTimeout(t);requestAnimationFrame(fn);};W.add(w);};
+})();
 (function(){'use strict';
   const f=window.RABY_MOB,ua=navigator.userAgent,ios=f?/^ios/.test(f):/iPhone|iPad|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
     android=f?f==='android':/Android/.test(ua),on=f?f!=='off':ios||android||(navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches);

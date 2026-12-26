@@ -446,7 +446,7 @@ function draw(){if(P.playing&&!exporting&&!fullDraw.on&&window.pvc&&pvc.paint())
   textUp(act.filter(c=>c.kind==='text'&&!c.nest)).forEach(c=>drawText(c));
   if(t0&&PQ==='auto'&&!fullDraw.on){pkN=performance.now()-t0>20?pkN+1:Math.max(0,pkN-.5);if(pkN>=8&&window.pvc)pvc.slow();if(pkN>=8&&PK>.5){PK=PK>.8?.7:.5;pkN=0;}}
   const s=sel();if(s&&!P.playing&&!exporting&&act.includes(s)&&s.kind==='text'){ctx.save();ctx.strokeStyle='#ffffff88';ctx.setLineDash([10,8]);ctx.lineWidth=2;ctx.font=`${s.weight} ${s.size}px ${s.font}`;let w=0;const ls=s.text.split('\n');ls.forEach(q=>w=Math.max(w,ctx.measureText(q).width));let h=ls.length*s.size*1.3;if(s.rich&&s.rich.length&&window.prRich)[w,h]=prRich.size(s);ctx.strokeRect(s.x*P.w/100-w/2-10,s.y*P.h/100-h/2-6,w+20,h+12);ctx.restore();}}
-function play(){if(P.playing)return;if(!total())return toast('時間軸上還沒有片段');if(P.t>=total()-.02)P.t=0;if(actx&&actx.state!=='running')actx.resume();P.playing=true;PK=1;pkN=0;lastNow=performance.now();$('#bPlay').textContent='暫停';}
+function play(){if(P.playing)return;if(!total())return toast('時間軸上還沒有片段');if(P.t>=total()-.02)P.t=0;if(actx&&actx.state!=='running')actx.resume();P.playing=true;rabyWake();PK=1;pkN=0;lastNow=performance.now();$('#bPlay').textContent='暫停';}
 function pause(){if(P.playing&&!exporting){const r=prRate();P.t=Math.floor(P.t*r+1e-5)/r;}clearInterval(window.__rev);window.__rev=0;P.rate=1;P.revK=0;P.playing=false;$('#bPlay').textContent='播放';}
 /* v575 一切對齊到「格」：prRate()＝每秒幾格（29.97 這種是 30×1000／1001），gq(秒)＝最近的那一格 */
 function prRate(){const f=Math.round(P.fps||30);return P.ntsc?f*1000/1001:f;}
@@ -459,13 +459,16 @@ function drawKeyChanged(){if(!draw.ok)return true;const act=P.clips.filter(c=>P.
   let k=P.t+'|'+P.w+'x'+P.h+'|'+PQ+'|'+P.sel+'|'+(P.openNest||'')+'|'+TRACKS.map(t=>t.hide?1:0).join('')+'|'+document.fonts.status+'|'+JSON.stringify(act);
   for(const c of act){const r=elMap.get(c.id);if(r)k+='|'+r.el.readyState+(r.el.seeking?'s':'')+r.el.currentTime+r.url;}
   if(k===lastDrawKey)return false;lastDrawKey=k;return true;}
+/* 每格都在跑：字沒變就不動，有變只換文字節點（換 textContent 會讓整頁樣式重算） */
+function setTxt(e,s){const n=e.firstChild;if(n&&n.nodeType===3&&!n.nextSibling){if(n.data!==s)n.data=s;}else e.textContent=s;}
+function setLeft(e,v){if(e.style.left!==v)e.style.left=v;}
 function loop(now){
   if(P.playing){P.t+=Math.max(0,(now-lastNow)/1000)*(exporting?1:(P.rate||1));const T=total();if(P.loop&&!exporting){const a=P.io&&P.io.a||0,z=Math.min(T,P.io&&P.io.b||T);if(P.t>=z-.001&&z>a+.05)P.t=a;}if(P.t>=T){P.t=exporting?T:Math.max(0,T-.001);pause();if(exporting)finishExport();}}
   lastNow=now;sync();if(P.playing||exporting||drawKeyChanged())draw();sideTick();
-  $('#playhead').style.left=(P.t*P.pps)+'px';$('#tc').textContent=tcStr(P.t)+' / '+tcStr(total());
+  setLeft($('#playhead'),(P.t*P.pps)+'px');setTxt($('#tc'),tcStr(P.t)+' / '+tcStr(total()));
   if(P.playing){const sc=$('#tlScroll'),x=P.t*P.pps;if(x>sc.scrollLeft+sc.clientWidth-40||x<sc.scrollLeft)sc.scrollLeft=x-60;}
-  if(exporting){const T=total()||1;$('#expBar').firstElementChild.style.width=(P.t/T*100)+'%';$('#expTxt').textContent=tcStr(P.t)+' / '+tcStr(T);}
-  requestAnimationFrame(loop);}
+  if(exporting){const T=total()||1;$('#expBar').firstElementChild.style.width=(P.t/T*100)+'%';setTxt($('#expTxt'),tcStr(P.t)+' / '+tcStr(T));}
+  rabyLoop(loop,()=>P.playing||exporting);}
 
 /* ---------- 時間軸 ---------- */
 const rows=$('#rows'),ruler=$('#ruler');
@@ -3176,7 +3179,7 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const g=document.getElementById('etools'),TIP='點畫面，點哪裡字就放哪裡；點現有的文字就改它';let fresh=null;
   function setY(){P.etool='type';document.querySelectorAll('#etools button').forEach(b=>b.classList.toggle('on',b.dataset.t==='type'));const tl=document.getElementById('tlScroll');if(tl)tl.dataset.etool='type';toast('文字：'+TIP);}
   if(g){const b=document.createElement('button');b.dataset.t='type';b.textContent='文字';b.title='文字：'+TIP+'（T）';b.onclick=()=>window.prSetTool('type');g.append(b);}
-  const st=document.createElement('style');st.textContent='body:has(#tlScroll[data-etool=type]) #pv,body:has(#tlScroll[data-etool=type]) #pv *{cursor:text!important}';document.head.append(st);
+  const st=document.createElement('style');st.textContent='#pv.typing,#pv.typing *{cursor:text!important}';document.head.append(st);/* 不要用 body:has()：每次改到畫面任何東西，整頁都要重算 */{const tl=document.getElementById('tlScroll'),pv=document.getElementById('pv');if(tl&&pv)new MutationObserver(()=>pv.classList.toggle('typing',tl.dataset.etool==='type')).observe(tl,{attributes:true,attributeFilter:['data-etool']});}
   const _st=window.prSetTool;window.prSetTool=function(t){if(t==='type')return setY();return _st.apply(this,arguments);};
   function add(o){const s=o.start!=null?Math.max(0,gq(+o.start)):P.t,T=total(),left=T-s,d=o.dur!=null?clamp(+o.dur||3,.1,3600):left>=.5?Math.min(3,left):3;
     const L=TRACKS.filter(t=>t.kind==='t'&&t.id!=='T1'&&!t.lock&&!t.hide).reverse(),tr=L.find(t=>!P.clips.some(c=>c.track===t.id&&c.start<s+d-1e-4&&c.start+c.dur>s+1e-4))||addTrack('t');
@@ -5422,14 +5425,14 @@ window.pvc=(function(){
 (function(){
   const R0=$('#rows'),binL=$('#binList'),st=el('style');st.textContent='.dropG{position:absolute;top:3px;bottom:3px;border-radius:6px;background:color-mix(in srgb,var(--acc) 38%,transparent);border:1.5px solid var(--acc2,#c9b2ff);pointer-events:none;z-index:6;color:#fff;font-size:11px;padding:2px 7px;overflow:hidden;white-space:nowrap;box-sizing:border-box}.dropG.below{top:calc(100% + 3px);bottom:auto;height:36px}#rows{padding-bottom:44px}#tlHead{padding-bottom:0}#tlHead::after{content:"";display:block;height:60px;flex:none}.dropG.ins{background:#ffb02e55;border-color:#ffb02e;border-left-width:4px}.dropLn{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed #ffd54a;pointer-events:none;z-index:7}'+
     '#binScrub{position:fixed;z-index:70;pointer-events:none;border-radius:5px;overflow:hidden;background:#000}#binScrub.pop{border-radius:10px;box-shadow:0 10px 30px #000a;border:1px solid var(--line)}#binScrub video,#binScrub img{width:100%;height:100%;object-fit:contain;display:block}#binScrub i{position:absolute;top:0;bottom:0;width:2px;background:var(--acc2,#c9b2ff)}#binScrub b{position:absolute;left:4px;bottom:3px;font:500 10px/14px ui-monospace,Consolas,monospace;background:#000b;color:#fff;border-radius:3px;padding:0 4px}'+
-    'body:has(#binScrub) #tip{display:none}.thRz{position:absolute;left:0;right:0;bottom:-1px;height:5px!important;min-height:0!important;padding:0!important;border:0!important;cursor:ns-resize;z-index:3}#tlHead .th{position:relative}.thRz:hover{background:var(--acc)}#tcIn{width:118px;font:500 12.5px ui-monospace,Consolas,monospace;padding:1px 5px}#tc{cursor:text}';document.head.append(st);
+    'body.scrubOn #tip{display:none}.thRz{position:absolute;left:0;right:0;bottom:-1px;height:5px!important;min-height:0!important;padding:0!important;border:0!important;cursor:ns-resize;z-index:3}#tlHead .th{position:relative}.thRz:hover{background:var(--acc)}#tcIn{width:118px;font:500 12.5px ui-monospace,Consolas,monospace;padding:1px 5px}#tc{cursor:text}';document.head.append(st);
   /* ---- 1. 素材庫滑過看內容 ---- */
-  let S=null;const endS=()=>{if(!S)return;S.box.remove();if(S.v){S.v.removeAttribute('src');S.v.load();}S=null;};
+  let S=null;const endS=()=>{if(!S)return;document.body.classList.remove('scrubOn');S.box.remove();if(S.v){S.v.removeAttribute('src');S.v.load();}S=null;};
   function seekS(){const s=S;if(!s||s.busy||s.v.readyState<1)return;if(Math.abs(s.want-s.at)<.02)return;s.busy=true;s.at=s.want;s.v.currentTime=s.want;}
   binL.addEventListener('pointermove',e=>{if(e.pointerType==='touch'||e.buttons)return endS();const row=e.target.closest('.media'),im=row&&row.querySelector('img');if(!im)return endS();const sid=row.dataset.sid,sub=sid&&(P.subs||[]).find(s=>s.id===sid),m=P.media.find(x=>x.id===+(sub?sub.of:row.dataset.mid));if(!m||m.missing||m.kind!=='video'||P.playing||exporting)return endS();
     const r=im.getBoundingClientRect(),grid=binL.classList.contains('grid');if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)return endS();
     if(!S||S.row!==row){endS();const box=el('div'),v=el('video'),i=el('i'),b=el('b');box.id='binScrub';v.muted=true;v.playsInline=true;v.preload='auto';v.src=m.proxy||m.url;let L=r.left,T=r.top,W=r.width,H=r.height;if(!grid){box.className='pop';const k=(m.w||16)/(m.h||9);W=k>=1?260:150;H=W/k;L=Math.min(innerWidth-W-8,binL.getBoundingClientRect().right+8);T=clamp(r.top+r.height/2-H/2,8,innerHeight-H-8);}
-      box.style.cssText=`left:${L}px;top:${T}px;width:${W}px;height:${H}px`;box.append(v,i,b);document.body.append(box);S={row,box,v,i,b,at:-1,want:0,busy:false};const me=S;box.style.opacity=0;v.onseeked=()=>{me.busy=false;box.style.opacity=1;if(S===me)seekS();};v.onloadedmetadata=()=>S===me&&seekS();v.onerror=()=>S===me&&endS();}
+      box.style.cssText=`left:${L}px;top:${T}px;width:${W}px;height:${H}px`;box.append(v,i,b);document.body.append(box);document.body.classList.add('scrubOn');S={row,box,v,i,b,at:-1,want:0,busy:false};const me=S;box.style.opacity=0;v.onseeked=()=>{me.busy=false;box.style.opacity=1;if(S===me)seekS();};v.onloadedmetadata=()=>S===me&&seekS();v.onerror=()=>S===me&&endS();}
     const f=clamp((e.clientX-r.left)/r.width,0,1),a=sub?sub.in:0,z=sub?sub.out:m.dur;S.want=clamp(a+(z-a)*f,0,Math.max(0,m.dur-.05));S.i.style.left=(f*100)+'%';S.b.textContent=tcStr(S.want);seekS();});
   binL.addEventListener('pointerleave',endS);for(const k of['pointerdown','dragstart','wheel'])binL.addEventListener(k,endS,{capture:true,passive:true});addEventListener('keydown',endS,true);
   /* ---- 2. 拖進時間軸先看位置，Ctrl＝插入 ---- */

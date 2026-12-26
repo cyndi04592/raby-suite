@@ -65,9 +65,12 @@ function drawLayer(l,t0,ri){ri=ri||0;const t=t0-ri*(l.rdl||0);if(t0<l.in||t0>=l.
 function draw(){const W=C.w,H=C.h;if(C.bg2){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,C.bg);g.addColorStop(1,C.bg2);ctx.fillStyle=g;}else ctx.fillStyle=C.bg;ctx.fillRect(0,0,W,H);
   C.layers.forEach(l=>{l._bb=null;const n=clamp(Math.round(l.rn)||1,1,40);for(let i=n-1;i>=0;i--)drawLayer(l,C.t,i);});
   const s=sel();if(s&&s._bb&&!C.playing&&!exporting){const b=s._bb;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.rot*Math.PI/180);ctx.strokeStyle='#ffffffcc';ctx.setLineDash([12,8]);ctx.lineWidth=Math.max(2,W/400);ctx.strokeRect(-b.w/2-8,-b.h/2-8,b.w+16,b.h+16);ctx.restore();}}
+/* 每格都在跑：字沒變就不動，有變只換文字節點（換 textContent 會讓整頁樣式重算） */
+function setTxt(e,s){const n=e.firstChild;if(n&&n.nodeType===3&&!n.nextSibling){if(n.data!==s)n.data=s;}else e.textContent=s;}
+function setLeft(e,v){if(e.style.left!==v)e.style.left=v;}
 function loop(now){if(C.playing){C.t+=(now-lastNow)/1000;if(C.t>=C.dur){if(exporting){C.t=C.dur;C.playing=false;finishExport();}else C.t=0;}}lastNow=now;(window.aeLoopDraw||draw)(now);
-  const tl=$('#tracks');$('#playhead').style.left=(LBL+C.t*pps())+'px';$('#tc').textContent=C.t.toFixed(2)+' / '+C.dur.toFixed(1)+' 秒';
-  if(exporting){$('#expBar').firstElementChild.style.width=(C.t/C.dur*100)+'%';}requestAnimationFrame(loop);}
+  const tl=$('#tracks');setLeft($('#playhead'),(LBL+C.t*pps())+'px');setTxt($('#tc'),C.t.toFixed(2)+' / '+C.dur.toFixed(1)+' 秒');
+  if(exporting){$('#expBar').firstElementChild.style.width=(C.t/C.dur*100)+'%';}rabyLoop(loop,()=>C.playing||exporting);}
 
 /* ---------- 指令系統 ---------- */
 const CMDS={};function reg(id,label,params,run){CMDS[id]={id,label,params,run};}
@@ -155,7 +158,7 @@ function buildProps(){const P=$('#props');P.textContent='';upd=[];const l=sel();
   P.append(el('h4','','出現時間'));P.append(row('開始',uiNum(()=>l.in,v=>l.in=clamp(v,0,l.out-.1),.1),el('span','hint','到'),uiNum(()=>l.out,v=>l.out=clamp(v,l.in+.1,C.dur),.1),el('span','hint','秒')));
   const b=el('div','srow');[['複製',()=>{const n=cpL(l);n.id=uid++;n.name=l.name+' 複本';n.y+=6;C.layers.push(n);C.sel=n.id;commit();}],['上移',()=>act('layer.order',{to:'up'})],['下移',()=>act('layer.order',{to:'down'})],['刪除',()=>act('layer.delete',{})]].forEach(([t,f])=>b.append(Object.assign(el('button','',t),{onclick:f})));P.append(b);syncProps();}
 function refresh(){$('#welcome').style.display=(!C.layers.length&&!C.noWelcome)?'grid':'none';buildTL();buildProps();const i=SIZES.findIndex(s=>s[1]===C.w&&s[2]===C.h);$('#sSize').value=i<0?'0':String(i);}
-function play(){if(actxResume)actxResume();C.playing=true;lastNow=performance.now();$('#bPlay').textContent='暫停';}
+function play(){if(actxResume)actxResume();C.playing=true;rabyWake();lastNow=performance.now();$('#bPlay').textContent='暫停';}
 function pause(){C.playing=false;$('#bPlay').textContent='播放';syncProps();}
 let actxResume=null;
 

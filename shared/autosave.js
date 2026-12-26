@@ -40,7 +40,8 @@ window.rabyAuto=function(key,o){
         const ts=Date.now();await tx('readwrite',st=>{st.put({ts,data:s.data,keys,hk},key);for(const k of[...stored])if(!keys.includes(k)){st.delete(k);stored.delete(k);}});mark(ts);}}
     catch(e){if(!warned){warned=true;say('自動存檔沒有成功（素材太大或這台電腦空間不夠）。請記得自己按儲存或匯出');}}
     running=false;if(again){again=false;touch();}}
-  let touch=function(){clearTimeout(timer);timer=setTimeout(flush,o.delay||1500);};
+  /* 手還在動就先不存（大檔存一次會停一下），停手 0.9 秒再存；最多等 15 秒 */let first=0;const go=()=>{if(window.rabyIdle&&rabyIdle()<900&&performance.now()-first<15000){timer=setTimeout(go,300);return;}first=0;flush();};
+  let touch=function(){clearTimeout(timer);if(!first)first=performance.now();timer=setTimeout(go,o.delay||1500);};
   const peek=()=>tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);
   async function restore(){const v=await peek();if(!v)return false;loading=true;try{const files=[];for(const k of v.keys||[]){const f=await tx('readonly',(st,set)=>{const r=st.get(k);r.onsuccess=()=>set(r.result);});if(f)files.push(f);}if(v.hk&&v.hk.length){const r=await rabyBig.open(v.hk);files.push(...r.files);if(r.miss.length)setTimeout(()=>say('有 '+r.miss.length+' 個大檔要重新選一次（沒有允許讀取，或檔案搬走了）：'+r.miss.slice(0,3).join('、')),3000);}await o.load({data:v.data,files});}finally{loading=false;}touch();return true;}
   async function offer(){const v=await peek(),box=document.querySelector('#welcome .wbox');if(!v||!box||document.querySelector('#autoResume'))return;const b=document.createElement('button');b.id='autoResume';b.className='pri';b.textContent='接著上次沒做完的（'+hm(v.ts)+' 自動存的）';b.style.cssText='display:block;width:100%;margin:0 0 16px;padding:12px;font-size:15px';

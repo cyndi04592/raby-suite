@@ -27,7 +27,7 @@
   function apply(){if(!top)return;top.style.display=left.style.display=corner.style.display=showR?'':'none';sig='';try{localStorage.setItem('raby-rulers',showR?'1':'0');localStorage.setItem('raby-guides',showG?'1':'0');}catch(e){}}
   function toggleRulers(v){showR=v==null?!showR:!!v;apply();if(C&&C.toast)C.toast(showR?'尺標已顯示：從尺標往畫面拖就能拉出參考線（Ctrl+R 關掉）':'尺標已隱藏（Ctrl+R 打開）');return showR;}
   function toggleGuides(v){showG=v==null?!showG:!!v;apply();if(C&&C.toast)C.toast(showG?'參考線顯示（Ctrl+; 隱藏）':'參考線隱藏（Ctrl+; 顯示）');return showG;}
-  function loop(){requestAnimationFrame(loop);if(!C)return;const v=C.view(),r=C.stage.getBoundingClientRect(),f=off();
+  function loop(){(window.rabyLoop||requestAnimationFrame)(loop);if(!C)return;const v=C.view(),r=C.stage.getBoundingClientRect(),f=off();
     const s=JSON.stringify([C.unit?C.unit():1,v.zoom,v.panX,v.panY,r.width,r.height,f.x,f.y,showR,showG,gl(),drag&&[drag.o,drag.p,drag.out]]);if(s===sig)return;sig=s;draw(r);}
   function niceStep(z){const want=80/z;for(const s of[.05,.1,.2,.5,1,2,5,10,20,25,50,100,200,250,500,1000,2000,2500,5000,10000,20000])if(s>=want)return s;return 50000;}
   function draw(r){const dpr=devicePixelRatio||1,W=Math.round(r.width),H=Math.round(r.height);
