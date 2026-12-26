@@ -1479,3 +1479,10 @@
   - 表格：群組，成員都有 `o.tk`（b 底、t列,欄 字、h z l m s c 線和底），`o.tbl`（整份設定）只放在底那一個。字直接改，commit 前 `sync()` 把字讀回設定再重排；個別改過的顏色、粗細、字級記在 `ov`，換樣式會留著。改設定一律 `change(g,sp=>…)`；`swap()` 沿用原物件和 id，復原和選取才不會跳。轉外框就變成一般圖形。沒有合併儲存格。貼上含 Tab 的文字＝變表格（選到表格時＝從那一格貼進去）。指令 `table.make/set/data`。
   - QR Code／條碼：路徑成員有 `o.code`＝設定，拉大縮小後改內容會照現在的大小重做（`codeRead()`）。`rabyCode.loops()` 把相鄰格子併成一個外框（分開畫會有細縫）。驗證用 zxing-cpp（只在測試機，pip 裝在自己的 venv）。商品條碼號碼要跟 GS1 申請，介面有寫。指令 `code.make/set`。
   - 物件選單多了「加入」（表格、圖表、QR Code、尺寸標註），選單太長，新東西不要再往最下面加。
+- v607 PDF 很多份文件一起做：`shared/pdfjobs.js`（`window.pdfJobs`，資料格式寫在檔頭）。
+  - 找字 `searchFiles()`：讀過的檔用 WeakMap 記著（換字不用重讀）；`fold()` 統一全形半形、大小寫、中文旁邊的空格，idx 對回原文。找字不跳密碼視窗（列在下面），抽欄位才會問。
+  - 欄位 `{page,box,lab,type,wl,wr}`：`labels()` 找左邊或上面的標籤，`extract()` 在別份先 `findLab()` 再照位移拿框；wl／wr＝樣張上那一邊沒有別的字，別份的值比較長也整段拿，碰到下一個「標籤：」停。how 是 lab／fix／pos（標籤不見、用原位置，表格標橘字）／own（手打）／空白（找不到）。
+  - 自動判斷格式 `value()`：統編、電話、帳號留文字，有逗號或錢的符號才是數字，民國日期變真的日期；檔名裡的日期統一成 2026-01-05。
+  - 現在這份文件 `docNow()` 先 buildPDF 再讀，改過的字、文字辨識都算。拆開時密碼欄少一個就整批不做；密碼欄不可以放進檔名。
+  - 指令 `files.search`、`fields.extract`、`fields.rename`。限制：轉成橫躺的頁只能點、不會自動找標籤；沒有外觀的表單欄位讀不到字；一欄很多列的明細不做（用轉成 Excel）。
+  - 測試 handoff/tests-v607（mk.mjs、office.py 做樣本；a 發票、b 薪資單和找字、c 真的 PDF 跟 pdftotext 比、d 密碼和資料夾、ph 手機）。中文檔名的資料夾 Playwright 會默默漏掉，不是工具壞。
