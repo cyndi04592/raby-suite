@@ -1518,3 +1518,7 @@
   - 效果：`o.fx` 多了 is（內陰影 isc／isb／isx／isy／isa）、ig（內光暈 igc／igr／iga）、fe（羽化）、gn／gns（顆粒），濾鏡在 ai.js `fxInner()`，`hasFx()` 判斷；顆粒的雜點取 feTurbulence 的透明度那一格（取顏色會被線性色彩換算弄偏亮）。`scaleLook()` 現在放大縮小時陰影、光暈、模糊也一起縮放（勾「不縮放外框」時不動）。匯出 PDF／.ai 時這些效果是圖片。
   - 點陣化 `aiMore.raster({ppi,bg})`、指令 `object.rasterize`、效果選單「點陣化」：選到的東西畫成一張 PNG 放回原位，遮色片一起處理。
   - 動作（aiaction.js）錄得到拉錨點、把手（{k:'nodes'}，照外框比例套到點數一樣的路徑），剛畫的路徑接著改會更新同一步。v610 的 b.mjs「拉錨點說錄不起來」因此過時。屬性面板會自己補空的 `fx:{}`，比對時要忽略。
+- v615 PDF（新檔 `shared/pdfshow.js`，`window.pdfShow`，測試 handoff/tests-v615，先跑 mk.py 產生樣本）：
+  - 全螢幕放映（檢視選單、Ctrl+L）：先 `buildPDF` 一份再 `renderPage`，前後兩頁先畫好。便利貼不放映，改當講者畫面的講稿。開講者視窗時瀏覽器一定會退出全螢幕，所以 `talkOpen()` 先把 `P.fs` 設 false，不然會被當成結束。全螢幕時外面的 toast 看不到，用 `say()`。指令 `show.start/go/stop`。
+  - 接成一張長圖（檔案→轉成）：`exportLong`，超過 32000 點高就從兩頁中間分成幾張。指令 `export.longImage`。
+  - 長圖切成一頁一頁（頁面選單，或放進高度是寬度 3 倍以上的圖時下面會問）：`splitLong`，`cutRow()` 挑整列空白的地方切。指令 `pages.splitLong`。`toJpeg()` 對長圖改成只限寬度（以前長邊一律縮到 3200，長截圖會糊到看不清楚）。
