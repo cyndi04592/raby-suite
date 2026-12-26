@@ -31,8 +31,10 @@
     const s=JSON.stringify([C.unit?C.unit():1,v.zoom,v.panX,v.panY,r.width,r.height,f.x,f.y,showR,showG,gl(),drag&&[drag.o,drag.p,drag.out]]);if(s===sig)return;sig=s;draw(r);}
   function niceStep(z){const want=80/z;for(const s of[.05,.1,.2,.5,1,2,5,10,20,25,50,100,200,250,500,1000,2000,2500,5000,10000,20000])if(s>=want)return s;return 50000;}
   function draw(r){const dpr=devicePixelRatio||1,W=Math.round(r.width),H=Math.round(r.height);
-    ov.width=W*dpr;ov.height=H*dpr;ov.style.width=W+'px';ov.style.height=H+'px';const g=ov.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,H);
-    if(showG){g.lineWidth=1;const list=gl().map(q=>({...q,moving:drag&&drag.g===q}));if(drag&&drag.isNew&&!drag.out)list.push({o:drag.o,p:drag.p,moving:true});
+    /* v626：沒有參考線就整層收起來；以前縮放、移動的每一格都重開一張跟畫面一樣大的空白畫布 */
+    const need=showG&&(gl().length||drag);ov.style.display=need?'':'none';
+    if(need){const pw=Math.round(W*dpr),ph=Math.round(H*dpr);if(ov.width!==pw||ov.height!==ph){ov.width=pw;ov.height=ph;ov.style.width=W+'px';ov.style.height=H+'px';}
+      const g=ov.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);g.lineWidth=1;const list=gl().map(q=>({...q,moving:drag&&drag.g===q}));if(drag&&drag.isNew&&!drag.out)list.push({o:drag.o,p:drag.p,moving:true});
       for(const q of list){if(drag&&drag.g===q&&drag.out)continue;const p=drag&&drag.g===q?drag.p:q.p,s=Math.round(toScr(q.o,p))+.5;g.strokeStyle=q.moving?'#ff4dd2':'#29d3ff';g.beginPath();if(q.o==='h'){g.moveTo(0,s);g.lineTo(W,s);}else{g.moveTo(s,0);g.lineTo(s,H);}g.stroke();}}
     if(!showR)return;const v=C.view(),f=off(),U=C.unit?C.unit():1,st=niceStep(v.zoom*U)*U;/* U＝一個單位（公釐…）是幾個畫布像素 */
     for(const [cv,o] of[[top,'v'],[left,'h']]){const L=o==='v'?W:H;cv.width=(o==='v'?W:RW)*dpr;cv.height=(o==='v'?RW:H)*dpr;cv.style.width=(o==='v'?W:RW)+'px';cv.style.height=(o==='v'?RW:H)+'px';
