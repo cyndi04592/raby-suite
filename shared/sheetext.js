@@ -189,7 +189,7 @@ function sparkUI(T){const s=T.sheet,g=T.cur(),h=(s.sp||[]).find(q=>q.L.some(p=>p
   const M=[['high','標出最高（綠）'],['low','標出最低（紅）'],['markers','每一點都標'],['negative','負數用紅色']].map(([k,t])=>{const c=ck(t,k==='high'||k==='low');c.k=k;return c;}),sm=ck('每一列用同樣的刻度（可以比大小）'),B=el('div','shSub');B.append(...M);d.append(ln('資料',a),ln('放在哪裡',b),ln('樣子',ty),cs,B,sm,ft(...(h?[bt('拿掉',()=>{delSpark(T,g);cl();})]:[]),el('span','grow'),bt('取消',cl),bt('好',()=>{addSpark(T,{data:G1(T,a.value),at:G1(T,b.value),type:ty.value,color:col,mark:M.filter(c=>c.i.checked).map(c=>c.k),same:sm.i.checked});cl();},'pri')));d.showModal();a.focus();}
 
 /* ---- 圖片、圖形 ---- */
-const newId=s=>Math.max(0,...(s.uc||[]).map(q=>q.id))+1;
+const newId=s=>Z.uid(s.uc);
 async function addPic(T,file,o){o=o||{};let f=file;if(window.rabyImgIn&&rabyImgIn.need&&rabyImgIn.need(f))f=[].concat(await rabyImgIn.convert(f))[0]||f;let i;try{i=await createImageBitmap(f);}catch(e){throw new Error('這張圖片打不開');}
   let b=new Uint8Array(await f.arrayBuffer()),e=b[0]===0x89?'png':b[0]===0xFF&&b[1]===0xD8?'jpg':b[0]===0x47&&b[1]===0x49?'gif':null;const big=Math.max(i.width,i.height);
   if(!e||e==='jpg'&&(big>2600||exifTurn(b))||e==='png'&&big>4000){/* 舊版 Excel 不認得的格式、轉過方向的照片、太大的，重存一次 */const k=Math.min(1,2600/big),c=el('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);const jp=e==='jpg'||f.type==='image/jpeg';e=jp?'jpg':'png';b=new Uint8Array(await(await new Promise(r=>c.toBlob(r,jp?'image/jpeg':'image/png',.92))).arrayBuffer());}

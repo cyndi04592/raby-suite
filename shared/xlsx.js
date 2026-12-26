@@ -416,6 +416,7 @@ let ID=1;/* 欄寬（v632 改準）：檔案裡的寬度已經含左右留白，
 const DGT=[[/calibri|carlito/i,.507],[/細明|mingliu|標楷|dfkai|biaukai|宋|simsun|黑体|simhei|times|gothic|ゴシック|明朝|mincho|batang|gulim|dotum/i,.5],[/正黑|jhenghei|雅黑|yahei/i,.5537],[/segoe/i,.539],[/tahoma/i,.546],[/verdana/i,.636],[/aptos narrow/i,.49],[/aptos/i,.56],[/等线|dengxian/i,.515],[/yu gothic|游ゴ/i,.56],[/malgun|맑은/i,.55]];
 function mdw(fn,sz){const p=Math.round((+sz||11)*4/3),n=String(fn||'Calibri');if(/calibri|carlito/i.test(n))return Math.max(1,Math.round(p*.507-.15));const q=DGT.slice(4).concat(DGT.slice(1,4)).find(d=>d[0].test(n));return Math.max(1,Math.round(p*(q?q[1]:.556)));}
 const px=(w,m)=>Math.max(0,Math.round(w*(m||7))),unpx=(p,m)=>Math.max(0,+(p/(m||7)).toFixed(4)),pt2=h=>Math.round(h*4/3);
+/* 圖表、圖片的編號；多人同時編輯時用亂數，兩個人同時加才不會一樣 */const uid=L=>coN?1e6+Math.floor(Math.random()*2e9):Math.max(0,...(L||[]).map(q=>q.id))+1;let coN=false;
 const newSheet=(name)=>({id:ID++,name,cells:new Map(),cols:new Map(),rows:new Map(),merges:[],fr:{r:0,c:0},defW:64,defH:20,ops:[],skel:null,path:null,links:new Map(),nt:new Map(),pr:{},rev:0});
 const ATR={},attr=(s,n)=>{if(!s.includes(n+'='))return null;const m=(ATR[n]||(ATR[n]=new RegExp('(?:^|\\s)'+n+'="([^"]*)"'))).exec(s);return m?m[1]:null;};
 async function load(buf,name){const P=await unzip(buf);let wbp='xl/workbook.xml';{const r=rels(P,'');for(const v of r.values())if(v.type==='officeDocument')wbp=v.path;}const w=xml(txt(P,wbp));if(!w||!desc(w,'sheets').length)throw new Error('找不到試算表內容（可能不是 .xlsx）');
@@ -601,5 +602,5 @@ async function oleAt(sheet,path,text){const L=desc(sheet,'oleObject');if(!L.leng
     for(const[d,vr]of V){const s=desc(d,'shape').find(s=>(s.getAttribute('id')||'').replace(/^.*_s/,'')===id);if(!s)continue;const g=desc(s,'imagedata')[0],k=g&&[...g.attributes].find(a=>a.localName==='relid'),p=k&&vr.get(k.value),a=desc(s,'Anchor')[0],n=a&&a.textContent.split(',').map(Number);if(p&&n&&n.length===8&&n.every(isFinite)){seen.add(id);out.push({c0:n[0],x0:n[1],r0:n[2],y0:n[3],c1:n[4],x1:n[5],r1:n[6],y1:n[7],path:p.path});}break;}}
   return out;}
 window.rabyXlsx={mdw,warm,shiftSlow,uxs,isoN,strict,CIMap,oleAt,parseTb,tbText,tbRange,toFile,fromFile,tintC,hook:LAMC,BUILTIN,W,KEY,RMAX,CMAX,colName,colNum,a1,rng,pRef,pRng,unzip,zip,rels,relsOf,relPath,txt,xml,ser,kid,kids,desc,rid,esc,NS,RNS,PR,CT,HD,RELS:rels,
-  fmt,gen,isDate,comp,parseInput,typed,ser2,toSer,lex,parse,mapRefs,reSheet,refStr,shiftRel,opRange,quoteSh,F,recalc,evalAt,valOf,isE,cmp,cfAt,styleId,chartXml,chartData,areas,load,save,newFns,blank,csv,dsv,csvRows,newSheet,used,drawings,px,unpx};
+  fmt,gen,isDate,comp,parseInput,typed,ser2,toSer,lex,parse,mapRefs,reSheet,refStr,shiftRel,opRange,quoteSh,F,recalc,evalAt,valOf,isE,cmp,cfAt,styleId,chartXml,chartData,areas,load,save,newFns,blank,csv,dsv,csvRows,newSheet,uid,/* 多人編輯：大家開同一份檔案，工作表編號要一樣 */setCo:on=>{coN=!!on;},setId:n=>{ID=n;},sKey,used,drawings,px,unpx};
 })();
