@@ -1,5 +1,6 @@
 /* 帶透明背景的影片（自己寫的封裝，零套件）：
    rabyAlpha.mov({w,h,fps,n,frame(i)→畫布,audio:AudioBuffer|null,onP})  ＝ QuickTime MOV，每格一張 PNG（完全不失真、帶透明），聲音 16 位元 PCM。給剪輯軟體用。
+   給 enc（{tag,name,depth,ahead,snap(畫布),run(圖)}）就改存別的編碼：ProRes 在 prores.js。
    rabyAlpha.webm({…同上,bit})  ＝ WebM VP9＋透明（顏色一條、透明度另一條放在 BlockAdditions），聲音 Opus。給網頁、本套剪輯用，檔案小很多。 */
 (function(){
   const enc=new TextEncoder(),cat=L=>{let n=0;for(const a of L)n+=a.length;const o=new Uint8Array(n);let p=0;for(const a of L){o.set(a,p);p+=a.length;}return o;};
@@ -7,19 +8,19 @@
     box=(t,...a)=>{const b=cat(a);return cat([u(b.length+8,4),s4(t),b]);},z=n=>new Uint8Array(n);
   const png=c=>new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('這一格存不下來（畫面太大或記憶體不夠）')),'image/png'));
   const pcm=ab=>{const n=ab.length,L=ab.getChannelData(0),Rr=ab.numberOfChannels>1?ab.getChannelData(1):L,o=new Int16Array(n*2);for(let i=0;i<n;i++){o[i*2]=Math.max(-1,Math.min(1,L[i]))*32767;o[i*2+1]=Math.max(-1,Math.min(1,Rr[i]))*32767;}return o;};
-  async function mov(o){const {w,h,fps,n}=o,parts=[],V=[],A=[];let pos=0;const head=box('ftyp',s4('qt  '),u(0x20050300,4),s4('qt  '));const base=head.length+16;
+  async function mov(o){const {w,h,fps,n}=o,E=o.enc,Q=[],parts=[],V=[],A=[];let pos=0,nx=0;const head=box('ftyp',s4('qt  '),u(0x20050300,4),s4('qt  '));const base=head.length+16;
     const P=o.audio?pcm(o.audio):null,sr=o.audio?o.audio.sampleRate:48000,aN=P?Math.min(P.length/2,Math.round(n/fps*sr)):0;let ai=0;
     const addA=to=>{to=Math.min(aN,to);if(to<=ai)return;const b=new Uint8Array(P.buffer,ai*4,(to-ai)*4);A.push([base+pos,to-ai]);parts.push(b);pos+=b.length;ai=to;};
-    for(let i=0;i<n;i++){if(P&&i%Math.round(fps/2)===0)addA(Math.round((i+fps/2)/fps*sr));const b=await png(await o.frame(i));V.push([base+pos,b.size]);parts.push(b);pos+=b.size;o.onP&&o.onP((i+1)/n);}
+    for(let i=0;i<n;i++){if(P&&i%Math.round(fps/2)===0)addA(Math.round((i+fps/2)/fps*sr));if(o.cancelled&&o.cancelled())throw new Error('cancel');let b;if(E){while(nx<n&&Q.length<E.ahead)Q.push(E.run(await E.snap(await o.frame(nx++))));b=new Blob([await Q.shift()]);}else b=await png(await o.frame(i));V.push([base+pos,b.size]);parts.push(b);pos+=b.size;o.onP&&o.onP((i+1)/n);}
     if(P)addA(aN);
-    const mat=cat([u(0x10000,4),z(12),u(0x10000,4),z(12),u(0x40000000,4)]),ts=fps%1?Math.round(fps*1000):fps*100,fd=fps%1?1000:100,dur=n*fd,big=base+pos>0xFFFFFFF0;
+    const mat=cat([u(0x10000,4),z(12),u(0x10000,4),z(12),u(0x40000000,4)]),nt=fps%1&&Math.abs(fps*1.001-Math.round(fps*1.001))<.002,ts=nt?Math.round(fps*1.001)*1000:fps%1?Math.round(fps*1000):fps*100,fd=nt?1001:fps%1?1000:100,dur=n*fd,big=base+pos>0xFFFFFFF0;
     const off=L=>big?box('co64',z(4),u(L.length,4),...L.map(x=>u(x[0],8))):box('stco',z(4),u(L.length,4),...L.map(x=>u(x[0],4)));
     const hd=(t,sub,nm)=>box('hdlr',z(4),s4(t),s4(sub),z(12),new Uint8Array([nm.length]),s4(nm));
     const dinf=box('dinf',box('dref',z(4),u(1,4),box('url ',u(1,4))));
     const trak=(id,vol,W,H,tsc,d,sub,nm,mh,stbl)=>box('trak',box('tkhd',u(15,4),z(8),u(id,4),z(4),u(Math.round(dur),4),z(8),z(4),u(vol,2),z(2),mat,u(W*65536,4),u(H*65536,4)),
       box('mdia',box('mdhd',z(12),u(tsc,4),u(d,4),z(4)),hd('mhlr',sub,nm),box('minf',mh,hd('dhlr','url ','DataHandler'),dinf,stbl)));
-    const cn=s4('PNG'),name=new Uint8Array(32);name[0]=cn.length;name.set(cn,1);
-    const vst=box('stbl',box('stsd',z(4),u(1,4),box('png ',z(6),u(1,2),z(4),s4('raby'),u(512,4),u(512,4),u(w,2),u(h,2),u(0x480000,4),u(0x480000,4),z(4),u(1,2),name,u(32,2),u(0xFFFF,2))),
+    const cn=s4(E?E.name:'PNG'),name=new Uint8Array(32);name[0]=cn.length;name.set(cn,1);
+    const vst=box('stbl',box('stsd',z(4),u(1,4),box(E?E.tag:'png ',z(6),u(1,2),z(4),s4('raby'),u(512,4),u(512,4),u(w,2),u(h,2),u(0x480000,4),u(0x480000,4),z(4),u(1,2),name,u(E?E.depth:32,2),u(0xFFFF,2),...(E?[box('colr',s4('nclc'),u(1,2),u(1,2),u(1,2)),box('fiel',u(1,1),z(1))]:[]))),
       box('stts',z(4),u(1,4),u(n,4),u(fd,4)),box('stsc',z(4),u(1,4),u(1,4),u(1,4),u(1,4)),box('stsz',z(8),u(n,4),...V.map(x=>u(x[1],4))),off(V));
     const tr=[trak(1,0,w,h,ts,dur,'vide','VideoHandler',box('vmhd',u(1,4),u(0x40,2),u(0x8000,2),u(0x8000,2),u(0x8000,2)),vst)];
     if(aN){const sc=[];A.forEach((a,i)=>{if(!i||A[i-1][1]!==a[1])sc.push(u(i+1,4),u(a[1],4),u(1,4));});

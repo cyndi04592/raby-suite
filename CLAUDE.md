@@ -1486,3 +1486,10 @@
   - 現在這份文件 `docNow()` 先 buildPDF 再讀，改過的字、文字辨識都算。拆開時密碼欄少一個就整批不做；密碼欄不可以放進檔名。
   - 指令 `files.search`、`fields.extract`、`fields.rename`。限制：轉成橫躺的頁只能點、不會自動找標籤；沒有外觀的表單欄位讀不到字；一欄很多列的明細不做（用轉成 Excel）。
   - 測試 handoff/tests-v607（mk.mjs、office.py 做樣本；a 發票、b 薪資單和找字、c 真的 PDF 跟 pdftotext 比、d 密碼和資料夾、ph 手機）。中文檔名的資料夾 Playwright 會默默漏掉，不是工具壞。
+- v608 剪輯：把做好的樣子交給 Premiere、Final Cut，加上 ProRes 匯出（`shared/prores.js`、`pr.js` 的 `window.prBake`、`prXml.packFor`、`prFcpxml`）。
+  - ProRes 編碼器自己寫的：`rabyProres.mov({w,h,fps,n,frame(i)→canvas,audio,kind:'hq'|'4444',alpha,onP,cancelled})`，背景執行緒一格一個、`rabyAlpha.mov` 的 `enc` 選項封裝。匯出視窗的 `prores`／`prores4444`（`proresExport()`），`exporting.alpha` 時 `draw()` 不塗黑底。PNG 的 MOV 在 Final Cut 不一定讀得到，所以交換專案一律用 ProRes 4444。
+  - `prBake.need(c,to)`：這段要不要先算成影片。`mode:'src'`＝只算畫面本身，位置縮放還能在那邊改；`'frame'`＝連位置透明一起算。最底下、後面沒有別的畫面的段落直接畫在黑底上（MP4，檔案小很多），所以整張畫面的調色疊色也一樣。`words()`＝字幕軌以外的標題字（Premiere 用）。
+  - `prXml.packFor(to,{look,media,name},進度)` 兩邊共用，`prXml.outUI(to)` 是視窗 `#pkDlg`。重新接素材時 `m.orig`／`r.__was` 記原本的檔名（.mov 會被轉成別的格式，名字會變）。
+  - `exportFcp()` 重寫：position＝畫面高度的百分比、上面是正；旋轉跟我們相反；keyframe 一定要寫 curve="linear"（預設是 smooth）；接著的轉場要放在 spine 裡，上面幾條用 `<spine lane offset>`，裡面的 offset 從 0 算；標題＝Basic Title（可以改字）；巢狀＝media＋ref-clip。先算好的片段聲音另外放一條。讀入也補了位置、關鍵影格、裁切、透明、轉場、標題（同時出現的各放一條文字軌）、複合片段。
+  - 格式用蘋果公開的 FCPXML 1.10 DTD 檢查（handoff/tests-v608/fcp110.dtd，抄需要的部分）：`xmllint --dtdvalid`。混合模式的數字、轉場外掛參數不知道，寫在 notes 請使用者重選。
+  - 測試 handoff/tests-v608：enc（跟 ffmpeg 解出來的比）、rt pr｜fc（存出再讀回，同一秒的畫面比）、rt2（直式、29.97、巢狀、關鍵影格）、ui（滑鼠）。v582 b.mjs 的「有照實講標題沒帶」已經過時，標題現在帶得過去。沒有在真的 Premiere、Final Cut 開過。
