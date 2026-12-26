@@ -1507,3 +1507,9 @@
   - `EFX` 裡 `fix:true` 的（`denoiseV`、`unfish`）沒有 f／xf／o，在 `prFix`（同一個檔）用 WebGL2 套在原圖上，在調色、去背、LUT 之前。減少雜訊＝同一格附近相近的平均（明暗小範圍、顏色大範圍）＋連續播放時跟上一格沒動的地方平均；跳著看只有前半，停著重畫同一格不會疊。暫存最多 5 個片段。
   - 修好：`text.cutRanges`／去掉停頓遇到沒有聲音（或聲音還沒分析好）的主影片，以前是把尾巴縮短（內容整段錯），現在會從中間剪開（`synced()`）。
   - 還沒有：轉場位移很大（頭移動超過畫面一成）時人的邊緣會破；廣角拉直只有一個強度，沒有各家鏡頭的資料；Premiere／Final Cut 那邊接順會變成交叉溶解。沒有顯示卡的電腦減少雜訊會慢（約 0.5 秒一格）。
+
+- v613 修圖：變清楚、混合筆刷、圖樣預覽（測試 handoff/tests-v613，gen.py 會把真照片弄糊當標準答案）：
+  - 變清楚＝智慧型濾鏡 `deblur`（`shared/psdeblur.js`，ps.js 後面載入）：mode gauss（σ＝r/2）、lens（圓盤半徑 r）、motion（長 2r、方向 ang）；維納反摺積切小塊做 FFT，只動明暗。`halo` 用附近最亮最暗當上限、很平的地方少動。大圖濾鏡視窗開著時切條給 Worker 算（先回上一個結果，**那一次不可以留在 fCache**，算好刪掉再重畫）；其他時候（匯出、重開）同步算，2400 萬像素約 3 秒。「自動找」`guess()`：很多小塊的平均頻率能量跟每種糊法比。指令 `image.deblurGuess`（apply:true 直接加）。測試不可以把照片拼貼起來比（接縫會長波紋，不是壞掉）。
+  - 混合筆刷＝工具 `mixbr`（Shift+B，跟指尖同一套 rtDabs／rtApply，mode 'mix' → `mixDab()`）：筆上每一點記一個沾到的顏色，種類在 `MIXP`；「取樣全部圖層」＝合成圖當底，畫在目前圖層（可以是空白圖層）。指令 `image.mixBrush`。
+  - 圖樣預覽＝`S.doc.tile`（`shared/pstile.js`，檢視選單，指令 `view.patternPreview`）：drawLayer 外包一層把超出去的再畫一次；筆刷、橡皮擦在 `tileOff()` 錯開 9 個位置一起畫（paintStroke、dabStroke 都有），其他筆刷（混合、仿製、加亮…）不會接。`pattern.define` 的 all:true＝整張畫布。
+  - 還沒有：手震走彎的（只算直線）；路徑模糊；每種筆刷的筆尖貼圖用在混合筆刷。
