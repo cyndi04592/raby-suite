@@ -80,13 +80,14 @@ function check(){const p=spec(),out=[];if(S.mode==='theme'){if(!S.th.bg)out.push
 /* ---------- 畫面 ---------- */
 /* 最下面那一條：做到幾張、可以下載了沒 */
 function drawBottom(){const th=S.mode==='theme',n=th?(S.th.bg?1:0):S.cells.filter(filled).length,all=th?1:S.count,ok=!check().some(o=>o.lv==='err');
-  $('#prog').textContent=th?(n?'背景放好了':'還沒放背景'):`完成 ${n}／${all} 張`;$('#progTip').textContent=ok?'可以下載了':th?'放一張背景就可以下載':n<all?'放滿就可以下載':'還有地方要修，看「檢查」';
+  $('#prog').textContent=th?(n?'背景放好了':'還沒放背景'):`完成 ${n}／${all} 張`;const solid=!th&&S.cells.some(c=>c.src&&bbox(c.src)&&!hasClear(c.src));
+  $('#progTip').textContent='下一步：'+(ok?'按右邊的綠色按鈕下載':th?'按「放一張圖」或「自己畫」做背景':!n?'在 ② 選一種方式，或點任何一個空格子開始畫':solid?'按「全部去背」，把背景變透明':n<all?`還差 ${all-n} 張，點空格子繼續`:'看「檢查」裡紅色的那一行');
   $('#bExport').textContent=th?'下載主題包':spec().name==='貼圖'?'下載貼圖包':'下載表情貼包';$('#bottom').classList.toggle('ready',ok);}
 function drawGrid(){const g=$('#grid'),p=spec();g.className=S.mode;g.textContent='';if(S.mode==='theme'){g.hidden=true;return;}g.hidden=false;
   S.cells.forEach((c,i)=>{const d=el('div','cell'+(i===S.sel?' sel':''));d.dataset.i=i;const cv=cellOut(i);d.append(cv);d.append(el('span','no',String(i+1)));
     const tg=[];if(p.main&&i===S.main)tg.push('主圖');if(i===S.tab)tg.push('標籤');if(tg.length)d.append(el('span','tag',tg.join('＋')));
     if(!filled(c))d.append(el('span','empty','點一下開始畫\n或把圖拖進來'));
-    d.onclick=()=>{if(S.sel===i)openEd(i);else{S.sel=i;render();}};d.ondblclick=()=>openEd(i);
+    d.onclick=()=>{if(S.sel===i||!filled(c))openEd(i);else{S.sel=i;render();}};d.ondblclick=()=>openEd(i);
     d.ondragover=e=>{e.preventDefault();d.classList.add('over');};d.ondragleave=()=>d.classList.remove('over');
     d.ondrop=async e=>{e.preventDefault();e.stopPropagation();d.classList.remove('over');const fs=[...e.dataTransfer.files].filter(f=>/^image\//.test(f.type));if(fs.length)await addImages(fs,i);};
     g.append(d);});}
@@ -146,7 +147,7 @@ async function buildZip(){const p=spec();if(!p)return buildThemeZip();const bad=
   files.push({name:'tab.png',blob:await toBlob(outCell({src:S.cells[S.tab].src,text:''},96,74,4,false))});
   if(!window.rabyZip)throw new Error('打包的程式還沒載入好，請等一下再按一次');
   const zip=await rabyZip(files);return{zip,files,name:`LINE-${S.mode}-${S.count}.zip`/* 檔名用英數：有些瀏覽器下載中文檔名會變成 download */};}
-async function exportZip(o){o=o||{};const r=await buildZip();window.__lineZip=r;if(o.download!==false){$('#guideD').open=true;const a=el('a');a.href=URL.createObjectURL(r.zip);a.download=r.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);}
+async function exportZip(o){o=o||{};const r=await buildZip();window.__lineZip=r;if(o.download!==false){$('#guideD').open=true;setTimeout(()=>$('#guideD').scrollIntoView({block:'start',behavior:'smooth'}),300);const a=el('a');a.href=URL.createObjectURL(r.zip);a.download=r.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);}
   toast('已下載「'+r.name+'」，接著照「下載之後怎麼上架」傳到 LINE'+(r.soft?'（有 '+r.soft+' 個檔為了不超過 1MB，顏色分得比較少）':''));return{name:r.name,files:r.files.map(f=>f.name),bytes:r.zip.size,soft:r.soft||0};}
 
 /* ---------- 指令 ---------- */
