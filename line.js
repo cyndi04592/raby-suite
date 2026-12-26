@@ -78,6 +78,10 @@ function check(){const p=spec(),out=[];if(S.mode==='theme'){if(!S.th.bg)out.push
   return out;}
 
 /* ---------- 畫面 ---------- */
+/* 最下面那一條：做到幾張、可以下載了沒 */
+function drawBottom(){const th=S.mode==='theme',n=th?(S.th.bg?1:0):S.cells.filter(filled).length,all=th?1:S.count,ok=!check().some(o=>o.lv==='err');
+  $('#prog').textContent=th?(n?'背景放好了':'還沒放背景'):`完成 ${n}／${all} 張`;$('#progTip').textContent=ok?'可以下載了':th?'放一張背景就可以下載':n<all?'放滿就可以下載':'還有地方要修，看「檢查」';
+  $('#bExport').textContent=th?'下載主題包':spec().name==='貼圖'?'下載貼圖包':'下載表情貼包';$('#bottom').classList.toggle('ready',ok);}
 function drawGrid(){const g=$('#grid'),p=spec();g.className=S.mode;g.textContent='';if(S.mode==='theme'){g.hidden=true;return;}g.hidden=false;
   S.cells.forEach((c,i)=>{const d=el('div','cell'+(i===S.sel?' sel':''));d.dataset.i=i;const cv=cellOut(i);d.append(cv);d.append(el('span','no',String(i+1)));
     const tg=[];if(p.main&&i===S.main)tg.push('主圖');if(i===S.tab)tg.push('標籤');if(tg.length)d.append(el('span','tag',tg.join('＋')));
@@ -86,15 +90,17 @@ function drawGrid(){const g=$('#grid'),p=spec();g.className=S.mode;g.textContent
     d.ondragover=e=>{e.preventDefault();d.classList.add('over');};d.ondragleave=()=>d.classList.remove('over');
     d.ondrop=async e=>{e.preventDefault();e.stopPropagation();d.classList.remove('over');const fs=[...e.dataTransfer.files].filter(f=>/^image\//.test(f.type));if(fs.length)await addImages(fs,i);};
     g.append(d);});}
-function drawChk(){const b=$('#chk');b.textContent='';
+function drawChk(){const b=$('#chk');b.textContent='';drawBottom();
+  if(S.mode!=='theme'&&!S.cells.some(filled)){b.append(el('div','hint','放圖進來之後，這裡會幫你檢查能不能上架。'));return;}
   for(const o of check()){const r=el('div','chkI '+o.lv);r.append(el('i','',o.lv==='ok'?'✓':'!'));const s=el('span','',o.msg);if(o.cell!=null){s.textContent=o.msg+' ';const a=el('a','','帶我去');a.onclick=()=>{S.sel=o.cell;render();const n=$('#grid').children[o.cell];if(n)n.scrollIntoView({block:'center',behavior:'smooth'});};s.append(a);}r.append(s);b.append(r);}}
+let moreOpen=false;
 function drawCell(){const b=$('#cellBox');b.textContent='';if(S.mode==='theme'){b.append(el('div','hint','主題不用一格一格做，在左邊放背景、選顏色就好'));return;}const p=spec(),i=S.sel,c=S.cells[i];
   b.append(el('div','','第 '+(i+1)+' 格'+(filled(c)?'':'（空的）')));
   const r1=el('div','row');const bt=(t,f,pri,tip)=>{const x=el('button',pri?'pri':'',t);if(tip)x.title=tip;x.onclick=f;return x;};
-  r1.append(bt(filled(c)?'打開來改':'開始畫',()=>openEd(i),true),bt('放圖片',()=>{PICK=i;$('#fOne').click();}),bt('去背',()=>run('cell.removeBg',{index:i+1}),false,'把這一格的單色背景變透明'),bt('清空',()=>run('cell.clear',{index:i+1})));b.append(r1);if(c.src&&bbox(c.src)){const ra=el('div','row');ra.append(bt('用這張，AI 幫我變整組（試玩）',openAI,false,'把這一格當成角色，請 AI 畫成漂亮的一整組。還沒正式開放，現在放的是示範圖'));b.append(ra);}
+  r1.append(bt(filled(c)?'打開來改':'開始畫',()=>openEd(i),true),bt('放圖片',()=>{PICK=i;$('#fOne').click();}));if(filled(c))r1.append(bt('去背',()=>run('cell.removeBg',{index:i+1}),false,'把這一格的單色背景變透明'),bt('清空',()=>run('cell.clear',{index:i+1})));b.append(r1);if(c.src&&bbox(c.src)){const ra=el('div','row');ra.append(bt('用這張，AI 幫我變整組（試玩）',openAI,false,'把這一格當成角色，請 AI 畫成漂亮的一整組。還沒正式開放，現在放的是示範圖'));b.append(ra);}
   if(p.text){const l=el('label','','這一格下面的字（可以不填）');const t=el('input');t.type='text';t.id='cellTxt';t.maxLength=12;t.value=c.text||'';t.placeholder='例如：早安';t.onchange=()=>run('cell.text',{index:i+1,text:t.value});l.append(t);b.append(l);}
-  const r2=el('div','row');if(p.main)r2.append(bt(i===S.main?'✓ 這張是主圖':'設成主圖',()=>run('set.main',{index:i+1}),false,'主圖＝在貼圖小舖列表上看到的那一張'));r2.append(bt(i===S.tab?'✓ 這張是標籤圖':'設成標籤圖',()=>run('set.tab',{index:i+1}),false,'標籤圖＝聊天室下面選貼圖時的小圖'));
-  r2.append(bt('← 往前',()=>run('cell.move',{index:i+1,to:i}),false,'跟前一格交換位置'),bt('往後 →',()=>run('cell.move',{index:i+1,to:i+2}),false,'跟後一格交換位置'));b.append(r2);}
+  if(!filled(c))return;const more=el('details','more'),r2=el('div','row');more.open=moreOpen;more.ontoggle=()=>{moreOpen=more.open;};more.append(el('summary','','主圖、順序'),r2);if(p.main)r2.append(bt(i===S.main?'✓ 這張是主圖':'設成主圖',()=>run('set.main',{index:i+1}),false,'主圖＝在貼圖小舖列表上看到的那一張'));r2.append(bt(i===S.tab?'✓ 這張是標籤圖':'設成標籤圖',()=>run('set.tab',{index:i+1}),false,'標籤圖＝聊天室下面選貼圖時的小圖'));
+  r2.append(bt('← 往前',()=>run('cell.move',{index:i+1,to:i}),false,'跟前一格交換位置'),bt('往後 →',()=>run('cell.move',{index:i+1,to:i+2}),false,'跟後一格交換位置'));b.append(more);}
 function drawTxt(){const b=$('#txtBox');b.textContent='';if(S.mode!=='sticker'){b.append(el('div','hint',S.mode==='emoji'?'表情貼太小，不加字':'主題上面不加字'));return;}
   const r=el('div','row');const ci=(id,v,tip,key)=>{const l=el('label','inl',tip);const x=el('input');x.type='color';x.id=id;x.value=v;x.onchange=()=>{S[key]=x.value;commit('改字的顏色');};l.append(x);return l;};
   r.append(ci('tcIn',S.tc,'字',"tc"),ci('tsIn',S.ts,'外框','ts'));const sg=el('span','seg');for(const[k,n]of[['b','字在下面'],['t','字在上面']]){const x=el('button',S.tpos===k?'on':'',n);x.onclick=()=>{if(S.tpos!==k){S.tpos=k;commit('改字的位置');}};sg.append(x);}r.append(sg);b.append(r);
@@ -109,7 +115,7 @@ function drawGuide(){const b=$('#guide');if(b.dataset.mode===S.mode)return;b.dat
   const ol=el('ol');for(const t of S.mode==='theme'?['用電腦開 creator.line.me，用你自己的 LINE 帳號登入（第一次要先註冊成創作者）。','按「新增」→ 選「主題」，把上面的標題、說明、版權貼進去，按儲存。','到「主題圖片」那一頁按「上傳壓縮檔」，選剛剛下載的 zip，等它全部傳完。','到「配色」那一頁，選一組跟背景搭的顏色（深色背景選黑白那一類），按儲存。','圖是 AI 畫的話，要勾「使用 AI」。','回到這個主題的頁面按「送出申請」，勾同意，等 LINE 審核。']:['用電腦開 creator.line.me，用你自己的 LINE 帳號登入（第一次要先註冊成創作者）。','按「新增」→ 選「'+p.name+'」，把上面的標題、說明、版權貼進去，按儲存。','到「'+p.name+'圖片」那一頁，'+(S.mode==='sticker'?'張數選 '+S.count+' 張，':'')+'按「上傳壓縮檔」，選剛剛下載的 zip。','圖是 AI 畫的話，要勾「使用 AI」。','只想自己和家人朋友用：販售資訊裡選「不顯示於 LINE STORE／貼圖小舖」，之後把連結傳給他們。','回到這一組的頁面按「送出申請」，勾同意，等 LINE 審核。'])ol.append(el('li','',t));b.append(ol);
   b.append(el('div','note','審核要多久是 LINE 決定的，這裡只能確定檔案的大小、格式、檔名都對。'+p.name+'：'+p.speed+'。圖裡不能有別人的角色、商標或名人。'));}
 function drawTop(){document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode===S.mode));const sel=$('#selCount');const p=spec();sel.textContent='';if(p){for(const n of p.counts){const o=el('option','',n+' 張');o.value=n;sel.append(o);}sel.value=S.count;}sel.disabled=!p;
-  $('#introKind').textContent=p?p.name:'主題';$('#themeBox').hidden=S.mode!=='theme';$('#intro').hidden=S.mode==='theme';$('#gridBar').hidden=S.mode==='theme';for(const id of['bSheet','bAddMany','bBgAll','bAI'])$('#'+id).disabled=!p;}
+  $('#introKind').textContent=p?p.name:'主題';$('#themeBox').hidden=S.mode!=='theme';$('#cntL').style.display=p?'':'none';$('#s2T').textContent=p?'把圖放進來':'放背景、選顏色';$('#txtD').hidden=S.mode!=='sticker';$('#intro').classList.toggle('small',S.cells.some(filled));$('#intro').hidden=S.mode==='theme';$('#gridBar').hidden=S.mode==='theme';for(const id of['bSheet','bAddMany','bBgAll','bAI'])$('#'+id).disabled=!p;}
 function render(){drawTop();drawGrid();drawCell();drawChk();drawTxt();drawGuide();if(S.mode==='theme')drawTheme();}
 
 /* ---------- 放圖片 ---------- */
@@ -140,8 +146,8 @@ async function buildZip(){const p=spec();if(!p)return buildThemeZip();const bad=
   files.push({name:'tab.png',blob:await toBlob(outCell({src:S.cells[S.tab].src,text:''},96,74,4,false))});
   if(!window.rabyZip)throw new Error('打包的程式還沒載入好，請等一下再按一次');
   const zip=await rabyZip(files);return{zip,files,name:`LINE-${S.mode}-${S.count}.zip`/* 檔名用英數：有些瀏覽器下載中文檔名會變成 download */};}
-async function exportZip(o){o=o||{};const r=await buildZip();window.__lineZip=r;if(o.download!==false){const a=el('a');a.href=URL.createObjectURL(r.zip);a.download=r.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);}
-  toast('已下載「'+r.name+'」，照右邊的上架步驟傳到 LINE'+(r.soft?'（有 '+r.soft+' 個檔為了不超過 1MB，顏色分得比較少）':''));return{name:r.name,files:r.files.map(f=>f.name),bytes:r.zip.size,soft:r.soft||0};}
+async function exportZip(o){o=o||{};const r=await buildZip();window.__lineZip=r;if(o.download!==false){$('#guideD').open=true;const a=el('a');a.href=URL.createObjectURL(r.zip);a.download=r.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);}
+  toast('已下載「'+r.name+'」，接著照「下載之後怎麼上架」傳到 LINE'+(r.soft?'（有 '+r.soft+' 個檔為了不超過 1MB，顏色分得比較少）':''));return{name:r.name,files:r.files.map(f=>f.name),bytes:r.zip.size,soft:r.soft||0};}
 
 /* ---------- 指令 ---------- */
 const CMDS={};function reg(id,label,params,fn){CMDS[id]={id,label,params,run:fn};}
