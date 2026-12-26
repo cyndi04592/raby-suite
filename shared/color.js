@@ -114,7 +114,7 @@
     pop.append(mk('div','rc-of'),sv,hue,top,msg,pc,acts,rH,recent,bH,brand,addRow,bulkL,fileL,bulk);bH.firstChild.title=note.textContent;nm.title=note.textContent;
     const say=(t,bad)=>{msg.textContent=t||'';msg.className='rc-msg'+(bad?' bad':'');};
     pop._paint=()=>{big.style.background=cur;pop._hsv();{const q=printCheck(cur),k=cmyk(cur),pe=pop.querySelector('#rabyColorPrint');if(pe&&q){pe.textContent='';pe.append(mk('span','',`印刷約 C${k[0]} M${k[1]} Y${k[2]} K${k[3]}`));if(!q.ok){const w=mk('button','rc-link','　⚠ 印出來會偏暗偏灰，換成印得出來的');w.type='button';w.title='四色印刷印不出這麼鮮豔的顏色（約略判斷，正式以印刷廠打樣為準）';w.onclick=e=>{e.stopPropagation();apply(q.fix,true);say('已換成接近、印得出來的顏色');};pe.append(w);}}}if(document.activeElement!==inp)inp.value=cur.toUpperCase();inp.classList.remove('bad');
-      recent.textContent='';const rl=load(RK).filter(parse);if(!rl.length)recent.append(mk('span','rc-note','還沒有'));
+      recent.textContent='';let rl=load(RK).filter(parse);if(!rl.length)rl=['#ffffff','#000000','#808080'];/* 第一次用：先給白、黑、灰 */
       rl.forEach(c=>{const b=mk('button','rc-sw');b.type='button';b.style.background=c;b.title=c.toUpperCase();b.onclick=()=>{apply(c,true);say('');};recent.append(b);});
       brand.textContent='';const sl=swatches();if(!sl.length)brand.append(mk('div','rc-note','還沒有。選好顏色、打個名稱就能存。'));
       sl.forEach(s=>{const r=mk('div','rc-b'),i=mk('i');i.style.background=s.hex;const x=mk('button','rc-x','✕');x.type='button';x.title='刪掉這個色票';

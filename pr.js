@@ -5484,7 +5484,7 @@ window.pvc=(function(){
   const st=el('style');st.textContent='#rows.filmOn .clip.v,#rows.filmOn .clip.i{isolation:isolate;text-shadow:0 1px 2px #000,0 0 4px #000b}#rows.filmOn .film{position:absolute;top:0;height:100%;z-index:-1;pointer-events:none;opacity:1}#rows.filmOn .clip.v:has(.film)>canvas:not(.film){top:auto!important;bottom:0;height:46%!important;opacity:.8!important;background:linear-gradient(transparent,#0009 60%)}#rows.filmOn .clip:has(.film)::before{content:"";position:absolute;left:0;right:0;top:0;height:18px;background:linear-gradient(#0009,transparent);z-index:-1;pointer-events:none}';document.head.append(st);
   const map=m=>TH.get(m.id)||(TH.set(m.id,new Map()),TH.get(m.id)),step=s=>{let k=.25;while(k<s*.75&&k<64)k*=2;return k;};
   function near(M,t){let b=null,d=1e9;for(const[k,v]of M){const q=Math.abs(k-t);if(q<d){d=q;b=v;}}return b;}
-  let need=[],busy=false,tm=0;const idle=()=>!P.playing&&!exporting&&!document.hidden&&!document.querySelector('.dropG');
+  let need=[],busy=false,tm=0;const idle=()=>!P.playing&&!exporting&&!document.hidden&&rabyIdle()>700/* 手還在動就先不截縮圖，不跟拖播放頭搶 */&&!document.querySelector('.dropG');
   const soon=ms=>{if(!tm)tm=setTimeout(()=>{tm=0;grab();},ms);};/* 已經排好就不重排，不然畫面一直重畫時會永遠輪不到 */
   let V=null;const shut=()=>{if(V){V.v.removeAttribute('src');V.v.load();V=null;}};
   async function open(m){const url=m.proxy||m.url;if(V&&V.url===url)return V.v;shut();const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=url;V={v,url};await new Promise((r,j)=>{v.onloadeddata=r;v.onerror=()=>j(new Error('video'));setTimeout(()=>j(new Error('slow')),8000);});return v;}
