@@ -1513,3 +1513,8 @@
   - 混合筆刷＝工具 `mixbr`（Shift+B，跟指尖同一套 rtDabs／rtApply，mode 'mix' → `mixDab()`）：筆上每一點記一個沾到的顏色，種類在 `MIXP`；「取樣全部圖層」＝合成圖當底，畫在目前圖層（可以是空白圖層）。指令 `image.mixBrush`。
   - 圖樣預覽＝`S.doc.tile`（`shared/pstile.js`，檢視選單，指令 `view.patternPreview`）：drawLayer 外包一層把超出去的再畫一次；筆刷、橡皮擦在 `tileOff()` 錯開 9 個位置一起畫（paintStroke、dabStroke 都有），其他筆刷（混合、仿製、加亮…）不會接。`pattern.define` 的 all:true＝整張畫布。
   - 還沒有：手震走彎的（只算直線）；路徑模糊；每種筆刷的筆尖貼圖用在混合筆刷。
+- v614 向量（新檔 `shared/aimore.js`，`window.aiMore`，測試 handoff/tests-v614 的 a.mjs、b.mjs）：
+  - 曲線工具 `S.tool==='curv'`（Shift+`，跟鋼筆同一格）：只點位置，把手由 `fitAt(sub,[動到的點])` 算（方向＝過前後三點那個圓的切線，長度照圓弧；端點和尖角用鏡射），圓周點四下就是圓。每加一點記一步，復原一次退一點。點兩下／Alt 點＝尖角、點回起點＝圍起來、拖線＝加點、Delete 刪點、Esc 畫完、點端點接著畫。指令 `curve.draw`、`curve.smooth`。
+  - 效果：`o.fx` 多了 is（內陰影 isc／isb／isx／isy／isa）、ig（內光暈 igc／igr／iga）、fe（羽化）、gn／gns（顆粒），濾鏡在 ai.js `fxInner()`，`hasFx()` 判斷；顆粒的雜點取 feTurbulence 的透明度那一格（取顏色會被線性色彩換算弄偏亮）。`scaleLook()` 現在放大縮小時陰影、光暈、模糊也一起縮放（勾「不縮放外框」時不動）。匯出 PDF／.ai 時這些效果是圖片。
+  - 點陣化 `aiMore.raster({ppi,bg})`、指令 `object.rasterize`、效果選單「點陣化」：選到的東西畫成一張 PNG 放回原位，遮色片一起處理。
+  - 動作（aiaction.js）錄得到拉錨點、把手（{k:'nodes'}，照外框比例套到點數一樣的路徑），剛畫的路徑接著改會更新同一步。v610 的 b.mjs「拉錨點說錄不起來」因此過時。屬性面板會自己補空的 `fx:{}`，比對時要忽略。
