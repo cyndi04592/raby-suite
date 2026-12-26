@@ -37,7 +37,7 @@ dialog .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 #toast.on{opacity:1}
 #app{display:grid;grid-template-columns:1fr 330px;grid-template-rows:44px 1fr 230px;height:100%}
 #top{grid-column:1/3}
-#stage{grid-column:1;grid-row:2;position:relative;background:#0d0e10;min-width:0;min-height:0;overflow:hidden}
+#stage{grid-column:1;grid-row:2;position:relative;background:#0d0e10;min-width:0;min-height:0;overflow:hidden;overflow:clip}
 #cv{position:absolute;inset:14px;margin:auto;max-width:calc(100% - 28px);max-height:calc(100% - 28px);box-shadow:0 8px 30px #000a;touch-action:none;cursor:pointer}
 #props{background:var(--panel);border-left:1px solid var(--line);overflow:auto;padding:10px;grid-column:2;grid-row:2/4}
 #tlWrap{grid-column:1;grid-row:3;background:#17181b;border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}

@@ -240,7 +240,7 @@ function drawOverlay(){overlay.textContent='';const u=1/S.zoom,C='#4da3ff';
     if(S.pen&&!drag){const s=ep.subs[0],l=s.nodes[s.nodes.length-1];if(l)overlay.append(sv('path',{d:`M${l.x} ${l.y}C${l.ox} ${l.oy} ${mouse.x} ${mouse.y} ${mouse.x} ${mouse.y}`,fill:'none',stroke:C,'stroke-width':u,'stroke-dasharray':`${4*u} ${3*u}`,'pointer-events':'none'}));}}
   if(marq)overlay.append(sv('rect',{x:marq.x,y:marq.y,width:marq.w,height:marq.h,fill:'#4da3ff22',stroke:C,'stroke-width':u,'pointer-events':'none'}));
 }
-function fit(){const m=innerWidth<=820?28:80;const r=$('#stage').getBoundingClientRect(),b=curBoard();S.zoom=clamp(Math.min((r.width-m)/b.w,(r.height-m)/b.h),.02,64);S.panX=(r.width-b.w*S.zoom)/2-b.x*S.zoom;S.panY=(r.height-b.h*S.zoom)/2-b.y*S.zoom;render();}
+function fit(){const m=innerWidth<=820?28:80;const r=$('#stage').getBoundingClientRect(),b=curBoard();S.zoom=clamp(Math.min((r.width-m)/b.w,(r.height-m)/b.h),.02,64);S.panX=(r.width-b.w*S.zoom)/2-b.x*S.zoom;S.panY=(r.height-b.h*S.zoom)/2-b.y*S.zoom;S._fit=[S.zoom,S.panX,S.panY];render();}
 function toDoc(e){const r=svg.getBoundingClientRect();return{x:(e.clientX-r.left-S.panX)/S.zoom,y:(e.clientY-r.top-S.panY)/S.zoom};}
 const snapP=p=>S.snap?{x:Math.round(p.x/S.gs)*S.gs,y:Math.round(p.y/S.gs)*S.gs}:p;
 
@@ -1345,7 +1345,9 @@ reg('pen.anchor','鋼筆：新增、刪除或轉換錨點','object, action（add
   else if(a.action==='corner'){n.ix=n.ox=n.x;n.iy=n.oy=n.y;n.t='c';}
   else if(a.action==='smooth'){n.ix=n.ox=n.x;n.iy=n.oy=n.y;toggleSmooth(o,si,i);}
   else if(a.action==='add'){const j=(i+1)%s.nodes.length;insertNode(o,{si,a:i,b:j,t:a.t==null?.5:+a.t});}else throw new Error('action 要是 add、delete、corner、smooth');S.node=null;});
-new ResizeObserver(()=>render()).observe($('#stage'));
+/* v625 視窗或面板變大變小：本來整張剛好在畫面裡就照新的大小重新放好；自己放大過的就維持原來看的中心，不會跑到角落 */
+let stW=0,stH=0;const keepView=()=>{const r=$('#stage').getBoundingClientRect(),w=r.width,h=r.height;if(!w||!h)return;if(stW&&(w!==stW||h!==stH)&&!drag){const q=S._fit;if(q&&q[0]===S.zoom&&q[1]===S.panX&&q[2]===S.panY)fit();else{S.panX+=(w-stW)/2;S.panY+=(h-stH)/2;}}stW=w;stH=h;};
+new ResizeObserver(()=>{keepView();render();}).observe($('#stage'));
 const _commit=commit;commit=function(){_commit();autosave();showWelcome();};const _restore=restore;restore=function(i){_restore(i);showWelcome();};
 (function start(){setTool('select');commit();fit();
   const use=a=>{if(!a)return false;try{deserialize(a);if(S.objs.length)toast('已還原上次的工作（按「新增」可重新開始）');return true;}catch(e){return false;}};
