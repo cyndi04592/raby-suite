@@ -133,7 +133,9 @@ function lex(f){const T=[];let i=0;const n=f.length,bang=f.includes('!');while(i
 const refStr=(o,pre)=>{const C=(a,c)=>(a?'$':'')+colName(c),R=(a,r)=>(a?'$':'')+(r+1);return(pre||'')+(o.k==='c'?C(o.ac0,o.c0)+':'+C(o.ac1,o.c1):o.k==='r'?R(o.ar0,o.r0)+':'+R(o.ar1,o.r1):C(o.ac0,o.c0)+R(o.ar0,o.r0)+(o.two?':'+C(o.ac1,o.c1)+R(o.ar1,o.r1):''));};
 /* 逐一改公式裡的位置：fn(參照,工作表名或 null) 回傳新的參照、null＝#REF!、undefined＝不動 */
 function mapRefs(f,fn){let ch=false;const s=lex(f).map(t=>{if(t.t!=='ref')return t.s;const n=fn({...t.o},t.sh);if(n===undefined)return t.s;ch=true;return n===null?'#REF!':refStr(n,n.pre!=null?n.pre:t.pre);}).join('');return ch?s:f;}
-const shiftRel=(f,dr,dc)=>!dr&&!dc?f:mapRefs(f,o=>{if(o.k!=='c'){if(!o.ar0)o.r0+=dr;if(!o.ar1)o.r1+=dr;}if(o.k!=='r'){if(!o.ac0)o.c0+=dc;if(!o.ac1)o.c1+=dc;}return o.r0<0||o.c0<0||o.r1<0||o.c1<0||o.r1>RMAX||o.c1>CMAX?null:o;});
+/* 只上下移、寫法單純的公式（大寫、沒有引號、工作表名、整列）直接換列號；其他走一般的 */const FSX=/[^ -~]|["'!#_.\\{}\[\]a-z]|(?:^|[^A-Z0-9$])\$?\d+ *:|[A-Z]\$?0|\d\$/,FSR=/(^|[^A-Z0-9$])(\$?)([A-Z]+)(\$?)(\d+)(?![A-Z0-9(])/g;
+function shiftRow(f,dr){if(FSX.test(f))return null;let bad=false;const s=f.replace(FSR,(m,p,a,c,b,n)=>{const r=+n;if(c.length>3||r>RMAX+1||colNum(c)>CMAX){bad=true;return m;}if(b)return m;const q=r+dr;if(q<1||q>RMAX+1){bad=true;return m;}return p+a+c+q;});return bad?null:s;}
+const shiftRel=(f,dr,dc)=>{if(!dr&&!dc)return f;if(!dc){const q=shiftRow(f,dr);if(q!=null)return q;}return shiftSlow(f,dr,dc);},shiftSlow=(f,dr,dc)=>mapRefs(f,o=>{if(o.k!=='c'){if(!o.ar0)o.r0+=dr;if(!o.ar1)o.r1+=dr;}if(o.k!=='r'){if(!o.ac0)o.c0+=dc;if(!o.ac1)o.c1+=dc;}return o.r0<0||o.c0<0||o.r1<0||o.c1<0||o.r1>RMAX||o.c1>CMAX?null:o;});
 /* 插入／刪除列欄：op={t:'r'|'c',at,n}（n<0＝刪除） */
 function opRange(o,op){const a=op.t==='r'?'r0':'c0',b=op.t==='r'?'r1':'c1',mx=op.t==='r'?RMAX:CMAX;if(o.k===(op.t==='r'?'c':'r'))return o;const full=o[a]===0&&o[b]===mx;if(full)return o;o={...o};if(op.n>0){if(o[a]>=op.at)o[a]+=op.n;if(o[b]>=op.at)o[b]+=op.n;return o;}
   const e=op.at-op.n;if(o[a]>=op.at&&o[b]<e)return null;if(o[a]>=e)o[a]+=op.n;else if(o[a]>=op.at)o[a]=op.at;if(o[b]>=e)o[b]+=op.n;else if(o[b]>=op.at)o[b]=op.at-1;return o;}
@@ -595,6 +597,6 @@ async function oleAt(sheet,path,text){const L=desc(sheet,'oleObject');if(!L.leng
     if(!V){V=[];for(const r of R.values())if(r.type==='vmlDrawing'){let t=await text(r.path)||'';let d=xml(t);if(!d||desc(d,'parsererror').length)d=xml(t.replace(/<br>/gi,'<br/>'));if(d)V.push([d,await relOf(r.path)]);}}
     for(const[d,vr]of V){const s=desc(d,'shape').find(s=>(s.getAttribute('id')||'').replace(/^.*_s/,'')===id);if(!s)continue;const g=desc(s,'imagedata')[0],k=g&&[...g.attributes].find(a=>a.localName==='relid'),p=k&&vr.get(k.value),a=desc(s,'Anchor')[0],n=a&&a.textContent.split(',').map(Number);if(p&&n&&n.length===8&&n.every(isFinite)){seen.add(id);out.push({c0:n[0],x0:n[1],r0:n[2],y0:n[3],c1:n[4],x1:n[5],r1:n[6],y1:n[7],path:p.path});}break;}}
   return out;}
-window.rabyXlsx={warm,uxs,isoN,strict,CIMap,oleAt,parseTb,tbText,tbRange,toFile,fromFile,tintC,hook:LAMC,BUILTIN,W,KEY,RMAX,CMAX,colName,colNum,a1,rng,pRef,pRng,unzip,zip,rels,relsOf,relPath,txt,xml,ser,kid,kids,desc,rid,esc,NS,RNS,PR,CT,HD,RELS:rels,
+window.rabyXlsx={warm,shiftSlow,uxs,isoN,strict,CIMap,oleAt,parseTb,tbText,tbRange,toFile,fromFile,tintC,hook:LAMC,BUILTIN,W,KEY,RMAX,CMAX,colName,colNum,a1,rng,pRef,pRng,unzip,zip,rels,relsOf,relPath,txt,xml,ser,kid,kids,desc,rid,esc,NS,RNS,PR,CT,HD,RELS:rels,
   fmt,gen,isDate,comp,parseInput,typed,ser2,toSer,lex,parse,mapRefs,reSheet,refStr,shiftRel,opRange,quoteSh,F,recalc,evalAt,valOf,isE,cmp,cfAt,styleId,chartXml,chartData,areas,load,save,newFns,blank,csv,dsv,csvRows,newSheet,used,drawings,px,unpx};
 })();
