@@ -1580,3 +1580,4 @@
   - 測試在 handoff/tests-v634：先起 relay（miniflare 只在測試機裝，不進 repo），`w.mjs`／`xl.mjs`／`pptfuzz.mjs [檔] [輪數] [種子]` 三個人亂改後比對，`off.mjs` 檢查沒填主機時什麼都不出現。亂改測試偶爾在「剛選字型還沒打字」那一段差一個零寬字，是量測時間點，不是壞掉。
 - v635 多人同時編輯上線：主機部署在 RA 的 Cloudflare（Worker `ridea-relay`，網址寫在 `shared/coui.js` 的 `RABY_RELAY`；用「Deploy to Cloudflare」按鈕建的，在 RA 的 GitHub 有一份私人的 `ridea-relay`，推到那裡才會重新部署，**改本 repo 的 `relay/` 不會自動更新主機**）。手機寬度 480 以下收起「存成 PDF」「匯出」（檔案選單裡有），主要按鈕才不會被切掉。工作機的網路連不到 workers.dev，測真的主機要用能連外的瀏覽器在 studio.rabyai.com/test/apple.html 載入 `coedit.js` 開幾個 `Room`（那頁不會動到自動存檔）。
 - v636「一起編輯」的清除警示：`shared/coui.js` 的 `warn()`（開始前、分享中都顯示，加入時提示訊息也講）。兩週是主機 `relay/src/index.js` 的 `DAYS`，從最後一次有人打開算，不是從最後一次改；改天數兩邊文字都要改。
+- v637「一起編輯」**暫未開放**（RA 2026-12-27：會佔公司 Cloudflare 的量，先關）：`shared/coui.js` 的 `RABY_RELAY` 改回空的。空的時候電腦上顯示灰色按鈕，按了或打開舊的分享連結只說「暫未開放」，不載入同步程式、不連主機；手機不顯示。程式都留著，要再開放＝填網址（主機 `ridea-relay` 還在、沒刪），重開前要先跟 RA 決定主機放哪、誰付費。簡報上方按鈕在窄視窗不再折成直的。

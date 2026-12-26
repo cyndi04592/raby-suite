@@ -1,9 +1,15 @@
 'use strict';
 /* v634 一起編輯：按鈕、分享視窗、從連結加入（文件、試算表、簡報共用）。同步的核心在 coedit.js，各工具的接頭在 coppt.js／cosheet.js／codoc.js，用到才載入。
-   RABY_RELAY＝中繼的網址（relay/ 那個程式部署後的網址）。空的＝這個功能完全不出現。 */
-window.RABY_RELAY=window.RABY_RELAY||'https://ridea-relay.calm-sunset-6b66.workers.dev';
+   RABY_RELAY＝中繼的網址（relay/ 那個程式部署後的網址）。空的＝暫未開放：電腦上按鈕是灰的、按了只說明，不載入同步程式、不連任何主機；手機不顯示。 */
+window.RABY_RELAY=window.RABY_RELAY||'';
 (function(){
-  if(!window.RABY_RELAY)return;
+  if(!window.RABY_RELAY){
+    const msg=()=>window.toast&&window.toast('「一起編輯」暫未開放'),b=document.createElement('button'),q=s=>document.querySelector(s),at=q('#bSave')||q('#offSave')||q('#aiCmd'),c=document.createElement('style');
+    b.type='button';b.id='bCo';b.title='多人一起編輯：暫未開放';b.setAttribute('aria-disabled','true');b.innerHTML='一起編輯<span>（暫未開放）</span>';b.onclick=msg;c.textContent='#bCo{opacity:.5;white-space:nowrap}@media (max-width:1200px){#bCo span{display:none}}@media (max-width:820px){#bCo{display:none!important}}';document.head.append(c);at?at.before(b):q('#top').append(b);
+    /* 之前傳出去的連結：打開時說明，不要沒反應 */
+    if(/[#&]co=/.test(location.hash)){history.replaceState(null,'',location.pathname+location.search);const f=()=>setTimeout(msg,400);document.readyState==='complete'?f():addEventListener('load',f);}
+    return;
+  }
   const src=document.currentScript.src,ver=(/\?v=.*/.exec(src)||[''])[0],dir=src.replace(/coui\.js.*/,''),PPT=!!window.rabyPptDoc,$=s=>document.querySelector(s),mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;if(t==='button')e.type='button';return e;};
   const say=m=>window.toast&&window.toast(m);
   const COL=['#e4572e','#2e86de','#1f9d6b','#a64ac9','#d9822b','#c2356b','#0f8f9c','#6b6bd6'];
