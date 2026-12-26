@@ -93,7 +93,7 @@ function toolView(a){const v=$('#view');v.style.setProperty('--c',a.c);
   if(a.keys.length){const p=block('常用快捷鍵');const k=h('div','keys');for(const[key,d]of a.keys){const s=h('span');s.append(h('kbd','',keyText(key)),document.createTextNode(d));k.append(s);}p.append(k);v.append(p);}
   if(a.news.length){const N=6,all=h('button','ghost','看全部 '+a.news.length+' 個');const p=block('新功能',a.news.length>N?all:null);let g=newsCards(a,a.news.slice(0,N));p.append(g);all.onclick=()=>{all.remove();const n=newsCards(a,a.news);g.replaceWith(n);g=n;};v.append(p);}}
 
-function featView(){const v=$('#view');v.append(h('h1','brandH','RiDEA 芮點'),h('p','tagline','修圖、向量、剪輯、動態、調色、PDF、文件、試算表 一站完成'),toolCards());
+function featView(){const v=$('#view');v.append(h('h1','brandH','RiDEA 芮點'),h('p','tagline','修圖、向量、剪輯、動態、調色、PDF、文件、試算表、簡報 一站完成'),toolCards());
   const more=h('button','ghost','全部');more.onclick=()=>select('works');const p1=block('最近的作品',more);const r=h('div','recent');r.id='recent';p1.append(r);v.append(p1);fillRecent(r);
   const p=block('常做的事');const g=h('div','minis');
   const QS=[['ps','做社群貼文'],['ps','照片去背'],['lr','整批照片套風格'],['pr','剪短影音'],['pdf','改 PDF 的字、簽名'],['ai','畫 Logo'],['ae','做片頭動畫'],['ps','做大圖輸出'],['word','寫報價單'],['excel','記帳、算預算'],['ppt','做提案簡報']];
