@@ -1581,3 +1581,9 @@
 - v635 多人同時編輯上線：主機部署在 RA 的 Cloudflare（Worker `ridea-relay`，網址寫在 `shared/coui.js` 的 `RABY_RELAY`；用「Deploy to Cloudflare」按鈕建的，在 RA 的 GitHub 有一份私人的 `ridea-relay`，推到那裡才會重新部署，**改本 repo 的 `relay/` 不會自動更新主機**）。手機寬度 480 以下收起「存成 PDF」「匯出」（檔案選單裡有），主要按鈕才不會被切掉。工作機的網路連不到 workers.dev，測真的主機要用能連外的瀏覽器在 studio.rabyai.com/test/apple.html 載入 `coedit.js` 開幾個 `Room`（那頁不會動到自動存檔）。
 - v636「一起編輯」的清除警示：`shared/coui.js` 的 `warn()`（開始前、分享中都顯示，加入時提示訊息也講）。兩週是主機 `relay/src/index.js` 的 `DAYS`，從最後一次有人打開算，不是從最後一次改；改天數兩邊文字都要改。
 - v637「一起編輯」**暫未開放**（RA 2026-12-27：會佔公司 Cloudflare 的量，先關）：`shared/coui.js` 的 `RABY_RELAY` 改回空的。空的時候電腦上顯示灰色按鈕，按了或打開舊的分享連結只說「暫未開放」，不載入同步程式、不連主機；手機不顯示。程式都留著，要再開放＝填網址（主機 `ridea-relay` 還在、沒刪），重開前要先跟 RA 決定主機放哪、誰付費。簡報上方按鈕在窄視窗不再折成直的。
+- v638 用真的 Office 2021 打開每個工具存的檔、逐頁比對後修的（工作機沒有 2010／2013，舊版只檢查過檔案裡沒有它看不懂的裸露標記）：
+  - PPT：轉場的 `dir` 寫出 `undefined`，PowerPoint 會說檔案壞掉 → `pptanim.js` 修好，`pptdoc.js` 打開以前存壞的檔會自動補。散佈圖的 X 要寫成數字（`c:numRef`），寫成文字 Office 會畫不出來。
+  - Excel：`<row ht>` 一定要配 `customHeight="1"`，不然 Excel 一打開就重算列高、整列被壓扁。沒設過列印、比 A4 直式寬的工作表，存檔時自動設成橫式＋一頁寬，圖表才不會被切成兩頁。
+  - Word 分頁（`pdf.js` 的 `atBrk`）：分頁符號在段尾時下一頁不多一行空白，下一段的段前空白也不算；「段落前分頁」新版不算、舊相容模式（12）只扣掉上一段的段後。
+  - PDF→Word（`pdf2word.js`）：`dropCap()` 把首字放大寫成 Word 真的首字放大；`ruled()` 對只有外框和橫線的表格照字的空隙補直線，條件是至少三欄、每欄兩個字寬（不然外框裡的「1. 2. 3.」會被切開）。PDF→Excel 的白字沒有底色時改成黑字。
+  - 還有差的：Excel 印出來有印表機留白，封面不會滿版；樞紐分析表顏色不同，交叉分析篩選器不會出現在我們的 PDF；LAMBDA、TEXTSPLIT、VSTACK 要 365 才有。
