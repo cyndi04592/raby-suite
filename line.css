@@ -105,6 +105,9 @@ html,body{height:100%;margin:0;background:var(--bg,#141416);color:var(--tx,#ecec
 .stepH{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-size:16px}
 .stepH i,#bottom i{flex:none;width:24px;height:24px;border-radius:50%;background:var(--acc);color:#06200f;font-style:normal;font-weight:800;font-size:13px;display:inline-flex;align-items:center;justify-content:center}
 .stepH .cnt{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:13px;color:var(--mut,#9696a0)}
+#thAI{display:flex;flex-direction:column;gap:3px;flex:0 0 100%;height:auto;padding:14px;border:2px solid var(--acc);border-radius:14px;white-space:normal;text-align:center}
+#thAI b{font-size:17px}#thAI span{font-size:12px;color:var(--mut,#9696a0)}#thAI em{font-style:normal;font-size:11px;background:var(--acc);color:#06200f;border-radius:99px;padding:1px 8px;margin-left:4px;vertical-align:2px}
+.aiP{min-width:0;flex:0 1 185px}#aiRef,#aiOut{max-width:100%;object-fit:contain}
 #modeSeg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
 #modeSeg button{display:flex;flex-direction:column;align-items:center;gap:2px;height:auto;padding:12px 8px;border-radius:14px;white-space:normal;line-height:1.4;border:2px solid var(--line,#ffffff14)}
 #modeSeg button b{font-size:18px}#modeSeg button span{font-size:12px;color:var(--mut,#9696a0)}
