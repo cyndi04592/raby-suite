@@ -1578,3 +1578,4 @@
   - 復原只復原自己的。`digest()` 給測試比對三台是不是一樣。
   - 順便修好：`doc.js` 的 `tabs()` 每段落快取（長文件很多定位點時打字會停約 1 秒，單人也會）；存檔會刪掉沒用到的 `media/raby*`。
   - 測試在 handoff/tests-v634：先起 relay（miniflare 只在測試機裝，不進 repo），`w.mjs`／`xl.mjs`／`pptfuzz.mjs [檔] [輪數] [種子]` 三個人亂改後比對，`off.mjs` 檢查沒填主機時什麼都不出現。亂改測試偶爾在「剛選字型還沒打字」那一段差一個零寬字，是量測時間點，不是壞掉。
+- v635 多人同時編輯上線：主機部署在 RA 的 Cloudflare（Worker `ridea-relay`，網址寫在 `shared/coui.js` 的 `RABY_RELAY`；用「Deploy to Cloudflare」按鈕建的，在 RA 的 GitHub 有一份私人的 `ridea-relay`，推到那裡才會重新部署，**改本 repo 的 `relay/` 不會自動更新主機**）。手機寬度 480 以下收起「存成 PDF」「匯出」（檔案選單裡有），主要按鈕才不會被切掉。工作機的網路連不到 workers.dev，測真的主機要用能連外的瀏覽器在 studio.rabyai.com/test/apple.html 載入 `coedit.js` 開幾個 `Room`（那頁不會動到自動存檔）。
