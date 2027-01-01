@@ -181,7 +181,7 @@ function openEd(i){const p=spec();if(!p)return;E.bg=false;$('#edAI').textContent
   if(c.src&&bbox(c.src)){const b=bbox(c.src),pad=p.pad*p.edScale,k=Math.min((cv.width-pad*2)/b.w,(cv.height-pad*2)/b.h),dw=b.w*k,dh=b.h*k;g.imageSmoothingQuality='high';g.drawImage(c.src,b.x,b.y,b.w,b.h,(cv.width-dw)/2,(cv.height-dh)/2,dw,dh);}
   E.undo=[];E.dirty=false;$('#edTxt').value=c.text||'';$('#edTxtL').style.display=p.text?'':'none';$('#ed').hidden=false;}
 /* v639：畫了東西還沒按完成就關掉（Esc、取消、點外面），先問一聲，不然整張畫不見 */
-const closeEd=(force)=>{if(force!==true&&typeof E!=='undefined'&&E&&E.dirty&&!confirm('畫的東西還沒按「完成」，確定不要了嗎？'))return;$('#ed').hidden=true;render();};
+const closeEd=async force=>{if(force!==true&&typeof E!=='undefined'&&E&&E.dirty){if(document.querySelector('dialog[open]')||!await rabyConfirm('畫的東西還沒按「完成」，確定不要了嗎？',{ok:'不要了',danger:true}))return;}$('#ed').hidden=true;render();};
 function edPush(){const cv=$('#edCv');E.undo.push(cx(cv).getImageData(0,0,cv.width,cv.height));if(E.undo.length>25)E.undo.shift();}
 function edDone(){if(E.bg)return edDoneBg();const cv=$('#edCv'),p=spec(),i=E.i,old=S.cells[i];const t=p.text?$('#edTxt').value.trim().slice(0,12):old.text;let src=old.src;
   if(E.dirty){const c=mk(cv.width,cv.height);cx(c).drawImage(cv,0,0);src=bbox(c)?c:null;}
@@ -222,7 +222,7 @@ window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',async e=>{e.preventDefault();const fs0=[...(e.dataTransfer?e.dataTransfer.files:[])].filter(f=>/^image\//.test(f.type));if(!spec()){if(fs0.length&&$('#ed').hidden)await setThemeBg(fs0[0]);else if(fs0.length)await edPlace(fs0[0]);return;}const fs=[...(e.dataTransfer?e.dataTransfer.files:[])].filter(f=>/^image\//.test(f.type));if(!fs.length)return;if(!$('#ed').hidden)return edPlace(fs[0]);await addImages(fs,null);});
 window.addEventListener('paste',async e=>{const t=e.target;if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'))return;const fs=[...(e.clipboardData?e.clipboardData.files:[])].filter(f=>/^image\//.test(f.type));if(!fs.length)return;e.preventDefault();if(!spec()){if($('#ed').hidden)await setThemeBg(fs[0]);else await edPlace(fs[0]);return;}if(!$('#ed').hidden)return edPlace(fs[0]);await addImages(fs,filled(S.cells[S.sel])?null:S.sel);});
 window.addEventListener('keydown',e=>{const t=e.target,typing=t&&(t.tagName==='INPUT'&&!/^(range|color|checkbox)$/.test(t.type)||t.tagName==='TEXTAREA');const ed=!$('#ed').hidden;
-  if(e.key==='Escape'&&ed){closeEd();return;}if(typing)return;const k=e.key.toLowerCase();
+  if(e.key==='Escape'&&ed){if(!document.querySelector('dialog[open]')){e.preventDefault();/* 不然同一下 Esc 會把剛跳出來的確認視窗也關掉 */closeEd();}return;}if(typing)return;const k=e.key.toLowerCase();
   if(e.ctrlKey&&k==='z'){e.preventDefault();if(ed)$('#edUndo').click();else e.shiftKey?redo():undo();return;}
   if(ed&&E.bg){if(k==='b')document.querySelector('#edTool [data-t=pen]').click();if(k==='e')document.querySelector('#edTool [data-t=erase]').click();if(k==='enter')edDone();return;}
   if(ed&&(k==='['||k===']')){const r=$('#edSize');r.value=Math.max(+r.min,Math.min(+r.max,+r.value+(k===']'?4:-4)));r.dispatchEvent(new Event('input',{bubbles:true}));toast('粗細 '+r.value);return;}
