@@ -1608,3 +1608,10 @@
   - 沒做：新版 Excel（2016 以後）自己的瀑布圖、樹狀圖檔案格式（cx:chart）打開只看到方塊；分割視窗；時間軸篩選器。LibreOffice 算兩個變數的模擬分析表有幾欄會錯，是它的問題（檔案裡的對應是對的）。
   - 測試：/mnt/project-files/handoff/tests-v642（lib.mjs 要先開 8124 的伺服器）；lab.mjs 試算表新功能、dm*.mjs 文件新功能、rc.mjs 新舊重算比對、eq.mjs 公式解析比對、soft.mjs 存檔比對。
   - 版本號：有人會直接推 main（v639～v641），發版前先 git fetch 看 main 到幾號。
+
+- v643 簡報流程圖和留言、試算表分割視窗：
+  - 流程圖 `shared/pptflow.js`：自己插入的是「一般圖形的群組」，名稱是「流程圖（種類） id」，裡面叫「步驟 n」「接線 n」（PowerPoint 任何版本都能改），種類表 `FK`；改一步就整組重排（`flowRedo`）。檔案裡原本的 SmartArt 走 `shared/grpedit.js` 的 `steps/canStep/step`：同時改 data（點、連線）和 drawing（畫好的樣子）；只支援排成一條、格子、環形的版型，階層和交錯的 `canStep` 回 false，介面要照實講。文件、試算表的編輯視窗和 `doc.graphic`／`sheet.graphic` 的 step 用同一套。指令 `flow.add/items/edit/step`。
+  - 留言 `shared/pptnote.js`：新檔寫舊格式（commentAuthors＋comments，2007 以後都讀得到；「已完成」舊格式沒有欄位，用文字開頭「✓ 已完成：」記），檔案本來是新格式（modernComment）就照新格式寫。指令 `note.list/add/reply/edit/done/delete/goto`、`view.notes`。作者名字存在 localStorage `raby-doc-author`。
+  - 分割視窗 `shared/sheet.js`：`sh.split={x,y,l,t}`（左邊／上面那塊的大小和捲到哪），右／下那塊用原本的捲軸。`pvx/pvy` 是「現在照哪一塊算位置」，`sX/sY` 跟著它，`pA` 是作用中的那一塊，所以其他功能不用管分割；要在某一塊裡算位置用 `pIn(a,b,f)`。跟凍結只能二選一（跟 Excel 一樣）。存檔寫 `<pane state=split>`，單位 1/20 點。指令 `sheet.splitView`（`sheet.split` 早就是「一欄拆成好幾欄」，新指令先 grep 有沒有同名，同名會互相蓋掉而且不會報錯）。
+  - 沒做：新版 Excel 的 cx:chart、時間軸篩選器、插入真正的 SmartArt（插入的是一般圖形）。
+  - 測試：/mnt/project-files/handoff/tests-v643（flow、sa、note、split、sawx；lib.mjs 要先開 8124）。
