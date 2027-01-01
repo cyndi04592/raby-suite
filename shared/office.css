@@ -37,7 +37,7 @@ body.offOn #top .mPdf,body:not(.offX) #top .mXls,body:not(.offW) #top .mDoc,body
 
 /* 文件 */
 .dcSc{flex:1;overflow:auto;min-height:0;background:#17171a;padding:26px 20px 90px}
-.dcPg{position:relative;margin:0 auto;background:#fff;color:#000;box-shadow:0 4px 26px #0009;box-sizing:border-box;color-scheme:light}
+.dcPg{position:relative;margin:0 auto;background:var(--pgbg,#fff);color:#000;box-shadow:0 4px 26px #0009;box-sizing:border-box;color-scheme:light}
 .dcEd,.dcHF{outline:none;user-select:text;-webkit-user-select:text;cursor:text;white-space:pre-wrap;overflow-wrap:break-word;tab-size:48px;letter-spacing:0;line-break:strict}
 .dcEd ::selection,.dcHF ::selection{background:#9fd8c3}.csOn td ::selection,.csOn td::selection{background:transparent}.dcCs i{position:absolute;background:#2d8cff33;pointer-events:none;mix-blend-mode:multiply}
 .dcEd{min-height:200px}.dcHF{position:absolute;min-height:18px;color:#444}.dcHF.emp:hover::before{content:'點一下加頁首';color:#a0a4ac;font-size:12px;display:block;text-align:center}.dcF.emp:hover::before{content:'點一下加頁尾'!important}.dcHF:focus-within,.dcHF:focus{box-shadow:0 0 0 1px #9fd8c3}
@@ -151,7 +151,7 @@ p.flash{outline:2px solid var(--acc);outline-offset:2px;border-radius:3px}
 .shMoB{display:block;width:100%;margin:-4px 0 10px}.shMo{max-height:min(200px,24vh);overflow:auto;margin:-2px 0 10px;padding-right:4px}.shMo b{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:6px 0 5px}.shMo .shTy{grid-template-columns:repeat(auto-fill,minmax(66px,1fr));gap:4px;margin-bottom:6px}.shMo .shTy button{padding:6px 0 4px;font-size:11px;border-color:transparent}.shMo[hidden]{display:none}
 
 /* v571 一頁一頁的文件（docpage.js） */
-.dcPg.pgv{background:none;box-shadow:none}.pgv>.dcWm,.pgv>.dcOv>.dcLn{display:none}.dcBk{position:absolute;inset:0;user-select:none;-webkit-user-select:none}.dcSh{position:absolute;left:0;right:0;background:#fff;box-shadow:0 3px 16px #0008;cursor:text}
+.dcPg.pgv{background:none;box-shadow:none}.pgv>.dcWm,.pgv>.dcOv>.dcLn{display:none}.dcBk{position:absolute;inset:0;user-select:none;-webkit-user-select:none}.dcSh{position:absolute;left:0;right:0;background:var(--pgbg,#fff);box-shadow:0 3px 16px #0008;cursor:text}
 .pgv>.dcHF{z-index:1;background:#fff}.pgv>.dcHF:not(:focus-within){opacity:0;pointer-events:none}.dcC1{cursor:text;opacity:.72}.dcC1 *{pointer-events:none}.dcC1.emp{opacity:1}
 .pgv .dcEd p{orphans:2;widows:2}.pgv .dcEd p.pbb,.pgv .dcEd p.sbr+*{break-before:column}.pgv .dcEd p.kn{break-after:avoid}.pgv .dcEd p.kl,.pgv .dcEd p.hd{break-inside:avoid}
 .pgv .at.pb{height:0;line-height:12px;margin:0;break-after:column;overflow:visible;opacity:.8}.pgv .dcEd p.sec[data-sec]::after{height:0;margin:0;overflow:visible}
@@ -189,3 +189,8 @@ body.ph .shFind:not([hidden]){position:relative;order:-1;flex:none;left:auto;rig
 @media (max-width:820px){.dcRu,.dcVr{display:none!important}}@media print{.dcRu,.dcVr,.dcRg{display:none!important}}
 .at.im.fl.bh[data-cv]{opacity:1}
 /* 一頁一頁顯示時，超出下邊界的浮動圖會被瀏覽器整個推到下一頁：讓它只佔 1 像素高，圖照樣畫出來 */.pgv .at.im.fl[style*="absolute"]{contain:layout;height:1px;overflow:visible}
+
+/* v642 勾選框、下拉選單；頁面底色、比較、信封標籤的視窗 */
+.dcPg ins[data-cc]{cursor:pointer;border-radius:3px;box-shadow:0 0 0 1px #c9d3e0;padding:0 2px;user-select:none;-webkit-user-select:none}.dcPg ins[data-cc]:hover{background:#e6effc;box-shadow:0 0 0 1px #5b93e0}.dcPg ins[data-cc=ck]{box-shadow:none}.dcPg ins[data-cc=dd]::after{content:'▾';margin-left:3px;color:#5b7ba6;font-size:.8em}
+.dmSw{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}.dmSw button{width:38px;height:38px;min-width:0;padding:0;border:1px solid #8886;border-radius:10px}.dmF{margin-left:10px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}.dmG{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.dmG[hidden]{display:none}
+.dcCp,.dcBgc,.dcPr,.dcLb,.dcEn,.dcDd{width:min(440px,92vw);max-width:440px}
