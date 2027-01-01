@@ -1600,3 +1600,11 @@
   - 測試：這台工作機沒有 Chrome，用 jsdom＋@napi-rs/canvas 的模擬頁面（/tmp/harness）載入每一頁、按快捷鍵、跑指令，主控台沒有錯誤；真的瀏覽器版面（工具列換行、全螢幕）沒在這次實測，上線後要再點一次。
 - v640（第二輪，額度快用完只做小的）：剪輯 Alt+Shift+1～5 換工作區（pr.js 最後）；調色 L 關燈三段（lr.js 最後，body.lrDim1／lrDim2，#stage 外框蓋住周圍）。去背、一鍵修圖、字幕、每個工具的 AI 輸入列原本就有，沒有重做。
 - v641（第三輪）：動態方向鍵有選圖層時移動 1／10 像素（layer.set x、y 是畫面百分比），Ctrl+← → 換格；剪輯 Shift+A 往前全選（P.fwdBack，fwdSet 改成選開始時間在它之前的）；修圖 Ctrl+H 輔助線（參考線＋格線）、Shift+L 多邊形套索（S.lassoPoly，ps.js 最後）；向量 Ctrl+U 智慧參考線開關（S.noSmart，存 localStorage raby-ai-nosmart）。
+- v642（大檔速度＋文件、試算表補功能）：
+  - 試算表速度（shared/xlsx.js）：公式只解析一次樣板（`tplOf`／`ast().T`，同一條公式往下拉共用）；存檔壓縮在背景執行（`zbig()`，CompressionStream 放在主執行緒會停 0.7 秒）；`save(wb,{soft:true})` 給自動存檔用（不重算、不收掉正在打的格子、每 10 毫秒讓出一次，`Z.idle()` 等全部存完）；部分重算沿用 `wb._cv`。10 萬列：打字停頓 0.23→0.06 秒、存檔 5.3→0.07 秒、復原 3.3→1.3 秒。
+  - 剪輯手機：預覽畫布照顯示大小畫（`COARSE`、`renderK()`）。
+  - 文件 `shared/docmore.js`（`window.rabyDocMore`）：比較兩份文件（`compare(舊,新)` 直接比 XML，做成新文件＋修訂；全部接受＝新的、全部不要＝舊的；只換字型顏色、頁首頁尾不標）、勾選框和下拉（`ins[data-cc]`，Word 的 w:sdt）、大小寫切換 Shift+F3（`caseDo`，修訂開著會記成刪掉＋加上）、頁面底色（`D.pg.bgc`）、限制編輯（`D.pg.prot`，不是加密）、信封和標籤紙。指令 doc.case／pageColor／formField／protect／compare／labels／envelope。
+  - 試算表 `shared/sheetlab.js`（`window.rabyLab`，要在 sheet.js 前面載入）：跳到 Ctrl+G／F5（`goUI`，可一次選空白格、公式、錯誤…）、合併好幾張表（`merge`）、模擬分析表（`sh.dt`，檔案裡 f t="dataTable"；r1＝上面那列換掉的格子、r2＝左邊那欄；每次改格子後 `tables(wb)` 重算，超過 0.4 秒就改成按 F9）、情境（`sh.sc`）、規劃求解（`solve`：線性用單純形＋分支，答案是最好的；不是線性的用 Nelder–Mead 換幾個起點，不保證最好）、保護整本（`wb.wp`）、瀑布圖／直方圖／柏拉圖／漏斗圖（`exChart`：一般堆疊長條圖＋看不見的底，算式放在藏起來的「圖表資料」工作表，舊版 Excel 也看得到）。圖表新設定：hide（看不見的數列）、noL（圖例不列）、gap、rev、lf（標籤格式）、lc（標籤顏色）、noV、noG、m2。指令 sheet.goto／consolidate／dataTable／scenario／solve／moreChart／protectBook。
+  - 沒做：新版 Excel（2016 以後）自己的瀑布圖、樹狀圖檔案格式（cx:chart）打開只看到方塊；分割視窗；時間軸篩選器。LibreOffice 算兩個變數的模擬分析表有幾欄會錯，是它的問題（檔案裡的對應是對的）。
+  - 測試：/mnt/project-files/handoff/tests-v642（lib.mjs 要先開 8124 的伺服器）；lab.mjs 試算表新功能、dm*.mjs 文件新功能、rc.mjs 新舊重算比對、eq.mjs 公式解析比對、soft.mjs 存檔比對。
+  - 版本號：有人會直接推 main（v639～v641），發版前先 git fetch 看 main 到幾號。
