@@ -105,3 +105,8 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 
 /* 視窗不夠寬時，上面的按鈕不要折成直的兩行；讓檔名先縮短 */
 @media (min-width:821px){#top button{white-space:nowrap;flex-shrink:0}#top #fname{flex-shrink:1;min-width:40px}}
+
+/* v639：電腦寬度放不下時工具列換行，不要把後面的按鈕（對齊、項目符號、排列…）切掉；狀態列不要折成兩行 */
+@media (min-width:821px){#bar{flex-wrap:wrap;row-gap:2px;overflow-x:visible}}
+#stbar{white-space:nowrap}#stbar>*:not(.grow){flex:none}
+@media (max-width:1000px){#stbar #zr{display:none}}

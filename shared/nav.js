@@ -19,6 +19,14 @@
   addEventListener('keyup',e=>{fix(e);held.delete(e.code);if(/^Meta/.test(e.code)&&held.size){const L=[...held];held.clear();const t=e.target;setTimeout(()=>L.forEach(([code,key])=>(t&&t.isConnected?t:document.body).dispatchEvent(new KeyboardEvent('keyup',{code,key,bubbles:true}))),0);}},true);
   addEventListener('blur',()=>held.clear());
 })();
+/* v639 中文輸入法開著時：不在輸入框裡按字母鍵，瀏覽器給的 e.key 是 "Process"，很多工具的快捷鍵（例如向量的 R、O、S，剪輯的 Q、W）就失效。
+   這裡在所有工具的程式之前，把 e.key 換回實體按鍵的字母（照 Shift 分大小寫），後面的程式都不用改。在輸入框裡打字不受影響。 */
+(function(){const set=(e,k,v)=>{try{Object.defineProperty(e,k,{value:v,configurable:true});}catch(x){}};
+  const typing=e=>{const t=e.target;return t&&(t.isContentEditable||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.tagName==='INPUT'&&!/^(range|checkbox|radio|button|color)$/.test(t.type));};
+  const P={BracketLeft:'[{',BracketRight:']}',Minus:'-_',Equal:'=+',Comma:',<',Period:'.>',Slash:'/?',Backslash:'\\|',Semicolon:';:',Quote:"'\"",Backquote:'`~',Space:'  '};
+  const fix=e=>{if(!e.isTrusted||e.key!=='Process'&&e.key!=='Unidentified'||typing(e))return;const c=e.code||'';let m=/^Key([A-Z])$/.exec(c),v=null;
+    if(m)v=e.shiftKey?m[1]:m[1].toLowerCase();else if(m=/^Digit(\d)$/.exec(c))v=e.shiftKey?')!@#$%^&*('[+m[1]]:m[1];else if(P[c])v=P[c][e.shiftKey?1:0];if(v!=null)set(e,'key',v);};
+  addEventListener('keydown',fix,true);addEventListener('keyup',fix,true);})();
 /* 共用選色面板（可打色碼、品牌色票）：所有載入 nav.js 的工具都會帶上 */
 (function(){const s=document.currentScript;if(!s)return;for(const f of['color.js','backup.js','dialogs.js','history.js','rulers.js','topfit.js','svg2pdf.js','zip.js','lut.js','heic.js','vecfile.js','emf.js','imgin.js','tiffsave.js','touch.js','brand.js','fontpick.js']){const c=document.createElement('script');const u=new URL(f,s.src);u.search=new URL(s.src).search;c.src=u.href;document.head.append(c);}})();
 /* 所有工具共用的切換選單：新增工具時只要在 APPS 加一行 */

@@ -1587,3 +1587,14 @@
   - Word 分頁（`pdf.js` 的 `atBrk`）：分頁符號在段尾時下一頁不多一行空白，下一段的段前空白也不算；「段落前分頁」新版不算、舊相容模式（12）只扣掉上一段的段後。
   - PDF→Word（`pdf2word.js`）：`dropCap()` 把首字放大寫成 Word 真的首字放大；`ruled()` 對只有外框和橫線的表格照字的空隙補直線，條件是至少三欄、每欄兩個字寬（不然外框裡的「1. 2. 3.」會被切開）。PDF→Excel 的白字沒有底色時改成黑字。
   - 還有差的：Excel 印出來有印表機留白，封面不會滿版；樞紐分析表顏色不同，交叉分析篩選器不會出現在我們的 PDF；LAMBDA、TEXTSPLIT、VSTACK 要 365 才有。
+- v639 全工具檢查後的修正（RA：完全交給我做）：
+  - 中文輸入法：`shared/nav.js` 最前面把 e.key 是 "Process" 的按鍵換回實體字母，所有工具的單字母快捷鍵開著中文輸入法也能用，各工具不用改。
+  - 上方選單：`shared/compact.js` `bar()` 滑到另一個選單名稱已經打開時，接著的點一下不再關掉（`d._hov`）；簡報 `shared/pptui.js` 同樣（`b._hov`）。`tools()` 加 MutationObserver，晚加進來的工具按鈕也收進它的組（修圖第一次打開工具列不再攤開）。
+  - 修圖：Shift＋工具鍵在 `window.__psGroups` 同組輪流換（ps.js 2101 前）；Esc 不再取消選取圖層；Shift+Tab 只收右邊（body.noRight）；F 畫面模式；打開 AI 輸入列時 / 不鎖透明像素；刪掉沒用的 #dHelp；說明文字照實寫 Ctrl+T 等在一般分頁會被瀏覽器搶去。
+  - 調色：裁切時 A 不跑自動；\ 改成按一下切換；還原改 Ctrl+Alt+R（Shift+R 是參考照片）；Ctrl+] ／ [ 轉 90 度、F 全螢幕。
+  - 向量：D 會把選到的物件改成白填色＋1 點黑線；橡皮擦改 Shift+E、E＝任意變形；工具按鈕從提示文字補 .kb 小標；刪掉沒用的 #dHelp。
+  - 動態：[ ] 整個圖層搬過去（新指令 `layer.slide`），Alt+[ ] 才是修剪；P／S／R 只把那列亮起來、不搶焦點；新增 Ctrl+Alt+Shift+T、Ctrl+Alt+Y、Ctrl+Alt+Shift+Y、Ctrl+] ／ [、I／O、Shift+PageUp／Down（ae.js 最後）。
+  - 剪輯：F＝對應畫面（特效庫 Shift+7）；一鍵成片改 Ctrl+Alt+A；Ctrl+Shift+M 上一個標記；Shift+I／O 跳入出點；剪輯工具按鈕加 .kk 小標；說明拿掉過時的「沒有做」。
+  - LINE：畫畫板沒按完成就關會先問（`closeEd(force)`）；加 RABY_KEYS／RABY_BTNKEYS、[ ] 改粗細。
+  - 文件、試算表：套範本後清掉復原紀錄（`clearHist`，pdf.js `useTpl`）；文件範本大標題用 Title 樣式；縮排按鈕提示照實寫 Ctrl+M。簡報：工具列電腦寬度換行、狀態列不折行、Ctrl+= 下標、重做標 Ctrl+Y、分頁標題。PDF：沒東西可復原時按鈕變灰。首頁：商標說明補 PowerPoint、LINE。
+  - 測試：這台工作機沒有 Chrome，用 jsdom＋@napi-rs/canvas 的模擬頁面（/tmp/harness）載入每一頁、按快捷鍵、跑指令，主控台沒有錯誤；真的瀏覽器版面（工具列換行、全螢幕）沒在這次實測，上線後要再點一次。

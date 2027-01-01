@@ -180,11 +180,12 @@ const E={i:0,tool:'pen',undo:[],down:false,dirty:false};
 function openEd(i){const p=spec();if(!p)return;E.bg=false;$('#edAI').textContent='畫好了，AI 幫我變整組（試玩）';E.i=i;S.sel=i;const c=S.cells[i],cv=$('#edCv');cv.width=p.w*p.edScale;cv.height=p.h*p.edScale;const g=cx(cv);g.clearRect(0,0,cv.width,cv.height);
   if(c.src&&bbox(c.src)){const b=bbox(c.src),pad=p.pad*p.edScale,k=Math.min((cv.width-pad*2)/b.w,(cv.height-pad*2)/b.h),dw=b.w*k,dh=b.h*k;g.imageSmoothingQuality='high';g.drawImage(c.src,b.x,b.y,b.w,b.h,(cv.width-dw)/2,(cv.height-dh)/2,dw,dh);}
   E.undo=[];E.dirty=false;$('#edTxt').value=c.text||'';$('#edTxtL').style.display=p.text?'':'none';$('#ed').hidden=false;}
-const closeEd=()=>{$('#ed').hidden=true;render();};
+/* v639：畫了東西還沒按完成就關掉（Esc、取消、點外面），先問一聲，不然整張畫不見 */
+const closeEd=(force)=>{if(force!==true&&typeof E!=='undefined'&&E&&E.dirty&&!confirm('畫的東西還沒按「完成」，確定不要了嗎？'))return;$('#ed').hidden=true;render();};
 function edPush(){const cv=$('#edCv');E.undo.push(cx(cv).getImageData(0,0,cv.width,cv.height));if(E.undo.length>25)E.undo.shift();}
 function edDone(){if(E.bg)return edDoneBg();const cv=$('#edCv'),p=spec(),i=E.i,old=S.cells[i];const t=p.text?$('#edTxt').value.trim().slice(0,12):old.text;let src=old.src;
   if(E.dirty){const c=mk(cv.width,cv.height);cx(c).drawImage(cv,0,0);src=bbox(c)?c:null;}
-  if(src!==old.src||t!==old.text){S.cells[i]={src,text:t};$('#ed').hidden=true;commit(old.src||old.text?'改第 '+(i+1)+' 格':'畫第 '+(i+1)+' 格');}else closeEd();}
+  if(src!==old.src||t!==old.text){S.cells[i]={src,text:t};$('#ed').hidden=true;commit(old.src||old.text?'改第 '+(i+1)+' 格':'畫第 '+(i+1)+' 格');}else closeEd(true);}
 (function(){const cv=$('#edCv');let lx=0,ly=0,mx=0,my=0;const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};
   const stroke=g=>{g.lineCap='round';g.lineJoin='round';g.lineWidth=+$('#edSize').value*(E.bg?2.4:spec().edScale/2);g.globalCompositeOperation=E.tool==='erase'?'destination-out':'source-over';g.strokeStyle=$('#edColor').value;g.fillStyle=g.strokeStyle;};
   cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();cv.setPointerCapture(e.pointerId);edPush();E.down=true;E.dirty=true;[lx,ly]=pos(e);mx=lx;my=ly;const g=cx(cv);g.save();stroke(g);g.beginPath();g.arc(lx,ly,g.lineWidth/2,0,7);g.fill();g.restore();});
@@ -224,11 +225,15 @@ window.addEventListener('keydown',e=>{const t=e.target,typing=t&&(t.tagName==='I
   if(e.key==='Escape'&&ed){closeEd();return;}if(typing)return;const k=e.key.toLowerCase();
   if(e.ctrlKey&&k==='z'){e.preventDefault();if(ed)$('#edUndo').click();else e.shiftKey?redo():undo();return;}
   if(ed&&E.bg){if(k==='b')document.querySelector('#edTool [data-t=pen]').click();if(k==='e')document.querySelector('#edTool [data-t=erase]').click();if(k==='enter')edDone();return;}
+  if(ed&&(k==='['||k===']')){const r=$('#edSize');r.value=Math.max(+r.min,Math.min(+r.max,+r.value+(k===']'?4:-4)));r.dispatchEvent(new Event('input',{bubbles:true}));toast('粗細 '+r.value);return;}
   if(ed){if(k==='b')document.querySelector('#edTool [data-t=pen]').click();if(k==='e')document.querySelector('#edTool [data-t=erase]').click();if(k==='enter')edDone();return;}
   if(k==='enter'&&spec()){openEd(S.sel);return;}
   if((k==='delete'||k==='backspace')&&spec()&&filled(S.cells[S.sel])){run('cell.clear',{index:S.sel+1});return;}
   const d={arrowleft:-1,arrowright:1}[k];if(d&&spec()){S.sel=Math.max(0,Math.min(S.count-1,S.sel+d));render();}});
 /* 其他工具用「送到」送過來的圖：放進第一個空格 */
+/* v639：快捷鍵說明（按 ? 看）和按鈕上的按鍵小標 */
+window.RABY_KEYS=[['B／E','畫畫板：筆／橡皮擦'],['[ ]','畫畫板：筆變細／變粗'],['Enter','打開選到的格子來畫；畫畫板裡＝完成'],['Esc','關掉畫畫板（畫了沒存會先問）'],['Ctrl+Z','畫畫板裡＝上一筆；外面＝復原（Ctrl+Shift+Z 重做）'],['← →','換格子'],['Delete','清空選到的格子']];
+window.RABY_BTNKEYS=[['#edTool [data-t=pen]','B'],['#edTool [data-t=erase]','E'],['#edOk','Enter'],['#edCancel','Esc'],['#edUndo','Ctrl+Z']];
 window.RABY_IMPORT=async f=>{if(!/^image\//.test(f.type))return toast('這裡只收圖片');if(!spec())return setThemeBg(f);await addImages([f],null);};
 
 /* ---------- 自動存檔（存在這台電腦的瀏覽器裡） ---------- */
@@ -308,7 +313,7 @@ async function buildThemeZip(){if(!S.th.bg)throw new Error('還沒有背景。�
 async function setThemeBg(f){let c;try{c=await fileToCanvas(f,3072);}catch(e){return toast('這個檔打不開，請換成 PNG 或 JPG');}S.th=Object.assign({},S.th,{bg:c});if(S.mode!=='theme')S.mode='theme';commit('放主題背景');toast(c.height<c.width?'放好了。這張是橫的，會只取中間直的那一塊，建議換直的圖':'放好了，下面選顏色');return true;}
 /* 自己畫背景：用同一個畫圖視窗，畫布是直的，底色先鋪滿（主題背景不能透明） */
 function openEdBg(){const cv=$('#edCv');E.bg=true;$('#edAI').textContent='畫好了，AI 幫我畫漂亮（試玩）';cv.width=768;cv.height=1152;const g=cx(cv);g.fillStyle=S.th.paper||'#fdf3e1';g.fillRect(0,0,768,1152);const b=thBg();if(b)g.drawImage(b,0,0,768,1152);E.undo=[];E.dirty=false;$('#edTxtL').style.display='none';$('#ed').hidden=false;toast('橡皮擦擦掉的地方會變成白色');}
-function edDoneBg(){const cv=$('#edCv');if(!E.dirty){E.bg=false;return closeEd();}const c=mk(768,1152),g=cx(c);g.fillStyle='#fff';g.fillRect(0,0,768,1152);g.drawImage(cv,0,0);E.bg=false;S.th=Object.assign({},S.th,{bg:c});$('#ed').hidden=true;commit('畫主題背景');}
+function edDoneBg(){const cv=$('#edCv');if(!E.dirty){E.bg=false;return closeEd(true);}const c=mk(768,1152),g=cx(c);g.fillStyle='#fff';g.fillRect(0,0,768,1152);g.drawImage(cv,0,0);E.bg=false;S.th=Object.assign({},S.th,{bg:c});$('#ed').hidden=true;commit('畫主題背景');}
 function drawTheme(){const T=S.th,box=$('#thCtl');
   if(!box.dataset.ok){box.dataset.ok=1;const bt=(t,f,pri,id)=>{const x=el('button',pri?'pri':'',t);x.id=id;x.onclick=f;return x;};
     const ai=bt('',()=>{if(S.th.bg)return openAI();openEdBg();toast('先隨手畫，畫好按下面的「AI 幫我畫漂亮」');},false,'thAI');ai.innerHTML='<b>隨手畫，AI 變漂亮 <em>試玩</em></b><span>亂畫幾筆就好，AI 幫你畫成整套主題</span>';$('#themeBox').prepend(ai);

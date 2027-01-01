@@ -401,11 +401,10 @@ function syncColorUI(){document.querySelectorAll('.mixTabs button[data-m]').forE
   addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault();});addEventListener('drop',e=>{if(e.dataTransfer.files.length){e.preventDefault();addFiles([...e.dataTransfer.files]);}});
   addEventListener('paste',e=>{const fs=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(fs.length){e.preventDefault();addFiles(fs);}});
   addEventListener('keydown',e=>{const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(document.querySelector('dialog[open]'))return;const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
-    if((!mod&&k==='a'||mod&&k==='u')&&!e.repeat){e.preventDefault();const b=$('#bAutoFix');if(b&&cur())b.click();}else if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(k==='\\'&&!e.repeat){L.before=true;render();}
+    if((!mod&&k==='a'&&!L.cropMode||mod&&k==='u')&&!e.repeat){e.preventDefault();const b=$('#bAutoFix');if(b&&cur())b.click();}else if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo();}else if(mod&&k==='y'){e.preventDefault();redo();}else if(k==='\\'&&!mod&&!e.repeat){/* v639：跟 Lightroom 一樣按一下切換修改前／後 */L.before=!L.before;render();toast(L.before?'修改前（再按 \\ 回來）':'修改後');}
     else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){if(ae.type==='range')return;const i=L.photos.findIndex(p=>p.id===L.cur),j=clamp(i+(e.key==='ArrowRight'?1:-1),0,L.photos.length-1);if(L.photos[j]){L.cur=L.photos[j].id;buildStrip();syncUI();render();}}});
-  addEventListener('keyup',e=>{if(rabyKey(e)==='\\'){L.before=false;render();}});
-  window.RABY_BTNKEYS=[['#bAdd','Ctrl+Shift+I','ctrl+shift+i'],['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+Shift+E','ctrl+shift+e'],['#bExportAll','Ctrl+Alt+E','ctrl+alt+e'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bAutoFix','Ctrl+U'],['#bBefore','\\'],['#bReset','Ctrl+Shift+R','ctrl+shift+r'],['#bReset','Shift+R','shift+r'],['#bCopy','Ctrl+Shift+C','ctrl+shift+c'],['#bPaste','Ctrl+Shift+V','ctrl+shift+v'],['#bSync','Ctrl+Shift+S','ctrl+shift+s'],['#aiCmdGo','/']];
-  window.RABY_KEYS=[['Ctrl+Shift+I','匯入照片（Ctrl+O 也可以）'],['Ctrl+Shift+E','匯出這張'],['Ctrl+Alt+E','匯出全部（我們自己定的）'],['Ctrl+Shift+C／Ctrl+Shift+V','複製調色／貼上調色（跟 Lightroom 一樣）'],['Ctrl+Shift+S','同步：把調色套用到全部照片'],['Ctrl+Shift+R','還原這張（Shift+R 也可以，因為瀏覽器會把 Ctrl+Shift+R 當重新整理）'],['Ctrl+U','自動調整（一鍵變好看，A 也可以）'],['\\','按住看修改前，放開回來'],['← →','上一張／下一張'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['/','跳到「叫 AI 調」輸入框（我們獨有）']];
+  window.RABY_BTNKEYS=[['#bAdd','Ctrl+Shift+I','ctrl+shift+i'],['#bAdd','Ctrl+O','ctrl+o'],['#bExport','Ctrl+Shift+E','ctrl+shift+e'],['#bExportAll','Ctrl+Alt+E','ctrl+alt+e'],['#bUndo','Ctrl+Z'],['#bRedo','Ctrl+Shift+Z'],['#bAutoFix','Ctrl+U'],['#bBefore','\\'],['#bReset','Ctrl+Alt+R','ctrl+alt+r'],['#bCopy','Ctrl+Shift+C','ctrl+shift+c'],['#bPaste','Ctrl+Shift+V','ctrl+shift+v'],['#bSync','Ctrl+Shift+S','ctrl+shift+s'],['#aiCmdGo','/']];
+  window.RABY_KEYS=[['Ctrl+Shift+I','匯入照片（Ctrl+O 也可以）'],['Ctrl+Shift+E','匯出這張'],['Ctrl+Alt+E','匯出全部（我們自己定的）'],['Ctrl+Shift+C／Ctrl+Shift+V','複製調色／貼上調色（跟 Lightroom 一樣）'],['Ctrl+Shift+S','同步：把調色套用到全部照片'],['Ctrl+Alt+R','還原這張（Lightroom 是 Ctrl+Shift+R，但瀏覽器會把它當重新整理）'],['Shift+R','參考照片（跟 Lightroom 一樣）'],['Ctrl+U','自動調整（一鍵變好看，A 也可以；裁切時 A 不會動作）'],['\\','切換修改前／修改後（跟 Lightroom 一樣；按住下方「修改前」按鈕也可以）'],['← →','上一張／下一張'],['Ctrl+Z／Ctrl+Shift+Z','復原／重做'],['/','跳到「叫 AI 調」輸入框（我們獨有）']];
   commit();buildStrip();syncUI();render();
 })();
 window.RABY_EXPORT=async()=>{const p=cur();if(!p){toast('還沒有加入照片');return null;}return renderBlob(p);};
@@ -3296,3 +3295,10 @@ function lrMenus(K,before,A){
 
 /* v448 面板浮動、拉大小、存工作區（shared/dock.js） */
 if(window.rabyDock)rabyDock.init({tool:'lr',flex:0,col:1,panels:[['props','#side','調整',{h:640}]],cls:[['body','noPanels'],['body','noStrip']],toast,reg});
+
+/* v639 補上 Lightroom 常用快捷鍵：Ctrl+] ／ Ctrl+[ 照片往右／往左轉 90 度、F 全螢幕 */
+addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable))return;if(document.querySelector('dialog[open]'))return;
+  const k=rabyKey(e),mod=e.ctrlKey||e.metaKey;
+  if(mod&&!e.altKey&&!e.shiftKey&&(k===']'||k==='['||e.code==='BracketRight'||e.code==='BracketLeft')){e.preventDefault();e.stopImmediatePropagation();const cw=k===']'||e.code==='BracketRight';try{window.raby.run('crop.set',{rotate:cw?90:-90});toast(cw?'往右轉 90 度':'往左轉 90 度');}catch(er){toast(er.message);}return;}
+  if(!mod&&!e.altKey&&!e.shiftKey&&k==='f'){e.preventDefault();e.stopImmediatePropagation();try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen();}catch(er){toast('這個瀏覽器不能全螢幕');}}},true);
+if(window.RABY_KEYS)RABY_KEYS.push(['Ctrl+] ／ Ctrl+[','照片往右／往左轉 90 度（跟 Lightroom 一樣）'],['F','全螢幕（再按一次回來）']);

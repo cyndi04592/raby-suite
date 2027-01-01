@@ -99,7 +99,7 @@ function featView(){const v=$('#view');v.append(h('h1','brandH','RiDEA 芮點'),
   const QS=[['ps','做社群貼文'],['ps','照片去背'],['lr','整批照片套風格'],['pr','剪短影音'],['pdf','改 PDF 的字、簽名'],['ai','畫 Logo'],['ae','做片頭動畫'],['ps','做大圖輸出'],['word','寫報價單'],['excel','記帳、算預算'],['ppt','做提案簡報']];
   for(const[id,t]of QS)g.append(mini(APPS.find(x=>x.id===id),t));p.append(g);v.append(p);
   const p2=block('新功能');const g2=h('div','minis two');for(const a of APPS){const n=a.news.find(x=>x[1]===HOT[a.id])||a.news[0];if(!n)continue;const c=mini(a,n[1],n[2]);c.title=n[2];g2.append(c);}p2.append(g2);v.append(p2);
-  v.append(h('p','legal','「類 Photoshop」這類說明只是功能對照。Photoshop、Lightroom、Illustrator、Premiere Pro、After Effects、Acrobat 是 Adobe 的商標，Word、Excel 是 Microsoft 的商標，RiDEA 芮點跟這兩家公司沒有關係。'));}
+  v.append(h('p','legal','「類 Photoshop」這類說明只是功能對照。Photoshop、Lightroom、Illustrator、Premiere Pro、After Effects、Acrobat 是 Adobe 的商標，Word、Excel、PowerPoint 是 Microsoft 的商標，LINE 是 LY Corporation 的商標，RiDEA 芮點跟這些公司沒有關係。'));}
 
 function allView(){const v=$('#view');v.append(h('h1','','全部工具'),toolCards());if(PRODS.length){const p2=block('品牌產品');p2.append(prodCards());v.append(p2);}}
 function prodIcon(p){const i=h('i','picon');i.style.setProperty('--c',p.color||'#888');if(PICON[p.id])i.innerHTML=PICON[p.id];else i.textContent=p.name.slice(0,1);return i;}
