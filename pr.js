@@ -433,7 +433,7 @@ function trOver(x,T,k,W,H){if(T.over){const o=T.over(k);if(o>0){x.save();x.globa
 /* ---------- 預覽畫質：播放時少算一些點，畫面才順；匯出、截圖永遠完整 ---------- */
 let PQ='auto';/* v441：一律自動，不再有選單；指令 preview.quality 只管這次打開 */
 let RK=1;const fullDraw={on:false};let PK=1,pkN=0;/* v437：播放跟不上時自動再降一級（停下來就回到完整） */
-function renderK(){if(exporting&&exporting.bg)return exporting.bg;if(exporting||fullDraw.on)return 1;if(PQ==='auto'){if(!P.playing)return 1;const big=P.w*P.h>1.5e6;return(big?.5:1)*PK;}return clamp(+PQ||1,.25,1);}
+const COARSE=matchMedia('(pointer:coarse)');function renderK(){if(exporting&&exporting.bg)return exporting.bg;if(exporting||fullDraw.on)return 1;if(PQ==='auto'){/* 手機、平板：畫面上只有幾百點寬，畫到看得出來的大小就好，拖曳、播放才順（匯出、截圖照舊原尺寸） */const sm=COARSE.matches&&cv.clientWidth?clamp(Math.ceil(cv.clientWidth*(window.devicePixelRatio||1)/P.w*8)/8,.25,1):1;if(!P.playing)return sm;const big=P.w*P.h>1.5e6;return Math.min(sm,(big?.5:1)*PK);}return clamp(+PQ||1,.25,1);}
 function setPQ(v){PQ=['auto','1','0.5','0.25'].includes(String(v))?String(v):'auto';draw.ok=false;}
 function drawFull(){fullDraw.on=true;draw.ok=false;sync();draw();fullDraw.on=false;}
 function draw(){if(P.playing&&!exporting&&!fullDraw.on&&window.pvc&&pvc.paint())return;const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur);
@@ -459,7 +459,7 @@ function seek(t){P.t=clamp(gq(t),0,Math.max(total(),0));}
 let lastDrawKey='';
 function drawKeyChanged(){if(!draw.ok)return true;const act=P.clips.filter(c=>P.t>=c.start&&P.t<c.start+c.dur),ids=new Set(act.map(c=>c.id));
   for(const[a,b]of ghostPairs())for(const q of[a,b])if(!ids.has(q.id)){act.push(q);ids.add(q.id);}
-  let k=P.t+'|'+P.w+'x'+P.h+'|'+PQ+'|'+P.sel+'|'+(P.openNest||'')+'|'+TRACKS.map(t=>t.hide?1:0).join('')+'|'+document.fonts.status+'|'+JSON.stringify(act);
+  let k=P.t+'|'+P.w+'x'+P.h+'|'+PQ+renderK()+'|'+P.sel+'|'+(P.openNest||'')+'|'+TRACKS.map(t=>t.hide?1:0).join('')+'|'+document.fonts.status+'|'+JSON.stringify(act);
   for(const c of act){const r=elMap.get(c.id);if(r)k+='|'+r.el.readyState+(r.el.seeking?'s':'')+r.el.currentTime+r.url;}
   if(k===lastDrawKey)return false;lastDrawKey=k;return true;}
 /* 每格都在跑：字沒變就不動，有變只換文字節點（換 textContent 會讓整頁樣式重算） */
@@ -3156,7 +3156,7 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   /* 往左最多能移多少：每條軌道上，這組最前面的片段不能蓋到不在這組的前一段 */
   function minShift(grp){const ids=new Set(grp.map(k=>k.id));let lo=-Infinity;const byT={};grp.forEach(k=>{(byT[k.track]=byT[k.track]||[]).push(k);});
     for(const t in byT){const first=Math.min(...byT[t].map(k=>k.start)),ne=byT[t][0].nest||0;const pe=P.clips.filter(k=>!ids.has(k.id)&&k.track===t&&(k.nest||0)===ne&&k.start<first-EPS).reduce((a,k)=>Math.max(a,k.start+k.dur),0);lo=Math.max(lo,pe-first);}return lo;}
-  function shift(grp,d){const lo=minShift(grp),dd=Math.max(lo,d);grp.forEach(k=>k.start+=dd);return dd;}
+  function shift(grp,d){const lo=minShift(grp);let hi=Infinity;if(P.fwdBack){/* 往前全選往右推：不能蓋到後面沒選的那一段 */const ids=new Set(grp.map(k=>k.id));for(const k of grp)for(const q of P.clips)if(!ids.has(q.id)&&q.track===k.track&&(q.nest||0)===(k.nest||0)&&q.start>=k.start)hi=Math.min(hi,q.start-k.start-k.dur);hi=Math.max(0,hi);}const dd=Math.max(lo,Math.min(hi,d));grp.forEach(k=>k.start+=dd);return dd;}
   const _cd=clipDrag;clipDrag=function(e,c,mode){const t=P.etool;if((t!=='razor'&&t!=='fwd')||e.button!==0||e.altKey)return _cd.apply(this,arguments);e.stopPropagation();
     if(t==='razor'){const at=timeAt(c,e.clientX);if(at==null)return;try{const d=razor(at,e.shiftKey,c);window.__tlForce=true;P._lbl='剃刀切開';commit();toast('在 '+at.toFixed(2)+' 秒切開 '+d.length+' 段');}catch(er){toast(er.message);}return;}
     if(trackLocked(c)){toast('軌道鎖住了，要先解開');return;}

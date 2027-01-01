@@ -181,7 +181,7 @@ function openEd(i){const p=spec();if(!p)return;E.bg=false;$('#edAI').textContent
   if(c.src&&bbox(c.src)){const b=bbox(c.src),pad=p.pad*p.edScale,k=Math.min((cv.width-pad*2)/b.w,(cv.height-pad*2)/b.h),dw=b.w*k,dh=b.h*k;g.imageSmoothingQuality='high';g.drawImage(c.src,b.x,b.y,b.w,b.h,(cv.width-dw)/2,(cv.height-dh)/2,dw,dh);}
   E.undo=[];E.dirty=false;$('#edTxt').value=c.text||'';$('#edTxtL').style.display=p.text?'':'none';$('#ed').hidden=false;}
 /* v639：畫了東西還沒按完成就關掉（Esc、取消、點外面），先問一聲，不然整張畫不見 */
-const closeEd=(force)=>{if(force!==true&&typeof E!=='undefined'&&E&&E.dirty&&!confirm('畫的東西還沒按「完成」，確定不要了嗎？'))return;$('#ed').hidden=true;render();};
+const closeEd=async force=>{if(force!==true&&typeof E!=='undefined'&&E&&E.dirty){if(document.querySelector('dialog[open]')||!await rabyConfirm('畫的東西還沒按「完成」，確定不要了嗎？',{ok:'不要了',danger:true}))return;}$('#ed').hidden=true;render();};
 function edPush(){const cv=$('#edCv');E.undo.push(cx(cv).getImageData(0,0,cv.width,cv.height));if(E.undo.length>25)E.undo.shift();}
 function edDone(){if(E.bg)return edDoneBg();const cv=$('#edCv'),p=spec(),i=E.i,old=S.cells[i];const t=p.text?$('#edTxt').value.trim().slice(0,12):old.text;let src=old.src;
   if(E.dirty){const c=mk(cv.width,cv.height);cx(c).drawImage(cv,0,0);src=bbox(c)?c:null;}

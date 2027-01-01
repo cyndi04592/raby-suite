@@ -3303,7 +3303,7 @@ addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&(/INPUT|TE
   if(!mod&&!e.altKey&&!e.shiftKey&&k==='f'){e.preventDefault();e.stopImmediatePropagation();try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen();}catch(er){toast('這個瀏覽器不能全螢幕');}}},true);
 if(window.RABY_KEYS)RABY_KEYS.push(['Ctrl+] ／ Ctrl+[','照片往右／往左轉 90 度（跟 Lightroom 一樣）'],['F','全螢幕（再按一次回來）']);
 /* v640：L 關燈（跟 Lightroom 一樣）：按一次周圍變暗、再按全黑只留照片、第三次回來 */
-(function(){let lv=0;const st=document.createElement('style');st.textContent='body.lrDim1 #stage,body.lrDim2 #stage{position:relative;z-index:50;outline:9999px solid rgba(0,0,0,.72)}body.lrDim2 #stage{outline-color:#000}';document.head.append(st);
+(function(){let lv=0;const st=document.createElement('style');st.textContent='body.lrDim1 #stage,body.lrDim2 #stage{position:relative;z-index:50;outline:9999px solid rgba(0,0,0,.72)}body.lrDim2 #stage{outline-color:#000;background:#000}';document.head.append(st);
   addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.repeat)return;const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable))return;if(document.querySelector('dialog[open]')||rabyKey(e)!=='l')return;
     e.preventDefault();e.stopImmediatePropagation();lv=(lv+1)%3;document.body.classList.toggle('lrDim1',lv===1);document.body.classList.toggle('lrDim2',lv===2);toast(['開燈','關燈：周圍變暗（再按 L 全黑）','全黑只看照片（再按 L 開燈）'][lv]);},true);
   if(window.RABY_KEYS)RABY_KEYS.push(['L','關燈：周圍變暗 → 全黑 → 回來（跟 Lightroom 一樣）']);})();
