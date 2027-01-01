@@ -1598,3 +1598,4 @@
   - LINE：畫畫板沒按完成就關會先問（`closeEd(force)`）；加 RABY_KEYS／RABY_BTNKEYS、[ ] 改粗細。
   - 文件、試算表：套範本後清掉復原紀錄（`clearHist`，pdf.js `useTpl`）；文件範本大標題用 Title 樣式；縮排按鈕提示照實寫 Ctrl+M。簡報：工具列電腦寬度換行、狀態列不折行、Ctrl+= 下標、重做標 Ctrl+Y、分頁標題。PDF：沒東西可復原時按鈕變灰。首頁：商標說明補 PowerPoint、LINE。
   - 測試：這台工作機沒有 Chrome，用 jsdom＋@napi-rs/canvas 的模擬頁面（/tmp/harness）載入每一頁、按快捷鍵、跑指令，主控台沒有錯誤；真的瀏覽器版面（工具列換行、全螢幕）沒在這次實測，上線後要再點一次。
+- v640（第二輪，額度快用完只做小的）：剪輯 Alt+Shift+1～5 換工作區（pr.js 最後）；調色 L 關燈三段（lr.js 最後，body.lrDim1／lrDim2，#stage 外框蓋住周圍）。去背、一鍵修圖、字幕、每個工具的 AI 輸入列原本就有，沒有重做。

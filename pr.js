@@ -5935,3 +5935,7 @@ addEventListener('load',()=>setTimeout(()=>{const KK={sel:'V',ripple:'B',roll:'N
 addEventListener('keydown',e=>{const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable))return;if(document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||!e.shiftKey)return;
   const k=rabyKey(e);if(k!=='i'&&k!=='o')return;e.preventDefault();e.stopImmediatePropagation();if(!P.io){toast('還沒有入點和出點（先按 I、O 設）');return;}pause();seek(k==='i'?P.io.a:P.io.b);toast((k==="i"?"到入點 ":"到出點 ")+(typeof tcStr==="function"?tcStr(P.t):P.t.toFixed(2)+" 秒"));},true);
 if(window.RABY_KEYS)RABY_KEYS.push(['Shift+I／Shift+O','跳到入點／出點（跟 Premiere 一樣）']);
+/* v640：Alt+Shift+1～5 換工作區（跟 Premiere 一樣）：剪接、調色、聲音、字幕、直式 */
+addEventListener('keydown',e=>{if(!e.altKey||!e.shiftKey||e.ctrlKey||e.metaKey)return;const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable))return;
+  const m=/^Digit([1-5])$/.exec(e.code||'');if(!m)return;e.preventDefault();e.stopImmediatePropagation();const w=['edit','color','audio','caption','vertical'][+m[1]-1];try{setWs(w);}catch(er){toast(er.message);}},true);
+if(window.RABY_KEYS)RABY_KEYS.push(['Alt+Shift+1～5','換工作區：剪接、調色、聲音、字幕、直式（跟 Premiere 一樣）']);
