@@ -3144,14 +3144,14 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
   const g=document.getElementById('etools');
   const tipOf={razor:'剃刀：點片段哪裡就從哪裡切開（Shift＝所有軌道一起切）（C）',fwd:'往後全選：點一個片段，選這條軌道從它開始到最後的全部，一起拖（Shift＝所有軌道）（A）'};
   function setT(t){P.etool=t;document.querySelectorAll('#etools button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));const tl=document.getElementById('tlScroll');if(tl)tl.dataset.etool=t;if(t!=='fwd')mark([]);}
-  if(g)[['razor','剃刀'],['fwd','往後全選']].forEach(([t,n])=>{const b=document.createElement('button');b.dataset.t=t;b.textContent=n;b.title=tipOf[t];b.onclick=()=>setT(t);g.append(b);});
+  if(g)[['razor','剃刀'],['fwd','往後全選']].forEach(([t,n])=>{const b=document.createElement('button');b.dataset.t=t;b.textContent=n;b.title=tipOf[t];b.onclick=()=>{P.fwdBack=false;setT(t);};g.append(b);});
   const _st=window.prSetTool;window.prSetTool=function(t){if(t==='razor'||t==='fwd')return setT(t);mark([]);return _st.apply(this,arguments);};
   const css=document.createElement('style');css.textContent='#tlScroll[data-etool=razor] .clip{cursor:crosshair}#tlScroll[data-etool=fwd] .clip{cursor:e-resize}.clip.fwdOn{outline:2px solid #ffd24d;outline-offset:-2px}#razLine{position:fixed;width:1px;background:#ff5a5a;pointer-events:none;z-index:60;display:none}';document.head.append(css);
   const line=document.createElement('div');line.id='razLine';document.body.append(line);
   function timeAt(c,x){const d=document.querySelector(`.clip[data-id="${c.id}"]`);if(!d)return null;const r=d.getBoundingClientRect();let t=c.start+(x-r.left)/P.pps;if(Math.abs(t-P.t)*P.pps<8)t=P.t;return t;}
   function cutAt(t,list){const done=[];for(const c of list){if(!(t>c.start+EPS&&t<c.start+c.dur-EPS))continue;if(trackLocked(c))continue;if(c.kind==='nest'||c.ramp||c.remix){continue;}CMDS['clip.split'].run({clip:c.id,at:t});done.push(c.id);}return done;}
   function razor(t,all,c){const list=all?P.clips.filter(k=>inG(k)&&!k.nest===!c.nest):[c];const done=cutAt(t,list);if(!done.length)throw new Error(c&&(c.kind==='nest'||c.ramp||c.remix)?'巢狀、變速曲線、音樂自動配長度的片段不能用剃刀切（用「分割」按鈕）':'這裡沒有可以切的片段（太靠近頭尾或軌道鎖住）');return done;}
-  function fwdSet(c,all){return P.clips.filter(k=>inG(k)&&(k.nest||0)===(c.nest||0)&&(all||k.track===c.track)&&k.start>=c.start-EPS&&!trackLocked(k)&&!(k.track==='V1'&&!k.nest));}
+  function fwdSet(c,all){return P.clips.filter(k=>inG(k)&&(k.nest||0)===(c.nest||0)&&(all||k.track===c.track)&&(P.fwdBack?k.start<=c.start+EPS:k.start>=c.start-EPS)&&!trackLocked(k)&&!(k.track==='V1'&&!k.nest));}
   function mark(ids){const s=new Set(ids);document.querySelectorAll('.clip').forEach(d=>d.classList.toggle('fwdOn',s.has(+d.dataset.id)));}
   /* 往左最多能移多少：每條軌道上，這組最前面的片段不能蓋到不在這組的前一段 */
   function minShift(grp){const ids=new Set(grp.map(k=>k.id));let lo=-Infinity;const byT={};grp.forEach(k=>{(byT[k.track]=byT[k.track]||[]).push(k);});
@@ -3165,14 +3165,17 @@ const isGfxClip=c=>!!c&&!!c.gfx&&c.kind!=='text'&&c.kind!=='nest'&&(mediaOf(c)||
     const o=grp.map(k=>k.start),x0=e.clientX;let moved=false,last=0;const tip=document.getElementById('trimTip');
     const mv=ev=>{if(!moved&&Math.abs(ev.clientX-x0)<3)return;moved=true;grp.forEach((k,i)=>k.start=o[i]);last=shift(grp,(ev.clientX-x0)/P.pps);grp.forEach(k=>{const d=document.querySelector(`.clip[data-id="${k.id}"]`);if(d)d.style.left=(k.start*P.pps)+'px';});
       if(tip){tip.style.display='block';tip.style.left=ev.clientX+14+'px';tip.style.top=ev.clientY-30+'px';tip.textContent=grp.length+' 段一起移 '+(last>=0?'+':'')+last.toFixed(2)+' 秒';}};
-    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(tip)tip.style.display='none';if(!moved)return;window.__tlForce=true;P._lbl='往後全選一起移';commit();setTimeout(()=>mark(grp.map(k=>k.id)),0);};
+    const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(tip)tip.style.display='none';if(!moved)return;window.__tlForce=true;P._lbl=P.fwdBack?'往前全選一起移':'往後全選一起移';commit();setTimeout(()=>mark(grp.map(k=>k.id)),0);};
     addEventListener('pointermove',mv);addEventListener('pointerup',up);};
   /* 剃刀的紅線 */
   addEventListener('pointermove',e=>{if(P.etool!=='razor'){line.style.display='none';return;}const d=e.target&&e.target.closest&&e.target.closest('.clip');if(!d){line.style.display='none';return;}const c=P.clips.find(k=>k.id===+d.dataset.id);if(!c){line.style.display='none';return;}
     const t=timeAt(c,e.clientX),r=d.getBoundingClientRect(),x=r.left+(t-c.start)*P.pps;let top=r.top,bot=r.bottom;if(e.shiftKey){const s=document.getElementById('tlScroll');if(s){const q=s.getBoundingClientRect();top=q.top;bot=q.bottom;}}
     line.style.cssText=`display:block;left:${x}px;top:${top}px;height:${bot-top}px`;});
   addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;const k=e.key.toLowerCase();if(k!=='c'&&k!=='a')return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(ae.isContentEditable||document.querySelector('dialog[open]'))return;
-    e.preventDefault();const t=k==='c'?'razor':'fwd';setT(t);toast(tipOf[t]);});
+    e.preventDefault();const t=k==='c'?'razor':'fwd';P.fwdBack=false;setT(t);toast(tipOf[t]);});
+  /* v641：Shift+A 往前全選（跟 Premiere 一樣）：點一個片段，選這條軌道從開頭到它為止的全部，一起拖 */
+  addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||!e.shiftKey)return;if(rabyKey(e)!=='a')return;const ae=document.activeElement;if(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox')return;if(ae.isContentEditable||document.querySelector('dialog[open]'))return;
+    e.preventDefault();e.stopImmediatePropagation();P.fwdBack=true;setT('fwd');toast('往前全選：點一個片段，選這條軌道從開頭到它為止的全部，一起拖（Shift 點＝所有軌道）（Shift+A）');},true);
   if(typeof CMDS!=='undefined'&&CMDS['edit.tool']){const r0=CMDS['edit.tool'].run;CMDS['edit.tool'].run=a=>{if(a&&(a.tool==='razor'||a.tool==='fwd')){setT(a.tool);return{nocommit:true,result:{tool:a.tool}};}mark([]);return r0(a);};CMDS['edit.tool'].params+='、razor 剃刀、fwd 往後全選';}
   reg('clip.razor','剃刀：在指定秒數切開','at（時間軸秒數，不給＝播放頭）, clip（只切這段）, track（只切這條軌道）, all（true＝所有軌道）',a=>{a=a||{};const t=a.at!=null?+a.at:P.t;let list;
     if(a.clip!=null)list=[cmdClip(a)];else if(a.track)list=P.clips.filter(k=>inG(k)&&k.track===a.track);else list=P.clips.filter(inG);if(!a.all&&a.clip==null&&!a.track){const s=sel();list=s?[s]:list;}
@@ -5939,3 +5942,4 @@ if(window.RABY_KEYS)RABY_KEYS.push(['Shift+I／Shift+O','跳到入點／出點�
 addEventListener('keydown',e=>{if(!e.altKey||!e.shiftKey||e.ctrlKey||e.metaKey)return;const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&ae.type!=='range'&&ae.type!=='checkbox'||ae.isContentEditable))return;
   const m=/^Digit([1-5])$/.exec(e.code||'');if(!m)return;e.preventDefault();e.stopImmediatePropagation();const w=['edit','color','audio','caption','vertical'][+m[1]-1];try{setWs(w);}catch(er){toast(er.message);}},true);
 if(window.RABY_KEYS)RABY_KEYS.push(['Alt+Shift+1～5','換工作區：剪接、調色、聲音、字幕、直式（跟 Premiere 一樣）']);
+if(window.RABY_KEYS)RABY_KEYS.push(['A／Shift+A','往後全選／往前全選（點一個片段，同軌後面或前面全部一起拖，跟 Premiere 一樣）']);

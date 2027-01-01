@@ -461,7 +461,7 @@ svg.addEventListener('pointermove',e=>{
   if(d.mode==='move'){let dx=p.x-d.p0.x,dy=p.y-d.p0.y;if(e.shiftKey){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0;}
     if(!d.moved&&Math.hypot(dx,dy)*S.zoom<3)return;
     if(!d.moved&&d.alt){const ids=[],nn=[];d.orig.forEach(src=>{const n=clone(src);n.id=uid++;n.name=src.name.replace(/( 複本)+$/,'')+' 複本';S.objs.push(n);ids.push(n.id);nn.push(n);});fixClips(d.orig,nn);d.copied=true;d.full=true;regroup(S.objs.filter(o=>ids.includes(o.id)));d.orig=d.orig.map((src,i)=>({...clone(src),id:ids[i]}));S.sel=ids;}
-    guides=[];if(!S.snap&&d.bb&&!e.ctrlKey){const th=6/S.zoom,b=d.bb;let bx=null,by=null;
+    guides=[];if(!S.snap&&!S.noSmart&&d.bb&&!e.ctrlKey){const th=6/S.zoom,b=d.bb;let bx=null,by=null;
       for(const m of[b.x,b.x+b.w/2,b.x+b.w])for(const t of d.sn.xs){const dd=t-(m+dx);if(Math.abs(dd)<th&&(!bx||Math.abs(dd)<Math.abs(bx.d)))bx={d:dd,t};}
       for(const m of[b.y,b.y+b.h/2,b.y+b.h])for(const t of d.sn.ys){const dd=t-(m+dy);if(Math.abs(dd)<th&&(!by||Math.abs(dd)<Math.abs(by.d)))by={d:dd,t};}
       if(bx){dx+=bx.d;guides.push({x:bx.t});}if(by){dy+=by.d;guides.push({y:by.t});}
@@ -5206,3 +5206,9 @@ reg('image.intoShape','把照片裝進形狀（自動填滿、只露出形狀裡
 
 /* v639：左邊工具列每顆按鈕都要有按鍵小標（打開「在按鈕上顯示快捷鍵」時看得到）。後來才加的工具（套索、魔術棒、曲線、符號噴灑…）只寫在提示文字裡，這裡從提示文字補上 */
 addEventListener('load',()=>setTimeout(()=>{document.querySelectorAll('#tools button').forEach(b=>{if(b.querySelector('.kb'))return;const m=/[（(]((?:Shift\+|Ctrl\+|Alt\+)*[A-Za-z0-9`\\\[\]\-+=\/])[)）]/.exec(b.title||b.getAttribute('aria-label')||'');if(!m)return;const i=document.createElement('i');i.className='kb';i.textContent=m[1];b.append(i);});},300));
+
+/* v641：Ctrl+U 智慧參考線開關（跟 Illustrator 一樣）：關掉後拖物件不會自動靠齊其他物件的邊和中心 */
+addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey)return;if((window.rabyKey?rabyKey(e):e.key)!=='u')return;const ae=document.activeElement;if(ae&&(/INPUT|TEXTAREA|SELECT/.test(ae.tagName)||ae.isContentEditable)||document.querySelector('dialog[open]'))return;
+  e.preventDefault();e.stopImmediatePropagation();S.noSmart=!S.noSmart;try{localStorage.setItem('raby-ai-nosmart',S.noSmart?'1':'0');}catch(x){}toast(S.noSmart?'智慧參考線關（拖曳不自動靠齊，Ctrl+U 打開）':'智慧參考線開（拖曳會靠齊其他物件）');},true);
+try{S.noSmart=localStorage.getItem('raby-ai-nosmart')==='1';}catch(x){}
+if(window.RABY_KEYS)RABY_KEYS.push(['Ctrl+U','智慧參考線開關（拖曳時靠齊其他物件）']);

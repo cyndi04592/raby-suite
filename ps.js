@@ -7228,3 +7228,21 @@ addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.
   e.preventDefault();e.stopImmediatePropagation();const fs=!!document.fullscreenElement,np=document.body.classList.contains('noPanels');
   try{if(!fs){document.documentElement.requestFullscreen();toast('全螢幕（再按 F 只看畫面）');}else if(!np){document.body.classList.add('noPanels');setTimeout(()=>{resizeView();fit();},60);toast('全螢幕只看畫面（再按 F 回到一般）');}else{document.body.classList.remove('noPanels');document.exitFullscreen();setTimeout(()=>{resizeView();fit();},120);toast('回到一般畫面');}}catch(er){toast('這個瀏覽器不能全螢幕');}},true);
 if(window.RABY_KEYS)RABY_KEYS.push(['F','切換畫面模式：一般 → 全螢幕 → 只看畫面（跟 Photoshop 一樣）']);
+/* v641：Ctrl+H 顯示／隱藏輔助線（跟 Photoshop 一樣：參考線和格線一起收起來、一起叫回來） */
+(function(){let hid=null;addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey)return;if((window.rabyKey?rabyKey(e):e.key)!=='h')return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))||document.querySelector('dialog[open]'))return;
+  e.preventDefault();e.stopImmediatePropagation();const R=window.rabyRulers,Gr=window.psGrid;
+  if(!hid){hid={g:R?R.guidesShown:false,grid:Gr?!!Gr.G().on:false};if(R&&hid.g)R.toggleGuides(false);if(Gr&&hid.grid)Gr.setGrid({on:false});toast('輔助線已隱藏（再按 Ctrl+H 叫回來）');}
+  else{if(R&&hid.g)R.toggleGuides(true);if(Gr&&hid.grid)Gr.setGrid({on:true});hid=null;toast('輔助線已顯示');}},true);
+  if(window.RABY_KEYS)RABY_KEYS.push(['Ctrl+H','顯示／隱藏輔助線（參考線、格線一起）']);})();
+/* v641：多邊形套索（跟 Photoshop 的 Shift+L 一樣）：Shift+L 在「手繪套索」和「多邊形套索」之間換。
+   多邊形：一下一下點出轉角，點回起點、點兩下或按 Enter 完成，Esc 取消。做出來的是一般套索選取（S.selA kind:'lasso'）。 */
+(function(){let P=null;const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*S.zoom<9;
+  const finish=()=>{const a=S.selA;if(a&&a.pts){a.pts.pop();if(a.pts.length>2&&near(a.pts[a.pts.length-1],a.pts[0]))a.pts.pop();if(a.pts.length<3)S.selA=null;}P=null;dirtyView=true;buildProps();toast(S.selA?'已選取（多邊形套索）':'點太少，沒有選取');};
+  addEventListener('keydown',e=>{if(!e.shiftKey||e.ctrlKey||e.metaKey||e.altKey)return;if((window.rabyKey?rabyKey(e):e.key)!=='l')return;const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))||document.querySelector('dialog[open]'))return;
+    e.preventDefault();e.stopImmediatePropagation();if(S.tool==='lasso')S.lassoPoly=!S.lassoPoly;else S.lassoPoly=!!S.lassoPoly;setTool('lasso');toast(S.lassoPoly?'多邊形套索：一下一下點出轉角，點回起點、點兩下或 Enter 完成（Shift+L 換回手繪）':'手繪套索：按住拖曳畫一圈（Shift+L 換成多邊形）');},true);
+  addEventListener('pointerdown',e=>{if(S.tool!=='lasso'||!S.lassoPoly||e.button!==0||e.target!==view)return;e.preventDefault();e.stopImmediatePropagation();const p=toDoc(e);
+    if(!P){S.selA={kind:'lasso',pts:[p,{...p}],inv:false};P={};dirtyView=true;return;}
+    const a=S.selA;if(!a||!a.pts){P=null;return;}if(e.detail>=2||near(p,a.pts[0])){finish();return;}a.pts[a.pts.length-1]=p;a.pts.push({...p});dirtyView=true;},true);
+  addEventListener('pointermove',e=>{if(P&&S.tool!=='lasso')P=null;if(!P||!S.selA||!S.selA.pts)return;const a=S.selA.pts;a[a.length-1]=toDoc(e);dirtyView=true;},true);
+  addEventListener('keydown',e=>{if(!P)return;if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();finish();}else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();S.selA=null;P=null;dirtyView=true;toast('已取消');}else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();e.stopImmediatePropagation();const a=S.selA.pts;if(a.length>2)a.splice(a.length-2,1);dirtyView=true;}},true);
+  if(window.RABY_KEYS)RABY_KEYS.push(['Shift+L','套索換成多邊形套索（點出轉角；點回起點、點兩下或 Enter 完成）／換回手繪']);})();
