@@ -1644,11 +1644,20 @@
   - 翻過去跟自己一樣的不會疊兩個（`same()`，置中的圓）。整組全選搬走＝照搬、不再連動。文字、圖片不能左右反過來，只有放射會複製；別的畫板上的東西不受影響。陰影方向不會跟著反。
   - 測試 handoff/tests-v650（s1 畫圖工具、s2 群組剪裁合併漸層文字速度、p1 手機）。
 
-- v651 Excel／Word／簡報範本重做（RA：要像圖釘網那種質感、真的能用；照片是 shared/scenes/ 自己算的，沒有抄素材）：
+- v652 試算表：檔案裡本來的圖表可以改（`shared/sheetchart.js`，`window.rabyXC`，要放在 sheetext.js 後面）。以前只有自己做的圖表能動，Excel 做的不管新舊種類都只能看，而且一般圖表改了格子也不會跟著變。
+  - `sh.uc` 的 `t:'xc'`：`cx` 圖表檔文字、`cp` 原位置、`x` 外框、`ex` 新版圖表（chartEx）。`take()` 在 sheetext 的 take 裡叫，`put()`／`finish()`／`names()` 在存檔時叫。改設定＝`edit(T,文件,{type,range,title,legend,labels,stacked,colors,xt,yt,min,max,totals,bins})`，直接改 XML，沒碰到的照原樣；視窗 `ui()` 和指令 `sheet.chart` action set 都走它。
+  - `live()` 照格子重填圖表檔裡的舊數字（rabyChart 先信圖表檔裡存的，不會自己去問工作表）；藏起來的列欄跳過。
+  - chartEx 的範圍在 Excel 存的檔是隱藏名稱 `_xlchart.v1.N`，take 換成真的範圍、存檔再換回去（漏斗圖是 v2）。舊 Excel 看的 Fallback 圖片每次存檔重畫。
+  - 插列刪欄、工作表改名、複製工作表都會改 `cx` 裡的範圍（`op()`、`rename()`）；xlsx.js 的 chartRefs 要跳過 `P._xcU`（這次存檔才寫的），不然會移兩次。
+  - 還是只能看的：綁樞紐分析表的圖、群組裡的圖表。地圖只能改標題顏色；股價、曲面、泡泡不能換範圍。簡報、文件裡的新版圖表還不能改。
+  - 更多圖表加了矩形樹狀圖、旭日圖、盒鬚圖（直接做 chartEx，2016 以後能改，更舊的看到圖片）。
+  - 測試 handoff/tests-v652（c2 一般圖表、c3 新版、c4 現成檔案存取、c5 新增和 PDF、p1 手機；mk.py 做 /tmp/ch.xlsx，tests-v644/mkcx.py 做 /tmp/cx.xlsx）。沒有用真的 Excel 開過。
+
+- v653 Excel／Word／簡報範本重做（RA：要像圖釘網那種質感、真的能用；照片是 shared/scenes/ 自己算的，沒有抄素材）：
   - 配色 `rabyTplPal`（shared/tplx.js 最上面：pine 森綠／navy／cocoa／wine／mist／lilac／mono，`brand(主色)` 由品牌色推），試算表 8 款 `rabyTplX`（`make(t,P)`，用畫筆 class `Sh`）、文件 8 款 `rabyTplW`（shared/tplw.js，直接寫 docx XML，`blob(P)`）。`shared/office-tpl.js` 只剩轉接。公式只用 Excel 2007 就有的函數，新增範本也照這樣，舊版才算得出來。首頁配色存在 pdf.js 的 `hmP`；指令 `office.template` 多 palette。
   - 簡報整套 6 套各 10 張：shared/pptdeck.js（`DK` 資料、`K` 每種版面、`Pg` 畫筆、`TT` 主題）。顏色都寫佈景主題色，所以「只換顏色」整套跟著換；圖表走 `rabyPptChartParts({deck})`，chartXml 的顏色要寫成自己結束的 `<a:srgbClr …/>`，不然 pptchart.js 換主題色的取代會對不到、變回預設綠藍。指令 `file.template`（name）。
-  - 首頁縮圖在 shared/tpl/（試算表、文件是 `編號-配色.jpg`，簡報是 `編號.jpg`）。改了範本要重做縮圖：handoff/tests-v651 的 gen.mjs 產生檔案 → LibreOffice 轉 PDF → thumb.sh。
+  - 首頁縮圖在 shared/tpl/（試算表、文件是 `編號-配色.jpg`，簡報是 `編號.jpg`）。改了範本要重做縮圖：handoff/tests-v653 的 gen.mjs 產生檔案 → LibreOffice 轉 PDF → thumb.sh。
   - 圖表樣子 `u.bx`（shared/xlsx.js chartXml）；ochart.js 會照檔案的字色、格線色、環圈洞（holeSize）、每塊邊線畫。試算表點「#工作表」連結會跳頁；Word 讀表格儲存格邊距；沒有框線的表格，格線滑過才出現；墊在字後面的圖不再變淡。
   - 手機的 Word 是接在一起的長頁：有整頁底圖（封面）時 `pages()` 會用 `--pbh` 把換頁撐到圖的下緣，下一頁的字才不會疊在封面上；分節換頁也算一頁。
   - 正黑體的自然行高約字級的 1.33 倍（Word 的格線會更高），兩行大標要寫行距 90% 左右。Georgia 的數字高低不齊，數字用 Palatino Linotype。
-  - 測試 handoff/tests-v651（gen、p、ph、click、reg、val.py；用 LibreOffice、openpyxl、python-docx、python-pptx 開過，沒有用真的 Office 開過）。
+  - 測試 handoff/tests-v653（gen、p、ph、click、reg、val.py；用 LibreOffice、openpyxl、python-docx、python-pptx 開過，沒有用真的 Office 開過）。
