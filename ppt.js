@@ -72,7 +72,7 @@ function guides(x,y){guide.textContent='';const{w,h}=S.deck.size(),z=S.z;if(x!=n
 function pick(ev){/* 點到誰：群組要整組，已經進到群組裡才選裡面的 */let e=ev.target===stage&&ev.clientX!=null?document.elementFromPoint(ev.clientX,ev.clientY):ev.target;e=e&&e.closest('.o');if(!e||!S.sl.contains(e)||!S.sl._l.contains(e))return null;const L=[];for(let q=e;q&&q!==S.sl._l;q=q.parentNode)if(q._x)L.push(q);if(S.grp){const i=L.findIndex(q=>q.dataset.id===S.grp);if(i>0)return L[i-1];S.grp=null;}return L[L.length-1];}
 stage.addEventListener('pointerdown',ev=>{if(!S.deck||ev.button===1)return;closePop();const p=toSl(ev),h=ev.target.dataset&&ev.target.dataset.h;if(ev.button===2){const e=pick(ev);if(S.ed&&S.ed.bd.contains(ev.target))return;if(S.ed)endEdit();if(e&&!S.sel.includes(e.dataset.id))select([e.dataset.id]);else if(!e)select([]);return;}
   if(S.space){drag={k:'pan',x:ev.clientX,y:ev.clientY,sx:wrap.scrollLeft,sy:wrap.scrollTop};stage.setPointerCapture(ev.pointerId);ev.preventDefault();return;}
-  if(h&&ov.contains(ev.target)){if(S.ed)endEdit();ev.preventDefault();return startHandle(ev,h,p);}
+  if(h&&ov.contains(ev.target)){if(S.ed)endEdit();ev.preventDefault();startHandle(ev,h,p);/* v646 手機的小框：點到控制點但沒有拖，就是想改字 */if(drag&&ev.pointerType==='touch'&&/^-?[01],-?[01]$/.test(h))drag.t0=[ev.clientX,ev.clientY];return;}
   if(S.tool){if(S.ed)endEdit();ev.preventDefault();drag={k:'draw',p,q:p,id:ev.pointerId};stage.setPointerCapture(ev.pointerId);return;}
   if(S.ed&&S.ed.o.contains(ev.target)&&(S.ed.td?ev.target.closest('td')===S.ed.td:ev.target.closest('.tx')))return;/* 正在打字：交給瀏覽器 */
   const e=pick(ev);if(S.ed)endEdit();const td=ev.target.closest('td');
@@ -99,6 +99,7 @@ const lineBox=(A,B)=>({x:Math.min(A.x,B.x),y:Math.min(A.y,B.y),w:Math.abs(A.x-B.
 function live(e,b,no){writeBox(e,b);const t=reel(e);if(drag&&drag.e===e)drag.e=t;if(!no)drawOv();return t;}
 const reel=e=>{const id=e.dataset.id;redraw(e);return objEl(id);};
 stage.addEventListener('pointerup',ev=>{const g=drag;if(!g)return;if(g.raf){cancelAnimationFrame(g.raf);step(g,toSl(ev),ev);}drag=null;$('#mq').hidden=true;guide.textContent='';tip();
+  if(g.t0&&!g.crop&&S.sel.length===1&&Math.hypot(ev.clientX-g.t0[0],ev.clientY-g.t0[1])<5){render();const e=sels()[0];if(e&&e._t&&!locked(e)){const r=e.getBoundingClientRect();if(ev.clientX>r.left&&ev.clientX<r.right&&ev.clientY>r.top&&ev.clientY<r.bottom)startEdit(e,ev);}return;}
   if(g.k==='move'){if(g.mv){if(!g.crop){for(const[e,b]of g.L){delete e._o;writeBox(e,{...b,x:b.x+(g.dx||0),y:b.y+(g.dy||0)});}for(const[e]of g.L)if(e.parentNode._x)refit(e.parentNode);}render();commit(g.crop?'裁切':'移動');}else if(!ev.shiftKey&&!ev.ctrlKey){if(!g.was||S.sel.length>1)select([g.e.dataset.id]);if((g.txt||g.was&&g.e._t&&!g.e.classList.contains('gp')&&ev.detail>1)&&g.e._t)startEdit(g.e,ev);else if(g.e.classList.contains('eph'))phClick(g.e);}}
   else if(g.k==='cell'){if(!S.cells){if(g.was||ev.pointerType!=='touch')startEdit(g.e,ev,g.td);}else ui();}
   else if(g.k==='box')ui();else if(g.k==='draw')endDraw(g);else if(g.k!=='pan'){for(const[e]of(g.L||[[g.e]])){const q=e&&objEl(e.dataset.id);if(q&&q.parentNode._x)refit(q.parentNode);if(q)growBox(q);}render();commit({rot:'旋轉',adj:'改形狀',end:'改線條',size:g.crop?'裁切':'改大小',scale:'改大小'}[g.k]||'編輯');}});
