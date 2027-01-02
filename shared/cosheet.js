@@ -2,7 +2,7 @@
 /* v634 多人同時編輯：試算表的接頭（核心在 coedit.js）。試算表的動作都走 tx()，這裡把每一步改了哪些格子、哪些設定變成改動送出去；別人的改動直接放進活頁簿再重算。
    鑰匙：c/工作表/列,欄 格子　r、k 列高欄寬　l 連結　m 註解　g 合併　u 圖表圖片　f/工作表/名稱 其他設定　N/工作表 新增刪除　O 工作表順序　W 名稱　P/路徑 圖片檔 */
 window.rabyCoSheet=(function(){
-  const Z=window.rabyXlsx,W=Z.W,FL=['name','hidden','tab','noGrid','defW','defH','fr','filter','pr','prCh','ntCh','olB','olR','dv','cf','cfX','dvX','sp','prot','pv','tb','skel'];
+  const Z=window.rabyXlsx,W=Z.W,FL=['name','hidden','tab','noGrid','showF','defW','defH','fr','filter','pr','prCh','ntCh','olB','olR','dv','cf','cfX','dvX','sp','prot','pv','tb','skel'];
   const js=v=>v==null?null:JSON.stringify(v,(k,x)=>k[0]==='_'?undefined:x instanceof Map?{$m:[...x]}:x instanceof Set?{$s:[...x]}:x),un=s=>s==null?undefined:JSON.parse(s,(k,x)=>x&&x.$m?new Map(x.$m):x&&x.$s?new Set(x.$s):x);
   /* 經過別人的插刪列欄 */
   const rgs=(v,op)=>{if(!v||typeof v!=='object')return v;if(Array.isArray(v))return v.map(x=>rgs(x,op)).filter(x=>x!==null);let o={};for(const k in v){const q=rgs(v[k],op);if(q!==null||v[k]===null)o[k]=q;}if(typeof v.r0==='number'&&typeof v.c0==='number'){const g=Z.opRange({r0:v.r0,c0:v.c0,r1:v.r1,c1:v.c1},op);if(!g)return null;Object.assign(o,g);}else if(typeof v.r==='number'&&typeof v.c==='number'){const g=Z.opRange({r0:v.r,c0:v.c,r1:v.r,c1:v.c},op);if(g){o.r=g.r0;o.c=g.c0;}}return o;};
