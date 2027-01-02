@@ -93,6 +93,8 @@ body.ph .shBar{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none}b
 .dcFn p{position:relative;min-height:1em}.dcFn:focus-within{background:#e8f5ef}
 .at.fnr{background:none;color:#0563c1;vertical-align:super;font-size:.68em;line-height:0;cursor:pointer;padding:0 1px}.at.fnr::after{content:attr(data-no)}.at.fnr:hover{background:#dcebfa}
 .dcPg ins{text-decoration:none}.dcPg ins.tk{text-decoration:underline;color:#b3261e}.at.tkd{color:#b3261e;user-select:text;-webkit-user-select:text}.at.tkd,.at.tkd span{text-decoration:line-through}.at.tkd *{color:#b3261e!important}
+/* v656 換段的記號：浮在字後面，不影響排版 */.dcMk .dcPg p:not([data-pm])::after{content:'¶';position:absolute;margin-left:2px;color:#2a7de1;font:400 11pt/1.2 sans-serif;text-indent:0;letter-spacing:0;user-select:none;pointer-events:none}@media print{.dcMk .dcPg p::after{display:none}}
+.shCo{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:5px 6px;flex:none;font-size:12px}.shCo span{margin-right:2px}.shPan .shCo button{width:22px;height:22px;min-height:0;min-width:0;padding:0;border-radius:6px;border:1px solid #9aa0a8;flex:none}.shPan .shCo button.on{outline:2px solid #1f9d6e;outline-offset:1px}.shPan .shCo button.no{background:linear-gradient(135deg,#fff 46%,#d33 46% 54%,#fff 54%)!important}
 .dcPg p[data-pm]::after{content:'↵';color:#b3261e;font-size:11px;user-select:none}.dcPg p[data-pm=d]::after{text-decoration:line-through}
 .dcPg span[data-rc]{border-bottom:1.5px dotted #b3261e}.dcPg p[data-pc]{box-shadow:-9px 0 0 -7px #b3261e}
 .dcPg tr[data-tm=i]>td{box-shadow:inset 0 0 0 99px #1a9c5a22}.dcPg tr[data-tm=d]>td{box-shadow:inset 0 0 0 99px #b3261e22;text-decoration:line-through}.dcPg table[data-tf]{outline:1.5px dotted #b3261e;outline-offset:2px}

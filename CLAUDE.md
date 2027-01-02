@@ -1659,3 +1659,12 @@
   - 視窗是 `chartUI`（兩邊同一個），按鈕列固定在下面、中間 `.dcChS` 自己捲（`.dcSc` 是文件畫面的名字，不能撞）。矩形樹狀、旭日預設顯示名稱，不然看不出誰是誰。
   - 指令 `chart.add/edit/data`（簡報）、`doc.chart`（文件）多了 waterfall／treemap／sunburst／funnel／histogram／pareto／boxWhisker、legend、colors、totals、bins。地圖只能改標題。
   - 測試 handoff/tests-v654（d1 改＋存＋再開、d2 視窗電腦和手機、d3 轉 PDF、chk2.py 檢查檔案；先跑 mk2.py 和 tests-v644/mkcx.py、mkoff.py）。LibreOffice 開得起來，沒有用真的 Office 開過。
+
+- v656 簡報補七項、試算表和文件小項目（先照 Word／Excel／PowerPoint 常用功能清點，再從最常用的補）：
+  - 簡報 `shared/pptmore.js`（`window.rabyPptMore`，要放在 pptui.js 後面），指令：`slide.import`（拿別的簡報的投影片；保留原本設計＝整組母片一起搬 `takeMaster`，同一個母片不會搬兩次）、`slide.album`、`slide.footer`、`object.list/visible`（隱藏＝cNvPr 的 hidden="1"）、`object.combine`（union／combine／fragment／intersect／subtract，曲線還是曲線；照片先選、圖形後選可以把照片剪成形狀）、`slide.rehearse`、`slide.timing`、`export.video`。
+  - 影片：切換只畫 push／cover／pull／wipe／split／circle／淡化，其他種類和轉化用淡化；動畫是一步一步淡入；沒有聲音（介面有寫）。用到才載入 fastexport.js。
+  - 清單列的 class 是 `ohd`，不能叫 `hd`（跟控制點撞名）。
+  - 試算表：`sh.showF` 顯示公式（Ctrl+`，欄寬畫面上乘 2，不會存進欄寬）；照顏色篩選存在 `filter.cols[i]={keep:[],blank:false,co:['bg'或'fc','#色碼'或空字串]}`，條件格式變出來的色也算，檔案是 colorFilter＋dxf，一般篩選和表格都能讀寫。`fltOk()` 判斷一列過不過。指令 `sheet.showFormulas`、`sheet.filter` 的 fill／color。
+  - 文件：`doc.date`（Alt+Shift+D）、`doc.marks`（Ctrl+Shift+8，¶ 是 CSS 浮在字後面，不影響排版、不會印出來）。
+  - 還沒有：文件的自動更正、注音、圍繞字元、行號、直書；試算表的監看、格子勾選框、整本一起找、註解回覆、IMAGE()；簡報的母片編輯、尺規格線、數學公式、自訂放映、章節編輯、密碼。
+  - 測試 handoff/tests-v656（mk.py 先跑；p1 指令、p2 電腦和手機真的點、p4 影片、e1 試算表和文件、u1 復原）。LibreOffice 開得起來，沒有用真的 Office 開過。

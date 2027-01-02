@@ -131,6 +131,9 @@ function attach(T){const D=T.D;mark(D,T.pg);let dn=null;
   const c=D.pg.prot;if(c&&c.e==='trackedChanges'&&T.note&&!T.note.on)setTimeout(()=>{try{T.note.track(true);}catch(e){}},0);
   if(c&&D.notes)D.notes.add('這份檔案設了限制編輯（'+(PROT.find(p=>p[0]===c.e)||['','只能填表單'])[1]+(c.pw?'，原作者有加密碼':'')+'）。在這裡可以改，存檔會保留這個設定；要拿掉請按「修訂 → 限制編輯」');}
 const checks=T=>[...T.pg.querySelectorAll('ins[data-cc]')].map((i,n)=>({n:n+1,kind:i.dataset.cc==='ck'?'checkbox':'dropdown',value:i.dataset.cc==='ck'?i.textContent.includes(kind(T.D,i).on):i.textContent.replace(ZW,''),options:i.dataset.cc==='dd'?kind(T.D,i).L.map(a=>a[0]):undefined}));
-window.rabyDocMore={CASES,conv,caseDo,caseNext,take,lay,save,setBg,bgUI,addCheck,addDrop,dropUI,toggle,choose,checks,syncCk,mark,kind,setProt,protUI,PROT,compare,cmpUI,cmpOpen,myers,LAB,ENV,labels,envelope,labUI,envUI,attach,
+/* ---- v656 今天的日期、換段的記號 ---- */
+const dates=()=>{const d=new Date(),y=d.getFullYear(),m=d.getMonth()+1,q=d.getDate(),w='日一二三四五六'[d.getDay()];return[`${y} 年 ${m} 月 ${q} 日`,`${y}/${m}/${q}`,`中華民國 ${y-1911} 年 ${m} 月 ${q} 日`,`${y} 年 ${m} 月 ${q} 日（星期${w}）`];};
+const marks=(T,on)=>{const c=T.host.classList;c.toggle('dcMk',on==null?!c.contains('dcMk'):!!on);return c.contains('dcMk');};
+window.rabyDocMore={dates,marks,CASES,conv,caseDo,caseNext,take,lay,save,setBg,bgUI,addCheck,addDrop,dropUI,toggle,choose,checks,syncCk,mark,kind,setProt,protUI,PROT,compare,cmpUI,cmpOpen,myers,LAB,ENV,labels,envelope,labUI,envUI,attach,
   setField(T,n,v){const i=[...T.pg.querySelectorAll('ins[data-cc]')][n-1];if(!i)throw new Error('沒有第 '+n+' 個');if(i.dataset.cc==='ck')return toggle(T,i,v);const k=kind(T.D,i);if(!k.L.some(a=>a[0]===v))throw new Error('沒有「'+v+'」這個選項');choose(T,i,v);return v;}};
 })();
