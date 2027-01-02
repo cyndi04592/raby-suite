@@ -1643,3 +1643,12 @@
   - `sync()` 在 commit 前跑：新畫的（編號 ≥ from）補另外幾份、刪一份整組刪、群組／剪裁指到同一份的。`live()` 在 render 前跑，拖曳和畫到一半即時跟。新工具只要最後有 commit 就會對稱；拖曳中想要即時預覽，`drag.pts` 加 overlay 裡的 polyline 就有。
   - 翻過去跟自己一樣的不會疊兩個（`same()`，置中的圓）。整組全選搬走＝照搬、不再連動。文字、圖片不能左右反過來，只有放射會複製；別的畫板上的東西不受影響。陰影方向不會跟著反。
   - 測試 handoff/tests-v650（s1 畫圖工具、s2 群組剪裁合併漸層文字速度、p1 手機）。
+
+- v652 試算表：檔案裡本來的圖表可以改（`shared/sheetchart.js`，`window.rabyXC`，要放在 sheetext.js 後面）。以前只有自己做的圖表能動，Excel 做的不管新舊種類都只能看，而且一般圖表改了格子也不會跟著變。
+  - `sh.uc` 的 `t:'xc'`：`cx` 圖表檔文字、`cp` 原位置、`x` 外框、`ex` 新版圖表（chartEx）。`take()` 在 sheetext 的 take 裡叫，`put()`／`finish()`／`names()` 在存檔時叫。改設定＝`edit(T,文件,{type,range,title,legend,labels,stacked,colors,xt,yt,min,max,totals,bins})`，直接改 XML，沒碰到的照原樣；視窗 `ui()` 和指令 `sheet.chart` action set 都走它。
+  - `live()` 照格子重填圖表檔裡的舊數字（rabyChart 先信圖表檔裡存的，不會自己去問工作表）；藏起來的列欄跳過。
+  - chartEx 的範圍在 Excel 存的檔是隱藏名稱 `_xlchart.v1.N`，take 換成真的範圍、存檔再換回去（漏斗圖是 v2）。舊 Excel 看的 Fallback 圖片每次存檔重畫。
+  - 插列刪欄、工作表改名、複製工作表都會改 `cx` 裡的範圍（`op()`、`rename()`）；xlsx.js 的 chartRefs 要跳過 `P._xcU`（這次存檔才寫的），不然會移兩次。
+  - 還是只能看的：綁樞紐分析表的圖、群組裡的圖表。地圖只能改標題顏色；股價、曲面、泡泡不能換範圍。簡報、文件裡的新版圖表還不能改。
+  - 更多圖表加了矩形樹狀圖、旭日圖、盒鬚圖（直接做 chartEx，2016 以後能改，更舊的看到圖片）。
+  - 測試 handoff/tests-v652（c2 一般圖表、c3 新版、c4 現成檔案存取、c5 新增和 PDF、p1 手機；mk.py 做 /tmp/ch.xlsx，tests-v644/mkcx.py 做 /tmp/cx.xlsx）。沒有用真的 Excel 開過。
