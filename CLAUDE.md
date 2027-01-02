@@ -1615,3 +1615,8 @@
   - 分割視窗 `shared/sheet.js`：`sh.split={x,y,l,t}`（左邊／上面那塊的大小和捲到哪），右／下那塊用原本的捲軸。`pvx/pvy` 是「現在照哪一塊算位置」，`sX/sY` 跟著它，`pA` 是作用中的那一塊，所以其他功能不用管分割；要在某一塊裡算位置用 `pIn(a,b,f)`。跟凍結只能二選一（跟 Excel 一樣）。存檔寫 `<pane state=split>`，單位 1/20 點。指令 `sheet.splitView`（`sheet.split` 早就是「一欄拆成好幾欄」，新指令先 grep 有沒有同名，同名會互相蓋掉而且不會報錯）。
   - 沒做：新版 Excel 的 cx:chart、時間軸篩選器、插入真正的 SmartArt（插入的是一般圖形）。
   - 測試：/mnt/project-files/handoff/tests-v643（flow、sa、note、split、sawx；lib.mjs 要先開 8124）。
+
+- v644 新版 Office 圖表、時間軸：
+  - 新版圖表（chartEx，2016 以後的瀑布圖、直方圖、柏拉圖、盒鬚圖、漏斗圖、矩形樹狀圖、旭日圖、地圖）在 `shared/chartex.js`，`rabyChart` 遇到會自己轉過去，所以文件、試算表、簡報、PDF 都看得到。只能看，不能改設定，存檔照原樣留著；地圖沒有底圖，用長條代替並寫明。Excel 存的檔數字不在圖表裡，寫的是隱藏名稱（`_xlchart.v1.N`），要用 `refFn.nm(名稱)` 換成範圍，名稱會跟著插刪列改。簡報的 `alt()` 平常用相容那份（Fallback），只有 chartEx 例外。
+  - 時間軸在 `shared/slicer.js` 的「時間軸」區塊：就是多了 `u.tl` 的篩選器，選了什麼一樣記在樞紐的 hide。存檔寫成一般篩選器（Excel 2010 以後能按，但看起來是一排日期按鈕），cNvPr 的 title 寫「時間軸（月）」，自己打開會變回時間軸。檔案裡 Excel 原本的時間軸只畫出來看，連著的樞紐不能改。指令 `sheet.timeline`。
+  - 測試檔是照 schema 自己做的（mkcx.py、mkoff.py、mktl.py），沒有真的 Excel 存的檔可以比；測試在 /mnt/project-files/handoff/tests-v644（cx、off、pp、tl、tln；lib.mjs 要先開 8124）。
