@@ -1632,3 +1632,8 @@
   - 轉化：`setTr` 寫 mc:Choice Requires="p159" 的 p159:morph，Fallback 是淡化（舊版 PowerPoint 看到淡化）。播放 `morph(A,B,毫秒)`：`pair()` 配對的順序＝名字 !! 開頭、creationId、同編號同字（或同名）、同一張圖、同樣的字；框用 translate／rotate，圖形單獨 scale，字只等比例放大、照對齊方式找定位點；樣子不同時複製一份舊的（`.gh`，不帶 data-id）墊在下面交叉淡化，播完自己刪。做不到的：形狀的點不會變形（圓變方是淡過去）、一個字一個字飛（byWord／byChar 會照整塊動，檔案裡的設定留著）。
   - 預覽切換時底下改成真的前一張（以前是黑的）。手機上點到小框的控制點但沒有拖，現在算「點字」，會開始打字。
   - PDF 工具打開簡報時，彎的藝術字畫成圖片（不能搜尋，notes 有寫）。測試在 handoff/tests-v646（a.mjs 藝術字、m.mjs 轉化、ph.mjs 手機點字、reg.mjs 66 份現成簡報跟上一版逐張比對）。
+- v648 試算表藝術字、修圖「旋轉畫面」。
+  - 試算表藝術字：圖形物件 `u`（t:'sp'）多 `u.wa`（跟 Word 同一種），`wordart.js` 的 `dml()` 寫、`dmlRead()` 讀（a:rPr 的 ln／填色／effectLst＋bodyPr 的 prstTxWarp，Excel 2007 起都有），`paintC()` 畫（有快取，捲動時不重算）。`wa.nw`＝不自動換行（自己做的一律是）；原檔是會換行的圖形就先照框斷行再畫。有底色或框線的圖形點兩下開的是「改圖形」，沒有的才開「改藝術字」。群組裡的字還是照一般字畫。指令 `sheet.wordArt`（style、warp、text、cell、id、action list）。
+  - 修圖旋轉畫面（`shared/psrot.js`，一定要排在 nav.js 前面，才會比 touch.js 先收到滑鼠手指）：`psRot.a` 弧度。**所有座標照舊用「沒轉的畫面」算**：事件在最前面就把 clientX／clientY（滾輪連 deltaX／Y）換成沒轉的位置，`frame()` 畫之前 `psRot.tf(c,d)` 整個轉過去，所以新工具不用管旋轉，只要：疊在畫布上的圖用 `scrT(c)` 或目前的座標畫（不要自己 setTransform），填滿整個畫面用 `psRot.vis(W,H)` 的範圍；疊在 #stage 的網頁元件用 `psRot.off()`／`back()` 放位置、角度加 `psRot.a`；要用事件真正的螢幕位置（放選單）用 `psRot.raw(e)`。右鍵事件不換算，`toDoc(e)` 會自己處理。
+  - R＝旋轉畫面（跟 Photoshop 一樣，按住＝暫時用），模糊／銳利改成 Shift+R；Shift＝15 度一格，點兩下、Esc、「轉正」按鈕回 0 度；換一份檔案自動轉正。手機兩指轉超過 12 度才開始轉，放開時靠近 0／90 度會貼齊。轉的時候尺標收起來，參考線照樣在。指令 `view.rotate`（angle、by）。
+  - 測試 handoff/tests-v648（x、x2、x3 藝術字；r、r2、r3 旋轉；沒有用真的 Excel 開過）。
