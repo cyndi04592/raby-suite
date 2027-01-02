@@ -1620,3 +1620,9 @@
   - 新版圖表（chartEx，2016 以後的瀑布圖、直方圖、柏拉圖、盒鬚圖、漏斗圖、矩形樹狀圖、旭日圖、地圖）在 `shared/chartex.js`，`rabyChart` 遇到會自己轉過去，所以文件、試算表、簡報、PDF 都看得到。只能看，不能改設定，存檔照原樣留著；地圖沒有底圖，用長條代替並寫明。Excel 存的檔數字不在圖表裡，寫的是隱藏名稱（`_xlchart.v1.N`），要用 `refFn.nm(名稱)` 換成範圍，名稱會跟著插刪列改。簡報的 `alt()` 平常用相容那份（Fallback），只有 chartEx 例外。
   - 時間軸在 `shared/slicer.js` 的「時間軸」區塊：就是多了 `u.tl` 的篩選器，選了什麼一樣記在樞紐的 hide。存檔寫成一般篩選器（Excel 2010 以後能按，但看起來是一排日期按鈕），cNvPr 的 title 寫「時間軸（月）」，自己打開會變回時間軸。檔案裡 Excel 原本的時間軸只畫出來看，連著的樞紐不能改。指令 `sheet.timeline`。
   - 測試檔是照 schema 自己做的（mkcx.py、mkoff.py、mktl.py），沒有真的 Excel 存的檔可以比；測試在 /mnt/project-files/handoff/tests-v644（cx、off、pp、tl、tln；lib.mjs 要先開 8124）。
+
+- v645 文件的引文、參考書目、索引、圖表目錄、藝術字：
+  - `shared/docrefs.js`（`rabyDocRefs`，要放在 doc.js 前面）：引文＝`.at.fld.cit[data-ct]`，來源清單 `D.pg.src`、格式 `D.pg.cst`（放在 D.pg 裡才會跟著復原，一律換新陣列）。存成 Word 的 CITATION／BIBLIOGRAPHY＋customXml 的 b:Sources。檔案原本的引文，在這裡第一次加或改引文（`D.pg.cown`）之前一個字都不動。加格式＝`inText`、`bibOf`、`STY` 三處。
+  - 索引＝看不見的 `.at.xe[data-xe]`（Word 的 XE）＋ `.rfB[data-rf=idx]`；圖表目錄 `data-rf=tof`。頁碼從 `docxPages` 回傳的 `heads.fl`（每個 XE、SEQ 在第幾頁）來，`T.layout()` 拿得到；存檔、列印前 `sync()` 更新。`data-on="0"` 是檔案原本的，按「更新」才換成我們的。索引只做一欄；Word 分兩欄（前後有分節）的索引照舊當一般段落。
+  - `shared/wordart.js`（`rabyWordArt`）：圖形物件多 `u.wa`，存成 w14 文字效果＋prstTxWarp（2010 以後看得到效果，更舊的是一般彩色字）。畫面和 PDF 是自己畫的，拱形跟 Word 的位置會差一點；PDF 裡是圖片，不能搜尋。簡報、試算表還沒有藝術字。
+  - 指令 `doc.source/cite/index/figures/wordArt`；Alt+Shift+X 標索引。測試 /mnt/project-files/handoff/tests-v645（r、u、w、f、reg；沒有用真的 Word 開過）。
