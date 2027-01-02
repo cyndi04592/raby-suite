@@ -1626,12 +1626,18 @@
   - 索引＝看不見的 `.at.xe[data-xe]`（Word 的 XE）＋ `.rfB[data-rf=idx]`；圖表目錄 `data-rf=tof`。頁碼從 `docxPages` 回傳的 `heads.fl`（每個 XE、SEQ 在第幾頁）來，`T.layout()` 拿得到；存檔、列印前 `sync()` 更新。`data-on="0"` 是檔案原本的，按「更新」才換成我們的。索引只做一欄；Word 分兩欄（前後有分節）的索引照舊當一般段落。
   - `shared/wordart.js`（`rabyWordArt`）：圖形物件多 `u.wa`，存成 w14 文字效果＋prstTxWarp（2010 以後看得到效果，更舊的是一般彩色字）。畫面和 PDF 是自己畫的，拱形跟 Word 的位置會差一點；PDF 裡是圖片，不能搜尋。簡報、試算表還沒有藝術字。
   - 指令 `doc.source/cite/index/figures/wordArt`；Alt+Shift+X 標索引。測試 /mnt/project-files/handoff/tests-v645（r、u、w、f、reg；沒有用真的 Word 開過）。
+- v646 簡報：藝術字和「轉化」切換（都在 `shared/pptwa.js`，`window.rabyPptWa`；ppt.html 多載入 `wordart.js`）。
+  - 藝術字沒有另外的資料，就是 a:rPr 的 gradFill／ln／effectLst 加 a:bodyPr 的 prstTxWarp。不彎的字 pptview 的 `runCss` 直接畫（漸層字的陰影要用 filter:drop-shadow，text-shadow 會蓋在字上面）；彎的字 `draw()` 用 `rabyWordArt.paint` 畫在 `.wa` 的畫布上，原本的 `.tx` 只是 visibility:hidden，打字時 `.eding` 換回來，匯出 PDF 的字也靠它。`rabyWordArt.can(wp)` 是會畫的彎法，不會畫的（圓形、按鈕…）照平的字畫，檔案裡的原樣保留。指令 `art.add`、`art.set`，面板 `pArt()`（已經是藝術字時排最上面）。
+  - 第一次彎才把框加高、拿掉 spAutoFit；拿掉彎再放回來。
+  - 轉化：`setTr` 寫 mc:Choice Requires="p159" 的 p159:morph，Fallback 是淡化（舊版 PowerPoint 看到淡化）。播放 `morph(A,B,毫秒)`：`pair()` 配對的順序＝名字 !! 開頭、creationId、同編號同字（或同名）、同一張圖、同樣的字；框用 translate／rotate，圖形單獨 scale，字只等比例放大、照對齊方式找定位點；樣子不同時複製一份舊的（`.gh`，不帶 data-id）墊在下面交叉淡化，播完自己刪。做不到的：形狀的點不會變形（圓變方是淡過去）、一個字一個字飛（byWord／byChar 會照整塊動，檔案裡的設定留著）。
+  - 預覽切換時底下改成真的前一張（以前是黑的）。手機上點到小框的控制點但沒有拖，現在算「點字」，會開始打字。
+  - PDF 工具打開簡報時，彎的藝術字畫成圖片（不能搜尋，notes 有寫）。測試在 handoff/tests-v646（a.mjs 藝術字、m.mjs 轉化、ph.mjs 手機點字、reg.mjs 66 份現成簡報跟上一版逐張比對）。
 
-- v646 Excel／Word／簡報範本重做（RA：要像圖釘網那種質感、真的能用；照片是 shared/scenes/ 自己算的，沒有抄素材）：
+- v647 Excel／Word／簡報範本重做（RA：要像圖釘網那種質感、真的能用；照片是 shared/scenes/ 自己算的，沒有抄素材）：
   - 配色 `rabyTplPal`（shared/tplx.js 最上面：pine 森綠／navy／cocoa／wine／mist／lilac／mono，`brand(主色)` 由品牌色推），試算表 8 款 `rabyTplX`（`make(t,P)`，用畫筆 class `Sh`）、文件 8 款 `rabyTplW`（shared/tplw.js，直接寫 docx XML，`blob(P)`）。`shared/office-tpl.js` 只剩轉接。公式只用 Excel 2007 就有的函數，新增範本也照這樣，舊版才算得出來。首頁配色存在 pdf.js 的 `hmP`；指令 `office.template` 多 palette。
   - 簡報整套 6 套各 10 張：shared/pptdeck.js（`DK` 資料、`K` 每種版面、`Pg` 畫筆、`TT` 主題）。顏色都寫佈景主題色，所以「只換顏色」整套跟著換；圖表走 `rabyPptChartParts({deck})`，chartXml 的顏色要寫成自己結束的 `<a:srgbClr …/>`，不然 pptchart.js 換主題色的取代會對不到、變回預設綠藍。指令 `file.template`（name）。
-  - 首頁縮圖在 shared/tpl/（試算表、文件是 `編號-配色.jpg`，簡報是 `編號.jpg`）。改了範本要重做縮圖：handoff/tests-v646 的 gen.mjs 產生檔案 → LibreOffice 轉 PDF → thumb.sh。
+  - 首頁縮圖在 shared/tpl/（試算表、文件是 `編號-配色.jpg`，簡報是 `編號.jpg`）。改了範本要重做縮圖：handoff/tests-v647 的 gen.mjs 產生檔案 → LibreOffice 轉 PDF → thumb.sh。
   - 圖表樣子 `u.bx`（shared/xlsx.js chartXml）；ochart.js 會照檔案的字色、格線色、環圈洞（holeSize）、每塊邊線畫。試算表點「#工作表」連結會跳頁；Word 讀表格儲存格邊距；沒有框線的表格，格線滑過才出現；墊在字後面的圖不再變淡。
   - 手機的 Word 是接在一起的長頁：有整頁底圖（封面）時 `pages()` 會用 `--pbh` 把換頁撐到圖的下緣，下一頁的字才不會疊在封面上；分節換頁也算一頁。
   - 正黑體的自然行高約字級的 1.33 倍（Word 的格線會更高），兩行大標要寫行距 90% 左右。Georgia 的數字高低不齊，數字用 Palatino Linotype。
-  - 測試 handoff/tests-v646（gen、p、ph、click、reg、val.py；用 LibreOffice、openpyxl、python-docx、python-pptx 開過，沒有用真的 Office 開過）。
+  - 測試 handoff/tests-v647（gen、p、ph、click、reg、val.py；用 LibreOffice、openpyxl、python-docx、python-pptx 開過，沒有用真的 Office 開過）。

@@ -1,5 +1,5 @@
 'use strict';
-/* v646 文件範本：直接組成一份 .docx（真的標題樣式、表格、圖片），文件工具和 Word 2007 以後都能改。
+/* v647 文件範本：直接組成一份 .docx（真的標題樣式、表格、圖片），文件工具和 Word 2007 以後都能改。
    全部自己排的；照片是 shared/scenes/ 裡自己算的畫面。rabyTplW＝清單，每個 {n,k 縮圖代號,p 預設配色,d 說明,blob(配色)→.docx}。 */
 window.rabyTplW=(function(){
   const JH='微軟正黑體',PA='Palatino Linotype',T=mm=>Math.round(mm*56.693),E=mm=>Math.round(mm*36000),esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'),hx=c=>c.replace('#','').toUpperCase(),

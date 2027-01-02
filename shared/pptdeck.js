@@ -1,5 +1,5 @@
 'use strict';
-/* v646 整套簡報範本（全部自己排的，照片是 shared/scenes/ 自己算的畫面）。rabyPptDeck＝{L 清單, make(k)→Deck}。
+/* v647 整套簡報範本（全部自己排的，照片是 shared/scenes/ 自己算的畫面）。rabyPptDeck＝{L 清單, make(k)→Deck}。
    每張都是真的文字框、形狀、表格、圖表；標題用版面的標題框；顏色都寫「佈景主題色」，所以右邊「設計 → 只換顏色」整套一起換。
    座標用 1280×720。要加一套：在 DK 加一筆 {n,t 主題,st 樣子,s:[[種類,資料]…]}；種類在 K。 */
 window.rabyPptDeck=(function(){
