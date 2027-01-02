@@ -9,6 +9,7 @@ function edit(fn,label,o){if(S.ed&&!(o&&o.keep))endEdit();const L=sels();if(!L.l
 const P2=(o,k)=>o&&o[k]!=null;
 
 /* ---- 檔案 ---- */
+reg('file.template','用整套範本開新簡報（不給名字＝列出有哪些）',{name:rabyPptDeck.L.map(t=>t.n).join('／')},async p=>{if(!p.name)return rabyPptDeck.L.map(t=>({name:t.n,slides:t.c,for:t.d}));const d=await rabyPptDeck.make(p.name);load(d,rabyPptDeck.L.find(t=>t.k===p.name||t.n.includes(p.name)).n);S.saved=S.hist[0];return summary();});
 reg('file.new','新簡報',{theme:'設計 '+Object.keys(TH.T).join('／'),size:'wide 寬／std 4:3／tall 直式／a4／square'},p=>{const t=p.theme||'plain';load(newDeck(t,p.size),p.name||'簡報');S.saved=S.hist[0];return summary();});
 reg('file.open','打開簡報',{file:'File',url:'網址'},async p=>{const f=p.file||new File([await(await fetch(p.url)).blob()],decodeURIComponent(p.url.split('/').pop()));await openFile(f);return summary();});
 async function saveBlob(){if(S.ed)flushTypeAll();saveNotes();return S.deck.save();}
