@@ -200,3 +200,14 @@ body.ph .shFind:not([hidden]){position:relative;order:-1;flex:none;left:auto;rig
 /* v642 試算表分析工具 */
 .shLab{width:min(460px,94vw)}.shLab>input{width:100%;box-sizing:border-box;padding:9px 11px}.shGrd{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0 10px}.shGrd button{white-space:normal;min-width:0;text-align:left;padding:8px 10px}.shGrd button.on{background:var(--acc);color:#fff}.shMl .row{display:flex;flex-wrap:nowrap;gap:6px;margin:6px 0}.shMl .row input[type=text]{flex:1;min-width:0;padding:7px 9px}.shMl .row input[type=checkbox]{flex:none}.shMl{max-height:230px;overflow:auto;margin:4px 0}.shMl .row select{flex:none;max-width:118px}.shXm table{border-collapse:collapse;margin:6px 0;font-size:12px}.shXm td{border:1px solid var(--line);padding:3px 10px;color:var(--mut)}.shXm td.h{color:var(--tx);background:var(--field)}
 .shXm p{white-space:normal}
+
+/* v645 引文、參考書目、索引、圖表目錄 */
+.dcEd .rfB{margin:0 0 10pt;border-radius:6px;cursor:pointer;user-select:none;-webkit-user-select:none}.dcEd .rfB:hover{box-shadow:0 0 0 1px #9fd8c3}.dcEd .rfB .none{color:#8a8f98}
+.dcEd .rfB[data-rf=bib] .rl{padding-left:24pt;text-indent:-24pt;margin-bottom:4pt;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap;tab-size:24pt}.dcEd .rfB[data-rf=bib] .none{text-indent:0;padding-left:0}
+.dcEd .rfB[data-rf=idx] .rl,.dcEd .rfB[data-rf=tof] .rl{display:flex;align-items:baseline;gap:6px;line-height:1.6}.dcEd .rfB .sb{padding-left:18pt}.dcEd .rfB u{flex:1;border-bottom:1.5px dotted #999;height:0;min-width:20px;text-decoration:none}.dcEd .rfB em{font-style:normal}.dcEd .rfB .none{display:block!important}
+.dcCite .rfL{max-height:min(260px,36vh)}.dcCite .rfR button:first-child{min-width:0}
+.dcEd .rfB u:has(+em:empty){border:0}
+/* v645 藝術字 */
+.dcWa .waPv{display:flex;align-items:center;justify-content:center;min-height:120px;max-height:150px;overflow:hidden;background:#fff;border-radius:12px;margin:4px 0 8px;padding:6px}.dcWa .waPv canvas{max-width:100%;max-height:138px;object-fit:contain}.dcWa .waT{width:100%;box-sizing:border-box;resize:none}
+.dcWa .waSty{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0}.dcWa .waSty button{padding:2px;background:#fff;border:1px solid var(--line);border-radius:9px;display:flex;justify-content:center}.dcWa .waSty button.on{box-shadow:0 0 0 2px var(--acc)}.dcWa .waSty canvas{max-width:100%}
+.dcWa .waR{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
