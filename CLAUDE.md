@@ -1626,3 +1626,9 @@
   - 索引＝看不見的 `.at.xe[data-xe]`（Word 的 XE）＋ `.rfB[data-rf=idx]`；圖表目錄 `data-rf=tof`。頁碼從 `docxPages` 回傳的 `heads.fl`（每個 XE、SEQ 在第幾頁）來，`T.layout()` 拿得到；存檔、列印前 `sync()` 更新。`data-on="0"` 是檔案原本的，按「更新」才換成我們的。索引只做一欄；Word 分兩欄（前後有分節）的索引照舊當一般段落。
   - `shared/wordart.js`（`rabyWordArt`）：圖形物件多 `u.wa`，存成 w14 文字效果＋prstTxWarp（2010 以後看得到效果，更舊的是一般彩色字）。畫面和 PDF 是自己畫的，拱形跟 Word 的位置會差一點；PDF 裡是圖片，不能搜尋。簡報、試算表還沒有藝術字。
   - 指令 `doc.source/cite/index/figures/wordArt`；Alt+Shift+X 標索引。測試 /mnt/project-files/handoff/tests-v645（r、u、w、f、reg；沒有用真的 Word 開過）。
+- v646 簡報：藝術字和「轉化」切換（都在 `shared/pptwa.js`，`window.rabyPptWa`；ppt.html 多載入 `wordart.js`）。
+  - 藝術字沒有另外的資料，就是 a:rPr 的 gradFill／ln／effectLst 加 a:bodyPr 的 prstTxWarp。不彎的字 pptview 的 `runCss` 直接畫（漸層字的陰影要用 filter:drop-shadow，text-shadow 會蓋在字上面）；彎的字 `draw()` 用 `rabyWordArt.paint` 畫在 `.wa` 的畫布上，原本的 `.tx` 只是 visibility:hidden，打字時 `.eding` 換回來，匯出 PDF 的字也靠它。`rabyWordArt.can(wp)` 是會畫的彎法，不會畫的（圓形、按鈕…）照平的字畫，檔案裡的原樣保留。指令 `art.add`、`art.set`，面板 `pArt()`（已經是藝術字時排最上面）。
+  - 第一次彎才把框加高、拿掉 spAutoFit；拿掉彎再放回來。
+  - 轉化：`setTr` 寫 mc:Choice Requires="p159" 的 p159:morph，Fallback 是淡化（舊版 PowerPoint 看到淡化）。播放 `morph(A,B,毫秒)`：`pair()` 配對的順序＝名字 !! 開頭、creationId、同編號同字（或同名）、同一張圖、同樣的字；框用 translate／rotate，圖形單獨 scale，字只等比例放大、照對齊方式找定位點；樣子不同時複製一份舊的（`.gh`，不帶 data-id）墊在下面交叉淡化，播完自己刪。做不到的：形狀的點不會變形（圓變方是淡過去）、一個字一個字飛（byWord／byChar 會照整塊動，檔案裡的設定留著）。
+  - 預覽切換時底下改成真的前一張（以前是黑的）。手機上點到小框的控制點但沒有拖，現在算「點字」，會開始打字。
+  - PDF 工具打開簡報時，彎的藝術字畫成圖片（不能搜尋，notes 有寫）。測試在 handoff/tests-v646（a.mjs 藝術字、m.mjs 轉化、ph.mjs 手機點字、reg.mjs 66 份現成簡報跟上一版逐張比對）。
