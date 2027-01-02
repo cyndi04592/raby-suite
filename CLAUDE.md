@@ -1649,6 +1649,13 @@
   - `live()` 照格子重填圖表檔裡的舊數字（rabyChart 先信圖表檔裡存的，不會自己去問工作表）；藏起來的列欄跳過。
   - chartEx 的範圍在 Excel 存的檔是隱藏名稱 `_xlchart.v1.N`，take 換成真的範圍、存檔再換回去（漏斗圖是 v2）。舊 Excel 看的 Fallback 圖片每次存檔重畫。
   - 插列刪欄、工作表改名、複製工作表都會改 `cx` 裡的範圍（`op()`、`rename()`）；xlsx.js 的 chartRefs 要跳過 `P._xcU`（這次存檔才寫的），不然會移兩次。
-  - 還是只能看的：綁樞紐分析表的圖、群組裡的圖表。地圖只能改標題顏色；股價、曲面、泡泡不能換範圍。簡報、文件裡的新版圖表還不能改。
+  - 還是只能看的：綁樞紐分析表的圖、群組裡的圖表。地圖只能改標題顏色；股價、曲面、泡泡不能換範圍。簡報、文件看 v654。
   - 更多圖表加了矩形樹狀圖、旭日圖、盒鬚圖（直接做 chartEx，2016 以後能改，更舊的看到圖片）。
   - 測試 handoff/tests-v652（c2 一般圖表、c3 新版、c4 現成檔案存取、c5 新增和 PDF、p1 手機；mk.py 做 /tmp/ch.xlsx，tests-v644/mkcx.py 做 /tmp/cx.xlsx）。沒有用真的 Excel 開過。
+
+- v654 簡報、文件裡的圖表都能改（新舊種類、別的軟體做的也可以）：`shared/sheetchart.js` 的 `rabyXC.docOpen({parts,path,th,tweak})`，簡報（pptchart.js）和文件（docplus.js）共用，要放在 docplus.js 前面。
+  - 回傳 `h`：`h.o` 目前的表格和設定、`h.make(q)` 照新設定做出圖表檔（同一家族直接改原檔 XML，其他樣式留著；一般⇄新版互換才整張重做）、`h.paint()` 畫、`await h.save(q,xlsx路徑)` 回 `{x,d,ex,bytes,rel,ct,type}`。數字先讀附在裡面的小 Excel，沒有就用圖表檔裡存的數字，存檔時補一份小 Excel。
+  - 新版圖表（chartEx）外面要包 mc:AlternateContent：Choice 是圖表，Fallback 是一張圖片給舊 Office 看。文件畫圖時（doc.js `draw()`）要先認圖表再認圖片，不然會當成圖片。簡報搬動只改 Choice，`pptdoc.js` 的 `save()` 存檔時把 Fallback 的位置大小對齊。
+  - 視窗是 `chartUI`（兩邊同一個），按鈕列固定在下面、中間 `.dcChS` 自己捲（`.dcSc` 是文件畫面的名字，不能撞）。矩形樹狀、旭日預設顯示名稱，不然看不出誰是誰。
+  - 指令 `chart.add/edit/data`（簡報）、`doc.chart`（文件）多了 waterfall／treemap／sunburst／funnel／histogram／pareto／boxWhisker、legend、colors、totals、bins。地圖只能改標題。
+  - 測試 handoff/tests-v654（d1 改＋存＋再開、d2 視窗電腦和手機、d3 轉 PDF、chk2.py 檢查檔案；先跑 mk2.py 和 tests-v644/mkcx.py、mkoff.py）。LibreOffice 開得起來，沒有用真的 Office 開過。
