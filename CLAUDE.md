@@ -1637,3 +1637,9 @@
   - 修圖旋轉畫面（`shared/psrot.js`，一定要排在 nav.js 前面，才會比 touch.js 先收到滑鼠手指）：`psRot.a` 弧度。**所有座標照舊用「沒轉的畫面」算**：事件在最前面就把 clientX／clientY（滾輪連 deltaX／Y）換成沒轉的位置，`frame()` 畫之前 `psRot.tf(c,d)` 整個轉過去，所以新工具不用管旋轉，只要：疊在畫布上的圖用 `scrT(c)` 或目前的座標畫（不要自己 setTransform），填滿整個畫面用 `psRot.vis(W,H)` 的範圍；疊在 #stage 的網頁元件用 `psRot.off()`／`back()` 放位置、角度加 `psRot.a`；要用事件真正的螢幕位置（放選單）用 `psRot.raw(e)`。右鍵事件不換算，`toDoc(e)` 會自己處理。
   - R＝旋轉畫面（跟 Photoshop 一樣，按住＝暫時用），模糊／銳利改成 Shift+R；Shift＝15 度一格，點兩下、Esc、「轉正」按鈕回 0 度；換一份檔案自動轉正。手機兩指轉超過 12 度才開始轉，放開時靠近 0／90 度會貼齊。轉的時候尺標收起來，參考線照樣在。指令 `view.rotate`（angle、by）。
   - 測試 handoff/tests-v648（x、x2、x3 藝術字；r、r2、r3 旋轉；沒有用真的 Excel 開過）。
+
+- v650 向量「對稱畫」（`shared/aisym.js`，`window.aiSym`，在 aimock.js 後面載入）：選項列「對稱」、物件選單、手機常用列「對稱畫」，指令 `draw.symmetry`（type v／h／q／r／off、n、mirror、x、y、selected）。
+  - 設定 `S.doc.sym={k,n,m,x,y,from,gm}`（要換新物件，不要直接改），會進復原記錄和專案檔。每一份都是真的物件，`o.sy={g,i}` 記同一組、第幾份；沒有本尊，改哪份其他份都跟（`regen()`）。`o.sy=0`＝不再對稱。關掉＝拿掉全部 sy。
+  - `sync()` 在 commit 前跑：新畫的（編號 ≥ from）補另外幾份、刪一份整組刪、群組／剪裁指到同一份的。`live()` 在 render 前跑，拖曳和畫到一半即時跟。新工具只要最後有 commit 就會對稱；拖曳中想要即時預覽，`drag.pts` 加 overlay 裡的 polyline 就有。
+  - 翻過去跟自己一樣的不會疊兩個（`same()`，置中的圓）。整組全選搬走＝照搬、不再連動。文字、圖片不能左右反過來，只有放射會複製；別的畫板上的東西不受影響。陰影方向不會跟著反。
+  - 測試 handoff/tests-v650（s1 畫圖工具、s2 群組剪裁合併漸層文字速度、p1 手機）。
